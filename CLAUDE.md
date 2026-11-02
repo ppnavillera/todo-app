@@ -88,12 +88,20 @@ flutter test --platform chrome test/core       # 공통 규칙을 Chrome 에서
 - Supabase URL·키·DB 비밀번호는 `.env` 에만 둔다. `.env` 는 git 에 올리지 않는다(`.gitignore`). 예시는 `.env.example` 에 값 없이 둔다.
   - `app/.env` — 앱이 쓰는 값(URL, anon 키)만. `flutter run --dart-define-from-file=.env` 로 넣는다.
   - `.env`(저장소 맨 위) — 서버 작업에만 쓰는 값(DB 비밀번호 등). **앱 빌드에 넣지 않는다.**
-- 값이 필요하면 사용자에게 넣어 달라고 말한다. 비밀값을 코드·로그·커밋 메시지에 적지 않는다.
+- 값이 필요하면 사용자에게 넣어 달라고 말한다. 비밀값을 코드·로그·커밋 메시지에 적지 않는다. `.env` 내용을 화면에 출력하지 않는다(키 이름만 확인).
+
+## 7.1 Supabase CLI
+
+- **클라우드 프로젝트에 `supabase link` 해서 쓴다. 로컬 Docker(`supabase start` 등)는 쓰지 않는다.**
+- `link`·`db push` 에 DB 비밀번호가 필요하면 루트 `.env` 의 `SUPABASE_DB_PASSWORD` 를 읽어 넘긴다. 명령 줄에 값을 그대로 적거나 출력하지 않는다.
+- `supabase/.temp/` 는 CLI 로컬 상태라 git 에 올리지 않는다.
 
 ## 8. 패키지·도구
 
 - `B-flutter.md` 에 적힌 것(Riverpod, go_router, supabase_flutter, drift, workmanager, flutter_local_notifications, 포그라운드 서비스 플러그인, timezone, 표준 RRULE 패키지(테스트 비교용), flutter_test, integration_test 등)은 바로 써도 된다. 필요한 단계에서 넣는다.
 - 그 밖의 패키지나 도구 설치는 **먼저 묻는다**. (`flutter create` 기본 템플릿의 `flutter_lints` 는 린트용으로 쓴다.)
+- 지금 고른 것: 포그라운드 서비스 = `flutter_foreground_task`, drift 의 Flutter 연결 = `drift_flutter`(drift 공식).
+- 웹 drift 파일(`web/sqlite3.wasm`, `web/drift_worker.js`)은 `app/tool/build_web_db_assets.sh` 로 만든다. `pubspec.lock` 의 drift·sqlite3 버전이 바뀌면 다시 실행한다.
 
 ## 9. 명세에 없거나 모순일 때
 
