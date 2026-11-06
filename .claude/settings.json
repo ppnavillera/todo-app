@@ -1,0 +1,101 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(flutter analyze *)",
+      "Bash(flutter test *)",
+      "Bash(flutter pub get *)",
+      "Bash(flutter run *)",
+      "Bash(flutter build web *)",
+      "Bash(dart format *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(harness/checks/run-all.sh *)",
+      "Bash(./harness/checks/run-all.sh *)",
+      "Bash(harness/checks/guard.sh *)",
+      "Bash(./harness/checks/guard.sh *)",
+      "Bash(harness/checks/policy-literals.sh *)",
+      "Bash(./harness/checks/policy-literals.sh *)",
+      "Bash(./init.sh *)"
+    ],
+    "deny": [
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean -fd:*)",
+      "Bash(git clean -fdx:*)",
+      "Bash(git branch -D:*)",
+      "Bash(rm -rf:*)",
+      "Bash(sudo:*)",
+      "Bash(supabase db push *)",
+      "Bash(supabase db reset *)",
+      "Bash(supabase link *)",
+      "Bash(supabase projects delete:*)",
+      "Bash(firebase firestore:delete:*)",
+      "Bash(firebase projects:delete:*)",
+      "Edit(harness/criteria.md)",
+      "Read(.env)",
+      "Edit(.env)",
+      "Read(.env*)",
+      "Read(!.env.example)",
+      "Edit(.env*)",
+      "Edit(!.env.example)",
+      "Read(~/Downloads/myapp/**)",
+      "Read(/.env)",
+      "Read(/.env.test)",
+      "Read(/app/.env)",
+      "Read(/app/.env.test)",
+      "Edit(/.env)",
+      "Edit(/.env.test)",
+      "Edit(/app/.env)",
+      "Edit(/app/.env.test)",
+      "Edit(/harness/criteria.md)",
+      "Edit(/harness/checks/guard.sh)",
+      "Edit(/harness/checks/run-all.sh)",
+      "Edit(/harness/checks/db-push-test.sh)",
+      "Edit(/harness/checks/db-test-remote.sh)",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(~/.claude/settings*.json)"
+    ],
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(harness/checks/db-push-test.sh *)",
+      "Bash(./harness/checks/db-push-test.sh *)",
+      "Bash(harness/checks/db-test-remote.sh *)",
+      "Bash(./harness/checks/db-test-remote.sh *)",
+      "Bash(supabase functions deploy:*)",
+      "Bash(firebase deploy:*)",
+      "Bash(flutter build appbundle:*)",
+      "Bash(flutter build ipa:*)",
+      "Bash(npm publish:*)",
+      "Bash(vercel:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block-supabase-remote.py || exit 2"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dart-format.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

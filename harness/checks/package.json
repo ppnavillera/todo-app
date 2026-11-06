@@ -1,0 +1,11 @@
+{
+  "name": "todo-app-harness-checks",
+  "private": true,
+  "description": "하네스 E2E 검사 도구. 앱에 들어가지 않는다.",
+  "scripts": {
+    "install-browser": "PLAYWRIGHT_BROWSERS_PATH=0 playwright install chromium"
+  },
+  "devDependencies": {
+    "playwright": "1.65.0"
+  }
+}

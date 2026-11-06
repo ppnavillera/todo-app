@@ -5,6 +5,21 @@
 
 .DS_Store
 
+# 파이썬 부산물
+__pycache__/
+*.pyc
+
+# 하네스 검사 로그·스크린샷
+harness/checks/artifacts/
+
+# 하네스 검사 도구 (브라우저도 node_modules 안에 받는다: PLAYWRIGHT_BROWSERS_PATH=0)
+harness/checks/node_modules/
+
+# 원본 스크린샷과 원본 이름 목록은 올리지 않는다
+harness/reference/*
+!harness/reference/README.md
+harness/tools/replica/brand.json
+
 # supabase CLI 로컬 상태
 supabase/.temp/
 supabase/.branches/
