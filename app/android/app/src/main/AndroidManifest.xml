@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Supabase 접속. debug·profile 에만 있으면 release 빌드가 서버에 닿지 못한다 -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- 알림 (B-flutter §4.1): 알림 권한, 정확한 알람, 재부팅 뒤 다시 예약 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -28,9 +30,21 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Flutter 기본 딥링크 처리를 끈다. 링크는 supabase_flutter(app_links)가 읽고,
+                 Flutter 가 모르는 경로로 라우팅하다 오류를 내지 않게 한다 -->
+            <meta-data
+              android:name="flutter_deeplinking_enabled"
+              android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- 비밀번호 재설정 돌아오기 (00 §6, ITEM-003, Q16). 값은 lib/platform/auth_redirect 와 같아야 한다 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="io.github.ppnavillera.halilapp" android:host="reset-password" />
             </intent-filter>
         </activity>
         <!-- flutter_local_notifications: 예약 알림 표시, 재부팅·업데이트 뒤 다시 예약 -->
