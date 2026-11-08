@@ -34,7 +34,7 @@ model: sonnet
 ## 모드 B: 구현 (계약 상태가 "승인"일 때)
 - 승인된 계약 범위만 구현합니다. 범위 밖 기능을 미리 만들지 않습니다.
 - 커밋 전에 `app/` 에서 `flutter analyze`(경고 0)와 `flutter test` 를 통과시킵니다 (CLAUDE.md §5). 공통 규칙을 바꿨으면 `flutter test --platform chrome test/core` 도 돌립니다.
-- 커밋 메시지: `<스프린트 id>단계: 한 줄 요약` + 빈 줄 + 한 일 목록. `git push` 는 하지 않습니다.
+- 커밋 메시지: CLAUDE.md §5 의 Conventional Commits 규칙을 따릅니다. 제목은 `타입(범위): 요약`(타입은 feat·fix·docs·test·refactor·style·chore·build·ci·perf, 요약은 한국어), 범위는 스프린트 id 입니다(예: `feat(1T): …`, `test(1T): …`). 한 스프린트 안에서도 내용에 따라 커밋을 나눕니다(기능 feat, 테스트 test, 수정 fix). 제목에는 바뀌기 쉬운 숫자를 넣지 않고 본문에 씁니다. 본문은 빈 줄 + 한 일 목록, 해당하는 것이 있으면 마지막에 `관련: ITEM-…, Q…` 한 줄을 씁니다. `git push` 는 하지 않습니다.
 - 끝나면 계약의 기준을 스스로 한 번 점검합니다. 단, **통과 여부를 선언하지 않습니다.** 판정은 평가자의 몫입니다.
 - `features.json` 의 `passes` 를 바꾸지 않습니다.
 
