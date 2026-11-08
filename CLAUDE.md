@@ -74,7 +74,13 @@ flutter test --platform chrome test/core       # 공통 규칙을 Chrome 에서
 - **B-flutter.md §6 의 단계 하나씩** 한다.
 - 단계가 끝나면: `flutter analyze` 경고 0 → `flutter test` 통과 → git 커밋 → **멈추고 보고**한다.
 - 다음 단계는 사용자가 **"go"** 라고 할 때 시작한다.
-- 커밋 메시지: `N단계: 한 줄 요약` + 빈 줄 + 한 일 목록.
+- 커밋 메시지는 **Conventional Commits** 로 쓴다. 이 규칙은 2026-11-08 부터 적용한다. push 된 커밋은 고치지 않는다.
+  - 제목: `타입(범위): 요약`. 타입은 `feat`, `fix`, `docs`, `test`, `refactor`, `style`, `chore`, `build`, `ci`, `perf` 중 하나. 요약은 한국어.
+  - 범위: 스프린트 작업은 스프린트 id(`0`, `1`, `1T`, `2` … `E10`). 스프린트 밖은 `spec`(`docs/`·open-questions·`features.json`·`progress.md`) 또는 `harness`(`.claude/`·`harness/`·검사 도구).
+  - 한 스프린트 안에서도 내용에 따라 타입을 나눈다(기능은 `feat`, 테스트는 `test`, 수정은 `fix`). 한 커밋에 여러 타입을 섞지 않는다.
+  - 제목에는 바뀌기 쉬운 숫자(항목 수, 테스트 수 등)를 넣지 않고 본문에 쓴다.
+  - 본문: 빈 줄 + 한 일 목록. 마지막에 `관련: ITEM-…, Q…` 한 줄(해당하는 것이 있을 때).
+  - 예: `feat(1T): 로그인과 할 일 동기화 경로`, `test(2): 반복 규칙 예시표 단위 테스트`, `docs(spec): Q7·Q15 결정, 00 문서 반영`, `chore(harness): 커밋 메시지 규칙을 Conventional Commits 로`.
 - 보고에 넣을 것: 만든·바꾼 파일, 실행 명령, 확인 방법, 남은 일·막힌 일, `open-questions.md` 에 새로 적은 것.
 
 ## 6. 금지
@@ -163,7 +169,7 @@ flutter test --platform chrome test/core       # 공통 규칙을 Chrome 에서
 4. **수정**: 실패하면 고치고 다시 검수한다. 3회 실패하면 멈추고 사람에게 보고한다.
 5. **끝**: 5장대로 커밋하고 **멈추고 보고**한다. 다음 스프린트는 사용자가 **"go"** 라고 할 때 시작한다. 여러 스프린트를 이어서 돌리지 않는다.
 
-- 커밋 메시지의 `N` 은 스프린트 id 다 (`1T단계: …`). 스프린트 끝에 코드는 `main` 에 바로 올려도 되는 상태여야 한다.
+- 커밋 메시지는 5장의 Conventional Commits 규칙을 따른다. 범위는 스프린트 id 다 (`feat(1T): …`, `test(1T): …`). 스프린트 끝에 코드는 `main` 에 바로 올려도 되는 상태여야 한다.
 
 ### 10.4 검사용 Supabase 프로젝트
 
