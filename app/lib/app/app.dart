@@ -1,19 +1,82 @@
 import 'package:flutter/material.dart';
 
+import '../dev/auth_probe.dart';
+import '../dev/auth_probe_auth.dart';
 import '../dev/probe_home.dart';
+import '../platform/auth_redirect/auth_redirect.dart';
 
 /// 앱 뿌리. 라우팅(go_router)·반응형 틀은 4단계에서 붙인다.
 ///
-/// 0단계에서는 위험 확인 화면 모음을 띄운다.
-class TodoApp extends StatelessWidget {
-  const TodoApp({super.key});
+/// 0단계에서는 위험 확인 화면 모음을 띄운다. [auth] 가 null 이면 Supabase 연결 값이 없는 것이다.
+class TodoApp extends StatefulWidget {
+  const TodoApp({super.key, this.auth, this.redirectTo});
+
+  final ProbeAuth? auth;
+
+  /// 재설정 메일의 돌아올 주소. 기본은 플랫폼에 맞는 값이다.
+  final String? redirectTo;
+
+  @override
+  State<TodoApp> createState() => _TodoAppState();
+}
+
+class _TodoAppState extends State<TodoApp> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  AuthProbeController? _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    final auth = widget.auth;
+    if (auth != null) {
+      final controller = AuthProbeController(
+        auth: auth,
+        redirectTo: widget.redirectTo ?? resetPasswordRedirectUrl(),
+      );
+      _controller = controller;
+      if (controller.hadLinkResult) {
+        _openAuthPage();
+      }
+      controller.linkResults.listen((_) => _openAuthPage());
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  /// 재설정 링크 결과가 오면 인증 확인 화면을 연다 (안드로이드 앱 링크로 앱이 열린 경우).
+  void _openAuthPage() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final controller = _controller;
+      if (!mounted || controller == null || controller.pageOpen) {
+        return;
+      }
+      _navigatorKey.currentState?.push(MaterialPageRoute<void>(builder: (_) => AuthProbePage(controller: controller)));
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  Route<void>? _onGenerateRoute(RouteSettings settings) {
+    final path = Uri.tryParse(settings.name ?? '')?.path;
+    if (path == resetPasswordPath) {
+      return MaterialPageRoute<void>(settings: settings, builder: (_) => AuthProbePage(controller: _controller));
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: '할일앱',
+      navigatorKey: _navigatorKey,
       theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-      home: const ProbeHomePage(),
+      home: ProbeHomePage(authController: _controller),
+      onGenerateRoute: _onGenerateRoute,
+      onUnknownRoute: (settings) =>
+          MaterialPageRoute<void>(settings: settings, builder: (_) => ProbeHomePage(authController: _controller)),
     );
   }
 }
