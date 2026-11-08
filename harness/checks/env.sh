@@ -3,16 +3,18 @@
 # 값을 출력하지 않는다.
 
 # env_value <파일> <키> → 값을 표준 출력으로. 없으면 빈 문자열.
+# 키 이름 앞뒤 공백과 값 앞뒤 공백은 잘라서 읽는다. 따옴표 안의 공백은 값의 일부라 그대로 둔다.
 env_value() {
   awk -v key="$2" '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
     { sub(/\r$/, "") }
     /^[[:space:]]*#/ { next }
     {
       line = $0
       sub(/^[[:space:]]*export[[:space:]]+/, "", line)
       i = index(line, "=")
-      if (i == 0 || substr(line, 1, i - 1) != key) next
-      v = substr(line, i + 1)
+      if (i == 0 || trim(substr(line, 1, i - 1)) != key) next
+      v = trim(substr(line, i + 1))
       if (v ~ /^".*"$/ || v ~ /^'\''.*'\''$/) v = substr(v, 2, length(v) - 2)
       value = v
     }
