@@ -6,8 +6,8 @@
 - 단계: 하네스 설치됨. `features.json` 522개 생성·사용자 검토 반영 완료(2026-11-08). 평가 파일 `harness/evaluations/split-spec-review.md`
 - 막힘 질문: 없음. Q6~Q15 는 모두 결정됨(2026-11-08). 열림: Q1·Q2·Q4·Q5(기존). 결정됐지만 빈 곳이 남은 것: 공유받은 목록·팀 목록을 목록 수에 세는지(Q15, E8 계약 전. 지금은 "내가 소유한 목록만" 센다)
 - 0단계: 위험 확인 4가지는 사람이 직접 확인해 모두 통과(아래 기록 "0단계 위험 확인 결과"). 남은 것은 "Supabase 로그인·재설정 돌아오기 확인"(B-flutter §6, ITEM-001~003)뿐 — 2026-11-06 기준 `app/lib` 에 Supabase 코드가 없고 `pubspec.yaml` 에도 없음
-- 서버 연결: `supabase/.temp/project-ref` 없음(아직 link 안 함). 검사용 프로젝트 없음
-- 다음 할 일: 검사용 Supabase 프로젝트 만들기 → `harness/checks/guard.sh` 통과 → `/split-spec`
+- 서버 연결: 검사용 프로젝트에 link 됨, `guard.sh` 통과(2026-11-08). `app/.env`·`app/.env.test` 값 채워짐
+- 다음 할 일: 스프린트 0 검수(평가자) → 사람 확인 D1·D2·D3b → 스프린트 1
 - 스택: Flutter(웹 + 안드로이드) + Supabase 클라우드
 
 ## 스프린트 순서
@@ -47,10 +47,18 @@
 
 **1T 예외**: 삭제는 §5.11.7 과 다르게 즉시 R4. 6단계에서 §8.5 로 교체 예정. 1T 평가의 명세 충실도에서 이 항목은 제외.
 
+- **1T 줄 메모**: criteria.md "Flutter 웹 테스트 준비"(`ENABLE_SEMANTICS` 일 때 `ensureSemantics()`)는 스프린트 0 에서 함. 1T 는 그대로 쓴다. 라벨은 인증 확인 화면에만 달았다.
+
 ## 이견 (생성자 ↔ 평가자)
 -
 
 ## 기록
+### 2026-11-08 스프린트 0 구현 (generator, 평가 전)
+- 한 일: `supabase_flutter` 연결(`--dart-define`), 인증 확인 화면(`lib/dev/auth_probe*.dart`, `supabase_probe_auth.dart`), 돌아올 주소(`lib/platform/auth_redirect/`), 웹 경로 주소 방식(`lib/platform/url_strategy/`), 매니페스트 앱 링크·`INTERNET`, 테스트 34개. 커밋 4개가 아니라 3개 + 이 기록. 매니페스트 커밋을 먼저 둔 것은 앱 코드가 `auth_redirect` 를 가져오기 때문(각 커밋이 빌드되게)
+- 자체 확인: analyze 0, test 34 통과, chrome test/core 통과, `flutter build apk --debug` 성공, 웹 `/reset-password`(코드 없음·틀린 코드) 열림, 틀린 비밀번호 오류 표시, 에뮬레이터에서 앱 꺼진/켜진 상태로 사용자 지정 주소 열기 시 앱이 열리고 "잡히지 않음"+오류 표시
+- 못 해 본 것: 웹·안드로이드 정상 로그인(아래 문제), D2·D3b(메일, 사람)
+- 남은 문제: (1) `.env.test` 의 `TEST_EMAIL`·`TEST_PASSWORD` 로 서버 로그인이 400 `invalid_credentials`(계정이 없거나 비밀번호가 다름) — 평가자 A8·A16 전에 사람이 확인 필요. (2) gotrue 2.27 의 `signOut()` 기본 범위는 `local`(계약은 "기본 범위(global)"로 적음). 소스에 `SignOutScope` 글자는 없고 기본 호출만 쓴다. 갱신 토큰 폐기는 A16 이 서버 응답으로 판정한다. (3) Playwright 크로미움 설치를 위해 `harness/checks` 에서 `npm run install-browser` 를 한 번 실행했다(node_modules 안, git 제외)
+- 다음 세션: 평가자는 웹 입력칸을 `fill` 이 아니라 클릭 후 키보드 입력으로 채워야 컨트롤러에 반영된다(라벨: 이메일, 비밀번호, 재설정 메일 이메일, 버튼 라벨 로그인·로그아웃·재설정 메일 요청, 상태 라벨 현재 사용자 이메일·재설정용 세션 상태·인증 오류·재설정 메일 요청 결과)
 ### 0단계 위험 확인 결과 (사람이 직접 확인, 2026-11-08 기록)
 위험 확인 4가지 모두 통과.
 - 한글 입력: 웹·에뮬레이터(Gboard 한국어) 정상. 조합 중 엔터에도 마지막 글자가 저장 기록에 정확히 한 번 들어감
