@@ -7,7 +7,7 @@
 - 막힘 질문: 없음. Q4·Q5·Q6~Q15·Q18 은 결정됨. 열림: Q1·Q2·Q17·Q19~Q26(Q19~Q26 은 스프린트 1 계약의 임시 처리로 진행, Q17 은 4단계 F1 계약 전). 결정됐지만 빈 곳이 남은 것: 공유받은 목록·팀 목록을 목록 수에 세는지(Q15, E8 계약 전. 지금은 "내가 소유한 목록만" 센다)
 - 0단계: 위험 확인 4가지(사람이 확인)와 Supabase 로그인·재설정 돌아오기(스프린트 0, 평가자 통과)까지 모두 끝났다
 - 서버 연결: 검사용 프로젝트에 link 됨, `guard.sh` 통과(2026-11-08). `app/.env`·`app/.env.test` 값 채워짐
-- 다음 할 일: 스프린트 `1`(서버) 계약 승인됨(2회차, 2026-11-09), 구현 단계. 이후 `1T`
+- 다음 할 일: 스프린트 `1`(서버) 구현 끝(2026-11-09, generator, 평가 전) — 평가자 검수, 사람의 H5(인증 설정 확인). 이후 `1T`
 - 스프린트 1 환경(사람이 마련, 2026-11-09): `psql`(`/opt/homebrew/opt/libpq/bin/psql` 18.6, PATH 에는 없음), `harness/checks/db-test-remote.sh` 준비됨(접속·pgtap 1.3.3 확인, 테스트 파일이 없으면 실패로 끝남), 검사용 프로젝트 `pgtap` 켜짐
 - **Q18 결정: ITEM-037(탈퇴 서버 함수)은 스프린트 1 에서 `passes: false` 로 남는다.** 옮겨 간 스프린트 `9`(ITEM-275 앞, 같은 스프린트 안에서 함께 만든다). `features.json` 의 `sprint` 값 변경은 사람이 했다(그 한 줄만). 계약의 조건부 단계 7·B1~B3·H10 은 켜지 않는다. 참고(사용자): `supabase functions deploy` 는 Docker 없이 API 번들로 배포할 수 있다
 - 알아 둘 것: `signOut()` 기본 범위가 이번 SDK 에서 `local`(계약은 global 로 적음, A16 으로 갱신 토큰 폐기는 확인됨). 다른 기기 세션까지 끊어야 하는지는 명세에 없음 — 4단계 F1 계약 전에 `open-questions.md` 에 적을 것. 안드로이드 검사는 호스트 디스크·에뮬레이터 자판(영어)에 좌우됨
@@ -56,6 +56,12 @@
 -
 
 ## 기록
+### 2026-11-09 스프린트 1 구현 (generator, 평가 전)
+- 한 일: 마이그레이션 9개 `supabase/migrations/20261109120001_tables.sql`(테이블 15개·T1·정책 상수·plan_limits 기본 행), `…02_triggers.sql`(T2~T10·T21·가입 보충), `…03_rls_storage_realtime.sql`(RLS·권한·저장소·publication 14개), `…04_t6_attachment_deleted_row.sql`(보완), `…10_rpc_status_repeat.sql`(R1~R3), `…11_rpc_trash_list_bulk.sql`(R4~R10), `…12_rpc_focus_tags_pins_plan.sql`(R11~R15), `…13_r1_next_none_completed_at.sql`(R1 보완). 이미 반영한 파일은 고치지 않고 새 파일로 고쳤다(04, 13). SQL 테스트 pgTAP 11개 `supabase/tests/01_schema.sql`~`11_rpc_focus_tags_pins.sql`. `app/`·`harness/checks/`·`features.json` 은 건드리지 않았다. ITEM-037(탈퇴)·조건부 단계 7 은 만들지 않았다(Q18).
+- 서버 반영: `db-push-test.sh` 4번(반영① 단계 1~3, 보완 04, 반영② 단계 4 세 파일, 보완 13). 모두 첫 시도에 적용, 마지막 확인에서 「Remote database is up to date」. 테스트: `db-test-remote.sh` 파일 11개, ok 604, not ok 0, 실패 0. 사용자 토큰(TEST_EMAIL)으로 PostgREST 스모크(조회 200, 오류 코드 PT400→400·PT404→404, anon 401, 보충 함수 403, `rpc/set_config` 404)도 확인했다. service role 키는 쓰지 않았다.
+- 알아 둘 것: (1) `tasks.parent_id`·`repeat_origin_id` 참조 검사는 RLS 가 자기 테이블을 다시 조회하면 재귀 오류라 트리거 `t0_refs` 가 한다(Q27 (1)). (2) 보충 함수 `public.provision_user_defaults(uuid)` 는 public·anon·authenticated 실행 권한이 없다(계약 A23). 그 밖의 서버 내부 함수는 스키마 `app_internal`(PostgREST 에 노출되지 않음). (3) 계약 A2 의 「시각 순서」 중 `…04`(T6 보완)는 RLS 뒤, RPC 앞에 끼어 있다. (4) 저장소 `storage.objects` 는 직접 DELETE 가 막혀 SQL 테스트로는 읽기·올리기만 본다(지우기는 저장소 API 로 평가자가 확인). (5) 풀링 연결이 세션을 재사용해 `current_setting('app.…', true)` 가 null 이 아니라 빈 문자열일 수 있다(테스트는 둘 다 허용). (6) 계정 삭제(ITEM-037, 스프린트 9)를 위해 T9 는 소유자가 없으면 묘비를 남기지 않고 T10 은 외래 키 연쇄에서는 막지 않는다.
+- 열린 질문: Q27 새로 적음(구현 중 정한 빈 곳 8가지). Q19~Q26 임시 처리는 그대로 구현했다.
+- 사람이 할 일: **H5 인증 설정 확인**(대시보드, 검사용 프로젝트): 이메일 확인 꺼짐(`mailer_autoconfirm`), 새 사용자 가입 허용, 비밀번호 최소 길이 8, 횟수 제한은 Supabase 기본값 유지(원본 값으로 맞출 수 없음, 계약 승인 후 변경 참고), Site URL 과 Redirect URLs(웹 `/reset-password`, 앱 `io.github.ppnavillera.halilapp://reset-password`) 등록 확인. 확인 방법: `GET /auth/v1/settings` 의 `mailer_autoconfirm`, 대시보드 화면(J1). H6 `TEST_EMAIL_2` 로그인은 아직 확인 못 했다(평가자 A7~A11 전). H7 시연용 프로젝트 반영은 이번 범위 밖.
 ### 2026-11-08 스프린트 0 구현 (generator, 평가 전)
 - 한 일: `supabase_flutter` 연결(`--dart-define`), 인증 확인 화면(`lib/dev/auth_probe*.dart`, `supabase_probe_auth.dart`), 돌아올 주소(`lib/platform/auth_redirect/`), 웹 경로 주소 방식(`lib/platform/url_strategy/`), 매니페스트 앱 링크·`INTERNET`, 테스트 34개. 커밋 4개가 아니라 3개 + 이 기록. 매니페스트 커밋을 먼저 둔 것은 앱 코드가 `auth_redirect` 를 가져오기 때문(각 커밋이 빌드되게)
 - 자체 확인: analyze 0, test 34 통과, chrome test/core 통과, `flutter build apk --debug` 성공, 웹 `/reset-password`(코드 없음·틀린 코드) 열림, 틀린 비밀번호 오류 표시, 에뮬레이터에서 앱 꺼진/켜진 상태로 사용자 지정 주소 열기 시 앱이 열리고 "잡히지 않음"+오류 표시
