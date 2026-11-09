@@ -32,13 +32,14 @@ B(Flutter 한 벌)와 C(Next.js 웹 + Kotlin 안드로이드)가 같이 쓰는 �
 
 ```
 supabase/
-  migrations/      테이블 → 트리거 → RLS → RPC 순서의 SQL 파일
-  seed.sql         plan_limits 기본 행 (무료·Pro)
+  migrations/      테이블 → 트리거 → RLS → RPC 순서의 SQL 파일. plan_limits 기본 행(무료·Pro)도 여기서 넣는다 (아래 설명)
   tests/           RLS·트리거·RPC SQL 테스트
   functions/       탈퇴 함수 하나 (E1)
 shared-testdata/   spec 예시표를 옮긴 테스트 케이스(JSON). 모든 클라이언트가 같은 파일로 테스트한다
 shared-data/       holidays-kr.json — 한국 공휴일 표. 모든 클라이언트가 빌드 때 넣는다 (spec.md §5.9.1)
 ```
+
+`seed.sql` 은 쓰지 않는다 (새로 정함): `plan_limits` 기본 행(무료·Pro)은 마이그레이션이 `insert … on conflict` 로 넣어 여러 번 돌려도 같은 결과가 된다. 한도 트리거가 이 행에 의존해서 시연용 프로젝트에도 항상 같이 올라가야 하고, `supabase db push` 는 `--include-seed` 를 따로 줘야 seed 를 넣어 빠뜨리기 쉽기 때문이다. 이 문서의 다른 곳에서 "seed"는 이 기본 행을 뜻한다 (open-questions Q5).
 
 `shared-testdata/` 의 각 케이스에는 근거 장 번호(예: `§5.9.6 A`)를 넣는다. 케이스 값은 spec 예시표에서 가져오고, 이 문서에는 옮기지 않는다.
 
