@@ -105,7 +105,7 @@ flutter test --platform chrome test/core       # 공통 규칙을 Chrome 에서
 - **클라우드 프로젝트에 `supabase link` 해서 쓴다. 로컬 Docker(`supabase start` 등)는 쓰지 않는다.**
 - `link`·`db push` 에 DB 비밀번호가 필요하면 루트 `.env` 의 `SUPABASE_DB_PASSWORD` 를 읽어 넘긴다. 명령 줄에 값을 그대로 적거나 출력하지 않는다.
 - `supabase/.temp/` 는 CLI 로컬 상태라 git 에 올리지 않는다.
-- 설치된 supabase CLI: **3.0.0** (2026-11-07 확인). 3.x 는 `--linked` 대신 `--remote` 를 쓰고, `--remote` 가 없으면 로컬을 가리킨다. `guard.sh` 는 주 버전이 3 이 아니면 경고한다.
+- 설치된 supabase CLI: **3.1.0** (2026-11-10 확인). 3.x 는 `--linked` 대신 `--remote` 를 쓰고, `--remote` 가 없으면 로컬을 가리킨다. `guard.sh` 는 주 버전이 3 이 아니면 경고한다.
 
 ## 8. 패키지·도구
 
