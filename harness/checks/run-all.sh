@@ -76,7 +76,8 @@ for f in "${scripts[@]+"${scripts[@]}"}"; do
     *) continue ;;
   esac
   found=1
-  log="artifacts/${f%.*}.log"
+  # 확장자까지 넣는다: sprint-1.mjs 와 sprint-1.sh 처럼 이름이 같은 스크립트의 로그가 덮어써지지 않게.
+  log="artifacts/run-all-${f}.log"
   if "${cmd[@]}" >"$log" 2>&1; then
     echo "OK    $f  ($(grep -c '^PASS' "$log" || true) pass)"
   else
