@@ -128,8 +128,10 @@ select is(
   '00 §9 새 목록 기본값: 정렬 사용자 지정, 그룹 없음, 스마트 목록 표시 1, 보기 list');
 
 -- 사용자당 is_inbox 하나 (부분 유일 인덱스), tags 키, sort_orders 키
+select set_config('app.provisioning', 'on', true);
 select is(left(pg_temp.err($$insert into public.lists (user_id, name, is_inbox) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'x', true)$$), 5),
   '23505', '00 §2.2 사용자당 is_inbox 는 하나');
+select set_config('app.provisioning', 'off', true);
 insert into public.tags (user_id, name) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Work');
 select is(left(pg_temp.err($$insert into public.tags (user_id, name) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'work')$$), 5),
   '23505', '00 §2.2 tags 키 = (user_id, 소문자 이름)');

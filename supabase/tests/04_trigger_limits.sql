@@ -138,9 +138,12 @@ reset role;
 update public.entitlements set plan = 'free' where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 -- 첨부: 이미 24시간 넘게 지난 19개 (하루 업로드에 세지 않음) + 지금 올리는 것
+-- 「어제 것」을 흉내 내려고 서버 시각 고정 트리거(t6_attachment_clock)만 이 준비 동안 끈다 (소유자 권한)
+alter table public.attachments disable trigger t6_attachment_clock;
 insert into public.attachments (user_id, task_id, file_name, created_at)
   select 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'c0000000-0000-4000-8000-0000000000d2', 'f' || g, now() - interval '25 hours'
   from generate_series(1, 19) g;
+alter table public.attachments enable trigger t6_attachment_clock;
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 select is(pg_temp.err($$insert into public.attachments (task_id, file_name) values ('c0000000-0000-4000-8000-0000000000d2', '20번째.jpg')$$),
   'OK', '§5.8 T6 할 일당 첨부는 20개까지 들어간다 (하루 업로드 첫 번째)');
@@ -162,6 +165,7 @@ insert into public.tasks (id, user_id, list_id, title)
          (select id from public.lists where user_id = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' and is_inbox), 't' || g
   from generate_series(1, 6) g;
 -- e1: 유효 첨부 20 + 삭제 1, e2: 유효 19 + 삭제 1, e3: 체크리스트 유효 19 + 삭제 1, e4: 체크리스트 유효 18 + 삭제 1, e5: 빈 할 일
+alter table public.attachments disable trigger t6_attachment_clock;
 insert into public.attachments (user_id, task_id, file_name, created_at)
   select 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'c0000000-0000-4000-8000-0000000000e1', 'v' || g, now() - interval '25 hours' from generate_series(1, 20) g;
 insert into public.attachments (user_id, task_id, file_name, created_at, deleted_at)
@@ -170,6 +174,7 @@ insert into public.attachments (user_id, task_id, file_name, created_at)
   select 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'c0000000-0000-4000-8000-0000000000e2', 'v' || g, now() - interval '25 hours' from generate_series(1, 19) g;
 insert into public.attachments (user_id, task_id, file_name, created_at, deleted_at)
   values ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'c0000000-0000-4000-8000-0000000000e2', 'del', now() - interval '25 hours', now());
+alter table public.attachments enable trigger t6_attachment_clock;
 insert into public.checklist_items (user_id, task_id, title)
   select 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'c0000000-0000-4000-8000-0000000000e3', 'c' || g from generate_series(1, 19) g;
 insert into public.checklist_items (user_id, task_id, title, deleted_at)
