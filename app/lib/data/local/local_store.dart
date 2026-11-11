@@ -1,0 +1,123 @@
+/// 로컬 DB 인터페이스. 동기화 엔진과 모든 단위 테스트는 이것만 쓴다 (drift 를 직접 가져오지 않는다).
+/// 실제 구현은 `drift_local_store.dart`.
+library;
+
+import '../remote/remote.dart';
+
+/// 쓰기 대기열 항목 종류 (스프린트 1T 는 둘뿐이다).
+const String queueInsertTask = 'insert_task';
+const String queueTrashTasks = 'trash_tasks';
+
+/// 쓰기 대기열 항목 상태.
+const String queuePending = 'pending';
+const String queueFailed = 'failed';
+
+/// 화면이 읽는 목록 한 줄.
+class LocalList {
+  const LocalList({required this.id, required this.name, required this.isInbox});
+
+  final String id;
+  final String name;
+  final bool isInbox;
+}
+
+/// 화면이 읽는 할 일 한 줄 (1T 는 제목 목록만 필요하다).
+class LocalTask {
+  const LocalTask({
+    required this.id,
+    required this.listId,
+    required this.title,
+    required this.status,
+    required this.version,
+    required this.deletedAt,
+    required this.sortOrder,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String listId;
+  final String title;
+  final String status;
+  final int version;
+
+  /// 삭제 표시 (00 §2.3 `deleted_at`). null 이면 켜져 있지 않다.
+  final DateTime? deletedAt;
+  final double sortOrder;
+
+  /// 서버 시각 문자열 (또는 로컬에서 만든 같은 모양의 문자열).
+  final String createdAt;
+}
+
+/// 쓰기 대기열 항목 (00 §8.1 쓰기).
+class QueueEntry {
+  const QueueEntry({
+    required this.seq,
+    required this.kind,
+    required this.rowIds,
+    required this.payload,
+    required this.status,
+    required this.errorCode,
+    required this.attempts,
+  });
+
+  /// 순서 번호. 작은 것부터 보낸다.
+  final int seq;
+  final String kind;
+  final List<String> rowIds;
+  final JsonRow payload;
+  final String status;
+
+  /// 서버 오류 코드(spec §7.1). `failed` 일 때만.
+  final String? errorCode;
+  final int attempts;
+
+  bool get isPending => status == queuePending;
+}
+
+abstract interface class LocalStore {
+  /// 한 번의 로컬 트랜잭션. 안에서 예외가 나면 모두 되돌린다.
+  Future<T> transaction<T>(Future<T> Function() action);
+
+  /// 테이블(`lists`·`tasks`)의 한 행. 서버 열 이름 그대로의 맵(시각은 문자열, 배열은 리스트, 불리언은 bool).
+  Future<JsonRow?> getRow(String table, String id);
+
+  /// 행을 통째로 넣거나 바꾼다.
+  Future<void> putRow(String table, JsonRow row);
+
+  Future<void> deleteRow(String table, String id);
+
+  Future<List<JsonRow>> allRows(String table);
+
+  /// 받은편지함 목록(`is_inbox = true`). 아직 당겨오기 전이면 null.
+  Future<LocalList?> inboxList();
+
+  Stream<LocalList?> watchInbox();
+
+  /// 목록의 할 일 줄들 (삭제 표시가 켜진 것도 포함, 거르기는 공통 규칙이 한다). `sort_order`, `created_at` 오름차순.
+  Stream<List<LocalTask>> watchTasks(String listId);
+
+  /// 대기열 맨 뒤에 넣고 순서 번호를 돌려준다.
+  Future<int> enqueue({required String kind, required List<String> rowIds, required JsonRow payload});
+
+  /// 순서 번호 오름차순 전체.
+  Future<List<QueueEntry>> queueEntries();
+
+  Future<void> removeQueueEntry(int seq);
+
+  Future<void> markQueueEntryFailed(int seq, String errorCode);
+
+  /// 보낸 횟수를 1 올린다.
+  Future<void> bumpQueueAttempts(int seq);
+
+  /// 보류(`pending`) 항목이 걸린 행 ID 들. `failed` 는 보류가 아니다 (Q29).
+  Future<Set<String>> pendingRowIds();
+
+  /// `failed` 항목 중 가장 앞의 서버 오류 코드. 없으면 null (화면의 「동기화 오류」 줄).
+  Stream<String?> watchSyncError();
+
+  Future<String?> cursor(String table);
+
+  Future<void> setCursor(String table, String value);
+
+  Future<void> close();
+}
