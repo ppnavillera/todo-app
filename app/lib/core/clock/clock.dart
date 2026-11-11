@@ -2,6 +2,7 @@
 ///
 /// 규칙 코드는 `DateTime.now()` 를 직접 부르지 않고 [Clock] 을 받는다.
 /// 시간대 주입은 timezone 패키지를 넣는 2단계에서 더한다.
+/// 시간이 지난 뒤 실행할 일은 `scheduler.dart` 의 `Scheduler` 로 맡긴다.
 abstract interface class Clock {
   DateTime now();
 }
@@ -24,4 +25,7 @@ class FakeClock implements Clock {
   DateTime now() => _now;
 
   void advance(Duration by) => _now = _now.add(by);
+
+  /// 시계를 [time] 으로 맞춘다 (가짜 예약 실행기가 예약 시각으로 옮길 때 쓴다).
+  void setTo(DateTime time) => _now = time;
 }
