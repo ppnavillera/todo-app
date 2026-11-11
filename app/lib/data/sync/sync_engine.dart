@@ -64,7 +64,7 @@ class SyncEngine {
     _foreground = true;
     _subscribe();
     unawaited(pull());
-    unawaited(flush());
+    unawaited(flush(force: true));
   }
 
   /// 앞에 보이는지 바꾼다 (웹: 탭이 보이는 동안만, 안드로이드: 앱이 앞에 있는 동안만, 00 §8.1).
@@ -78,7 +78,7 @@ class SyncEngine {
     if (foreground) {
       _subscribe();
       unawaited(pull());
-      unawaited(flush());
+      unawaited(flush(force: true));
     } else {
       _collectTask?.cancel();
       _collectTask = null;
@@ -91,7 +91,7 @@ class SyncEngine {
 
   /// 네트워크가 복구됐다 (00 §8.1 당겨오는 때). 대기열도 다시 보낸다.
   void networkRecovered() {
-    unawaited(flush());
+    unawaited(flush(force: true));
     unawaited(pull());
   }
 
@@ -213,7 +213,16 @@ class SyncEngine {
   // ── 쓰기 대기열 전송 (Q28) ────────────────────────────────────────
 
   /// 대기열을 순서대로 하나씩 보낸다. 이미 돌고 있으면 끝난 뒤 한 번 더 확인한다.
-  Future<void> flush() {
+  ///
+  /// 일시 오류로 멈춰 재시도 시간이 예약돼 있으면 새 쓰기가 불러도 그 시간 전에는 다시 보내지 않는다.
+  /// [force] 는 재시도 시간·앱 시작·앞으로 옴·네트워크 복구에서 쓴다 (예약을 취소하고 바로 보낸다).
+  Future<void> flush({bool force = false}) {
+    if (force) {
+      _retryTask?.cancel();
+      _retryTask = null;
+    } else if (_retryTask?.isActive ?? false) {
+      return _flushing ?? Future<void>.value();
+    }
     final running = _flushing;
     if (running != null) {
       _flushAgain = true;
@@ -227,11 +236,14 @@ class SyncEngine {
   Future<void> _runFlush() async {
     do {
       _flushAgain = false;
-      await _flushOnce();
+      if (!await _flushOnce()) {
+        return; // 일시 오류로 멈췄다: 재시도 시간이 예약돼 있다
+      }
     } while (_flushAgain && !_disposed);
   }
 
-  Future<void> _flushOnce() async {
+  /// 보낼 수 있는 항목을 모두 보낸다. 일시 오류로 멈췄으면 false.
+  Future<bool> _flushOnce() async {
     var refreshed = false;
     while (!_disposed) {
       final entries = await _store.queueEntries();
@@ -261,7 +273,7 @@ class SyncEngine {
         break;
       }
       if (next == null) {
-        return;
+        return true;
       }
 
       try {
@@ -278,18 +290,20 @@ class SyncEngine {
             continue;
           }
           _scheduleRetry();
-          return;
+          return false;
         }
         if (_isPermanent(e)) {
           // 영구 오류: 이 항목만 failed 로 표시한다. 로컬 행은 지우지 않는다 (사용자가 만든 글을 잃지 않게).
           await _store.markQueueEntryFailed(next.seq, e.message.trim());
+          unawaited(pull()); // 보류가 아니게 됐으므로 서버 값으로 되돌릴 수 있다 (실패한 trash_tasks)
           continue;
         }
         // 일시 오류(네트워크·408·401 반복·429·5xx, 분류표에 없는 모든 것): 남기고 멈춘다. 뒤 항목은 보내지 않는다.
         _scheduleRetry();
-        return;
+        return false;
       }
     }
+    return true;
   }
 
   Future<void> _send(QueueEntry entry) {
@@ -321,7 +335,7 @@ class SyncEngine {
     }
     _retryTask = _scheduler.after(const Duration(milliseconds: syncRetryIntervalMs), () {
       _retryTask = null;
-      unawaited(flush());
+      unawaited(flush(force: true));
       unawaited(pull());
     });
   }
