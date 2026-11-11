@@ -1,0 +1,46 @@
+import 'dart:async';
+
+import '../data/local/local_store.dart';
+import '../data/sync/sync_engine.dart';
+import '../data/sync/sync_lifecycle.dart';
+
+/// 로그인한 사용자 한 명의 로컬 DB·동기화 엔진 묶음. 로그아웃되거나 다른 사용자로 바뀌면 닫는다 (Q32).
+class SyncSession {
+  SyncSession({
+    required this.userId,
+    required this.store,
+    required this.engine,
+    this.networkRecovery,
+  });
+
+  final String userId;
+  final LocalStore store;
+  final SyncEngine engine;
+
+  /// 네트워크 복구 알림 (웹 `online` 이벤트). 없으면 재시도 타이머만 쓴다.
+  final Stream<void>? networkRecovery;
+
+  late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(engine);
+  StreamSubscription<void>? _recovery;
+  bool _started = false;
+
+  /// 앱 시작(로그인된 상태로 열림) — 구독·당겨오기·남은 대기열 전송을 시작하고 앱 생명주기를 엔진에 잇는다.
+  void start() {
+    if (_started) {
+      return;
+    }
+    _started = true;
+    _lifecycle.attach();
+    _recovery = networkRecovery?.listen((_) => engine.networkRecovered());
+    engine.start();
+  }
+
+  Future<void> dispose() async {
+    if (_started) {
+      _lifecycle.detach();
+    }
+    await _recovery?.cancel();
+    engine.dispose();
+    await store.close();
+  }
+}

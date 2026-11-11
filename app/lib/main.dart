@@ -2,6 +2,8 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app/app.dart';
+import 'app/app_services.dart';
+import 'app/production_services.dart';
 import 'dev/auth_probe_auth.dart';
 import 'dev/foreground_service_probe.dart';
 import 'dev/supabase_probe_auth.dart';
@@ -31,5 +33,7 @@ Future<void> main() async {
       debugPrint('Supabase 초기화 실패: ${e.runtimeType}');
     }
   }
-  runApp(TodoApp(auth: auth));
+  // Supabase 연결이 됐을 때만 로그인/받은편지함 화면을 연다. 아니면 0단계 확인 화면 모음 그대로.
+  final AppServices? services = auth == null ? null : createProductionServices();
+  runApp(TodoApp(auth: auth, services: services));
 }

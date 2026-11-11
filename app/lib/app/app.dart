@@ -1,17 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../dev/auth_probe.dart';
 import '../dev/auth_probe_auth.dart';
 import '../dev/probe_home.dart';
 import '../platform/auth_redirect/auth_redirect.dart';
+import 'app_services.dart';
+import 'auth_gate.dart';
 
 /// 앱 뿌리. 라우팅(go_router)·반응형 틀은 4단계에서 붙인다.
 ///
-/// 0단계에서는 위험 확인 화면 모음을 띄운다. [auth] 가 null 이면 Supabase 연결 값이 없는 것이다.
+/// [services] 가 있으면(Supabase 연결 값이 있는 앱) 시작 화면은 로그인/받은편지함이고(`AuthGate`),
+/// 0단계 위험 확인 화면 모음은 `/dev` 로 옮겨 남는다. [services] 가 없으면 지금처럼 확인 화면 모음을 연다.
+/// [auth] 가 null 이면 Supabase 연결 값이 없는 것이다 (0단계 인증 확인 화면용).
 class TodoApp extends StatefulWidget {
-  const TodoApp({super.key, this.auth, this.redirectTo});
+  const TodoApp({super.key, this.auth, this.redirectTo, this.services});
 
   final ProbeAuth? auth;
+
+  /// 로그인·받은편지함·동기화에 쓰는 서비스 묶음. 테스트는 가짜를 넣는다.
+  final AppServices? services;
 
   /// 재설정 메일의 돌아올 주소. 기본은 플랫폼에 맞는 값이다.
   final String? redirectTo;
@@ -19,6 +27,9 @@ class TodoApp extends StatefulWidget {
   @override
   State<TodoApp> createState() => _TodoAppState();
 }
+
+/// 0단계 위험 확인 화면 모음 경로 (스프린트 1T 부터 `/` 는 로그인/받은편지함).
+const String devPath = '/dev';
 
 class _TodoAppState extends State<TodoApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
@@ -64,19 +75,28 @@ class _TodoAppState extends State<TodoApp> {
     if (path == resetPasswordPath) {
       return MaterialPageRoute<void>(settings: settings, builder: (_) => AuthProbePage(controller: _controller));
     }
+    if (path == devPath) {
+      return MaterialPageRoute<void>(settings: settings, builder: (_) => ProbeHomePage(authController: _controller));
+    }
     return null;
   }
 
+  Widget _home() => widget.services == null ? ProbeHomePage(authController: _controller) : const AuthGate();
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    final app = MaterialApp(
       title: '할일앱',
       navigatorKey: _navigatorKey,
       theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
-      home: ProbeHomePage(authController: _controller),
+      home: _home(),
       onGenerateRoute: _onGenerateRoute,
-      onUnknownRoute: (settings) =>
-          MaterialPageRoute<void>(settings: settings, builder: (_) => ProbeHomePage(authController: _controller)),
+      onUnknownRoute: (settings) => MaterialPageRoute<void>(settings: settings, builder: (_) => _home()),
     );
+    final services = widget.services;
+    if (services == null) {
+      return app;
+    }
+    return ProviderScope(overrides: [appServicesProvider.overrideWithValue(services)], child: app);
   }
 }
