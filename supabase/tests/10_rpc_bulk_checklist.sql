@@ -186,11 +186,11 @@ select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 select is(pg_temp.err($$select public.switch_task_to_checklist('f4000000-0000-4000-8000-000000000062', 1,
   (select jsonb_agg(jsonb_build_object('title', '항목' || g, 'sort_order', g) order by g) from generate_series(1, 20) g))$$),
   'OK', '§5.4 R10 Pro: 항목 20개도 통과한다');
-select is(left(pg_temp.err($$select public.switch_task_to_checklist('f4000000-0000-4000-8000-000000000063', 1,
-  (select jsonb_agg(jsonb_build_object('title', '항목' || g, 'sort_order', g) order by g) from generate_series(1, 200) g))$$), 21),
-  'PT422|LIMIT_EXCEEDED|', 'Q21 (9) R10 Pro 가 항목 200개 이상을 한 번에 바꾸면 T6 한도(199)가 막는다');
+select is(pg_temp.err($$select public.switch_task_to_checklist('f4000000-0000-4000-8000-000000000063', 1,
+  (select jsonb_agg(jsonb_build_object('title', '항목' || g, 'sort_order', g) order by g) from generate_series(1, 200) g))$$),
+  'OK', '§5.4 R10 Pro 는 항목 수를 검사하지 않는다: 항목 200개도 통과한다 (Q21 (9) 결정 2026-11-10, 옛 임시 처리 「T6 한도가 막는다」 대체)');
 select is((select kind || '|' || (select count(*) from public.checklist_items where task_id = 'f4000000-0000-4000-8000-000000000063') from public.tasks where id = 'f4000000-0000-4000-8000-000000000063'),
-  'text|0', 'Q21 (9) R10 그때 모드도 항목도 그대로다 (한 트랜잭션)');
+  'checklist|200', '§5.4 R10 Pro 항목 200개: 모드가 checklist 이고 항목 200개가 들어갔다 (Q21 (9))');
 select is(pg_temp.err($$select public.switch_task_to_checklist('f4000000-0000-4000-8000-000000000062', 2,
   (select jsonb_agg(jsonb_build_object('id', 'f4000000-0000-4000-8000-0000000000f0', 'title', 'x') ) ))$$), 'OK', '§7.1 R10 새 항목 ID 로 처음 부르기');
 select is(pg_temp.err($$select public.switch_task_to_checklist('f4000000-0000-4000-8000-000000000062', 2,
