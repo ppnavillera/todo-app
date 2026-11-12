@@ -1,3 +1,143 @@
+# 스프린트 1T 검수 (2회차, evaluator, 2026-11-12)
+
+## 판정: 통과
+
+- 평가자 모델: Fable 5.2 (`claude-fable-5-2`). 대상 HEAD `4eb70c6` (1회차 뒤 커밋 3개: `1ad8252` fix, `edd7367` test, `4eb70c6` docs). 1회차 기록은 이 파일 아래쪽에 그대로 둔다.
+- 1회차 필수 수정 2건이 고쳐졌고, 계약 기준 A1~A42·D1·D2 통과, D3 확인 불가(선택, 판정에 쓰지 않음). 합격 조건 S1~S5(A36~A40)·U5~U7(A12~A14) 통과. 품질 기준 전부 합격선 이상. `run-all.sh` exit 0.
+- 1회차 뒤 바뀐 것(`git diff dfd3fc0..HEAD`): `app/lib` 3개(`app/auth_gate.dart`, `data/local/drift_local_store.dart`, `data/sync/sync_engine.dart`), 테스트 4개(새 2, 이름 고침 1, 가짜 인증 1), `harness/progress.md`. `supabase/`·`app/pubspec.*`·`app/android`·`app/web`·`lib/features`·`lib/dev` 변경 0. 그래서 `db-push-test.sh`(A1)는 다시 부르지 않았고, SQL 테스트·apk 빌드·E2E·회귀는 전부 다시 돌렸다.
+- `guard.sh` 통과(검수 시작, `init.sh --test`, `db-test-remote.sh`, `run-all.sh`, 보조 스크립트마다). 검사용 프로젝트만 썼고 service role 키를 쓰지 않았으며 `.env*` 값을 출력하지 않았다. 가입·재설정 메일 없음. 검사 데이터는 사용자 토큰 R6 로 지웠고 `tasks` 행 수가 검사 전과 같다(1).
+- 평가자 스크립트 변경(기록만, 판정 조건 그대로): `sprint-0-web.mjs`·`sprint-1T.mjs`·`sync-acceptance.mjs` 가 검사 전체의 페이지 예외 수를 `INFO PE …` 한 줄로 찍고 스택을 `artifacts/*-pageerrors.log` 에 남긴다(`sync-acceptance.mjs` 는 A·D 화면도 듣게 함). `INFO` 줄은 `run-all.sh` 의 PASS/FAIL 집계에 들지 않는다.
+
+## 필수 수정 재확인
+
+### 필수 수정 1 — 인증 스트림 오류 (`app/lib/app/auth_gate.dart:29~39`): 고쳐짐
+- 바뀐 것: `userIdChanges.listen(…, onError: (Object _) {})`. 오류는 화면 상태를 바꾸지 않는다.
+- 세션·보안 판단: 문제 없음. 쓰는 SDK(`pubspec.lock` gotrue 2.27.3)의 `_doRefresh` 를 읽어 확인했다. 갱신 토큰이 무효면(다시 시도할 수 없는 `AuthException`) `_removeSession()` 뒤 `signedOut` 이벤트를 보내고(→ `session == null` → `AuthGate` 가 로그인 화면으로), 스트림 오류(`notifyException`)는 다시 시도할 수 있는 실패(`AuthRetryableFetchException`)·예상 못 한 실패에만 넣는다. 그러니 「오류만으로는 로그아웃하지 않는다」가 SDK 동작과 맞고, 끊긴 세션이 화면에 남는 경로가 없다. 오류가 난 상태로 받은편지함이 남아 있어도 보이는 것은 그 사용자의 로컬 DB(Q32, 사용자별) 뿐이고 서버 쓰기·읽기는 401 로 막혀 엔진의 갱신·재시도 경로를 탄다. 오류 기록은 SDK 가 `_log.warning` 으로 남긴다.
+- 삼키는 범위: 이 구독 하나의 스트림 오류뿐이다. 재설정 화면(`lib/dev/supabase_probe_auth.dart`, 변경 0)은 자기 구독으로 오류를 그대로 표시한다(`sprint-0-web.mjs` A9: 「잡히지 않음」 + 오류 문구 표시 PASS).
+- 실행 확인: `sprint-0-web.mjs` A9 PASS 6/6(단독 5번 + `run-all.sh`), 페이지 예외 0. 위젯 테스트 `test/app/auth_gate_test.dart` 2개 통과(로그아웃 상태·로그인 상태에서 `addError`, 그 뒤 로그인·원격 로그아웃이 계속 듣는지까지).
+
+### 필수 수정 2 — 세션 닫기 중 drift 오류 (`drift_local_store.dart:248~258`, `sync_engine.dart:236~252`): 고쳐짐
+- 바뀐 것: (a) `DriftLocalStore.close()` 가 `doWhenOpened` 로 열기가 끝나기를 기다린 뒤 닫는다(열기 실패는 넘기고 닫기는 계속). (b) `SyncEngine._runFlush` 가 `_disposed` 일 때의 오류만 삼키고 아니면 `rethrow`.
+- 삼키는 범위 판단: 좁다. `SyncSession.dispose()` 는 `engine.dispose()`(`_disposed = true`, 동기) 다음에 `store.close()` 를 부르므로 닫기 때문에 난 오류는 늘 `_disposed` 뒤에 온다. `_disposed` 가 아닐 때의 오류는 전과 같이 올라간다(단위 테스트 「닫는 중이 아닐 때의 전송 오류는 숨기지 않는다」). 서버 오류(`RemoteException`)의 일시/영구 분류·`failed` 표시·재시도 경로는 `_flushOnce` 안에서 그대로 처리되고 이 `try` 에 닿지 않는다. 닫는 중에 보내다 만 항목은 대기열(로컬 DB)에 남고 넣기는 같은 ID 로 한 번만 반영된다(00 §8.1, A17). 당겨오기 쪽(`_runPull`)은 원래 모든 오류를 받아 재시도를 예약하고, `_scheduleRetry` 는 `_disposed` 면 아무것도 하지 않는다. 화면의 읽기는 `StreamBuilder` 가 받는다.
+- 실행 확인(강화): 흐름 「`/dev` 인증 확인 화면에서 로그인 → `/reset-password` 새로 열기 → 로그아웃」
+  - `sprint-0-web.mjs` 단독 5번: 5번 모두 5 pass, 검사 전체 페이지 예외 0 (`artifacts/ev1T2-web-run{1..5}.log`, `ev1T2-web-pageerrors-run{1..5}.log` 모두 빈 파일).
+  - 로그아웃 시점을 바꾼 보조 스크립트 7번(버튼이 보이자마자 0ms ×2, 50, 150, 400, 1000, 3000ms): 7번 모두 페이지 예외·콘솔 오류 0, 로그아웃 뒤 `/` 는 로그인 화면 (`artifacts/ev1T2-logout-stress.log`, 스크립트 `artifacts/ev1T2-logout-stress.mjs`).
+  - `run-all.sh` 안의 실행 1번: 0건. 합계 13번 중 0번(1회차는 고치기 전 코드에서 3번 중 2번).
+- 단위 테스트 `test/data/local/local_store_close_test.dart` 4개 통과.
+
+### 「고치기 전 코드에서 새 테스트가 실패한다」는 generator 주장
+- 실행으로는 **확인 불가**: 고치기 전 `lib` 3개를 임시 사본에 놓고 새 테스트를 돌리려 했으나 그 명령이 권한에서 거부됐다(앱 코드를 되돌리는 방법은 평가자가 쓰지 않는다). generator 가 남긴 `artifacts/fix1T-web-prefix2-run{1..4}.log` 는 PASS 줄뿐이고 `Channel was closed` 문자열이 없어 주장의 근거가 되지 못한다(예외 스택 파일은 뒤 실행이 덮어썼다).
+- 코드 읽기 판단: 새 테스트 6개 중 4개는 고치기 전 코드에서 실패하게 짜여 있다. `auth_gate_test` 2개는 가짜 인증의 broadcast 스트림에 `addError` 하므로 `onError` 가 없으면 잡히지 않는 오류가 되어 `tester.takeException()` 이 null 이 아니다. `local_store_close_test` 첫째는 `close()` 가 곧바로 연결을 닫으면 `executor.closed` 가 true 가 되어 「열기가 끝나기 전에는 닫지 않는다」 단정이 깨진다. 셋째는 `_runFlush` 에 `try` 가 없으면 `unawaited(flush())` 의 오류가 zone 으로 나가 `errors` 가 비지 않는다. 둘째·넷째는 고치기 전에도 통과하는 테스트다(열기 실패 뒤 닫기, 숨기지 않음 확인).
+
+## 정적 검사와 단위 테스트
+- `flutter analyze`: 경고 0 (`artifacts/ev1T2-analyze.log`)
+- `flutter test` (VM): PASS 177 / FAIL 0 (`artifacts/ev1T2-test-vm.log`; 1회차 171 + 새 6)
+- `flutter test --platform chrome test/core test/data/sync/pull_cursor_test.dart`: PASS 31 / FAIL 0 (`artifacts/ev1T2-test-chrome.log`)
+- `flutter build apk --debug --dart-define-from-file=.env.test`: 성공 (`artifacts/ev1T2-apk.log`)
+- 정책 값 검사 (`policy-literals.sh`): 후보 1 → 위반 0. 후보는 1회차와 같은 `pullPageSize=500` ↔ `autosave_delay.dart:12` `burstGap`(spec §5.2 [확인] 값, 우연히 같은 숫자). `lib/data`·`features`·`platform`·`app` 의 300·500·3000·5000 리터럴 0. 바뀐 3개 파일에 새 숫자·문자열 정책 값 없음.
+- 순수성: `lib/core/rules` 에 Flutter·Supabase·drift·Riverpod·`dart:ui`·`DateTime.now` 0, `lib/data/sync` 에 `DateTime.now`·`Timer` 직접 호출 0 (`sprint-1T.sh` A10·A24, `rules_purity_test` 통과).
+- SQL 테스트 (`db-test-remote.sh`, 사람 승인): 파일 13개, ok 651, not ok 0, 실패 파일 0 (`artifacts/ev1T2-dbtest.log`). 1회차와 같다.
+
+## 명세 추적 대조
+1회차 표의 줄은 그대로 유효하다(해당 테스트 파일은 이름 2개 말고 바뀌지 않았고 전부 다시 통과). 이번에 더해진 줄:
+
+| § | 예시·표·경계값 | 테스트 위치 | 결과 |
+|---|---|---|---|
+| 00 §6 세션 처리 (계약 A29, 1회차 필수 수정 1) | 로그아웃 상태에서 스트림 오류 → 로그인 화면 유지·예외 없음·그 뒤 로그인 됨 / 로그인 상태에서 오류 → 받은편지함 유지, 세션이 실제로 끊기면(null) 로그인 화면 | `test/app/auth_gate_test.dart` (2개, 이름에 `00 §6`) | 있음 |
+| 00 §6·§8.1 (계약 A29, 필수 수정 2) | 열리는 중 닫기 → 읽기 오류 없이 끝나고 열린 뒤에 닫힘 / 열기 실패 뒤 닫기 / dispose 뒤 오류 삼킴 / dispose 전 오류는 올림 | `test/data/local/local_store_close_test.dart` (4개, 이름에 `00 §6`) | 있음 |
+| 00 §3, §11.6, Q32 (1회차 권장 수정 1) | 사용자별 DB 이름·행 분리 | `test/data/local/local_store_test.dart` 125·130행 이름이 `00 §3 · §11.6 · Q32 …` 로 바뀜 | 있음 |
+
+빠진 줄: 없음. 테스트 이름에 § 없는 것: 없음.
+
+## 검증 스크립트 결과
+- 이번 스프린트: `sprint-1T.mjs` → PASS 5 / FAIL 0 (A33·A34·A35·A41·A42), `sprint-1T.sh` → PASS 11 / FAIL 0 (A2·A8·A10·A11·A24·A29·A31·A32·A30a·A30b·A9), `sync-acceptance.mjs` → PASS 6 / FAIL 0 (S1~S5 + S9). 로그 `artifacts/run-all-sprint-1T.mjs.log`, `run-all-sprint-1T.sh.log`, `run-all-sync-acceptance.mjs.log`.
+- 회귀 검사: `run-all.sh` → **exit 0** (`artifacts/ev1T2-runall.log`). GUARD 통과, SWEEP 0건, `sprint-0-android.sh` OK(0 pass), `sprint-0-web.mjs` OK(5 pass, 1회차에 실패하던 A9 포함), `sprint-0.sh` OK(13), `sprint-1.mjs` OK(30), `sprint-1.sh` OK(4), `sprint-1T.mjs` OK(5), `sprint-1T.sh` OK(11), `sync-acceptance.mjs` OK(6).
+- 페이지 예외(검사 전체, 기록): `sprint-0-web.mjs` 0건, `sprint-1T.mjs` 0건, `sync-acceptance.mjs`(A·B·C·D 화면) 0건. 직접 확인 보조 스크립트(D1·D2) 0건.
+- `guard.sh`: 통과
+
+## 동기화 (`harness/sync-contract.md`, 이번 스프린트까지 해당하는 줄만)
+| 수단 | 시나리오 | 결과 | 걸린 시간 / 근거 |
+|---|---|---|---|
+| E2E | S1 A 추가 → B 나타남 | PASS | B 반영 842ms |
+| E2E | S2 B 삭제 → A 사라짐 | PASS | B 로컬 130ms, A 반영 1439ms, 서버 `deleted_at` 켜짐(REST) |
+| E2E | S3 B 끊고 A 추가 → 복구 뒤 나타남 | PASS | 끊긴 동안 안 보임(WebSocket close 는 관찰되지 않음, 당겨오기 실패로 안 보이는 경로 — 1회차와 같음), 복구 뒤 269ms |
+| E2E | S4 다른 계정 C | PASS | C 화면에 없음, C 토큰 REST 0행·A 토큰 1행, C 의 WebSocket 프레임 3개에 A 의 제목 없음 |
+| E2E | S5 새로고침 + 새 컨텍스트 | PASS | 새로고침 뒤 14ms, 새 컨텍스트 로그인 뒤 2ms |
+| 에뮬레이터 | A1 / A2 / A3 | 해당 없음 (스프린트 3 부터) | `adb devices` 에 기기 없음 |
+| 단위 테스트 | U5 / U6 / U7 | PASS | `pull_version_test`·`pull_overlap_test`·`pull_cursor_test`(Chrome 포함)·`pull_deletions_test`, VM 177 통과. E2E 짝 A41 PASS(R6 뒤 186ms) |
+| SQL | D1~D4 | PASS | ok 651 |
+
+- 명세 일치: 로컬 테이블 정의·마이그레이션·RLS 는 1회차 뒤 바뀌지 않았다(`git diff dfd3fc0..HEAD -- supabase app/lib/data/local/tables.dart` 0). 1회차 대조 결과 그대로.
+
+## 원본 화면 비교 (`imgdiff.py`)
+| 화면 | 화면 크기 | 원본 파일 | layout | pixel | 크게 다른 영역 |
+|---|---|---|---|---|---|
+| 로그인 | 390·800·1280 | 확인 불가 — `harness/reference/` 에 README 뿐 | — | — | — |
+| 받은편지함 | 390·800·1280 | 확인 불가 (위와 같음) | — | — | — |
+
+우리 화면(이번 회차): `artifacts/ev1T2-d1-login-{390,800,1280}.png`, `ev1T2-d1-inbox-{390,800,1280}.png`.
+
+## 계약 기준
+| # | 기준 | 방식 | 결과 | 근거 |
+|---|-----|------|------|------|
+| A1 | 새 마이그레이션 반영 | 자동 | 통과 | `supabase/` 변경 0 이라 push 는 다시 부르지 않음(1회차 「up to date」). 원격에 새 동작이 있음은 이번 `13_…sql` ok 26 으로 확인 |
+| A2 | 마이그레이션 추가 파일만·순서·리터럴 | 자동 | 통과 | `sprint-1T.sh` A2 PASS |
+| A3~A7 | R10·T6 경계(무료 19/20, Pro 200·250, 표지 안 샘, 무료는 건너뛰지 않음, 충돌·멱등·한 트랜잭션) | 자동 | 통과 | `db-test-remote.sh`: `10_` ok 48, `13_` ok 26, not ok 0 |
+| A8 | SQL 전부 ok, 이름·형태·머리 주석 | 자동 | 통과 | ok 651 / not ok 0, `sprint-1T.sh` A8 PASS |
+| A9 | list_rules VM·Chrome | 자동 | 통과 | VM 177, Chrome 31, `sprint-1T.sh` A9 PASS |
+| A10 | 순수성·list_rules 범위 | 자동 | 통과 | `sprint-1T.sh` A10 PASS |
+| A11 | policies 상수·주석·리터럴 없음 | 자동 | 통과 | `sprint-1T.sh` A11 PASS, `policy-literals.sh` 위반 0 |
+| A12~A14 | U5·U6·U7 | 단위 | 통과 | VM 177 통과(테스트 파일 변경 0), Chrome 31 |
+| A15~A23 | 서버 값이 진실, 로컬 먼저·UUID, 멱등, 순서·오류 분류, 삭제 버튼(임시), 신호 300ms, 당겨오는 때, 로컬 DB | 단위 | 통과 | VM 177 통과. 바뀐 `_runFlush` 가 A18·A19 의 분류·재시도를 건드리지 않음을 코드로 확인(`RemoteException` 은 `_flushOnce` 안에서 처리) |
+| A24 | 시계·구조 | 자동 | 통과 | `sprint-1T.sh` A24 PASS |
+| A25~A28 | 로그인·받은편지함 위젯, 접근성 이름 | 단위 | 통과 | VM 177 통과, E2E 가 같은 이름으로 조작 |
+| A29 | 연결 값 없으면 확인 화면 모음, `/dev`·`/reset-password`, `lib/dev` 유지 (스프린트 0 회귀) | 단위 | **통과** | 위젯 테스트 통과 + 새 `auth_gate_test` 2개, `lib/dev` 9개 변경 0(`sprint-1T.sh` A29), `sprint-0-web.mjs` A8·A9·A14 PASS 6/6, `/reset-password?code=틀림` 에서 페이지 예외 0 |
+| A30 | analyze 0·test·chrome·apk | 자동 | 통과 | 위 「정적 검사」 |
+| A31 | 추가 패키지·플랫폼 분기 | 자동 | 통과 | `sprint-1T.sh` A31 PASS (`pubspec` 변경 0) |
+| A32 | 비밀값 | 자동 | 통과 | `sprint-1T.sh` A32, `sprint-1.sh` A47 PASS |
+| A33 | 로그인 → 받은편지함, 틀린 비밀번호 | 자동 | 통과 | 「이메일 또는 비밀번호가 올바르지 않습니다.」·화면 안 열림, 맞으면 받은편지함 + 서버 제목 (1570ms) |
+| A34 | 서버 행·POST 본문 | 자동 | 통과 | 행 1개, `user_id`=A, 받은편지함, `open`, POST `id`(UUID v4)=서버 id, `user_id` 없음, `on_conflict=id`·`ignore-duplicates` |
+| A35 | 로컬 먼저(웹) | 자동 | 통과 | POST 보류 중 64ms 에 보임(서버 0행), 풀면 1행 |
+| A36~A40 | S1~S5 | 자동 | 통과 | 위 동기화 표 |
+| A41 | 묘비 E2E | 자동 | 통과 | R6 뒤 186ms 에 사라짐, 새로고침 뒤 없음, `tasks` 0행, `deletions` 1행 |
+| A42 | 정리 | 자동 | 통과 | 검사 데이터 R6 로 지움, `tasks` 행 수 1(검사 전과 같음), 동기화 오류 줄 0 |
+| D1 | 폭 390·800·1280 스크린샷 | 직접 | 통과 | 이번에 다시 찍은 6장 중 로그인 390, 받은편지함 800·1280 과 두 화면 640 을 봄: 오버플로 띠·잘린 글자·가려진 입력 칸 없음, 입력 칸과 「추가」 한 줄, teal 계열로 일관. 화면 코드(`lib/features`)는 1회차 뒤 변경 0 이라 1회차의 9장 판정도 유효. 첫 프레임의 한글 네모는 「확인 필요」 2 |
+| D2 | 두 화면 나란히 흐름 | 직접 | 통과 | 640px 두 창(`artifacts/ev1T2-d2-*.png` 5장, `ev1T2-direct.log`): A 추가 235ms 에 표시 → B 1535ms 뒤 표시 → B 삭제 37ms 에 사라짐 → A 830ms 뒤 사라짐 → 5초 뒤 되살아남 A=0·B=0, 동기화 오류 줄 A=0·B=0 → A 새로고침 뒤 0. 서버 행 `deleted_at` 켜짐. 페이지 예외 0 |
+| D3 | 안드로이드 에뮬레이터 | 직접(선택) | 확인 불가 | `adb devices` 에 기기 없음. 컴파일은 A30 apk. 판정에 쓰지 않음 |
+
+## 품질 점수
+| 기준 | 점수 | 합격선 | 근거 |
+|------|-----|-------|-----|
+| 명세 충실도 | 8 | 8 | 1회차와 같다(화면·문구·동작 코드 변경 0). 세션이 끊기면 로그인 화면으로 가는 동작(00 §6)이 오류 처리 뒤에도 유지됨을 위젯 테스트와 로그아웃 뒤 `/` = 로그인 화면(7/7)으로 확인 |
+| 명세 추적 | 9 | 8 | 빠진 줄 없음, § 없는 테스트 이름 0(1회차 권장 수정 1 반영) |
+| 동기화 | 9 | 8 | S1~S5·U5~U7·D1~D4 전부 PASS |
+| 기능성 | 8 | 7 | 로그인 → 추가 → 상대 반영 → 삭제 반영 → 새로고침까지 막힘 없음(A33~A41, D2) |
+| 제품 완성도 | 7 | 6 | 스텁·가짜 데이터 없음. 1회차와 같다 |
+| 디자인 품질 | 7 | 6 | 두 화면이 같은 색·글자·간격. 원본 이름·로고·아이콘 없음(SWEEP 0) |
+| 완성도(craft) | 7 | 6 | 세 폭에서 정렬·줄바꿈·대비 양호. 새 브라우저의 첫 프레임에 한글이 네모로 보였다가 약 0.1초 뒤 글꼴이 받아지며 그려진다(확인 필요 2) |
+| 코드 상태 | 7 | 6 | analyze 0. 1회차의 잡히지 않는 예외 2종이 사라짐: 검사 전체(스프린트 0 웹 6번, 로그아웃 13번, 1T E2E, S1~S5, 직접 확인)에서 페이지 예외 0. 오류를 삼키는 곳은 2군데로 한정되고 조건과 이유가 주석에 있다. 중복·죽은 코드 없음. 남은 것은 권장 수정 1·2 |
+
+## 필수 수정 (실패 사유)
+없음.
+
+## 권장 수정
+1. `inbox_screen.dart` 가 `engine.createTask`·`deleteTask` 를 오류 처리 없이 부른다(삭제는 `unawaited`). 로컬 DB 쓰기가 실패하면(저장 공간 등) 잡히지 않는 예외가 된다. 이번 수정 범위 밖이고 1T 흐름에서 재현되지 않았다. 3단계(웹 로컬 저장이 막혔을 때 처리, B §4.3)에서 함께 정리.
+2. `DriftLocalStore.close()` 는 열기가 끝나기를 제한 없이 기다린다. 열기가 영영 끝나지 않으면(웹 작업자 무응답) 닫기도 끝나지 않고 연결이 남는다. 호출 쪽이 `unawaited` 라 화면은 막히지 않는다. 3단계에서 로컬 DB 열기 실패 처리를 정할 때 같이 본다.
+3. 1회차 권장 수정 2~4(`/dev` 밑에 `/` 가 깔리는 라우팅, 로그인 이메일 `trim()` 명시, S3 판정 근거 적기)는 그대로 남아 있다(4단계·평가자 몫).
+
+## 확인 필요 (기준 자체가 잘못됐다고 판단되는 경우)
+1. 「검사 전체에서 페이지 예외 0」을 회귀 기준으로 둘지 사람이 정한다(1회차 확인 필요 7). 이번에 세 E2E 스크립트가 건수를 `INFO PE` 줄로 찍게 했고 판정에는 쓰지 않는다. 기준으로 삼는다면 이 줄을 FAIL 조건으로 바꾸면 된다.
+2. 웹에서 한글 글꼴을 실행 중에 `fonts.gstatic.com` 에서 받는다(Flutter 웹 기본 동작, 앱에 글꼴 자산 없음). 새 브라우저에서는 첫 프레임에 한글이 네모로 보이고(`artifacts/ev1T2-font-r1-0.png`) 약 0.1초 뒤 정상이 된다(`ev1T2-font-r1-300.png`). 그 주소가 막히거나 캐시 없이 오프라인이면 한글이 계속 네모로 남을 수 있다. 명세(`B-flutter.md`)에 글꼴 항목이 없다. 글꼴을 앱에 넣을지(무료 라이선스 자산·출처 기록, CLAUDE.md §6)는 4단계 전에 사람이 정한다. 1T 계약 기준에는 걸리지 않는다.
+3. generator 의 「고치기 전 코드에서 새 테스트가 실패함을 확인」「필수 수정 2 만 되돌리면 4번 모두 재현」 기록은 남은 산출물로 뒷받침되지 않는다(`fix1T-web-prefix2-run*.log` 에 예외 문자열 없음). 평가자도 실행으로 확인하지 못했다(위 「필수 수정 재확인」). 판정에는 코드 읽기와 고친 뒤 13번 무재현을 썼다. 다음부터 generator 가 재현 기록을 덮어써지지 않는 파일로 남기게 할지 사람이 정한다.
+4. 1회차 확인 필요 1(원본 스크린샷 없음), 2(대기 시간 조정: 이번 신호 경로 최댓값 1535ms, 당겨오기 경로 269ms), 3, 5, 6(`repro` 할 일 1개가 그대로 있음)은 그대로다.
+5. `.claude/agents/evaluator.md` 는 작업 트리에서 바뀐 채이고 평가자는 커밋하지 않았다(사람이 바꾼 파일).
+
+## features.json 변경
+- ITEM-041, 042, 043, 044, 045, 046, 047, 048, 049, 050 → true
+- ITEM-031 은 true 그대로(서버 작은 수정은 새 ITEM 없음)
+
+---
+
 # 스프린트 1T 검수 (1회차, evaluator, 2026-11-12)
 
 ## 판정: 실패
