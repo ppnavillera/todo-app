@@ -112,6 +112,7 @@ flutter test --platform chrome test/core       # 공통 규칙을 Chrome 에서
 - `B-flutter.md` 에 적힌 것(Riverpod, go_router, supabase_flutter, drift, workmanager, flutter_local_notifications, 포그라운드 서비스 플러그인, timezone, 표준 RRULE 패키지(테스트 비교용), flutter_test, integration_test 등)은 바로 써도 된다. 필요한 단계에서 넣는다.
 - 그 밖의 패키지나 도구 설치는 **먼저 묻는다**. (`flutter create` 기본 템플릿의 `flutter_lints` 는 린트용으로 쓴다.)
 - 지금 고른 것: 포그라운드 서비스 = `flutter_foreground_task`, drift 의 Flutter 연결 = `drift_flutter`(drift 공식).
+- 허락받은 개발 도구: `drift_dev`·`build_runner`(`dev_dependencies`, drift 코드 생성용, 2026-11-11 허락).
 - 하네스 검사 도구: Playwright 1.65.0 (`harness/checks/package.json`, Chromium 포함, 2026-11-07 허락받음). 앱에 들어가지 않는다.
 - 외부 도구: `harness/tools/replica/` (MIT, 그곳 README 참고). 원본 파일은 고치지 않는다.
 - 웹 drift 파일(`web/sqlite3.wasm`, `web/drift_worker.js`)은 `app/tool/build_web_db_assets.sh` 로 만든다. `pubspec.lock` 의 drift·sqlite3 버전이 바뀌면 다시 실행한다.
