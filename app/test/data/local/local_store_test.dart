@@ -122,12 +122,12 @@ void main() {
     expect(await store.cursor('lists'), '2026-11-10T08:00:00.000000+00:00');
   });
 
-  test('Q32 사용자 ID 가 다른 로컬 DB 는 이름이 다르다', () {
+  test('00 §3 · §11.6 · Q32 사용자 ID 가 다른 로컬 DB 는 이름이 다르다', () {
     expect(localDatabaseName('user-a'), isNot(localDatabaseName('user-b')));
     expect(localDatabaseName('user-a'), contains('user-a'));
   });
 
-  test('Q32 사용자 ID 가 다른 두 DB 는 서로의 행을 보지 못한다', () async {
+  test('00 §3 · §11.6 · Q32 사용자 ID 가 다른 두 DB 는 서로의 행을 보지 못한다', () async {
     final dbA = DriftLocalStore(AppDatabase(NativeDatabase.memory()));
     final dbB = DriftLocalStore(AppDatabase(NativeDatabase.memory()));
     addTearDown(dbA.close);

@@ -42,6 +42,9 @@ class FakeAuthService implements AuthService {
     _changes.add(null);
   }
 
+  /// 인증 상태 스트림에 오류가 흘렀다(재설정 코드 교환 실패·자동 갱신 실패 등, SDK 의 `notifyException`).
+  void emitError(Object error) => _changes.addError(error);
+
   @override
   Future<bool> refreshSession() async => true;
 }
