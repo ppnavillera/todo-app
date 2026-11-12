@@ -234,12 +234,21 @@ class SyncEngine {
   }
 
   Future<void> _runFlush() async {
-    do {
-      _flushAgain = false;
-      if (!await _flushOnce()) {
-        return; // 일시 오류로 멈췄다: 재시도 시간이 예약돼 있다
+    try {
+      do {
+        _flushAgain = false;
+        if (!await _flushOnce()) {
+          return; // 일시 오류로 멈췄다: 재시도 시간이 예약돼 있다
+        }
+      } while (_flushAgain && !_disposed);
+    } on Object {
+      // 세션을 닫는 중(로그아웃·사용자 바뀜)에 로컬 DB 가 닫히면서 걸려 있던 읽기·쓰기가 실패한 것은 정상이다.
+      // 보내다 만 항목은 대기열에 남아 있고 서버 쪽 넣기는 같은 ID 로 다시 보내도 한 번만 반영된다 (00 §8.1).
+      // 닫는 중이 아닐 때의 오류는 숨기지 않는다.
+      if (!_disposed) {
+        rethrow;
       }
-    } while (_flushAgain && !_disposed);
+    }
   }
 
   /// 보낼 수 있는 항목을 모두 보낸다. 일시 오류로 멈췄으면 false.

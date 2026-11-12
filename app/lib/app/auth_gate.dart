@@ -26,11 +26,17 @@ class _AuthGateState extends ConsumerState<AuthGate> {
     super.initState();
     final auth = ref.read(appServicesProvider).auth;
     _userId = auth.currentUserId;
-    _sub = auth.userIdChanges.listen((id) {
-      if (mounted && id != _userId) {
-        setState(() => _userId = id);
-      }
-    });
+    _sub = auth.userIdChanges.listen(
+      (id) {
+        if (mounted && id != _userId) {
+          setState(() => _userId = id);
+        }
+      },
+      // SDK 는 재설정 링크 코드 교환 실패·자동 토큰 갱신 실패 같은 오류도 이 스트림에 넣는다 (00 §6).
+      // 오류만으로는 로그인 상태가 바뀌지 않는다: 세션이 실제로 끊기면 SDK 가 로그아웃(null) 이벤트를 따로 보낸다.
+      // 그래서 현재 화면을 그대로 두고 잡히지 않는 예외로 번지지 않게만 한다. 오류 표시는 재설정 화면(lib/dev)이 따로 듣는다.
+      onError: (Object _) {},
+    );
   }
 
   @override

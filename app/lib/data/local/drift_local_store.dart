@@ -246,5 +246,14 @@ class DriftLocalStore implements LocalStore {
   }
 
   @override
-  Future<void> close() => _db.close();
+  Future<void> close() async {
+    // 열리는 중에 닫으면 열기를 기다리던 요청이 `Channel was closed before receiving a response` 로 실패한다
+    // (웹: 작업자에게 보낸 열기 요청이 연결이 닫히며 끊김). 열기가 끝난 뒤에 닫는다.
+    try {
+      await _db.doWhenOpened((_) {});
+    } on Object {
+      // 열기 자체가 실패했어도 닫기는 이어서 한다.
+    }
+    await _db.close();
+  }
 }
