@@ -329,6 +329,8 @@ const leaked = consoleLines.filter((l) => secrets.some((s) => s && l.includes(s)
 const redact = (l) => secrets.reduce((acc, s) => (s ? acc.split(s).join('[가림]') : acc), l);
 writeFileSync(join(ART, 'sprint-0-web-console.log'), consoleLines.map(redact).join('\n') + '\n\n# pageerror\n' + pageErrors.join('\n') + '\n');
 writeFileSync(join(ART, 'sprint-0-web-pageerrors.log'), pageErrorStacks.map(redact).join('\n\n') + '\n');
+// 검사 전체의 페이지 예외 수는 기록만 한다 (1T 검수 2회차에서 추가). 판정은 A9 구간만 그대로 쓴다.
+console.log(`INFO PE 페이지 예외 ${pageErrors.length}건 (검사 전체, 기록만) → harness/checks/artifacts/sprint-0-web-pageerrors.log`);
 if (secrets.length === 0) fail('A11f', '토큰을 하나도 얻지 못해 로그 검사를 할 수 없음 — 확인 불가');
 else if (leaked.length === 0) pass('A11f', `웹 콘솔 ${consoleLines.length}줄에 토큰·code 값 없음 (artifacts/sprint-0-web-console.log, 토큰은 가림 처리)`);
 else fail('A11f', `웹 콘솔에 토큰 또는 code 값 ${leaked.length}줄 → harness/checks/artifacts/sprint-0-web-console.log (가림 처리됨)`);

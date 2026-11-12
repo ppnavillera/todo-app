@@ -65,6 +65,7 @@ const SEL = {
 };
 
 let failed = 0;
+const pageErrors = [];
 const pass = (id, msg) => console.log(`PASS ${id} ${msg}`);
 const fail = (id, msg) => {
   failed++;
@@ -149,7 +150,8 @@ try {
       posts.push({ url: req.url(), headers: req.headers(), body: req.postData() });
     }
   });
-  page.on('pageerror', (e) => writeFileSync(join(ART, 'sprint-1T-pageerror.txt'), `${String(e.message)}\n`, { flag: 'a' }));
+  // 페이지 예외는 기록만 한다 (1T 검수 2회차에서 추가). 판정에는 쓰지 않는다: 「검사 전체 페이지 예외 0」을 기준으로 둘지는 사람이 정한다.
+  page.on('pageerror', (e) => pageErrors.push(`[main] ${new Date().toISOString()} ${page.url().split('?')[0]}\n${String(e.stack ?? e.message)}`));
   page.setDefaultTimeout(STEP_LIMIT);
 
   // ======================= A33 로그인 (틀린 비밀번호 → 오류, 맞으면 받은편지함) ===================
@@ -335,4 +337,6 @@ try {
 } finally {
   await browser.close();
 }
+writeFileSync(join(ART, 'sprint-1T-pageerrors.log'), pageErrors.join('\n\n') + '\n');
+console.log(`INFO PE 페이지 예외 ${pageErrors.length}건 (기록만, 판정에 쓰지 않음) → harness/checks/artifacts/sprint-1T-pageerrors.log`);
 process.exit(failed ? 1 : 0);

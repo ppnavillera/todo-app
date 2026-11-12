@@ -155,6 +155,7 @@ async function assertStaysAbsent(page, text, ms) {
 }
 
 // WebSocket 관찰: 끊김(S3)과 받은 프레임(S4). 페이지를 열기 전에 건다.
+const pageErrors = [];
 function watchSockets(page, tag) {
   const log = { opened: 0, closed: 0, frames: [] };
   page.on('websocket', (ws) => {
@@ -162,7 +163,8 @@ function watchSockets(page, tag) {
     ws.on('close', () => log.closed++);
     ws.on('framereceived', (f) => log.frames.push(typeof f.payload === 'string' ? f.payload : String(f.payload)));
   });
-  page.on('pageerror', (e) => writeFileSync(join(ART, `sync-pageerror-${tag}.txt`), `${String(e.message)}\n`, { flag: 'a' }));
+  // 페이지 예외는 기록만 한다 (1T 검수 2회차에서 추가). 판정에는 쓰지 않는다: 「검사 전체 페이지 예외 0」을 기준으로 둘지는 사람이 정한다.
+  page.on('pageerror', (e) => pageErrors.push(`[${tag}] ${new Date().toISOString()} ${page.url().split('?')[0]}\n${String(e.stack ?? e.message)}`));
   return log;
 }
 
@@ -175,6 +177,7 @@ const b = await ctxB.newPage();
 const c = await ctxC.newPage();
 const wsB = watchSockets(b, 'B');
 const wsC = watchSockets(c, 'C');
+a.on('pageerror', (e) => pageErrors.push(`[A] ${new Date().toISOString()} ${a.url().split('?')[0]}\n${String(e.stack ?? e.message)}`));
 const stamp = Date.now();
 const made = [];
 let tokenA = null;
@@ -267,6 +270,7 @@ try {
     const afterReload = Date.now() - s1;
     const ctxD = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     const d = await ctxD.newPage();
+    d.on('pageerror', (e) => pageErrors.push(`[D] ${new Date().toISOString()} ${d.url().split('?')[0]}\n${String(e.stack ?? e.message)}`));
     await login(d, E.email, E.password);
     const s2 = Date.now();
     await SEL.item(d, t2).waitFor({ timeout: PULL_LIMIT });
@@ -301,4 +305,6 @@ try {
   await browser.close();
 }
 
+writeFileSync(join(ART, 'sync-pageerrors.log'), pageErrors.join('\n\n') + '\n');
+console.log(`INFO PE 페이지 예외 ${pageErrors.length}건 (기록만, 판정에 쓰지 않음) → harness/checks/artifacts/sync-pageerrors.log`);
 process.exit(failed ? 1 : 0);
