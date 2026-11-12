@@ -128,13 +128,21 @@ async function storedSession(page) {
 
 const consoleLines = [];
 const pageErrors = [];
+const pageErrorStacks = [];
 function watch(page, tag) {
   page.on('console', (m) => consoleLines.push(`[${tag}] ${m.type()}: ${m.text()}`));
-  page.on('pageerror', (e) => pageErrors.push(`[${tag}] ${String(e.message).split('\n')[0]}`));
+  page.on('pageerror', (e) => {
+    pageErrors.push(`[${tag}] ${String(e.message).split('\n')[0]}`);
+    // 원인 추적용 전체 스택 (1T 검수에서 추가). 판정에는 쓰지 않고 artifacts 에만 남긴다.
+    pageErrorStacks.push(`[${tag}] ${new Date().toISOString()} ${page.url().split('?')[0]}\n${String(e.stack ?? e.message)}`);
+  });
 }
 
+// 1T 부터 연결 값이 있는 앱의 `/` 는 로그인/받은편지함이고 0단계 확인 화면 모음은 `/dev` 다 (계약 1T 「회귀 확인」 1).
+const DEV_HOME = APP + '/dev';
+
 async function openAuthFromHome(page) {
-  await openFlutter(page, APP + '/', { limitMs: LOAD_LIMIT });
+  await openFlutter(page, DEV_HOME, { limitMs: LOAD_LIMIT });
   const tile = page.getByRole('button', { name: /Supabase 로그인·재설정/ });
   await tile.waitFor({ timeout: STEP_LIMIT });
   await tile.click();
@@ -149,7 +157,7 @@ try {
   const page = await ctx.newPage();
   watch(page, 'main');
   const t0 = Date.now();
-  await openFlutter(page, APP + '/', { limitMs: LOAD_LIMIT });
+  await openFlutter(page, DEV_HOME, { limitMs: LOAD_LIMIT });
   const tiles = ['한글 입력', 'drift 저장', '알림·정확한 알람', '포그라운드 서비스', 'Supabase 로그인·재설정'];
   const tileRes = await waitFor(async () => {
     const missing = [];
@@ -296,7 +304,7 @@ try {
   if (a9a.redirect !== '돌아올 주소: http://localhost:8080/reset-password') a9Problems.push(`돌아올 주소 표시="${a9a.redirect}"`);
   if (!a9b.ok) a9Problems.push(`틀린 code: 상태="${a9b.rec}" 오류="${a9bErr}"`);
   if (!alive) a9Problems.push('틀린 code 뒤 화면이 입력에 반응하지 않음');
-  if (newPageErrors.length) a9Problems.push(`페이지 예외 ${newPageErrors.length}건`);
+  if (newPageErrors.length) a9Problems.push(`페이지 예외 ${newPageErrors.length}건 (${newPageErrors[0].slice(0, 120)}; 스택 artifacts/sprint-0-web-pageerrors.log)`);
   if (codeShown) a9Problems.push('화면에 code 값이 그려짐');
   if (!a9d.ok) a9Problems.push(`로그인 세션 남은 상태: 상태="${a9d.rec}" 현재 이메일 일치=${a9d.cur === E.email}`);
   if (a9dPath !== '/reset-password') a9Problems.push(`로그인 세션 남은 상태 주소가 ${a9dPath}`);
@@ -320,6 +328,7 @@ try {
 const leaked = consoleLines.filter((l) => secrets.some((s) => s && l.includes(s)) || /invalid-code-for-test/.test(l));
 const redact = (l) => secrets.reduce((acc, s) => (s ? acc.split(s).join('[가림]') : acc), l);
 writeFileSync(join(ART, 'sprint-0-web-console.log'), consoleLines.map(redact).join('\n') + '\n\n# pageerror\n' + pageErrors.join('\n') + '\n');
+writeFileSync(join(ART, 'sprint-0-web-pageerrors.log'), pageErrorStacks.map(redact).join('\n\n') + '\n');
 if (secrets.length === 0) fail('A11f', '토큰을 하나도 얻지 못해 로그 검사를 할 수 없음 — 확인 불가');
 else if (leaked.length === 0) pass('A11f', `웹 콘솔 ${consoleLines.length}줄에 토큰·code 값 없음 (artifacts/sprint-0-web-console.log, 토큰은 가림 처리)`);
 else fail('A11f', `웹 콘솔에 토큰 또는 code 값 ${leaked.length}줄 → harness/checks/artifacts/sprint-0-web-console.log (가림 처리됨)`);

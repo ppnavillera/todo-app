@@ -12,8 +12,10 @@ mkdir -p "$ART"
 # shellcheck source=env.sh
 . "$HERE/env.sh"
 
-# 계약 승인 때 HEAD (A47 의 app/ 비교 기준)
+# 계약 승인 때 HEAD (A47 의 app/ 비교 기준). 1T 부터 app/ 이 바뀌므로 비교 끝을 1T 제안 때 HEAD 로 고정한다
+# (계약 1T 「회귀 확인」 2. 50b37db..8bdef9f 사이에 app/ 변경 없음).
 BASE=7623361
+TIP=8bdef9f
 
 failed=0
 pass() { echo "PASS $1 $2"; }
@@ -118,11 +120,11 @@ unset v
 sr_bad="$(grep -rnE 'service_role' "$ROOT/supabase" 2>/dev/null | grep -vE '(grant|revoke)[^;]*service_role' | wc -l | tr -d ' ')"
 env_tracked="$(git ls-files -- .env .env.test app/.env app/.env.test | wc -l | tr -d ' ')"
 ex_tracked="$(git ls-files -- .env.example app/.env.example | wc -l | tr -d ' ')"
-app_diff="$(git diff --name-only "$BASE"..HEAD -- app/ | wc -l | tr -d ' ')"
+app_diff="$(git diff --name-only "$BASE".."$TIP" -- app/ | wc -l | tr -d ' ')"
 app_dirty="$(git status --porcelain -- app/ | wc -l | tr -d ' ')"
 if [ "$jwt_hits" = 0 ] && [ "$secret_hits" = 0 ] && [ "$value_hits" = 0 ] && [ "$sr_bad" = 0 ] \
    && [ "$env_tracked" = 0 ] && [ "$ex_tracked" = 2 ] && [ "$app_diff" = 0 ] && [ "$app_dirty" = 0 ]; then
-  pass A47 "추적 파일에 JWT·비밀 키·.env 값 없음, service_role 은 역할 이름뿐, .env·.env.test 추적 안 됨, app/ 변경 없음(${BASE}..HEAD)"
+  pass A47 "추적 파일에 JWT·비밀 키·.env 값 없음, service_role 은 역할 이름뿐, .env·.env.test 추적 안 됨, app/ 변경 없음(${BASE}..${TIP})"
 else
   fail A47 "jwt $jwt_hits, sb_secret $secret_hits, env 값 $value_hits, service_role 그 밖 $sr_bad, env 추적 $env_tracked, example 추적 $ex_tracked, app diff $app_diff, app 작업 트리 $app_dirty"
 fi

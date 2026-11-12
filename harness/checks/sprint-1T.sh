@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# 스프린트 1T 파일·구조·단위 테스트 검사 (평가자 작성). 계약 harness/contracts/sprint-1T.md 의
+# A2, A8(grep 부분), A9, A10, A11, A24, A29(파일), A30(analyze·test, apk 제외), A31, A32.
+# 서버에 닿지 않는다. 비밀값을 출력하지 않는다 (판정과 개수만).
+# SQL 테스트 실행(A3~A8 의 실행 부분)과 마이그레이션 반영(A1), `flutter build apk` 는 평가자가 따로 부른다.
+# 출력: 기준 하나당 `PASS|FAIL <기준#> <사유>`. 하나라도 FAIL 이면 종료 코드 1.
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+APP="$ROOT/app"
+ART="$HERE/artifacts"
+mkdir -p "$ART"
+# shellcheck source=env.sh
+. "$HERE/env.sh"
+
+# 계약 제안 때 HEAD (A2·A31 의 비교 기준)
+BASE=8bdef9f
+NEW_MIG="supabase/migrations/20261111100001_r10_pro_skips_t6.sql"
+
+failed=0
+pass() { echo "PASS $1 $2"; }
+fail() { echo "FAIL $1 $2"; failed=1; }
+
+cd "$ROOT" || exit 1
+
+# --- A2: 마이그레이션은 추가(A) 파일만, 시각이 20261110100002 보다 늦음, 한도 숫자 리터럴 없음 -------------
+mig_status="$(git diff "$BASE"..HEAD --name-status -- supabase/migrations)"
+non_add="$(printf '%s\n' "$mig_status" | grep -vE '^A\s' | grep -c . || true)"
+added="$(printf '%s\n' "$mig_status" | grep -E '^A\s' | awk '{print $2}')"
+added_n="$(printf '%s\n' "$added" | grep -c . || true)"
+late_ok=1
+for f in $added; do
+  stamp="$(basename "$f" | cut -c1-14)"
+  [ "$stamp" \> "20261110100002" ] || late_ok=0
+done
+lim_hits="$(grep -vE '^\s*--' "$NEW_MIG" | grep -cE '(^|[^0-9A-Za-z_])(19|199|99|999)([^0-9A-Za-z_]|$)' || true)"
+plan_limits_ref="$(grep -c 'plan_limits' "$NEW_MIG" || true)"
+if [ "$non_add" = 0 ] && [ "$added_n" = 1 ] && [ "$late_ok" = 1 ] && [ "$lim_hits" = 0 ] && [ "$plan_limits_ref" -ge 1 ]; then
+  pass A2 "마이그레이션 변경은 추가 파일 1개뿐($(basename "$added")), 20261110100002 보다 늦음, 한도 숫자 리터럴 0, plan_limits 참조 $plan_limits_ref"
+else
+  fail A2 "추가 외 변경 $non_add, 추가 $added_n, 시각 순서 $late_ok, 한도 리터럴 $lim_hits, plan_limits 참조 $plan_limits_ref"
+fi
+
+# --- A8 (grep 부분): SQL 테스트 파일 형태, 단정문 이름의 §5.4/Q21, 함수 머리 주석 --------------------------
+form_bad=0
+for f in supabase/tests/*.sql; do
+  b="$(grep -ciE '^\s*begin;' "$f")"; fi_="$(grep -c 'finish()' "$f")"; r="$(grep -ciE '^\s*rollback;' "$f")"; c="$(grep -ciE '^\s*commit' "$f")"
+  if [ "$b" -lt 1 ] || [ "$fi_" -lt 1 ] || [ "$r" -lt 1 ] || [ "$c" -ne 0 ]; then form_bad=$((form_bad + 1)); fi
+done
+files_n="$(ls supabase/tests/*.sql | wc -l | tr -d ' ')"
+# 단정문(여러 줄 포함)을 `;` 로 나눠 이름에 § 또는 Q21 이 있는지 센다.
+stmts="$(tr '\n' ' ' < supabase/tests/13_r10_pro_skips_t6.sql | sed 's/;/;\n/g' | grep -E '^[[:space:]]*select (is|ok|isnt|cmp_ok|throws_ok|lives_ok)\(')"
+new_asserts="$(printf '%s\n' "$stmts" | grep -c . || true)"
+new_tagged="$(printf '%s\n' "$stmts" | grep -cE "§|Q21" || true)"
+untagged_names=$((new_asserts - new_tagged))
+old_q21="$(grep -c "Q21 (9)" supabase/tests/10_rpc_bulk_checklist.sql || true)"
+old_reject_200="$(grep -c "Pro 200개 거절\|200개는 LIMIT_EXCEEDED" supabase/tests/10_rpc_bulk_checklist.sql || true)"
+hdr="$(head -5 "$NEW_MIG" | grep -cE '§5\.4' || true)"; hdr2="$(head -5 "$NEW_MIG" | grep -cE '\[확인\]' || true)"; hdr3="$(head -5 "$NEW_MIG" | grep -cE 'Q21 \(9\)' || true)"
+if [ "$form_bad" = 0 ] && [ "$files_n" = 13 ] && [ "$untagged_names" = 0 ] && [ "$old_q21" -ge 2 ] && [ "$old_reject_200" = 0 ] \
+   && [ "$hdr" -ge 1 ] && [ "$hdr2" -ge 1 ] && [ "$hdr3" -ge 1 ]; then
+  pass A8 "SQL 테스트 파일 ${files_n}개 모두 begin…finish()…rollback·commit 없음, 13_ 단정문 ${new_asserts}개 이름 모두 §/Q21 (${new_tagged}/${new_asserts}), 10_ Q21 (9) 단정문 ${old_q21}개 새 동작, 함수 머리 주석에 §5.4·[확인]·Q21 (9) (SQL 실행 결과는 평가자가 따로 확인)"
+else
+  fail A8 "형태 불량 $form_bad, 파일 $files_n, 이름 누락 $untagged_names, 10_ Q21 $old_q21, 옛 거절 단정 $old_reject_200, 머리 주석 $hdr/$hdr2/$hdr3"
+fi
+
+# --- A10: core/rules 순수성 + 범위 (list_rules 는 삭제 표시 판정만) -----------------------------------------
+impure="$(grep -rnE "DateTime\.now\(|package:flutter|supabase|drift|riverpod|dart:ui" "$APP/lib/core/rules/" | grep -vE '^\S+:\s*///?' | wc -l | tr -d ' ')"
+lr_fns="$(grep -cE '^(bool|List<T>|int|String|double|[A-Z][A-Za-z<>?]* ) *[a-zA-Z_]+\(' "$APP/lib/core/rules/list_rules/list_rules.dart" || true)"
+lr_scope="$(grep -vE '^\s*///?' "$APP/lib/core/rules/list_rules/list_rules.dart" | grep -ciE 'isClosed|is_closed|smartList|sort|group|archived|owner|userId|today|tomorrow|week' || true)"
+if [ "$impure" = 0 ] && [ "$lr_fns" -le 2 ] && [ "$lr_scope" = 0 ]; then
+  pass A10 "core/rules 에 Flutter·Supabase·drift·Riverpod·dart:ui·DateTime.now 없음, list_rules 함수 ${lr_fns}개(삭제 표시 판정만, 다른 조건 식별자 0)"
+else
+  fail A10 "불순 참조 $impure, list_rules 함수 $lr_fns, 범위 밖 식별자 $lr_scope"
+fi
+
+# --- A11: policies 상수 5개 + 주석, 화면이 읽음, 숫자 리터럴 없음 --------------------------------------------
+POL="$APP/lib/core/rules/policies/policies.dart"
+pol_ok=1
+for pair in "pullOverlapMs=5000" "signalCollectMs=300" "pullPageSize=500" "syncRetryIntervalMs=3000" "quickInputBlockBlankTitle=true"; do
+  name="${pair%%=*}"; val="${pair##*=}"
+  grep -qE "^const [a-z]+ ${name} = ${val};" "$POL" || pol_ok=0
+  # 바로 위 주석 줄에 § 와 표시(「예」/새로 정함/〔바뀔 수 있음〕/[미확인])가 있는가
+  ctx="$(grep -B3 -E "^const [a-z]+ ${name} = " "$POL" | grep -E '^///')"
+  printf '%s' "$ctx" | grep -qE '§' || pol_ok=0
+  printf '%s' "$ctx" | grep -qE '새로 정함|「예|〔바뀔 수 있음〕|\[미확인\]' || pol_ok=0
+done
+head_ok="$(head -8 "$POL" | grep -cE '00 §8|새로 정함' || true)"
+screen_reads="$(grep -c 'quickInputBlockBlankTitle' "$APP/lib/features/task_list/inbox_screen.dart" || true)"
+lit_hits="$(grep -rnE '(^|[^0-9A-Za-z_.])(300|5000|500|3000)([^0-9A-Za-z_.]|$)|Duration\(seconds: *[35]\)|milliseconds: *(300|500|3000|5000)' "$APP/lib/data" "$APP/lib/features" "$APP/lib/platform" "$APP/lib/app" | grep -vE '^\S+:\s*///?' | wc -l | tr -d ' ')"
+uses="$(grep -rlE 'pullOverlapMs|signalCollectMs|pullPageSize|syncRetryIntervalMs' "$APP/lib/data" | wc -l | tr -d ' ')"
+if [ "$pol_ok" = 1 ] && [ "$head_ok" -ge 1 ] && [ "$screen_reads" -ge 1 ] && [ "$lit_hits" = 0 ] && [ "$uses" -ge 1 ]; then
+  pass A11 "policies 상수 5개 값·주석(§·표시) 있음, 머리 주석 맞춤, 화면이 quickInputBlockBlankTitle 읽음, lib/data·features·platform·app 에 300·500·3000·5000 리터럴 0, 상수 사용 파일 $uses"
+else
+  fail A11 "상수·주석 $pol_ok, 머리 주석 $head_ok, 화면 읽기 $screen_reads, 리터럴 $lit_hits, 사용 $uses"
+fi
+
+# --- A24: lib/data/sync 에 시계·타이머 직접 호출 없음, 엔진 생성자가 넷을 받음, 테스트에 실제 대기 없음 -------
+sync_direct="$(grep -rnE 'DateTime\.now\(|Timer\(|Future\.delayed\(|sleep\(' "$APP/lib/data/sync/" | grep -vE '^\S+:\s*///?' | wc -l | tr -d ' ')"
+ctor_ok=1
+for p in 'required Remote remote' 'required LocalStore store' 'required Clock clock' 'required Scheduler scheduler'; do
+  grep -q "$p" "$APP/lib/data/sync/sync_engine.dart" || ctor_ok=0
+done
+test_wait="$(grep -rnE 'Future\.delayed\(|sleep\(|pumpAndSettle\(const Duration' "$APP/test/data/sync" "$APP/test/support" | grep -vE '^\S+:\s*///?' | wc -l | tr -d ' ')"
+if [ "$sync_direct" = 0 ] && [ "$ctor_ok" = 1 ] && [ "$test_wait" = 0 ]; then
+  pass A24 "lib/data/sync 에 DateTime.now·Timer·Future.delayed·sleep 직접 호출 0, 엔진 생성자가 원격·로컬·Clock·Scheduler 를 받음, 동기화 테스트에 실제 대기 0"
+else
+  fail A24 "직접 호출 $sync_direct, 생성자 $ctor_ok, 테스트 실제 대기 $test_wait"
+fi
+
+# --- A29 (파일): lib/dev 가 그대로 남아 있음 --------------------------------------------------------------
+dev_changed="$(git diff --name-status "$BASE"..HEAD -- app/lib/dev | wc -l | tr -d ' ')"
+dev_files="$(ls "$APP/lib/dev/"*.dart | wc -l | tr -d ' ')"
+if [ "$dev_changed" = 0 ] && [ "$dev_files" -ge 9 ]; then
+  pass A29 "lib/dev 파일 ${dev_files}개가 ${BASE} 이후 바뀌지 않음 (경로 /dev·/reset-password 열림은 위젯 테스트·sprint-0-web.mjs 가 확인)"
+else
+  fail A29 "lib/dev 변경 $dev_changed, 파일 $dev_files"
+fi
+
+# --- A31: pubspec 추가 패키지, features 의 플랫폼 분기 없음 --------------------------------------------------
+pub_added="$(git diff "$BASE"..HEAD -- app/pubspec.yaml | grep -E '^\+[[:space:]]+[a-z_]+:' | sed -E 's/^\+[[:space:]]+([a-z_]+):.*/\1/' | sort | tr '\n' ' ')"
+pub_bad="$(printf '%s' "$pub_added" | tr ' ' '\n' | grep -vE '^(flutter_riverpod|drift_dev|build_runner)$' | grep -c . || true)"
+forbidden="$(grep -cE '^\s+(go_router|uuid|connectivity_plus|web|freezed|json_serializable|riverpod_generator):' "$APP/pubspec.yaml" || true)"
+feat_plat="$(grep -rnE 'dart:io|dart:html|dart:js_interop|kIsWeb|defaultTargetPlatform' "$APP/lib/features" | wc -l | tr -d ' ')"
+outside_plat="$(grep -rlE 'kIsWeb|defaultTargetPlatform|dart:js_interop|dart:io|dart:html' "$APP/lib" | grep -vE 'lib/platform/|lib/dev/' | wc -l | tr -d ' ')"
+if [ "$pub_bad" = 0 ] && [ "$forbidden" = 0 ] && [ "$feat_plat" = 0 ] && [ "$outside_plat" = 0 ]; then
+  pass A31 "추가 패키지: ${pub_added}(flutter_riverpod + 사람이 승인한 drift_dev·build_runner), 금지 패키지 0, lib/features 플랫폼 분기 0, lib/platform·lib/dev 밖 플랫폼 분기 0"
+else
+  fail A31 "허용 밖 추가 $pub_bad ($pub_added), 금지 $forbidden, features 분기 $feat_plat, platform 밖 분기 $outside_plat"
+fi
+
+# --- A32: 비밀값 (스프린트 1 A47 방식, app/ 포함) ------------------------------------------------------------
+tracked="$(git ls-files -- supabase harness app)"
+jwt_hits=0; secret_hits=0; value_hits=0
+while IFS= read -r f; do
+  [ -f "$f" ] || continue
+  grep -qE 'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.' "$f" && jwt_hits=$((jwt_hits + 1))
+  grep -qE 'sb_secret_[A-Za-z0-9_-]{8,}' "$f" && secret_hits=$((secret_hits + 1))
+done <<<"$tracked"
+for envf in "$ROOT/.env" "$ROOT/.env.test" "$ROOT/app/.env" "$ROOT/app/.env.test"; do
+  [ -f "$envf" ] || continue
+  while IFS= read -r key; do
+    v="$(env_value "$envf" "$key")"
+    [ "${#v}" -ge 8 ] || continue
+    if printf '%s\n' "$tracked" | tr '\n' '\0' | xargs -0 grep -lF -f <(printf '%s\n' "$v") -- 2>/dev/null | grep -q .; then
+      value_hits=$((value_hits + 1))
+    fi
+  done < <(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*(KEY|PASSWORD|SECRET|TOKEN)[A-Za-z0-9_]*)[[:space:]]*=.*/\2/p' "$envf")
+done
+unset v
+env_tracked="$(git ls-files -- .env .env.test app/.env app/.env.test | wc -l | tr -d ' ')"
+new_env="$( (ls -a "$ROOT" "$ROOT/app" 2>/dev/null | grep -E '^\.env' | grep -vE '^\.env(\.test|\.example)?$') | wc -l | tr -d ' ')"
+sr_app="$(grep -rn 'service_role' "$APP/lib" 2>/dev/null | wc -l | tr -d ' ')"
+define_only="$(grep -c "String.fromEnvironment('SUPABASE_URL')" "$APP/lib/main.dart" || true)"
+commit_secrets="$(git log --format=%B "$BASE"..HEAD | grep -cE 'eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.|sb_secret_' || true)"
+if [ "$jwt_hits" = 0 ] && [ "$secret_hits" = 0 ] && [ "$value_hits" = 0 ] && [ "$env_tracked" = 0 ] && [ "$new_env" = 0 ] \
+   && [ "$sr_app" = 0 ] && [ "$define_only" -ge 1 ] && [ "$commit_secrets" = 0 ]; then
+  pass A32 "추적 파일에 JWT·비밀 키·.env 값 없음, .env 류 추적 0, 새 .env.* 0, app/lib 에 service_role 0, 연결 값은 fromEnvironment, 커밋 메시지에 비밀값 0"
+else
+  fail A32 "jwt $jwt_hits, sb_secret $secret_hits, env 값 $value_hits, env 추적 $env_tracked, 새 .env.* $new_env, service_role $sr_app, define $define_only, 커밋 $commit_secrets"
+fi
+
+# --- A30 (analyze·VM 테스트) + A9 (list_rules VM·Chrome) + A10 (순수성 테스트) + A13 Chrome ----------------
+cd "$APP" || exit 1
+if flutter analyze >"$ART/sprint-1T-analyze.log" 2>&1 && grep -q 'No issues found' "$ART/sprint-1T-analyze.log"; then
+  pass A30a "flutter analyze 경고 0"
+else
+  fail A30a "flutter analyze 문제 → harness/checks/artifacts/sprint-1T-analyze.log"
+fi
+if flutter test >"$ART/sprint-1T-test-vm.log" 2>&1; then
+  pass A30b "flutter test (VM) 전부 통과: $(grep -oE '\+[0-9]+: All tests passed' "$ART/sprint-1T-test-vm.log" | tail -1)"
+else
+  fail A30b "flutter test (VM) 실패 → harness/checks/artifacts/sprint-1T-test-vm.log"
+fi
+if flutter test --platform chrome test/core test/data/sync/pull_cursor_test.dart >"$ART/sprint-1T-test-chrome.log" 2>&1; then
+  pass A9 "list_rules·core 규칙·pull_cursor 테스트가 Chrome 에서도 통과: $(grep -oE '\+[0-9]+: All tests passed' "$ART/sprint-1T-test-chrome.log" | tail -1) (VM 은 A30b, §5.11.2 이름 $(grep -c '§5.11.2' test/core/rules/list_rules/list_rules_deleted_test.dart)개)"
+else
+  fail A9 "Chrome 테스트 실패 → harness/checks/artifacts/sprint-1T-test-chrome.log"
+fi
+
+exit $failed
