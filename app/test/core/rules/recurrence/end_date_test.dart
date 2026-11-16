@@ -3,9 +3,11 @@ import 'package:todo_app/core/rules/recurrence/end_date.dart';
 import 'package:todo_app/core/rules/time/wall_clock.dart';
 
 import '../../../support/shared_cases.dart';
+import '../../../support/zones.dart';
 
 void main() {
-  runCasesOnce('s5_9_3_end_count.json', '§5.9.3 기본 종료일 제안·횟수 줄이기 (shared-testdata)', (c) {
+  initZones();
+  runCases('s5_9_3_end_count.json', '§5.9.3 기본 종료일 제안·횟수 줄이기 (shared-testdata)', (c, zone) {
     switch (c.input['op']) {
       case 'endDate':
         final existing = c.input['existing'] as String?;

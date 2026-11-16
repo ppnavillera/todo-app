@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/reminder_time/reminder_time.dart';
 import 'package:todo_app/core/rules/time/wall_clock.dart';
+import '../../../support/zones.dart';
 
 String s(ReminderOption o) => o.kind == ReminderOptionKind.head
     ? '[${o.label}]'
@@ -29,6 +30,7 @@ List<String> build({
     ];
 
 void main() {
+  forEachZone('§5.10.2 알림 선택 목록', (zone, zoneName) {
   group('§5.10.2 고정 프리셋 [확인]', () {
     test('§5.10.2 시간 지정 프리셋 5개: 정각에 PT0S · 5분 일찍 -PT5M · 30분 일찍 -PT30M · 1시간 일찍 -PT1H · 하루 일찍 -P1D', () {
       expect(timedPresetTriggers, ['TRIGGER:PT0S', 'TRIGGER:-PT5M', 'TRIGGER:-PT30M', 'TRIGGER:-PT1H', 'TRIGGER:-P1D']);
@@ -129,5 +131,6 @@ void main() {
       final withPick = [for (final o in options) o.kind == ReminderOptionKind.preset && o.trigger!.format() == 'TRIGGER:-PT5M' ? o.withChecked(true) : o];
       expect(selectedReminders(withPick).length, 4);
     });
+  });
   });
 }

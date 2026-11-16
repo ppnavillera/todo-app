@@ -1,11 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/recurrence/rebuild_rule.dart';
 import 'package:todo_app/core/rules/time/wall_clock.dart';
+import '../../../support/zones.dart';
 
 String? r(String? rule, String? basis, String newStart) =>
     rebuildRuleForNewDate(rule, basis: basis, newStart: parseWall(newStart));
 
 void main() {
+  forEachZone('§5.9.4 날짜를 바꿀 때 규칙 다시 만들기', (zone, zoneName) {
   group('§5.9.4 날짜를 바꿀 때 규칙 다시 만들기 [확인]', () {
     test('§5.9.4 프리셋 매주 수요일 할 일을 금요일(2026-10-23)로 옮기면 BYDAY=FR', () {
       expect(r('RRULE:FREQ=WEEKLY;BYDAY=WE', '2', '2026-10-23T09:00'), 'RRULE:FREQ=WEEKLY;BYDAY=FR');
@@ -39,5 +41,6 @@ void main() {
       expect(r(null, '2', '2026-10-23T09:00'), isNull);
       expect(r('ERULE:NAME=CUSTOM;BYDATE=20261021', '2', '2026-10-23T09:00'), 'ERULE:NAME=CUSTOM;BYDATE=20261021');
     });
+  });
   });
 }

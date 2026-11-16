@@ -109,6 +109,7 @@ void main() {
     }
   });
 
+  forEachZone('§5.9.7 일반 경로 세부', (zone, zoneName) {
   group('§5.9.7 일반 경로 [확인] 세부', () {
     test('§5.9.7 TK_COMPLETEDCOUNT 를 1 올리고, 옛 시작일과 새 시작일 사이의 제외 날짜 수만큼 더 올린다', () {
       final r = complete(base(rule: 'RRULE:FREQ=DAILY'));
@@ -211,5 +212,6 @@ void main() {
       }
       expect(times, 3);
     });
+  });
   });
 }

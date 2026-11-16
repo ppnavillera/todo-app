@@ -3,6 +3,7 @@ import 'package:todo_app/core/rules/recurrence/past_cycles.dart';
 import 'package:todo_app/core/rules/recurrence/repeat_rule.dart';
 import 'package:todo_app/core/rules/recurrence/repeat_task.dart';
 import 'package:todo_app/core/rules/time/wall_clock.dart';
+import '../../../support/zones.dart';
 
 int _n = 0;
 String newId() => 'c${++_n}';
@@ -16,6 +17,7 @@ RepeatTask daily({String rule = 'FREQ=DAILY'}) => RepeatTask(
     );
 
 void main() {
+  forEachZone('§5.1 지난 회차 정리', (zone, zoneName) {
   final now = parseWall('2026-10-24T12:00');
   final opened = parseWall('2026-10-24T09:00'); // 시작 3일 뒤 회차
 
@@ -62,5 +64,6 @@ void main() {
       final r = skipAllPast(task: daily(rule: 'RRULE:FREQ=DAILY;COUNT=9'), openedStart: opened, today: now, reducesCount: true);
       expect(RepeatRule.tryParse(r.task.rule)!.count, 5);
     });
+  });
   });
 }

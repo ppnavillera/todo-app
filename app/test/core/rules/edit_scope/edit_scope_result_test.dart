@@ -3,6 +3,7 @@ import 'package:todo_app/core/rules/edit_scope/edit_scope.dart';
 import 'package:todo_app/core/rules/recurrence/repeat_rule.dart';
 import 'package:todo_app/core/rules/recurrence/repeat_task.dart';
 import 'package:todo_app/core/rules/time/wall_clock.dart';
+import '../../../support/zones.dart';
 
 int _n = 0;
 String newId() => 'new-${++_n}';
@@ -41,6 +42,7 @@ ScopeEditResult change(EditScope scope, RepeatTask t,
     );
 
 void main() {
+  forEachZone('§5.9.8 범위별 결과 (날짜 계산)', (zone, zoneName) {
   group('§5.9.8 이 회차와 이후 + 날짜 변경 (시리즈 나누기)', () {
     test('§5.9.8 매주 수 반복의 11-04 회차를 11-05 로: 원래 시리즈 UNTIL=20261103·COUNT 0·수정 시각 유지, 새 시리즈는 11-05 시작', () {
       final r = change(EditScope.thisAndFuture, weekly(rule: 'RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=6'));
@@ -202,5 +204,6 @@ void main() {
       expect(r.noNextOccurrence, isTrue);
       expect(r.task, t);
     });
+  });
   });
 }
