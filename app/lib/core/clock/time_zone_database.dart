@@ -1,0 +1,17 @@
+/// timezone 데이터베이스 한 번 초기화 (웹에서도 파일 입출력 없이 동작하는 `latest.dart` 를 쓴다).
+///
+/// `lib/core/rules/` 가 아니라 여기에 두고, 앱 화면은 아직 가져오지 않는다 (웹 번들에 들어가지 않음, 스프린트 2 계약).
+library;
+
+import 'package:timezone/data/latest.dart' as tzdata;
+
+var _initialized = false;
+
+/// 여러 번 불러도 한 번만 초기화한다.
+void ensureTimeZoneDatabase() {
+  if (_initialized) {
+    return;
+  }
+  tzdata.initializeTimeZones();
+  _initialized = true;
+}
