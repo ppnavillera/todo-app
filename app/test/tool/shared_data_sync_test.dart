@@ -49,6 +49,7 @@ void main() {
       first.writeAsStringSync(text.replaceFirst(RegExp(r'"id": "'), '"id": "변조-'));
       final bad = checkAll(tmp.path);
       expect(bad, contains(testdataOutput));
+      expect(bad, contains('shared-testdata/${first.uri.pathSegments.last}')); // 어긋난 JSON 파일 이름도 알려 준다
     });
 
     test('§5.2 Q2 변조 시험: 공휴일 표 값을 고치면 불일치로 보고한다', () {

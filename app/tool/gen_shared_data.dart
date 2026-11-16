@@ -206,8 +206,26 @@ List<String> mismatches(String root, Map<String, String> expected) {
   return bad;
 }
 
-/// `--check` 의 본체: 어긋난 파일 이름 목록 (형식 위반이면 [GenException]).
-List<String> checkAll(String root) => mismatches(root, buildOutputs(root));
+/// `--check` 의 본체: 어긋난 파일 이름 목록 (형식 위반이면 [GenException]). 생성 파일이 어긋나면 어느 입력 JSON 때문인지도 함께 돌려준다.
+List<String> checkAll(String root) {
+  final bad = mismatches(root, buildOutputs(root));
+  final generated = File('$root/$testdataOutput');
+  final existing = generated.existsSync() ? generated.readAsStringSync() : '';
+  final dir = Directory('$root/shared-testdata');
+  if (bad.contains(testdataOutput) && dir.existsSync()) {
+    for (final f in dir.listSync().whereType<File>().where((f) => f.path.endsWith('.json')).toList()
+      ..sort((a, b) => a.path.compareTo(b.path))) {
+      final name = f.uri.pathSegments.last;
+      if (!existing.contains("  '$name': r'''${f.readAsStringSync().trimRight()}''',")) {
+        bad.add('shared-testdata/$name');
+      }
+    }
+  }
+  if (bad.contains(holidaysOutput)) {
+    bad.add('shared-data/holidays-kr.json');
+  }
+  return bad;
+}
 
 void writeAll(String root) {
   for (final e in buildOutputs(root).entries) {
