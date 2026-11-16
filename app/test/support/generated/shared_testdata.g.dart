@@ -383,4 +383,31 @@ const Map<String, String> sharedTestdata = {
     {"id": "this-only-no-next-completes-original", "source": "§5.9.7 「이 회차만」 경로: 다음 발생일이 없으면 원본을 완료로 저장하고 끝낸다 (마지막 회차 11-04, COUNT=3 이면 10-21·10-28·11-04)", "input": {"op": "thisOnly", "task": {"start": "2026-10-21T09:00", "due": "2026-10-21T10:00", "allDay": false, "rule": "FREQ=WEEKLY;BYDAY=WE;COUNT=3", "basis": "0"}, "occurrence": "2026-11-04T09:00", "now": "2026-10-30T10:00", "today": "2026-10-30T10:00", "status": 2}, "expect": {"completedOriginal": true}}
   ]
 }''',
+  's5_9_8_scope.json': r'''{
+  "section": "§5.9.8",
+  "title": "반복 할 일의 편집·삭제 범위 판정 (spec §5.9.8 두 표 — 날짜를 바꿀 때 8줄, 지울 때 6줄 — 위에서부터 순서대로)",
+  "cases": [
+    {"id": "c1", "source": "§5.9.8 날짜를 바꿀 때 1줄: 반복 할 일이 아님 → 범위 없음", "input": {"op": "change", "isRepeating": false}, "expect": {"applies": false, "ask": false, "scope": null, "choices": []}},
+    {"id": "c2a", "source": "§5.9.8 날짜를 바꿀 때 2줄: 반복을 지움 → 모든 회차 (묻지 않음)", "input": {"op": "change", "isRepeating": true, "repeatRemoved": true, "isFirstOccurrence": false}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "c2b", "source": "§5.9.8 날짜를 바꿀 때 2줄: 알림만 바꿈 → 모든 회차 (묻지 않음)", "input": {"op": "change", "isRepeating": true, "onlyReminderChanged": true, "isFirstOccurrence": false}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "c3", "source": "§5.9.8 날짜를 바꿀 때 3줄: 완료일 기준(\"1\") → 모든 회차 (묻지 않음)", "input": {"op": "change", "isRepeating": true, "basis": "1", "isFirstOccurrence": false}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "c4", "source": "§5.9.8 날짜를 바꿀 때 4줄: 반복 규칙을 직접 바꿈 → 이 회차와 이후 (묻지 않음)", "input": {"op": "change", "isRepeating": true, "ruleChangedDirectly": true, "isFirstOccurrence": false}, "expect": {"applies": true, "ask": false, "scope": "thisAndFuture", "choices": []}},
+    {"id": "c5", "source": "§5.9.8 날짜를 바꿀 때 5줄: 첫 회차 + 캘린더에서 편집 → 묻는다: 이 회차만 / 모든 회차", "input": {"op": "change", "isRepeating": true, "isFirstOccurrence": true, "fromCalendar": true}, "expect": {"applies": true, "ask": true, "scope": null, "choices": ["thisOnly", "all"]}},
+    {"id": "c6", "source": "§5.9.8 날짜를 바꿀 때 6줄: 첫 회차 + 그 밖의 화면 → 모든 회차 (묻지 않음)", "input": {"op": "change", "isRepeating": true, "isFirstOccurrence": true, "fromCalendar": false}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "c7", "source": "§5.9.8 날짜를 바꿀 때 7줄: 첫 회차 아님 + 시각만 바꿈 → 묻는다: 이 회차만 / 이 회차와 이후 / 모든 회차", "input": {"op": "change", "isRepeating": true, "isFirstOccurrence": false, "onlyTimeChanged": true}, "expect": {"applies": true, "ask": true, "scope": null, "choices": ["thisOnly", "thisAndFuture", "all"]}},
+    {"id": "c8", "source": "§5.9.8 날짜를 바꿀 때 8줄: 첫 회차 아님 + 날짜도 바꿈 → 묻는다: 이 회차만 / 이 회차와 이후", "input": {"op": "change", "isRepeating": true, "isFirstOccurrence": false, "onlyTimeChanged": false}, "expect": {"applies": true, "ask": true, "scope": null, "choices": ["thisOnly", "thisAndFuture"]}},
+    {"id": "c-order-3-before-4", "source": "§5.9.8 날짜를 바꿀 때 위에서부터 순서대로: 3줄(완료일 기준)이 4줄(규칙 직접 바꿈)보다 먼저", "input": {"op": "change", "isRepeating": true, "basis": "1", "ruleChangedDirectly": true, "isFirstOccurrence": false}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "c-order-2-before-3", "source": "§5.9.8 날짜를 바꿀 때 위에서부터 순서대로: 2줄(반복을 지움)이 4줄(규칙 직접 바꿈)보다 먼저", "input": {"op": "change", "isRepeating": true, "repeatRemoved": true, "ruleChangedDirectly": true, "isFirstOccurrence": true, "fromCalendar": true}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "c-order-4-before-5", "source": "§5.9.8 날짜를 바꿀 때 위에서부터 순서대로: 4줄(규칙 직접 바꿈)이 5줄(첫 회차 + 캘린더)보다 먼저", "input": {"op": "change", "isRepeating": true, "ruleChangedDirectly": true, "isFirstOccurrence": true, "fromCalendar": true}, "expect": {"applies": true, "ask": false, "scope": "thisAndFuture", "choices": []}},
+    {"id": "c-web", "source": "§5.9.8 [확인: 웹 기준] 웹은 범위를 묻지 않고 시리즈 전체에 적용 (첫 회차 아님 + 날짜도 바꿈이어도)", "input": {"op": "change", "isRepeating": true, "isFirstOccurrence": false, "web": true}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "d1", "source": "§5.9.8 지울 때 1줄: 반복 할 일이 아님 → 범위 없음", "input": {"op": "delete", "isRepeating": false}, "expect": {"applies": false, "ask": false, "scope": null, "choices": []}},
+    {"id": "d2", "source": "§5.9.8 지울 때 2줄: 완료일 기준(\"1\") → 모든 회차", "input": {"op": "delete", "isRepeating": true, "basis": "1", "isFirstOccurrence": false}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "d3", "source": "§5.9.8 지울 때 3줄: 삭제 유형이 「하루」 → 모든 회차", "input": {"op": "delete", "isRepeating": true, "deleteTypeDay": true, "isFirstOccurrence": false}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "d4", "source": "§5.9.8 지울 때 4줄: 일반 삭제, 첫 회차 아님 → 묻는다: 이 회차만 / 이 회차와 이후 / 모든 회차", "input": {"op": "delete", "isRepeating": true, "isFirstOccurrence": false}, "expect": {"applies": true, "ask": true, "scope": null, "choices": ["thisOnly", "thisAndFuture", "all"]}},
+    {"id": "d5", "source": "§5.9.8 지울 때 5줄: 일반 삭제, 첫 회차, 캘린더에서 → 묻는다: 이 회차만 / 모든 회차", "input": {"op": "delete", "isRepeating": true, "isFirstOccurrence": true, "fromCalendar": true}, "expect": {"applies": true, "ask": true, "scope": null, "choices": ["thisOnly", "all"]}},
+    {"id": "d6", "source": "§5.9.8 지울 때 6줄: 일반 삭제, 첫 회차, 캘린더 밖 → 모든 회차", "input": {"op": "delete", "isRepeating": true, "isFirstOccurrence": true, "fromCalendar": false}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "d-order-2-before-4", "source": "§5.9.8 지울 때 위에서부터 순서대로: 2줄(완료일 기준)이 4줄(첫 회차 아님)보다 먼저", "input": {"op": "delete", "isRepeating": true, "basis": "1", "isFirstOccurrence": false, "fromCalendar": true}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}},
+    {"id": "d-web", "source": "§5.9.8 [확인: 웹 기준] 웹은 지울 때도 묻지 않고 시리즈 전체", "input": {"op": "delete", "isRepeating": true, "isFirstOccurrence": false, "web": true}, "expect": {"applies": true, "ask": false, "scope": "all", "choices": []}}
+  ]
+}''',
 };
