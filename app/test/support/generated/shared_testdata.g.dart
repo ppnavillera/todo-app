@@ -45,4 +45,226 @@ const Map<String, String> sharedTestdata = {
     }
   ]
 }''',
+  's5_6_postpone.json': r'''{
+  "section": "§5.6",
+  "title": "미루기 프리셋 라벨과 상대 시간 (spec §5.6 표). 입력은 문자열",
+  "cases": [
+    { "id": "m10", "source": "§5.6 미루기 표: 10분", "input": { "op": "label", "text": "10" }, "expect": { "label": "Postpone 10 mins" } },
+    { "id": "m30", "source": "§5.6 미루기 표: 30분", "input": { "op": "label", "text": "30" }, "expect": { "label": "Postpone 30 mins" } },
+    { "id": "m60", "source": "§5.6 미루기 표: 60분 = 1시간", "input": { "op": "label", "text": "60" }, "expect": { "label": "Postpone 1 hour" } },
+    { "id": "m120", "source": "§5.6 미루기 표: 120분 = 2시간", "input": { "op": "label", "text": "120" }, "expect": { "label": "Postpone 2 hours" } },
+    { "id": "m180", "source": "§5.6 미루기 표: 180분 = 3시간", "input": { "op": "label", "text": "180" }, "expect": { "label": "Postpone 3 hours" } },
+    { "id": "m1440", "source": "§5.6 미루기 표: 1440분 = 1일", "input": { "op": "label", "text": "1440" }, "expect": { "label": "Postpone 1 day" } },
+    { "id": "m2880", "source": "§5.6 미루기 표: 2880분 = 2일", "input": { "op": "label", "text": "2880" }, "expect": { "label": "Postpone 2 days" } },
+    { "id": "m4320", "source": "§5.6 미루기 표: 4320분 = 3일", "input": { "op": "label", "text": "4320" }, "expect": { "label": "Postpone 3 days" } },
+    { "id": "m10080", "source": "§5.6 미루기 표: 10080분 = 1주", "input": { "op": "label", "text": "10080" }, "expect": { "label": "Postpone 1 week" } },
+    { "id": "m43200", "source": "§5.6 미루기 표: 43200분 = 1개월 (값은 30일)", "input": { "op": "label", "text": "43200" }, "expect": { "label": "Postpone 1 month" } },
+    { "id": "minus-10-sign-ignored", "source": "§5.6 숫자만 뽑으므로 부호는 라벨에 반영되지 않는다 (−10 도 10분)", "input": { "op": "label", "text": "-10" }, "expect": { "label": "Postpone 10 mins" } },
+    { "id": "minus-1-custom", "source": "§5.6 입력이 −1 이면 「사용자 지정」 라벨 (연기)", "input": { "op": "label", "text": "-1" }, "expect": { "label": "연기" } },
+    { "id": "not-in-table-45", "source": "§5.6 예: 표에 없는 숫자 45 → 1일 라벨", "input": { "op": "label", "text": "45" }, "expect": { "label": "Postpone 1 day" } },
+    { "id": "relative-roundtrip-plus", "source": "§5.6 상대 시간은 「부호 + 값 + 단위」 (+10M) 읽고 다시 쓰면 같다", "input": { "op": "relative", "text": "+10M" }, "expect": { "text": "+10M", "minutes": 10 } },
+    { "id": "relative-roundtrip-minus", "source": "§5.6 상대 시간 (−1440M) 읽고 다시 쓰면 같다", "input": { "op": "relative", "text": "-1440M" }, "expect": { "text": "-1440M", "minutes": -1440 } }
+  ]
+}''',
+  's5_6_quick_date.json': r'''{
+  "section": "§5.6",
+  "title": "날짜 빠른 지정 (spec §5.6 [확인], 주 시작 요일 Q39). now 는 시험 시간대의 벽시계, nowUtc 는 UTC 순간. 2026-10-21 은 수요일",
+  "cases": [
+    {
+      "id": "example-tomorrow-timed",
+      "source": "§5.6 예: 10-21 09:00~11:00 일정에 「내일」 → 10-22 09:00~11:00",
+      "input": { "op": "applyDate", "value": "tomorrow", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T09:00", "due": "2026-10-21T11:00", "allDay": false } },
+      "expect": { "start": "2026-10-22T09:00", "due": "2026-10-22T11:00", "allDay": false }
+    },
+    {
+      "id": "example-tomorrow-no-date",
+      "source": "§5.6 예: 날짜 없는 할 일에 「내일」 → 10-22 종일",
+      "input": { "op": "applyDate", "value": "tomorrow", "now": "2026-10-21T08:00", "current": null },
+      "expect": { "start": "2026-10-22T00:00", "due": null, "allDay": true }
+    },
+    {
+      "id": "today",
+      "source": "§5.6 날짜 계산 표: 오늘 = 오늘 0시",
+      "input": { "op": "date", "value": "today", "now": "2026-10-21T10:00" },
+      "expect": { "date": "2026-10-21" }
+    },
+    {
+      "id": "tomorrow",
+      "source": "§5.6 날짜 계산 표: 내일 = 오늘 0시 + 1일",
+      "input": { "op": "date", "value": "tomorrow", "now": "2026-10-21T10:00" },
+      "expect": { "date": "2026-10-22" }
+    },
+    {
+      "id": "saturday-week-start-sunday",
+      "source": "§5.6 날짜 계산 표: 토요일 = 주 시작 요일 기준 이번 주의 토요일 (주 시작 일요일, 기본값 Q39)",
+      "input": { "op": "date", "value": "saturday", "now": "2026-10-21T10:00", "weekStart": 0 },
+      "expect": { "date": "2026-10-24" }
+    },
+    {
+      "id": "sunday-week-start-sunday-is-past",
+      "source": "§5.6 날짜 계산 표: 일요일 = 이번 주의 일요일 (주 시작 일요일이면 이번 주 일요일은 이미 지난 10-18, 다음 주로 넘기는 보정 없음)",
+      "input": { "op": "date", "value": "sunday", "now": "2026-10-21T10:00", "weekStart": 0 },
+      "expect": { "date": "2026-10-18" }
+    },
+    {
+      "id": "next-monday-week-start-sunday",
+      "source": "§5.6 날짜 계산 표: 다음 월요일 = 오늘 + 7일(10-28 수)이 속한 주의 월요일",
+      "input": { "op": "date", "value": "nextMonday", "now": "2026-10-21T10:00", "weekStart": 0 },
+      "expect": { "date": "2026-10-26" }
+    },
+    {
+      "id": "saturday-week-start-monday-today-sunday",
+      "source": "§5.6 예: 주 시작이 월요일이고 오늘이 일요일이면 「토요일」은 어제 (오늘 10-25 일요일)",
+      "input": { "op": "date", "value": "saturday", "now": "2026-10-25T10:00", "weekStart": 1 },
+      "expect": { "date": "2026-10-24" }
+    },
+    {
+      "id": "next-monday-week-start-monday",
+      "source": "§5.6 주 시작이 월요일이면 「다음 월요일」은 늘 다음 주 월요일 (오늘 10-21 수요일)",
+      "input": { "op": "date", "value": "nextMonday", "now": "2026-10-21T10:00", "weekStart": 1 },
+      "expect": { "date": "2026-10-26" }
+    },
+    {
+      "id": "next-monday-week-start-monday-today-sunday",
+      "source": "§5.6 주 시작이 월요일이면 「다음 월요일」은 늘 다음 주 월요일 (오늘 10-25 일요일이면 내일 10-26)",
+      "input": { "op": "date", "value": "nextMonday", "now": "2026-10-25T10:00", "weekStart": 1 },
+      "expect": { "date": "2026-10-26" }
+    },
+    {
+      "id": "week-start-saturday",
+      "source": "§5.6 날짜 계산 표: 주 시작 토요일(설정 값 2) 이면 이번 주 토요일은 10-17, 일요일은 10-18",
+      "input": { "op": "date", "value": "saturday", "now": "2026-10-21T10:00", "weekStart": 2 },
+      "expect": { "date": "2026-10-17" }
+    },
+    {
+      "id": "week-start-saturday-sunday",
+      "source": "§5.6 날짜 계산 표: 주 시작 토요일이면 이번 주 일요일은 10-18",
+      "input": { "op": "date", "value": "sunday", "now": "2026-10-21T10:00", "weekStart": 2 },
+      "expect": { "date": "2026-10-18" }
+    },
+    {
+      "id": "default-week-start-is-sunday",
+      "source": "§5.6 Q39 주 시작 요일을 안 주면 기본값(일요일)",
+      "input": { "op": "date", "value": "saturday", "now": "2026-10-21T10:00" },
+      "expect": { "date": "2026-10-24" }
+    },
+    {
+      "id": "past-weekday-adjust-policy-opposite",
+      "source": "§5.6 지난 요일 처리 [추정] 반대 갈래(보정함): 주 시작 월요일·오늘 일요일 10-25 의 토요일은 다음 주 10-31",
+      "input": { "op": "date", "value": "saturday", "now": "2026-10-25T10:00", "weekStart": 1, "adjust": true },
+      "expect": { "date": "2026-10-31" }
+    },
+    {
+      "id": "today-uses-app-zone-saturday-uses-device-zone",
+      "source": "§5.6 오늘·내일은 앱 시간대, 토·일·다음 월요일은 기기 시간대 (UTC 2026-10-24 16:00 = 서울 10-25 일요일 01:00, 뉴욕 10-24 토요일 12:00)",
+      "input": { "op": "dateTwoZones", "nowUtc": "2026-10-24T16:00", "appZone": "Asia/Seoul", "deviceZone": "America/New_York", "weekStart": 0 },
+      "expect": { "today": "2026-10-25", "tomorrow": "2026-10-26", "saturday": "2026-10-24", "sunday": "2026-10-18", "nextMonday": "2026-10-26" }
+    },
+    {
+      "id": "keep-length-timed-to-timed",
+      "source": "§5.6 시각 유지: 시작·마감이 둘 다 있으면 길이를 유지 (09:00~12:30 에 「토요일」)",
+      "input": { "op": "applyDate", "value": "saturday", "now": "2026-10-21T08:00", "weekStart": 0,
+        "current": { "start": "2026-10-21T09:00", "due": "2026-10-21T12:30", "allDay": false } },
+      "expect": { "start": "2026-10-24T09:00", "due": "2026-10-24T12:30", "allDay": false }
+    },
+    {
+      "id": "timed-without-due-clears-due",
+      "source": "§5.6 시각 유지: 마감이 없었으면 마감은 비운다",
+      "input": { "op": "applyDate", "value": "tomorrow", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T09:15", "due": null, "allDay": false } },
+      "expect": { "start": "2026-10-22T09:15", "due": null, "allDay": false }
+    },
+    {
+      "id": "all-day-stays-all-day",
+      "source": "§5.6 시각 유지: 종일이면 새 날짜 0시의 종일 (길이 1일 유지)",
+      "input": { "op": "applyDate", "value": "tomorrow", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T00:00", "due": "2026-10-22T00:00", "allDay": true } },
+      "expect": { "start": "2026-10-22T00:00", "due": "2026-10-23T00:00", "allDay": true }
+    },
+    {
+      "id": "all-day-to-timed-minus-one-day",
+      "source": "§5.6 시각 유지: 종일 → 시간 지정으로 바뀌면 길이에서 1일을 뺀다 (스마트 시간 오늘 아침 09:00)",
+      "input": { "op": "applySmart", "smart": "todayMorning", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-25T00:00", "due": "2026-10-27T00:00", "allDay": true } },
+      "expect": { "start": "2026-10-21T09:00", "due": "2026-10-22T09:00", "allDay": false }
+    },
+    {
+      "id": "timed-to-all-day-plus-one-day",
+      "source": "§5.6 시각 유지: 시간 지정 → 종일로 바뀌면 길이에서 1일을 더한다 (시각 없음, 09:00~11:00 → 길이 2시간 + 1일)",
+      "input": { "op": "applyNoTime", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T09:00", "due": "2026-10-21T11:00", "allDay": false } },
+      "expect": { "start": "2026-10-21T00:00", "due": "2026-10-22T02:00", "allDay": true }
+    },
+    {
+      "id": "clear-date",
+      "source": "§5.6 날짜 계산 표: 날짜 지우기 = 날짜를 지운다",
+      "input": { "op": "clear", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T09:00", "due": "2026-10-21T11:00", "allDay": false } },
+      "expect": { "start": null, "due": null, "allDay": false }
+    },
+    {
+      "id": "dst-spring-tomorrow",
+      "source": "Q38 America/New_York 2026-03-07 토요일의 「내일」은 서머타임 시작일 03-08 (벽시계 달력 날짜), 09:00~11:00 길이 유지",
+      "zones": ["America/New_York"],
+      "input": { "op": "applyDate", "value": "tomorrow", "now": "2026-03-07T20:00",
+        "current": { "start": "2026-03-07T09:00", "due": "2026-03-07T11:00", "allDay": false } },
+      "expect": { "start": "2026-03-08T09:00", "due": "2026-03-08T11:00", "allDay": false }
+    },
+    {
+      "id": "dst-fall-tomorrow",
+      "source": "Q38 America/New_York 2026-10-31 의 「내일」은 서머타임 끝나는 날 11-01 (25시간인 날)",
+      "zones": ["America/New_York"],
+      "input": { "op": "date", "value": "tomorrow", "now": "2026-10-31T20:00" },
+      "expect": { "date": "2026-11-01" }
+    },
+    {
+      "id": "dst-spring-today-late-night",
+      "source": "Q38 America/New_York 서머타임 날 2026-03-08 01:30 (EST) 의 오늘은 03-08, 내일 03-09",
+      "zones": ["America/New_York"],
+      "input": { "op": "date", "value": "tomorrow", "now": "2026-03-08T01:30" },
+      "expect": { "date": "2026-03-09" }
+    }
+  ]
+}''',
+  's5_6_smart_time.json': r'''{
+  "section": "§5.6",
+  "title": "스마트 시간 (spec §5.6 표). now 는 앱 시간대의 벽시계, 2026-10-21 기준",
+  "cases": [
+    { "id": "pick-0859", "source": "§5.6 스마트 시간: 9시 전 → 오늘 아침 (08:59)",
+      "input": { "op": "pick", "now": "2026-10-21T08:59" }, "expect": { "smart": "todayMorning" } },
+    { "id": "pick-0900", "source": "§5.6 스마트 시간: 13시 전 → 오늘 오후 (09:00 은 9시 전이 아님)",
+      "input": { "op": "pick", "now": "2026-10-21T09:00" }, "expect": { "smart": "todayAfternoon" } },
+    { "id": "pick-1259", "source": "§5.6 스마트 시간: 13시 전 → 오늘 오후 (12:59)",
+      "input": { "op": "pick", "now": "2026-10-21T12:59" }, "expect": { "smart": "todayAfternoon" } },
+    { "id": "pick-1300", "source": "§5.6 스마트 시간: 17시 전 → 오늘 저녁 (13:00)",
+      "input": { "op": "pick", "now": "2026-10-21T13:00" }, "expect": { "smart": "todayEvening" } },
+    { "id": "pick-1659", "source": "§5.6 스마트 시간: 17시 전 → 오늘 저녁 (16:59)",
+      "input": { "op": "pick", "now": "2026-10-21T16:59" }, "expect": { "smart": "todayEvening" } },
+    { "id": "pick-1700", "source": "§5.6 스마트 시간: 20시 전 → 오늘 밤 (17:00)",
+      "input": { "op": "pick", "now": "2026-10-21T17:00" }, "expect": { "smart": "todayNight" } },
+    { "id": "pick-1959", "source": "§5.6 스마트 시간: 20시 전 → 오늘 밤 (19:59)",
+      "input": { "op": "pick", "now": "2026-10-21T19:59" }, "expect": { "smart": "todayNight" } },
+    { "id": "pick-2000", "source": "§5.6 스마트 시간: 그 뒤 → 내일 아침 (20:00)",
+      "input": { "op": "pick", "now": "2026-10-21T20:00" }, "expect": { "smart": "tomorrowMorning" } },
+    { "id": "start-today-morning-default", "source": "§5.6 스마트 시간: 오늘 아침 = 오늘 + 오전 설정 시각 (기본 09:00)",
+      "input": { "op": "start", "smart": "todayMorning", "now": "2026-10-21T22:00" }, "expect": { "start": "2026-10-21T09:00" } },
+    { "id": "start-today-afternoon-default", "source": "§5.6 스마트 시간: 오늘 오후 (기본 13:00)",
+      "input": { "op": "start", "smart": "todayAfternoon", "now": "2026-10-21T22:00" }, "expect": { "start": "2026-10-21T13:00" } },
+    { "id": "start-today-evening-default", "source": "§5.6 스마트 시간: 오늘 저녁 (기본 17:00)",
+      "input": { "op": "start", "smart": "todayEvening", "now": "2026-10-21T22:00" }, "expect": { "start": "2026-10-21T17:00" } },
+    { "id": "start-today-night-default", "source": "§5.6 스마트 시간: 오늘 밤 (기본 20:00)",
+      "input": { "op": "start", "smart": "todayNight", "now": "2026-10-21T22:00" }, "expect": { "start": "2026-10-21T20:00" } },
+    { "id": "start-tomorrow-morning-default", "source": "§5.6 스마트 시간: 내일 아침 = 내일 + 오전 설정 시각 (기본 09:00)",
+      "input": { "op": "start", "smart": "tomorrowMorning", "now": "2026-10-21T22:00" }, "expect": { "start": "2026-10-22T09:00" } },
+    { "id": "settings-change-result-not-boundary", "source": "§5.6 설정 시각을 바꾸면 결과 시각이 따라 바뀐다 (오전 07:30, 오후 14:15)",
+      "input": { "op": "start", "smart": "todayAfternoon", "now": "2026-10-21T22:00", "settings": { "afternoon": 855 } }, "expect": { "start": "2026-10-21T14:15" } },
+    { "id": "settings-morning-custom", "source": "§5.6 설정 시각을 바꾸면 결과 시각이 따라 바뀐다 (오전 07:30)",
+      "input": { "op": "start", "smart": "todayMorning", "now": "2026-10-21T22:00", "settings": { "morning": 450 } }, "expect": { "start": "2026-10-21T07:30" } },
+    { "id": "settings-change-boundary-fixed", "source": "§5.6 경계는 고정 9·13·17·20시 (오후 설정을 14:15 로 바꿔도 13:00 은 오늘 저녁)",
+      "input": { "op": "pick", "now": "2026-10-21T13:00" }, "expect": { "smart": "todayEvening" } },
+    { "id": "no-setting-uses-default-policy-off", "source": "§5.6 「없으면 기본값」 [추정] 반대 갈래(끔): 설정이 없으면 결과 없음",
+      "input": { "op": "start", "smart": "todayMorning", "now": "2026-10-21T22:00", "useDefault": false }, "expect": { "start": null } }
+  ]
+}''',
 };

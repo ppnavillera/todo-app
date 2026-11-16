@@ -1,0 +1,21 @@
+{
+  "section": "§5.6",
+  "title": "미루기 프리셋 라벨과 상대 시간 (spec §5.6 표). 입력은 문자열",
+  "cases": [
+    { "id": "m10", "source": "§5.6 미루기 표: 10분", "input": { "op": "label", "text": "10" }, "expect": { "label": "Postpone 10 mins" } },
+    { "id": "m30", "source": "§5.6 미루기 표: 30분", "input": { "op": "label", "text": "30" }, "expect": { "label": "Postpone 30 mins" } },
+    { "id": "m60", "source": "§5.6 미루기 표: 60분 = 1시간", "input": { "op": "label", "text": "60" }, "expect": { "label": "Postpone 1 hour" } },
+    { "id": "m120", "source": "§5.6 미루기 표: 120분 = 2시간", "input": { "op": "label", "text": "120" }, "expect": { "label": "Postpone 2 hours" } },
+    { "id": "m180", "source": "§5.6 미루기 표: 180분 = 3시간", "input": { "op": "label", "text": "180" }, "expect": { "label": "Postpone 3 hours" } },
+    { "id": "m1440", "source": "§5.6 미루기 표: 1440분 = 1일", "input": { "op": "label", "text": "1440" }, "expect": { "label": "Postpone 1 day" } },
+    { "id": "m2880", "source": "§5.6 미루기 표: 2880분 = 2일", "input": { "op": "label", "text": "2880" }, "expect": { "label": "Postpone 2 days" } },
+    { "id": "m4320", "source": "§5.6 미루기 표: 4320분 = 3일", "input": { "op": "label", "text": "4320" }, "expect": { "label": "Postpone 3 days" } },
+    { "id": "m10080", "source": "§5.6 미루기 표: 10080분 = 1주", "input": { "op": "label", "text": "10080" }, "expect": { "label": "Postpone 1 week" } },
+    { "id": "m43200", "source": "§5.6 미루기 표: 43200분 = 1개월 (값은 30일)", "input": { "op": "label", "text": "43200" }, "expect": { "label": "Postpone 1 month" } },
+    { "id": "minus-10-sign-ignored", "source": "§5.6 숫자만 뽑으므로 부호는 라벨에 반영되지 않는다 (−10 도 10분)", "input": { "op": "label", "text": "-10" }, "expect": { "label": "Postpone 10 mins" } },
+    { "id": "minus-1-custom", "source": "§5.6 입력이 −1 이면 「사용자 지정」 라벨 (연기)", "input": { "op": "label", "text": "-1" }, "expect": { "label": "연기" } },
+    { "id": "not-in-table-45", "source": "§5.6 예: 표에 없는 숫자 45 → 1일 라벨", "input": { "op": "label", "text": "45" }, "expect": { "label": "Postpone 1 day" } },
+    { "id": "relative-roundtrip-plus", "source": "§5.6 상대 시간은 「부호 + 값 + 단위」 (+10M) 읽고 다시 쓰면 같다", "input": { "op": "relative", "text": "+10M" }, "expect": { "text": "+10M", "minutes": 10 } },
+    { "id": "relative-roundtrip-minus", "source": "§5.6 상대 시간 (−1440M) 읽고 다시 쓰면 같다", "input": { "op": "relative", "text": "-1440M" }, "expect": { "text": "-1440M", "minutes": -1440 } }
+  ]
+}
