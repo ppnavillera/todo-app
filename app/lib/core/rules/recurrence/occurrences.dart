@@ -1,6 +1,6 @@
 /// 발생일 계산 — spec.md §5.9.4 「발생일 계산」 [확인]. 표준 반복기(RRULE 의미) 위에 보정(`normalize.dart`)을 얹는다.
 ///
-/// 모든 날짜·시각은 벽시계 값(UTC 플래그 `DateTime`)이다. 「오늘」은 벽시계 값으로 받는다 (`DateTime.now()` 를 읽지 않음).
+/// 모든 날짜·시각은 벽시계 값(UTC 플래그 `DateTime`)이다. 「오늘」은 벽시계 값으로 받는다 (시계를 직접 읽지 않음).
 library;
 
 import '../policies/policies.dart';
