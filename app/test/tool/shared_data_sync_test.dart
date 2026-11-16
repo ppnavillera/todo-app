@@ -51,6 +51,14 @@ void main() {
       expect(bad, contains(testdataOutput));
     });
 
+    test('§5.2 Q2 변조 시험: 공휴일 표 값을 고치면 불일치로 보고한다', () {
+      final tmp = copyRepoData();
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final f = File('${tmp.path}/shared-data/holidays-kr.json');
+      f.writeAsStringSync(f.readAsStringSync().replaceFirst('2026-01-01', '2026-01-02'));
+      expect(checkAll(tmp.path), contains(holidaysOutput));
+    });
+
     test('§5.2 Q2 형식 시험: 모든 케이스에 id·source 가 있고 id 가 유일하며 zones 는 Q38 케이스에만 있다', () {
       final dir = Directory('$repoRoot/shared-testdata');
       final files = dir.listSync().whereType<File>().where((f) => f.path.endsWith('.json')).toList();
