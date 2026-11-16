@@ -1,0 +1,65 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/rules/list_rules/list_rules.dart';
+
+SortableTask t(String id, {int p = 0, String title = '', DateTime? due, double order = 0, String? tag}) =>
+    SortableTask(id: id, priority: p, title: title, dueAt: due, sortOrder: order, tag: tag);
+
+List<String> ids(Iterable<SortableTask> l) => [for (final e in l) e.id];
+
+void main() {
+  group('§5.11.9 정렬·그룹', () {
+    test('§5.11.9 우선순위 정렬은 값이 큰 쪽이 앞: 0·5·3·1 → 5·3·1·0 [확인]', () {
+      final sorted = sortTasks([t('a', p: 0), t('b', p: 5), t('c', p: 3), t('d', p: 1)], SortKey.priority);
+      expect([for (final e in sorted) e.priority], [5, 3, 1, 0]);
+    });
+
+    test('§5.11.9 고른 기준 하나 + 같으면 사용자 지정 순서 [확인]', () {
+      final sorted = sortTasks([t('a', p: 3, order: 2), t('b', p: 3, order: 1), t('c', p: 5, order: 9)], SortKey.priority);
+      expect(ids(sorted), ['c', 'b', 'a']);
+    });
+
+    test('§5.11.9 Q41 값이 없는 항목은 방향과 관계없이 맨 뒤 (임시)', () {
+      final d1 = DateTime.utc(2026, 10, 1), d2 = DateTime.utc(2026, 10, 2);
+      final items = [t('none'), t('late', due: d2), t('early', due: d1)];
+      expect(ids(sortTasks(items, SortKey.dueDate)), ['early', 'late', 'none']);
+      expect(ids(sortTasks(items, SortKey.dueDate, descending: true)), ['late', 'early', 'none']);
+    });
+
+    test('§5.11.9 Q41 사전순은 소문자로 바꾼 뒤 UTF-16 코드 단위 순서 (임시)', () {
+      final sorted = sortTasks([t('1', title: 'banana'), t('2', title: 'Apple'), t('3', title: '가나다'), t('4', title: 'cherry')], SortKey.title);
+      expect(ids(sorted), ['2', '1', '4', '3']);
+    });
+
+    test('§5.11.9 스마트 목록 선택지: 그룹 = 없음·우선순위·태그·마감일·목록 / 정렬 = 우선순위·태그·사전순·마감일', () {
+      expect(smartListGroupChoices(), [SortKey.none, SortKey.priority, SortKey.tag, SortKey.dueDate, SortKey.list]);
+      expect(smartListSortChoices(), [SortKey.priority, SortKey.tag, SortKey.title, SortKey.dueDate]);
+    });
+
+    test('§5.11.9 스마트 목록 선택지에 진행률·완료 시각·사용자 지정 순서·할 일 날짜는 없다', () {
+      final all = [...smartListGroupChoices(), ...smartListSortChoices()];
+      for (final k in [SortKey.progress, SortKey.completedAt, SortKey.customOrder, SortKey.startDate]) {
+        expect(all.contains(k), isFalse, reason: k.name);
+      }
+    });
+
+    test('§5.11.9 Q45 생성·수정 시각은 설정이 꺼져 있으면(기본) 없고, 켜지면 그룹·정렬 두 묶음에 더해진다', () {
+      expect(smartListGroupChoices().contains(SortKey.createdAt), isFalse);
+      expect(smartListSortChoices().contains(SortKey.modifiedAt), isFalse);
+      final g = smartListGroupChoices(creationModifiedEnabled: true);
+      final s = smartListSortChoices(creationModifiedEnabled: true);
+      expect([g.contains(SortKey.createdAt), g.contains(SortKey.modifiedAt)], [true, true]);
+      expect([s.contains(SortKey.createdAt), s.contains(SortKey.modifiedAt)], [true, true]);
+    });
+
+    test('§5.11.9 새 목록의 기본 정렬 = 사용자 지정 순서, 그룹 = 없음', () {
+      expect(newListDefaults().sort, SortKey.customOrder);
+      expect(newListDefaults().group, SortKey.none);
+    });
+
+    test('§5.11.9 Q41 기본 방향은 우선순위만 내림', () {
+      expect(defaultDescending(SortKey.priority), isTrue);
+      expect(defaultDescending(SortKey.dueDate), isFalse);
+      expect(defaultDescending(SortKey.createdAt), isFalse);
+    });
+  });
+}
