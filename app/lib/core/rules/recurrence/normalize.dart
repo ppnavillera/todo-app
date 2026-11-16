@@ -69,8 +69,9 @@ NormalizedRule? normalizeRule(String? ruleText, {required DateTime? start, requi
   if (freq == 'YEARLY' && rule.byMonth.length == 1 && rule.byMonth.first == 2 && rule.byMonthDay.contains(29)) {
     rule = rule.withPart('BYMONTHDAY', [...rule.byMonthDay, -1].join(','));
   }
-  // 7. 매월이면 (요일 목록이 있고 일자 목록이 빈 경우, 즉 n번째 요일 규칙은 빼고).
-  if (freq == 'MONTHLY' && !(rule.byDay.isNotEmpty && rule.byMonthDay.isEmpty)) {
+  // 7. 매월이면 (요일 목록이 있고 일자 목록이 빈 경우, 즉 n번째 요일 규칙은 빼고). 근무일 플래그(TT_WORKDAY)가 있으면 일자를 넣지 않고
+  //    발생일 계산에서 따로 처리한다 (§5.9.2).
+  if (freq == 'MONTHLY' && rule.workday == null && !(rule.byDay.isNotEmpty && rule.byMonthDay.isEmpty)) {
     var days = rule.byMonthDay;
     if (days.isEmpty) {
       days = [start.day];
