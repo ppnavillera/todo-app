@@ -1,0 +1,20 @@
+{
+  "section": "§5.9.3",
+  "title": "기본 종료일 제안 표와 횟수 줄이기 표 (spec §5.9.3). 할 일 날짜 2026-10-21",
+  "cases": [
+    {"id": "daily", "source": "§5.9.3 기본 종료일 제안 표: 매일 +7일 → 2026-10-28", "input": {"op": "endDate", "rule": "RRULE:FREQ=DAILY", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-10-28"}},
+    {"id": "weekly", "source": "§5.9.3 기본 종료일 제안 표: 매주 +1개월 → 2026-11-21", "input": {"op": "endDate", "rule": "RRULE:FREQ=WEEKLY;BYDAY=WE", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-11-21"}},
+    {"id": "monthly", "source": "§5.9.3 기본 종료일 제안 표: 매월 +1개월 → 2026-11-21", "input": {"op": "endDate", "rule": "RRULE:FREQ=MONTHLY;BYMONTHDAY=21", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-11-21"}},
+    {"id": "yearly", "source": "§5.9.3 기본 종료일 제안 표: 매년 +5년 → 2031-10-21", "input": {"op": "endDate", "rule": "RRULE:FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=21", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2031-10-21"}},
+    {"id": "hourly", "source": "§5.9.3 기본 종료일 제안 표: 그 밖(초·분·시) +7일 → 2026-10-28", "input": {"op": "endDate", "rule": "RRULE:FREQ=HOURLY", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-10-28"}},
+    {"id": "minutely", "source": "§5.9.3 기본 종료일 제안 표: 그 밖(분) +7일 → 2026-10-28", "input": {"op": "endDate", "rule": "RRULE:FREQ=MINUTELY;INTERVAL=30", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-10-28"}},
+    {"id": "official-workday-daily", "source": "§5.9.3 공식 근무일 반복(매일 + 주말·공휴일 건너뛰기)이면 +1개월 → 2026-11-21", "input": {"op": "endDate", "rule": "RRULE:FREQ=DAILY;TT_SKIP=HOLIDAY,WEEKEND", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-11-21"}},
+    {"id": "official-workday-flag-yearly", "source": "§5.9.3 공식 근무일 건너뛰기 플래그가 켜져 있으면 주기와 상관없이 +1개월 (매년이어도 2026-11-21)", "input": {"op": "endDate", "rule": "RRULE:FREQ=YEARLY;TT_SKIP=OFFICIAL_WORKDAY", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-11-21"}},
+    {"id": "existing-wins", "source": "§5.9.3 이미 정한 종료일이 있으면 그 값 (2027-01-05)", "input": {"op": "endDate", "rule": "RRULE:FREQ=DAILY", "taskDate": "2026-10-21", "existing": "2027-01-05"}, "expect": {"date": "2027-01-05"}},
+    {"id": "count3", "source": "§5.9.3 횟수 줄이기: FREQ=DAILY;COUNT=3 → FREQ=DAILY;COUNT=2", "input": {"op": "reduce", "rule": "FREQ=DAILY;COUNT=3"}, "expect": {"rule": "FREQ=DAILY;COUNT=2"}},
+    {"id": "count1", "source": "§5.9.3 횟수 줄이기: FREQ=DAILY;COUNT=1 → 그대로", "input": {"op": "reduce", "rule": "FREQ=DAILY;COUNT=1"}, "expect": {"rule": "FREQ=DAILY;COUNT=1"}},
+    {"id": "no-count", "source": "§5.9.3 횟수 줄이기: FREQ=DAILY → 그대로", "input": {"op": "reduce", "rule": "FREQ=DAILY"}, "expect": {"rule": "FREQ=DAILY"}},
+    {"id": "prefix-kept", "source": "§5.9.3 횟수 줄이기: 접두어 RRULE: 과 TK_COMPLETEDCOUNT 는 건드리지 않는다", "input": {"op": "reduce", "rule": "RRULE:FREQ=WEEKLY;COUNT=2;TK_COMPLETEDCOUNT=5"}, "expect": {"rule": "RRULE:FREQ=WEEKLY;COUNT=1;TK_COMPLETEDCOUNT=5"}},
+    {"id": "completedcount-only", "source": "§5.9.3 TK_COMPLETEDCOUNT 만 있으면 COUNT 가 아니므로 그대로", "input": {"op": "reduce", "rule": "RRULE:FREQ=WEEKLY;TK_COMPLETEDCOUNT=3"}, "expect": {"rule": "RRULE:FREQ=WEEKLY;TK_COMPLETEDCOUNT=3"}}
+  ]
+}

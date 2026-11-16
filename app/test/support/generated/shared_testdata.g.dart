@@ -267,4 +267,60 @@ const Map<String, String> sharedTestdata = {
       "input": { "op": "start", "smart": "todayMorning", "now": "2026-10-21T22:00", "useDefault": false }, "expect": { "start": null } }
   ]
 }''',
+  's5_9_3_end_count.json': r'''{
+  "section": "§5.9.3",
+  "title": "기본 종료일 제안 표와 횟수 줄이기 표 (spec §5.9.3). 할 일 날짜 2026-10-21",
+  "cases": [
+    {"id": "daily", "source": "§5.9.3 기본 종료일 제안 표: 매일 +7일 → 2026-10-28", "input": {"op": "endDate", "rule": "RRULE:FREQ=DAILY", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-10-28"}},
+    {"id": "weekly", "source": "§5.9.3 기본 종료일 제안 표: 매주 +1개월 → 2026-11-21", "input": {"op": "endDate", "rule": "RRULE:FREQ=WEEKLY;BYDAY=WE", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-11-21"}},
+    {"id": "monthly", "source": "§5.9.3 기본 종료일 제안 표: 매월 +1개월 → 2026-11-21", "input": {"op": "endDate", "rule": "RRULE:FREQ=MONTHLY;BYMONTHDAY=21", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-11-21"}},
+    {"id": "yearly", "source": "§5.9.3 기본 종료일 제안 표: 매년 +5년 → 2031-10-21", "input": {"op": "endDate", "rule": "RRULE:FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=21", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2031-10-21"}},
+    {"id": "hourly", "source": "§5.9.3 기본 종료일 제안 표: 그 밖(초·분·시) +7일 → 2026-10-28", "input": {"op": "endDate", "rule": "RRULE:FREQ=HOURLY", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-10-28"}},
+    {"id": "minutely", "source": "§5.9.3 기본 종료일 제안 표: 그 밖(분) +7일 → 2026-10-28", "input": {"op": "endDate", "rule": "RRULE:FREQ=MINUTELY;INTERVAL=30", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-10-28"}},
+    {"id": "official-workday-daily", "source": "§5.9.3 공식 근무일 반복(매일 + 주말·공휴일 건너뛰기)이면 +1개월 → 2026-11-21", "input": {"op": "endDate", "rule": "RRULE:FREQ=DAILY;TT_SKIP=HOLIDAY,WEEKEND", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-11-21"}},
+    {"id": "official-workday-flag-yearly", "source": "§5.9.3 공식 근무일 건너뛰기 플래그가 켜져 있으면 주기와 상관없이 +1개월 (매년이어도 2026-11-21)", "input": {"op": "endDate", "rule": "RRULE:FREQ=YEARLY;TT_SKIP=OFFICIAL_WORKDAY", "taskDate": "2026-10-21", "existing": null}, "expect": {"date": "2026-11-21"}},
+    {"id": "existing-wins", "source": "§5.9.3 이미 정한 종료일이 있으면 그 값 (2027-01-05)", "input": {"op": "endDate", "rule": "RRULE:FREQ=DAILY", "taskDate": "2026-10-21", "existing": "2027-01-05"}, "expect": {"date": "2027-01-05"}},
+    {"id": "count3", "source": "§5.9.3 횟수 줄이기: FREQ=DAILY;COUNT=3 → FREQ=DAILY;COUNT=2", "input": {"op": "reduce", "rule": "FREQ=DAILY;COUNT=3"}, "expect": {"rule": "FREQ=DAILY;COUNT=2"}},
+    {"id": "count1", "source": "§5.9.3 횟수 줄이기: FREQ=DAILY;COUNT=1 → 그대로", "input": {"op": "reduce", "rule": "FREQ=DAILY;COUNT=1"}, "expect": {"rule": "FREQ=DAILY;COUNT=1"}},
+    {"id": "no-count", "source": "§5.9.3 횟수 줄이기: FREQ=DAILY → 그대로", "input": {"op": "reduce", "rule": "FREQ=DAILY"}, "expect": {"rule": "FREQ=DAILY"}},
+    {"id": "prefix-kept", "source": "§5.9.3 횟수 줄이기: 접두어 RRULE: 과 TK_COMPLETEDCOUNT 는 건드리지 않는다", "input": {"op": "reduce", "rule": "RRULE:FREQ=WEEKLY;COUNT=2;TK_COMPLETEDCOUNT=5"}, "expect": {"rule": "RRULE:FREQ=WEEKLY;COUNT=1;TK_COMPLETEDCOUNT=5"}},
+    {"id": "completedcount-only", "source": "§5.9.3 TK_COMPLETEDCOUNT 만 있으면 COUNT 가 아니므로 그대로", "input": {"op": "reduce", "rule": "RRULE:FREQ=WEEKLY;TK_COMPLETEDCOUNT=3"}, "expect": {"rule": "RRULE:FREQ=WEEKLY;TK_COMPLETEDCOUNT=3"}}
+  ]
+}''',
+  's5_9_6_a_normalize.json': r'''{
+  "section": "§5.9.6",
+  "title": "계산 전 규칙 보정 (spec §5.9.4 보정 1~8, §5.9.6 A 표 전부). 시작은 기본 2026-10-21T09:00",
+  "cases": [
+    {"id": "a01", "source": "§5.9.6 A: FREQ=MONTHLY, 시작 1월 31일 → BYMONTHDAY=31,-1", "input": {"op": "normalize", "rule": "FREQ=MONTHLY", "start": "2026-01-31T09:00", "basis": null}, "expect": {"rule": "FREQ=MONTHLY;BYMONTHDAY=31,-1"}},
+    {"id": "a02", "source": "§5.9.6 A: FREQ=MONTHLY;BYMONTHDAY=15 → 그대로", "input": {"op": "normalize", "rule": "FREQ=MONTHLY;BYMONTHDAY=15", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=MONTHLY;BYMONTHDAY=15"}},
+    {"id": "a03", "source": "§5.9.6 A: FREQ=MONTHLY;BYMONTHDAY=30 → BYMONTHDAY=30,-1", "input": {"op": "normalize", "rule": "FREQ=MONTHLY;BYMONTHDAY=30", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=MONTHLY;BYMONTHDAY=30,-1"}},
+    {"id": "a04", "source": "§5.9.6 A: FREQ=MONTHLY;BYMONTHDAY=31 → BYMONTHDAY=31,-1", "input": {"op": "normalize", "rule": "FREQ=MONTHLY;BYMONTHDAY=31", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=MONTHLY;BYMONTHDAY=31,-1"}},
+    {"id": "a05", "source": "§5.9.6 A: FREQ=MONTHLY;BYMONTHDAY=0 → 앱 보정 없음 (그대로)", "input": {"op": "normalize", "rule": "FREQ=MONTHLY;BYMONTHDAY=0", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=MONTHLY;BYMONTHDAY=0"}},
+    {"id": "a06", "source": "§5.9.6 A: FREQ=MONTHLY;BYMONTHDAY=-1 → 그대로", "input": {"op": "normalize", "rule": "FREQ=MONTHLY;BYMONTHDAY=-1", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=MONTHLY;BYMONTHDAY=-1"}},
+    {"id": "a07", "source": "§5.9.6 A: FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29 → BYMONTHDAY=29,-1", "input": {"op": "normalize", "rule": "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29,-1"}},
+    {"id": "a08", "source": "§5.9.6 A: FREQ=YEARLY;BYMONTH=2,3;BYMONTHDAY=29 → 그대로", "input": {"op": "normalize", "rule": "FREQ=YEARLY;BYMONTH=2,3;BYMONTHDAY=29", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=YEARLY;BYMONTH=2,3;BYMONTHDAY=29"}},
+    {"id": "a09", "source": "§5.9.6 A: UNTIL=20261231 → 그대로", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=20261231", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY;UNTIL=20261231"}},
+    {"id": "a10", "source": "§5.9.6 A: UNTIL=20261231T235959Z → 그대로", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=20261231T235959Z", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY;UNTIL=20261231T235959Z"}},
+    {"id": "a11", "source": "§5.9.6 A: UNTIL=2026-12-31 → 종료일 삭제 (끝 없음)", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=2026-12-31", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY"}},
+    {"id": "a12", "source": "§5.9.6 A: FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE, 반복 기준 \"1\"(완료일 기준) → FREQ=WEEKLY;INTERVAL=2", "input": {"op": "normalize", "rule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE", "start": "2026-10-21T09:00", "basis": "1"}, "expect": {"rule": "FREQ=WEEKLY;INTERVAL=2"}},
+    {"id": "b3-len7", "source": "§5.9.4 보정 3: UNTIL 길이 7자 → 종료일 삭제", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=2026123", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY"}},
+    {"id": "b3-len8", "source": "§5.9.4 보정 3: UNTIL 길이 8자(yyyymmdd) → 통과", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=20261231", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY;UNTIL=20261231"}},
+    {"id": "b3-len9", "source": "§5.9.4 보정 3: UNTIL 길이 9자 → 종료일 삭제", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=202612311", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY"}},
+    {"id": "b3-len14", "source": "§5.9.4 보정 3: UNTIL 길이 14자 → 종료일 삭제", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=20261231T23595", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY"}},
+    {"id": "b3-len15", "source": "§5.9.4 보정 3: UNTIL 길이 15자(yyyymmddThhmmss) → 통과", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=20261231T235959", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY;UNTIL=20261231T235959"}},
+    {"id": "b3-len16", "source": "§5.9.4 보정 3: UNTIL 길이 16자(…Z) → 통과", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=20261231T235959Z", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY;UNTIL=20261231T235959Z"}},
+    {"id": "b3-len17", "source": "§5.9.4 보정 3: UNTIL 길이 17자 → 종료일 삭제", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=20261231T235959ZZ", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY"}},
+    {"id": "b3-not-date", "source": "§5.9.4 보정 3: 길이가 8자여도 날짜 형식이 아니면 종료일 삭제", "input": {"op": "normalize", "rule": "FREQ=DAILY;UNTIL=ABCDEFGH", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY"}},
+    {"id": "b3-count1-keeps", "source": "§5.9.4 보정 3: 횟수가 1이면 종료일 형식을 검사하지 않는다 (COUNT=1 이면 틀린 UNTIL 유지)", "input": {"op": "normalize", "rule": "FREQ=DAILY;COUNT=1;UNTIL=2026-12-31", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY;COUNT=1;UNTIL=2026-12-31"}},
+    {"id": "b3-count2-checks", "source": "§5.9.4 보정 3: 횟수가 1이 아니면(2) 종료일 형식을 검사해 지운다", "input": {"op": "normalize", "rule": "FREQ=DAILY;COUNT=2;UNTIL=2026-12-31", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=DAILY;COUNT=2"}},
+    {"id": "b1-empty", "source": "§5.9.4 보정 1: 규칙이 비었으면 발생일 없음", "input": {"op": "normalize", "rule": "", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": null}},
+    {"id": "b1-no-start", "source": "§5.9.4 보정 1: 시작일이 없으면 발생일 없음", "input": {"op": "normalize", "rule": "FREQ=DAILY", "start": null, "basis": null}, "expect": {"rule": null}},
+    {"id": "b1-none", "source": "§5.9.4 보정 1: FREQ=NONE 이면 발생일 없음", "input": {"op": "normalize", "rule": "FREQ=NONE", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": null}},
+    {"id": "b5-completion-monthly", "source": "§5.9.4 보정 5: 완료일 기준(\"1\")이면 요일·일자 목록을 비운 뒤 보정 7 이 시작일의 일자로 채운다", "input": {"op": "normalize", "rule": "FREQ=MONTHLY;BYMONTHDAY=15", "start": "2026-10-21T09:00", "basis": "1"}, "expect": {"rule": "FREQ=MONTHLY;BYMONTHDAY=21"}},
+    {"id": "b7-nth-weekday-untouched", "source": "§5.9.4 보정 7: 요일 목록이 있고 일자 목록이 빈 경우(n번째 요일)는 건드리지 않는다", "input": {"op": "normalize", "rule": "FREQ=MONTHLY;BYDAY=2TU", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=MONTHLY;BYDAY=2TU"}},
+    {"id": "b7-30-neg1", "source": "§5.9.4 보정 7 예: 30 이면 30,-1 이 된다", "input": {"op": "normalize", "rule": "FREQ=MONTHLY;BYMONTHDAY=30", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=MONTHLY;BYMONTHDAY=30,-1"}},
+    {"id": "b6-feb29-only", "source": "§5.9.4 보정 6: 매년·2월 하나뿐·29 → 29,-1 (BYMONTH=2 하나일 때만)", "input": {"op": "normalize", "rule": "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29,15", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29,15,-1"}},
+    {"id": "b-rrule-prefix", "source": "§5.9.1 앞의 RRULE: 이 있어도 같게 읽는다", "input": {"op": "normalize", "rule": "RRULE:FREQ=MONTHLY;BYMONTHDAY=30", "start": "2026-10-21T09:00", "basis": null}, "expect": {"rule": "FREQ=MONTHLY;BYMONTHDAY=30,-1"}}
+  ]
+}''',
 };
