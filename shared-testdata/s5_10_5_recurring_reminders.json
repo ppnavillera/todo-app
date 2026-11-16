@@ -1,0 +1,10 @@
+{
+  "section": "§5.10.5",
+  "title": "반복 할 일의 알림 (spec §5.10.5 예 3줄). 매일 09:00~10:00, 오늘 10-21 08:00",
+  "cases": [
+    {"id": "five-min", "source": "§5.10.5 예: 매일, 09:00~10:00, -PT5M → 발생일마다 08:55", "input": {"op": "recurring", "reminders": ["TRIGGER:-PT5M"], "rule": "FREQ=DAILY", "start": "2026-10-21T09:00", "due": "2026-10-21T10:00", "today": "2026-10-21T08:00"}, "expect": {"at": ["2026-10-21T08:55", "2026-10-22T08:55", "2026-10-23T08:55"]}},
+    {"id": "end-10min", "source": "§5.10.5 예: 같은 할 일, TRIGGER;RELATED=END:-PT10M → 발생일마다 09:50", "input": {"op": "recurring", "reminders": ["TRIGGER;RELATED=END:-PT10M"], "rule": "FREQ=DAILY", "start": "2026-10-21T09:00", "due": "2026-10-21T10:00", "today": "2026-10-21T08:00"}, "expect": {"at": ["2026-10-21T09:50", "2026-10-22T09:50", "2026-10-23T09:50"]}},
+    {"id": "three-by-two", "source": "§5.10.5 예: 발생일 3개 × 알림 2개 → 최대 6건", "input": {"op": "recurring", "reminders": ["TRIGGER:-PT5M", "TRIGGER;RELATED=END:-PT10M"], "rule": "FREQ=DAILY", "start": "2026-10-21T09:00", "due": "2026-10-21T10:00", "today": "2026-10-21T08:00"}, "expect": {"at": ["2026-10-21T08:55", "2026-10-21T09:50", "2026-10-22T08:55", "2026-10-22T09:50", "2026-10-23T08:55", "2026-10-23T09:50"]}},
+    {"id": "none", "source": "§5.10.5 1번: 알림이 없으면 빈 목록", "input": {"op": "recurring", "reminders": [], "rule": "FREQ=DAILY", "start": "2026-10-21T09:00", "due": "2026-10-21T10:00", "today": "2026-10-21T08:00"}, "expect": {"at": []}}
+  ]
+}
