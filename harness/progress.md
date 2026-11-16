@@ -56,6 +56,11 @@
 
 - **1T 줄 메모**: criteria.md "Flutter 웹 테스트 준비"(`ENABLE_SEMANTICS` 일 때 `ensureSemantics()`)는 스프린트 0 에서 함. 1T 는 그대로 쓴다. 라벨은 인증 확인 화면에만 달았다.
 
+## 스프린트 2 진행 중 (generator, 2026-11-16, 다음 세션이 이어서 할 곳)
+- 완료한 커밋: 단계 1(시간대 주입·생성기·공휴일 초안), 단계 2(정책 상수·오류 코드), 단계 3(자동 저장·빠른 지정), 반복 build(rrule 0.2.18), 단계 4 앞 절반(저장 형식·사용자 지정·프리셋·종료·보정, 발생일·공휴일·회차 펼치기). 각 커밋마다 `flutter analyze` 0, VM·Chrome 통과.
+- **남은 것(계약 순서)**: 반복 완료·이 회차만·지난 회차·규칙 다시 만들기(ITEM-069~072), 편집 범위 판정·범위별 결과(074·075), 알림(076~080), 목록 규칙(081~089), 아젠다·하루 열 배치(090~093), 집중(094~099), 단계 8(rules_purity_test 확장, A43 TZ 실행, apk 빌드, policy-literals 판단, open-questions Q47~, 이 기록 정리).
+- 쓰는 법: `shared-testdata/*.json` 을 고치면 `cd app && dart run tool/gen_shared_data.dart` 로 생성 파일을 다시 만들어 함께 커밋. 테스트 보조는 `app/test/support/{zones,shared_cases}.dart`.
+
 ## 이견 (생성자 ↔ 평가자)
 -
 
