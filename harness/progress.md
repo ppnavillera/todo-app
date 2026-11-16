@@ -61,6 +61,8 @@
 -
 
 ## 기록
+### 2026-11-16 스프린트 2 검수 1회차 수정 (generator)
+- A7 닫음: 사람이 공식 자료와 대조해 고친 `shared-data/holidays-kr.json`(verified true, 46줄)을 반영해 `holidays_kr.g.dart` 를 다시 생성(`--check` 종료 0). 표에 기대는 테스트·JSON 케이스는 고칠 것이 없었다(2026 연휴·한글날·10-05 대체공휴일·2027-01-01 은 표에서 그대로, 2027 설날을 쓰는 케이스 없음). analyze 0, VM 1098, Chrome 927, 서울·뉴욕 test/core 927/927. 로그 `artifacts/sprint-2-fix1-*.log`.
 ### 2026-11-16 스프린트 2 구현 (generator, 평가 전)
 - 한 일(커밋 순서, 모두 `타입(2): …`): 단계 1 `feat` 시간대 주입·테스트 지원 → `chore` 공유 데이터 생성기 → `test` 생성기 검사 → `feat` 공휴일 표 초안 / 단계 2 `feat` 정책 상수 전체·오류 코드 + `test` / 단계 3 `feat` 자동 저장·빠른 지정 + `test` / `build` rrule / 단계 4 `feat`+`test` 4회(저장 형식·사용자 지정·프리셋·종료·보정 / 발생일·공휴일·회차 펼치기 / 완료·이 회차만·지난 회차·규칙 다시 만들기 / 편집 범위) / 단계 5 알림 `feat`+`test` / 단계 6 목록 규칙, 아젠다·하루 열 배치 각 `feat`+`test` / 단계 7 집중 `feat`+`test` / 단계 8 `test` 순수성 검사 확장, `style` 주석, `docs(spec)` Q47~Q57, 이 기록. 중간에 `fix(2)` 1건(주석의 시계 호출 모양 글자가 순수성 검사에 걸림).
 - **H1 표준 RRULE 비교 패키지**: `rrule 0.2.18`(dev_dependencies). 전이 의존성은 `time 2.1.6` 하나만 늘었다(`intl` 은 이미 lock 에 있었음). 확인: 순수 Dart(Flutter 무의존, `dart pub deps` 의 rrule 의존 = collection·intl·meta·time), VM 과 Chrome 모두에서 차등 테스트(고정 규칙 20개 × 시작일 3개 = 60) 통과, UTC `DateTime` 입력만 받아 벽시계-UTC 약속과 맞음. 참조 구현 폴백은 쓰지 않았다(ITEM-067 보류 사유 없음).
