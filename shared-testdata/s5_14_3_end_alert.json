@@ -1,0 +1,17 @@
+{
+  "section": "§5.14.3",
+  "title": "종료 알림 판정 (spec §5.14.3 예 3줄 + 경계). now 는 기기 시간대의 벽시계",
+  "cases": [
+    {"id": "usual", "source": "§5.14.3 예: 평소 사용 중, 14:00에 집중 종료 → 울린다", "input": {"now": "2026-10-21T14:00", "restoring": false, "started": true, "changed": true, "lastAlertedId": null, "focusId": "f1"}, "expect": {"alert": true}},
+    {"id": "restore-0200", "source": "§5.14.3 예: 앱을 다시 띄워 복원 중, 02:00에 종료 처리 → 울리지 않는다", "input": {"now": "2026-10-21T02:00", "restoring": true, "started": true, "changed": true, "lastAlertedId": null, "focusId": "f1"}, "expect": {"alert": false}},
+    {"id": "restore-0730", "source": "§5.14.3 예: 복원 중, 07:30에 종료 처리 → 울린다", "input": {"now": "2026-10-21T07:30", "restoring": true, "started": true, "changed": true, "lastAlertedId": null, "focusId": "f1"}, "expect": {"alert": true}},
+    {"id": "restore-0559", "source": "§5.14.3 복원 중 05:59 → 울리지 않는다 (06시 이상)", "input": {"now": "2026-10-21T05:59", "restoring": true, "started": true, "changed": true, "lastAlertedId": null, "focusId": "f1"}, "expect": {"alert": false}},
+    {"id": "restore-0600", "source": "§5.14.3 복원 중 06:00 → 울린다 (06시 이상)", "input": {"now": "2026-10-21T06:00", "restoring": true, "started": true, "changed": true, "lastAlertedId": null, "focusId": "f1"}, "expect": {"alert": true}},
+    {"id": "restore-2259", "source": "§5.14.3 복원 중 22:59 → 울린다 (23시 미만)", "input": {"now": "2026-10-21T22:59", "restoring": true, "started": true, "changed": true, "lastAlertedId": null, "focusId": "f1"}, "expect": {"alert": true}},
+    {"id": "restore-2300", "source": "§5.14.3 복원 중 23:00 → 울리지 않는다 (23시 미만)", "input": {"now": "2026-10-21T23:00", "restoring": true, "started": true, "changed": true, "lastAlertedId": null, "focusId": "f1"}, "expect": {"alert": false}},
+    {"id": "not-started", "source": "§5.14.3 시작하지 않은 집중(시작 시각 없음)이면 알리지 않는다", "input": {"now": "2026-10-21T14:00", "restoring": false, "started": false, "changed": true, "lastAlertedId": null, "focusId": "f1"}, "expect": {"alert": false}},
+    {"id": "no-change", "source": "§5.14.3 상태가 실제로 바뀌지 않았으면 알리지 않는다", "input": {"now": "2026-10-21T14:00", "restoring": false, "started": true, "changed": false, "lastAlertedId": null, "focusId": "f1"}, "expect": {"alert": false}},
+    {"id": "same-id-twice", "source": "§5.14.3 같은 집중 ID 를 두 번 알리지 않는다 (마지막으로 알린 ID 가 같음)", "input": {"now": "2026-10-21T14:00", "restoring": false, "started": true, "changed": true, "lastAlertedId": "f1", "focusId": "f1"}, "expect": {"alert": false}},
+    {"id": "other-id", "source": "§5.14.3 마지막으로 알린 ID 와 다른 집중이면 알린다", "input": {"now": "2026-10-21T14:00", "restoring": false, "started": true, "changed": true, "lastAlertedId": "f0", "focusId": "f1"}, "expect": {"alert": true}}
+  ]
+}
