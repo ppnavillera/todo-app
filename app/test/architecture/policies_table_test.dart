@@ -53,7 +53,7 @@ void main() {
         j--;
       }
       final text = comment.toString();
-      if (!text.contains('§') && !text.contains('Q4') && !text.contains('00 §')) {
+      if (!text.contains('§')) {
         bad.add(lines[i]);
       }
     }

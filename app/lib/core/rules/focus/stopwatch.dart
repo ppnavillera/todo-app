@@ -180,7 +180,8 @@ EndRequestResult requestStopwatchEnd({
     }
   }
   if (endType == 5 || sum < stopwatchAdjustFrom) {
-    return EndRequestResult(EndRequestAction.idle, discard: endType == 5);
+    // 버림: 종료 유형 2·5 이거나 집중 합이 30초 미만 (전환 표 「버림/끝냄」 규칙과 같다).
+    return EndRequestResult(EndRequestAction.idle, discard: endType == 5 || sum < endThreshold);
   }
   return const EndRequestResult(EndRequestAction.adjust);
 }

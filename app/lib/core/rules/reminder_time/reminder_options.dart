@@ -70,6 +70,7 @@ List<ReminderOption> buildReminderOptions({
   List<String> recent = const [],
   bool endAnchorOnTimeSetting = reminderOptionsEndAnchorOnTimeSetting,
   bool forbidEndAnchorSetting = reminderOptionsForbidEndAnchorSetting,
+  bool allDayEndAnchorByListCondition = allDayEndAnchorItemByListCondition,
 }) {
   final options = <ReminderOption>[
     const ReminderOption(ReminderOptionKind.head, label: 'preset'),
@@ -115,7 +116,7 @@ List<ReminderOption> buildReminderOptions({
       ),
     );
   }
-  // 3. 마감일이 있고, 마감 ≠ 시작이고, 아직 끝 기준 항목이 없고, 별도 금지 설정이 꺼져 있으면 끝 기준 항목 1개.
+  // 3. (Q52 임시 처리: 시간 지정의 끝 기준 항목은 정시, 종일은 +9시간) 마감일이 있고, 마감 ≠ 시작이고, 아직 끝 기준 항목이 없고, 별도 금지 설정이 꺼져 있으면 끝 기준 항목 1개.
   //    종일이면 「끝 기준 +9시간」이고, 종일 길이가 정확히 하루면 넣지 않는다.
   final hasEndAnchorItem = options.any((o) => o.trigger?.relatedEnd ?? false);
   if (due != null &&

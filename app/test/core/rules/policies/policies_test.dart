@@ -42,9 +42,8 @@ void main() {
       expect(editScopeChoiceLabels, ['현재 반복', '지금부터 모든 반복', '모든 반복']);
     });
 
-    test('§5.14.4 §11.8 바뀐 줄: 무료 배경음은 none·v4_bg_sound_clock 만, 집중 기록 수정·추가 30일', () {
+    test('§5.14.4 §11.8 바뀐 줄: 무료 배경음은 none·v4_bg_sound_clock 만, 집중 기록 직접 추가 30일(수정 30일은 [확인]이라 정책이 아님)', () {
       expect(freeBackgroundSounds, ['none', 'v4_bg_sound_clock']);
-      expect(focusRecordEditWithinDays, 30);
       expect(focusRecordAddWithinDays, 30);
       expect(quickAddNaturalLanguageMode, 'spec-ext-13.2-first-patterns');
     });

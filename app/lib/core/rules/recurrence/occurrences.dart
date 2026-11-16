@@ -97,7 +97,10 @@ List<DateTime> occurrences({
   if (base == null) {
     return const [];
   }
-  final normalized = normalizeRule(ruleText, start: base.startPoint, storedBasis: basis);
+  // §5.9.6 B 표준 의미 + §5.9.4 보정 [미확인] (`occurrencesStandardPlusNormalize`): 꺼져 있으면 보정 없이 표준 의미만.
+  final normalized = occurrencesStandardPlusNormalize
+      ? normalizeRule(ruleText, start: base.startPoint, storedBasis: basis)
+      : _standardOnly(ruleText);
   if (normalized == null) {
     return const [];
   }
@@ -105,7 +108,8 @@ List<DateTime> occurrences({
   final consumeCount = exDatesConsumeCountOverride ?? exDatesConsumeCount;
   final excluded = {for (final d in exDates) ymdOf(d)};
 
-  // COUNT=0 은 「지운 횟수」(원래 시리즈를 나눌 때, §5.9.8)라 횟수 없음으로 읽는다.
+  // COUNT=0 은 「지운 횟수」(원래 시리즈를 나눌 때, §5.9.8)라 횟수 없음으로 읽는다 (Q50).
+  // 횟수가 있고 시작일(날짜만)이 기준일보다 이르면 남은 횟수를 1 줄여서 센다 [확인] — 「기준일」의 뜻은 Q48 임시 처리.
   var count = (rule.count != null && rule.count! > 0) ? rule.count : null;
   if (count != null) {
     final reference = base.lowerBound ?? base.startPoint;
@@ -155,6 +159,11 @@ List<DateTime> occurrences({
   return result;
 }
 
+NormalizedRule? _standardOnly(String? ruleText) {
+  final rule = RepeatRule.tryParse(ruleText);
+  return rule == null || rule.isNone ? null : NormalizedRule(rule);
+}
+
 /// 다음 발생일 (완료 처리용): 발생일 목록을 1개만 구했을 때의 첫 항목. 비면 null. 반복 할 일이 아니면(규칙 없음) null.
 DateTime? nextOccurrence({
   required String? ruleText,
@@ -176,7 +185,7 @@ DateTime? nextOccurrence({
   return list.isEmpty ? null : list.first;
 }
 
-/// 종료일의 상한. 날짜형(`yyyymmdd`)은 그날 0시 + 1일 − 1초 (당일 발생일 포함), 날짜·시각형은 그 시각 − 1초 [추정].
+/// 종료일의 상한 (`Z` 붙은 UTC 표기도 시간대 변환 없이 벽시계로 읽는다 — Q49 임시 처리). 날짜형(`yyyymmdd`)은 그날 0시 + 1일 − 1초 (당일 발생일 포함), 날짜·시각형은 그 시각 − 1초 [추정].
 DateTime? _untilUpper(String? until) {
   if (until == null || !isValidUntil(until)) {
     return null;
@@ -336,15 +345,16 @@ List<DateTime> _monthDays(
 }) {
   final last = daysInMonth(year, month);
   final days = <int>[];
-  if (!yearly && rule.workday != null && byMonthDay.isEmpty && byDay.isEmpty) {
+  if (!yearly && workdayFlagFirstLastOfMonth && rule.workday != null && byMonthDay.isEmpty && byDay.isEmpty) {
     // 근무일 플래그: 그달 첫(1)·마지막(−1) 근무일 [추정] (`workdayFlagFirstLastOfMonth`).
     final d = rule.workday! > 0 ? firstWorkdayOfMonth(year, month) : lastWorkdayOfMonth(year, month);
     return [d];
   }
   if (byMonthDay.isNotEmpty) {
     for (final v in byMonthDay) {
-      // 0 은 표준에서 잘못된 값이라 발생일이 없다 [추정] (`solarMonthDayZeroMeansNoOccurrence`).
-      if (v == 0) continue;
+      // 0 은 표준에서 잘못된 값이라 발생일이 없다 [추정] (`solarMonthDayZeroMeansNoOccurrence`). 반대 갈래의 뜻은 명세에 없어
+      // 0 을 그달 말일 뒤(범위 밖) 날로 읽는 아래 범위 검사에서 걸러진다.
+      if (v == 0 && solarMonthDayZeroMeansNoOccurrence) continue;
       final day = v > 0 ? v : last + 1 + v;
       if (day >= 1 && day <= last) days.add(day);
     }

@@ -47,7 +47,7 @@ List<Preset> presetList({bool simpleList = false, bool web = false, bool bundles
   ];
 }
 
-/// 프리셋의 규칙 문자열. 매주·매월·매년은 할 일의 시작일 [start](벽시계)의 요일·일자·월을 쓴다. 반복 기준은 늘 `"2"`.
+/// 프리셋의 규칙 문자열 (매일·매주·매월·매년의 모양과 간격 1 이면 `INTERVAL` 을 쓰지 않는 것은 Q57 임시 처리). 매주·매월·매년은 할 일의 시작일 [start](벽시계)의 요일·일자·월을 쓴다. 반복 기준은 늘 `"2"`.
 /// [none]·[custom] 은 규칙이 없다 (null).
 String? presetRule(Preset preset, {required DateTime start}) {
   switch (preset) {
@@ -71,7 +71,7 @@ String? presetRule(Preset preset, {required DateTime start}) {
       return 'RRULE:FREQ=WEEKLY;BYDAY=SA,SU';
     case Preset.officialHoliday:
       // [미확인] 가장 그럴듯한 값: 매일 + 공식 근무일 건너뛰기 [추정] (`officialHolidayRuleDailySkipOfficialWorkday`).
-      return 'RRULE:FREQ=DAILY;TT_SKIP=OFFICIAL_WORKDAY';
+      return officialHolidayRuleText;
   }
 }
 
@@ -96,7 +96,7 @@ Preset checkedPreset(String? ruleText, String? storedBasis) {
     final skip = rule.skip;
     if (skip.isEmpty) return Preset.daily;
     if (skip.length == 2 && skip.contains('HOLIDAY') && skip.contains('WEEKEND')) return Preset.officialWorkday;
-    if (skip.length == 1 && skip.first == 'OFFICIAL_WORKDAY') return Preset.officialHoliday;
+    if (_sameSet(skip, RepeatRule.tryParse(officialHolidayRuleText)!.skip)) return Preset.officialHoliday;
     return Preset.custom;
   }
   if (rule.skip.isNotEmpty) {

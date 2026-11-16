@@ -23,6 +23,8 @@ class ChipSource {
     this.end,
     this.isAllDay = false,
     this.title = '',
+    this.sendToBack = false,
+    this.flagOff = false,
   });
 
   final String id;
@@ -32,6 +34,12 @@ class ChipSource {
   final DateTime? end;
   final bool isAllDay;
   final String title;
+
+  /// 정렬 (1) 「특정 종류의 항목을 뒤로」의 대상인가 (종류의 뜻 [미확인]).
+  final bool sendToBack;
+
+  /// 정렬 (5) 「다른 표시 하나가 꺼진 항목을 앞으로」의 대상인가 (뜻 [미확인]).
+  final bool flagOff;
 }
 
 /// 칩의 세로 위치. [bottomRaw] 는 −2dp 보정 전, [bottom] 은 보정 후 `max(계산값 − 2dp, 위 + 최소 높이)`.
@@ -75,7 +83,7 @@ ChipVertical chipVertical(
   } else if (endDayDiff == 1) {
     bottomMinute =
         minutesPerDay +
-        (endMinute < 30 ? endMinute : 30); // 1440 + min(끝난 분, 30)
+        (endMinute < 30 ? endMinute : 30); // 1440 + min(끝난 분, 30) — §5.13.5 [확인], policies 값과 무관
   } else {
     bottomMinute = chipOver24hBottomMinute;
   }
@@ -92,10 +100,11 @@ ChipVertical chipVertical(
 /// 칩 정렬 (위에서부터 차례로 비교) [확인]: (1) 특정 종류를 뒤로 — 뜻 [미확인]이라 같다고 본다 (`chipSortOneFiveSame`).
 /// (2) 종일 항목을 앞으로 [추정]. (3) 시작 시각이 이른 순. (4) 길이(끝 − 시작)가 긴 순. (5) 뜻 [미확인] — 같다고 봄.
 /// (6) 제목 사전순.
-List<ChipSource> sortChips(Iterable<ChipSource> chips) {
+List<ChipSource> sortChips(Iterable<ChipSource> chips, {bool oneFiveSame = chipSortOneFiveSame}) {
   final list = chips.toList();
   int cmp(ChipSource a, ChipSource b) {
-    // (1)·(5) 는 비교에서 같다고 본다 (정책 chipSortOneFiveSame).
+    // (1) 특정 종류를 뒤로 — 뜻 [미확인]이라 정책 `chipSortOneFiveSame`(기본 true)이면 비교에서 같다고 본다.
+    if (!oneFiveSame && a.sendToBack != b.sendToBack) return a.sendToBack ? 1 : -1;
     if (a.isAllDay != b.isAllDay) return a.isAllDay ? -1 : 1; // (2)
     final c3 = a.start.compareTo(b.start); // (3)
     if (c3 != 0) return c3;
@@ -103,6 +112,7 @@ List<ChipSource> sortChips(Iterable<ChipSource> chips) {
     final lb = (b.end ?? b.start).difference(b.start);
     final c4 = lb.compareTo(la); // (4) 긴 순
     if (c4 != 0) return c4;
+    if (!oneFiveSame && a.flagOff != b.flagOff) return a.flagOff ? -1 : 1; // (5) 꺼진 항목을 앞으로 [미확인]
     return a.title.compareTo(b.title); // (6)
   }
 

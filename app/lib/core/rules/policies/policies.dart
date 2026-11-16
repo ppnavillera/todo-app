@@ -17,7 +17,7 @@
 /// 7. 빠른 추가 초기값, 자연어 파싱(§11.8: spec-ext 13.2 1차 패턴) → [quickAddFillsFromCaller], [quickAddNaturalLanguageMode]
 /// 8. 반복 규칙 표준 부분 키 순서 → [freqKeyFirst]
 /// 9. 근무일 플래그 뜻, 공식 근무일 판정 → [workdayFlagFirstLastOfMonth], [officialWorkdayIsWeekdayOutsideHolidayTable]
-/// 10. 공식 휴일 규칙, 주중·휴일 묶음 노출 → [officialHolidayRuleDailySkipOfficialWorkday], [presetBundlesVisible]
+/// 10. 공식 휴일 규칙, 주중·휴일 묶음 노출 → [officialHolidayRuleText], [presetBundlesVisible]
 /// 11. 사용자 지정 반복의 유료 여부 → [customRepeatIsPro]
 /// 12. 규칙 없이 돌아왔을 때 → [noRuleReturnedMeansNoRepeat]
 /// 13. 종료 조건 선택지 → [endConditionChoiceCount]
@@ -52,7 +52,7 @@
 /// 42. 집중 시간 상한 → [focusDurationMaxMinutes]
 /// 43. 무료 배경음 범위(§11.8: `none`·`v4_bg_sound_clock` 만) → [freeBackgroundSounds]
 /// 44. 2분 상수, 1분 안내 문구 → [focusTwoMinuteConstantUsed]
-/// 45. 집중 기록 직접 추가·수정(§11.8: 수정 30일 [확인] / 추가 30일 〔바뀔 수 있음〕) → [focusRecordAddWithinDays], [focusRecordEditWithinDays]
+/// 45. 집중 기록 직접 추가·수정(§11.8: 수정 30일 [확인: 보조 도구(dexdump)] / 추가 30일 〔바뀔 수 있음〕) → [focusRecordAddWithinDays] (수정 30일은 [확인]이라 정책이 아니며 8단계 집중 모듈 안에 둔다)
 /// 46. 스톱워치 마지막 모드 기억 → [stopwatchRemembersLastMode]
 ///
 /// 표에 없는 새 갈래(새로 정함): Q39 [defaultWeekStartDay], Q41 정렬 방향 상수들, Q44 [chipBottomTrimAppliedOnce],
@@ -192,8 +192,8 @@ const bool workdayFlagFirstLastOfMonth = true;
 /// §5.9.1 공식 근무일 판정 — [추정]. 00 §10: 공휴일 표에 없는 평일. 사용처: 2단계 `recurrence`.
 const bool officialWorkdayIsWeekdayOutsideHolidayTable = true;
 
-/// §5.9.3 공식 휴일 프리셋의 규칙 — [미확인]. 00 §10: 매일 + `TT_SKIP=OFFICIAL_WORKDAY`. 사용처: 2단계 `recurrence`.
-const bool officialHolidayRuleDailySkipOfficialWorkday = true;
+/// §5.9.3 공식 휴일 프리셋의 규칙 문자열 — [미확인]. 00 §10: 매일 + `TT_SKIP=OFFICIAL_WORKDAY` [추정]. 사용처: 2단계 `recurrence` 프리셋.
+const String officialHolidayRuleText = 'RRULE:FREQ=DAILY;TT_SKIP=OFFICIAL_WORKDAY';
 
 /// §5.9.3 주중·휴일 묶음 노출 조건 — [미확인]. 00 §10: 둘 다 보임. 사용처: 2단계 `recurrence` 프리셋 목록.
 const bool presetBundlesVisible = true;
@@ -299,13 +299,13 @@ const bool defaultSortIsCustomOrder = true;
 /// §5.11.9 새 목록의 기본 그룹 = 없음 — [미확인]. 00 §10. 사용처: 2단계 `list_rules` 정렬·그룹.
 const bool defaultGroupIsNone = true;
 
-/// Q41 (새로 정함, 임시): 기본 방향이 내림(큰 값이 앞)인 정렬 기준. 우선순위는 spec §5.11.9 [확인] 「큰 값이 앞」, 나머지는 오름.
+/// §5.11.9 Q41 (새로 정함, 임시, 00 §10 정렬·그룹 행): 기본 방향이 내림(큰 값이 앞)인 정렬 기준. 우선순위는 spec §5.11.9 [확인] 「큰 값이 앞」, 나머지는 오름.
 const Set<String> sortDescendingKeys = {'priority'};
 
-/// Q41 (새로 정함, 임시): 값이 없는 항목(날짜 없음·완료 시각 없음)은 방향과 관계없이 맨 뒤.
+/// §5.11.9 Q41 (새로 정함, 임시): 값이 없는 항목(날짜 없음·완료 시각 없음)은 방향과 관계없이 맨 뒤. 00 §10 정렬·그룹 행.
 const bool sortMissingValuesLast = true;
 
-/// Q41 (새로 정함, 임시): 사전순은 소문자로 바꾼 뒤 UTF-16 코드 단위 순서.
+/// §5.11.9 Q41 (새로 정함, 임시): 사전순은 소문자로 바꾼 뒤 UTF-16 코드 단위 순서. 00 §10 정렬·그룹 행.
 const bool sortTitleCaseInsensitive = true;
 
 /// Q45 (새로 정함, 임시): §5.11.9 「생성·수정 시각은 앱 설정에 따라 두 묶음에 더해진다 [확인], 설정 기본값 [미확인]」.
@@ -396,10 +396,6 @@ const List<String> freeBackgroundSounds = ['none', 'v4_bg_sound_clock'];
 
 /// §5.14.6·§5.14.7 2분 상수, 1분 안내 문구 — [미확인]. 00 §10: 쓰지 않음(false). 사용처: 8단계.
 const bool focusTwoMinuteConstantUsed = false;
-
-/// §5.14.8 집중 기록을 직접 **수정**할 수 있는 최근 일수 — [확인: 보조 도구(dexdump)]. 00 §11.8. 사용처: 8단계.
-/// (추가 기간은 위 [focusRecordAddWithinDays] 〔바뀔 수 있음〕.)
-const int focusRecordEditWithinDays = 30;
 
 /// §5.14.7 스톱워치 마지막 모드 기억 — [미확인]. 00 §10: 기억함. 사용처: 8단계.
 const bool stopwatchRemembersLastMode = true;
