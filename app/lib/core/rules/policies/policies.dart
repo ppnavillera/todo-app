@@ -5,7 +5,58 @@
 /// 확인 결과가 나오면 이 파일과 해당 테스트만 고친다.
 ///
 /// 각 상수 주석: spec 위치 · spec 표시 · 1차 구현 근거.
-/// 00 §10 표의 나머지 줄은 그 규칙을 구현하는 2단계에서 옮긴다.
+///
+/// ## 00 §10 행 ↔ 상수 이름 (표의 줄 순서. §11.8 로 바뀐 줄은 바뀐 값)
+///
+/// 1. 저장 전 검증(빈 제목, 길이) → [validateTitleBeforeSave]
+/// 2. 부모 완료 때 하위 할 일 → [completeChildrenWithParent]
+/// 3. 빠른 지정 고급 모드 계산, S9-2 화면 → [quickDateAdvancedSameAsBasic], [quickDateS92Simple]
+/// 4. 지난 요일 처리 → [pastWeekdayAdjust]
+/// 5. 빠른 지정 선택 상태 되살리기 → [quickDateRestoreSelection]
+/// 6. 스마트 시간 「없으면 기본값」 → [smartTimeUseDefaultWhenUnset]
+/// 7. 빠른 추가 초기값, 자연어 파싱(§11.8: spec-ext 13.2 1차 패턴) → [quickAddFillsFromCaller], [quickAddNaturalLanguageMode]
+/// 8. 반복 규칙 표준 부분 키 순서 → [freqKeyFirst]
+/// 9. 근무일 플래그 뜻, 공식 근무일 판정 → [workdayFlagFirstLastOfMonth], [officialWorkdayIsWeekdayOutsideHolidayTable]
+/// 10. 공식 휴일 규칙, 주중·휴일 묶음 노출 → [officialHolidayRuleDailySkipOfficialWorkday], [presetBundlesVisible]
+/// 11. 사용자 지정 반복의 유료 여부 → [customRepeatIsPro]
+/// 12. 규칙 없이 돌아왔을 때 → [noRuleReturnedMeansNoRepeat]
+/// 13. 종료 조건 선택지 → [endConditionChoiceCount]
+/// 14. 건너뛰기와 COUNT → [skipOneReducesCount], [skipAllReducesCount]
+/// 15. 지난 회차 정리 N+1 → [pastCyclesCleanUpThroughOpenedCycle]
+/// 16. 하한 0시, 완료일 기준 시작점 → [lowerBoundIsTodayMidnight], [completionBasisStartIsCompletedDayPlusOriginalTime]
+/// 17. 제외 날짜가 횟수를 쓰는지 → [exDatesConsumeCount]
+/// 18. 날짜·시각형 UNTIL 상한 → [dateTimeUntilMargin]
+/// 19. 31,-1 중복, 양력 BYMONTHDAY=0 → [dedupeSameDayMonthDays], [solarMonthDayZeroMeansNoOccurrence]
+/// 20. 표준 RRULE 발생일 → [occurrencesStandardPlusNormalize]
+/// 21. 회차 펼치기 구간 → [occurrenceExpandDaysBefore], [occurrenceExpandDaysAfter], [occurrenceExpandIncludesBothEnds]
+/// 22. 범위 선택지 문구, 날짜 변경 대화상자 제목 → [editScopeChoiceLabels], [editScopeTitleSameFrameAsDelete]
+/// 23. 시리즈 나누기 UNTIL → [seriesSplitUntilIsDayBefore]
+/// 24. 「이 회차와 이후」 삭제 확정 → [deleteFromThisAndFutureAlsoTrashesTask]
+/// 25. 알림 선택 목록의 설정 두 개, 종일 끝 기준 항목 → [reminderOptionsEndAnchorOnTimeSetting], [reminderOptionsForbidEndAnchorSetting], [allDayEndAnchorItemByListCondition]
+/// 26. 근사 밀리초 값으로 정렬하는지 → [approxMillisUsedForSorting]
+/// 27. 되돌리기 안내 모양·시간 → [undoNoticeDuration]
+/// 28. 일반·전체 목록의 삭제 대기 감추기 → [hidePendingDeleteInLists]
+/// 29. 강제 종료·탭 닫기 때 삭제 대기 → [confirmPendingDeleteOnForceClose]
+/// 30. 고정 관련 판정 → [pinnableTrashAbandonedCompleted]
+/// 31. 오늘 목록 완료 칸 → [todayCompletedSectionIncludesAbandoned]
+/// 32. 정렬·그룹 기본값, 방향, 비교 규칙 → [defaultSortIsCustomOrder], [defaultGroupIsNone], Q41 의 [sortDescendingKeys] 외
+/// 33. 메뉴 항목 순서 → [menuItemOrder]
+/// 34. 완료됨 필터 유지, 더 불러오기 개수 → [completedFilterKeptWhileRunning], [completedLoadMoreCount]
+/// 35. 예정 목록 정렬·묶기, 아젠다 표시 순서, 주/월 저장값 → [upcomingGroupedByDate], [agendaDisplayOrder], [agendaWeekMonthStoredValuesAsGuessed]
+/// 36. 끌어 놓은 날짜의 시각 → [dropTimeOfDay]
+/// 37. 처음 여는 캘린더 뷰 → [initialCalendarView]
+/// 38. 캘린더 Pro 조건, 체험 기간 → [calendarProCoverAsGuessed], [monthGridTrialDays]
+/// 39. 칩 정렬 (1)·(5), 24시간 이상 일정, 압축 범위·끌기 단위 → [chipSortOneFiveSame], [chipOver24hBottomMinute], [compressedTimeRange], [dragSnapMinutes]
+/// 40. 휴식 끝 → 휴식 종료 → [breakEndToBreakFinishedAsGuessed]
+/// 41. 종료 유형과 버튼의 연결 → [pomodoroEndTypeByButton], [stopwatchEndTypeByButton]
+/// 42. 집중 시간 상한 → [focusDurationMaxMinutes]
+/// 43. 무료 배경음 범위(§11.8: `none`·`v4_bg_sound_clock` 만) → [freeBackgroundSounds]
+/// 44. 2분 상수, 1분 안내 문구 → [focusTwoMinuteConstantUsed]
+/// 45. 집중 기록 직접 추가·수정(§11.8: 수정 30일 [확인] / 추가 30일 〔바뀔 수 있음〕) → [focusRecordAddWithinDays], [focusRecordEditWithinDays]
+/// 46. 스톱워치 마지막 모드 기억 → [stopwatchRemembersLastMode]
+///
+/// 표에 없는 새 갈래(새로 정함): Q39 [defaultWeekStartDay], Q41 정렬 방향 상수들, Q44 [chipBottomTrimAppliedOnce],
+/// Q45 [creationModifiedTimeChoicesEnabled], §5.11.2 [추정] 갈래 [smartListUnknownModeShown]·[smartListMode3HiddenForSoloUse].
 library;
 
 // ── 저장 (spec.md §5.2) ──────────────────────────────────────────────
@@ -62,3 +113,293 @@ const int pullPageSize = 500;
 
 /// 00 §8.1 쓰기 대기열 전송·당겨오기가 실패한 뒤 다시 시도하는 간격(ms) — 명세에 값 없음, 새로 정함 〔바뀔 수 있음〕. Q28, Q31.
 const int syncRetryIntervalMs = 3000;
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 2: 00 §10 표의 나머지 줄 (위 대응 표 순서). 모두 〔바뀔 수 있음〕. 확인 결과가 나오면 이 값과 해당 테스트만 고친다.
+// ════════════════════════════════════════════════════════════════════
+
+// ── 2. 부모 완료 (spec.md §5.5) ──────────────────────────────────────
+
+/// §5.5 부모 완료 때 미완료 하위 할 일도 함께 완료 — [추정]. 00 §10. 사용처: 2단계 `list_rules`.
+const bool completeChildrenWithParent = true;
+
+// ── 3~6. 날짜 빠른 지정 (spec.md §5.6) ───────────────────────────────
+
+/// §5.6 빠른 지정 고급 모드 칸의 계산이 기본 모드 규칙과 같은지 — [미확인]. 00 §10: 같게 계산. 사용처: 2단계 `quick_date`.
+const bool quickDateAdvancedSameAsBasic = true;
+
+/// §2 S9-2 날짜 빠른 지정 화면 — [미확인]. 00 §10: 단순한 선택 화면. 사용처: 4단계 화면.
+const bool quickDateS92Simple = true;
+
+/// §5.6 이미 지난 요일이 나올 때 다음 주로 넘기는 보정 — [추정] (spec 은 「보정 없음 [확인]」, 결과 해석이 [추정]).
+/// 00 §10: 보정 없음(false). true 면 지난 토요일·일요일을 +7일로 넘긴다. 사용처: 2단계 `quick_date`.
+const bool pastWeekdayAdjust = false;
+
+/// §5.6 대화상자를 다시 열 때 고른 날짜·모드 같은 선택 상태를 되살리는지 — [미확인]. 00 §10: 대상만 되살리고 선택 상태는 안 되살림.
+/// 사용처: 4단계 화면.
+const bool quickDateRestoreSelection = false;
+
+/// §5.6 스마트 시간의 설정 시각이 없으면 기본값을 쓰는지 — [추정]. 00 §10: 기본값 사용. 사용처: 2단계 `quick_date`.
+const bool smartTimeUseDefaultWhenUnset = true;
+
+/// 한 주의 시작 요일 (Q39). 규칙은 이 세 가지만 받는다 (설정 값 0·1·2 ↔ 일·월·토).
+enum WeekStartDay {
+  sunday(0, DateTime.sunday),
+  monday(1, DateTime.monday),
+  saturday(2, DateTime.saturday);
+
+  const WeekStartDay(this.settingValue, this.weekday);
+
+  /// 원본 설정 `prefkey_start_week` 의 값 (0·1·2).
+  final int settingValue;
+
+  /// `DateTime.weekday` (월 1 … 일 7).
+  final int weekday;
+
+  /// 설정 값 → 요일. 0·1·2 밖이면 null (규칙이 정하지 않은 입력).
+  static WeekStartDay? fromSetting(int value) {
+    for (final d in values) {
+      if (d.settingValue == value) {
+        return d;
+      }
+    }
+    return null;
+  }
+}
+
+/// §5.6 사용자 설정 「주 시작 요일」의 기본값 — Q39 결정(2026-11-16): 원본 리소스의 「한 주의 시작」 설정
+/// (`prefkey_start_week`, 선택지 일요일·월요일·토요일 = 값 0·1·2, 기본값 0 = 일요일) [확인: apktool 리소스].
+/// 기기 지역에 따라 기본값이 바뀌는지는 [미확인]이라 일요일로 고정한다 (그래서 정책 상수로 남긴다).
+/// 사용처: 2단계 `quick_date` (인자를 안 주면 이 값).
+const WeekStartDay defaultWeekStartDay = WeekStartDay.sunday;
+
+// ── 7. 빠른 추가 (spec.md §5.7, §11.8) ────────────────────────────────
+
+/// §5.7 빠른 추가 초기값: 호출한 화면의 목록·날짜·태그만 채움 — [미확인]. 00 §10. 사용처: 4단계 화면.
+const bool quickAddFillsFromCaller = true;
+
+/// §5.7 빠른 추가 자연어 파싱 — [미확인]. 00 §11.8 로 바뀐 줄: spec-ext 13.2 의 1차 패턴. 사용처: E 단계(확장).
+const String quickAddNaturalLanguageMode = 'spec-ext-13.2-first-patterns';
+
+// ── 8~20. 반복 (spec.md §5.9) ─────────────────────────────────────────
+
+/// §5.9.1 반복 규칙의 표준 부분 키 순서 — [미확인]. 00 §10: `FREQ` 먼저. 사용처: 2단계 `recurrence` 쓰기.
+const bool freqKeyFirst = true;
+
+/// §5.9.1 근무일 플래그 `TT_WORKDAY=1/-1` 의 뜻 — [추정]. 00 §10: 그달 첫·마지막 근무일. 사용처: 2단계 `recurrence`.
+const bool workdayFlagFirstLastOfMonth = true;
+
+/// §5.9.1 공식 근무일 판정 — [추정]. 00 §10: 공휴일 표에 없는 평일. 사용처: 2단계 `recurrence`.
+const bool officialWorkdayIsWeekdayOutsideHolidayTable = true;
+
+/// §5.9.3 공식 휴일 프리셋의 규칙 — [미확인]. 00 §10: 매일 + `TT_SKIP=OFFICIAL_WORKDAY`. 사용처: 2단계 `recurrence`.
+const bool officialHolidayRuleDailySkipOfficialWorkday = true;
+
+/// §5.9.3 주중·휴일 묶음 노출 조건 — [미확인]. 00 §10: 둘 다 보임. 사용처: 2단계 `recurrence` 프리셋 목록.
+const bool presetBundlesVisible = true;
+
+/// §5.9.2 사용자 지정 반복의 유료 여부 — [미확인]. 00 §10: 무료(false). 사용처: 4단계 화면.
+const bool customRepeatIsPro = false;
+
+/// §5.9.2 사용자 지정 화면이 규칙 없이 돌아왔을 때 — [추정]. 00 §10: 반복 없음. 사용처: 2단계 `recurrence`.
+const bool noRuleReturnedMeansNoRepeat = true;
+
+/// §5.9.3 종료 조건 선택지 수 — [미확인]. 00 §10: 세 가지(안 함·날짜·횟수). 사용처: 5단계 화면.
+const int endConditionChoiceCount = 3;
+
+/// §5.9.3 한 회차 건너뛰기가 `COUNT` 를 줄이는지 — [추정]. 00 §10: 줄임. 사용처: 2단계 `recurrence`.
+const bool skipOneReducesCount = true;
+
+/// §5.9.3 「모두 건너뛰기」가 `COUNT` 를 줄이는지 — [추정]. 00 §10: 유지(false). 사용처: 2단계 `recurrence`.
+const bool skipAllReducesCount = false;
+
+/// §5.1 지난 회차 정리에서 N+1 이 연 회차까지인지 — [추정]. 00 §10: 연 회차까지 정리. 사용처: 2단계 `recurrence`.
+const bool pastCyclesCleanUpThroughOpenedCycle = true;
+
+/// §5.9.4 발생일 계산의 하한을 오늘 0시로 보는지 — [추정]. 00 §10. 사용처: 2단계 `recurrence`.
+const bool lowerBoundIsTodayMidnight = true;
+
+/// §5.9.4 완료일 기준 계산 시작점 = 완료한 날 + 원래 시작 시각 — [추정]. 00 §10. 사용처: 2단계 `recurrence`.
+const bool completionBasisStartIsCompletedDayPlusOriginalTime = true;
+
+/// §5.9.4 제외 날짜가 횟수를 쓰는지(완료 처리 밖 경로) — [추정]. 00 §10: 쓰지 않음(false). 사용처: 2단계 `recurrence`.
+const bool exDatesConsumeCount = false;
+
+/// §5.9.4 날짜·시각형 `UNTIL` 의 상한 = 그 시각 − 이 값 — [추정]. 00 §10: 1초. 사용처: 2단계 `recurrence`.
+const Duration dateTimeUntilMargin = Duration(seconds: 1);
+
+/// §5.9.4·§5.9.6 `31,-1` 처럼 같은 날을 두 번 가리키면 한 번만 — [추정]. 00 §10. 사용처: 2단계 `recurrence`.
+const bool dedupeSameDayMonthDays = true;
+
+/// §5.9.4·§5.9.6 양력 `BYMONTHDAY=0` 은 발생일 없음 — [추정]. 00 §10. 사용처: 2단계 `recurrence`.
+const bool solarMonthDayZeroMeansNoOccurrence = true;
+
+/// §5.9.6 B 표준 RRULE 발생일 = 표준 의미 + §5.9.4 보정 — [미확인]. 00 §10. 사용처: 2단계 `recurrence`.
+const bool occurrencesStandardPlusNormalize = true;
+
+// ── 21. 회차 펼치기 (spec.md §5.13.1) ─────────────────────────────────
+
+/// §5.13.1 회차 펼치기 구간의 양 끝 날짜를 모두 포함 — 새로 정함 (Q12 결정, 2026-11-08). 00 §10.
+/// false 면 양 끝을 뺀다 (89개). 사용처: 2단계 `recurrence` 회차 펼치기.
+const bool occurrenceExpandIncludesBothEnds = true;
+
+// ── 22~24. 편집·삭제 범위 (spec.md §5.9.8) ───────────────────────────
+
+/// §5.9.8 범위 선택지 문구(현재 반복 / 지금부터 모든 반복 / 모든 반복) — [미확인]. 00 §10. 사용처: 4단계 화면.
+const List<String> editScopeChoiceLabels = ['현재 반복', '지금부터 모든 반복', '모든 반복'];
+
+/// §5.9.8 날짜 변경 대화상자 제목은 삭제 제목과 같은 틀 — [미확인]. 00 §10. 사용처: 4단계 화면.
+const bool editScopeTitleSameFrameAsDelete = true;
+
+/// §5.9.8 시리즈 나누기 때 원래 시리즈 `UNTIL` = 그 회차 전날 — [추정]. 00 §10. 사용처: 2단계 `edit_scope`.
+const bool seriesSplitUntilIsDayBefore = true;
+
+/// §5.9.8·§5.11.7 「이 회차와 이후」 삭제를 확정할 때 그 할 일도 휴지통으로 — [추정]. 00 §10. 사용처: 2단계 `edit_scope`.
+const bool deleteFromThisAndFutureAlsoTrashesTask = true;
+
+// ── 25~26. 알림 (spec.md §5.10) ───────────────────────────────────────
+
+/// §5.10.2 알림 선택 목록 2번(시간 지정이고 이 설정이 켜지면 끝 기준 정시 항목) — [미확인]. 00 §10: 켜짐.
+/// 사용처: 2단계 `reminder_time`.
+const bool reminderOptionsEndAnchorOnTimeSetting = true;
+
+/// §5.10.2 알림 선택 목록 3번의 별도 금지 설정(켜지면 끝 기준 항목을 넣지 않음) — [미확인]. 00 §10: 꺼짐.
+/// 사용처: 2단계 `reminder_time`.
+const bool reminderOptionsForbidEndAnchorSetting = false;
+
+/// §5.10.4 종일 끝 기준 항목은 목록 조건대로 넣음 — [미확인]. 00 §10. 사용처: 2단계 `reminder_time`.
+const bool allDayEndAnchorItemByListCondition = true;
+
+/// §5.10.3 근사 밀리초 값으로 정렬하는지 — [추정]. 00 §10: 식별에만 씀(false). Q43: 선택 결과도 정렬하지 않는다.
+const bool approxMillisUsedForSorting = false;
+
+// ── 27~31. 삭제 대기·되돌리기·목록 (spec.md §5.11) ────────────────────
+
+/// F8·§5.11.6 되돌리기 안내가 떠 있는 시간 — [미확인]. 00 §10: 3000ms (새로 정함, Q10 결정 2026-11-08).
+/// 사용처: 6단계 삭제 대기열.
+const Duration undoNoticeDuration = Duration(milliseconds: 3000);
+
+/// §5.11.7 일반·전체 목록의 삭제 대기 항목을 목록 데이터를 만들 때 뺌 — [추정]. 00 §10. 사용처: 2단계 `list_rules`(스마트 목록 공통 조건).
+const bool hidePendingDeleteInLists = true;
+
+/// §5.11.7 강제 종료·탭 닫기 때 삭제 대기를 확정하는지 — [미확인]. 00 §10: 확정하지 않음(false). 사용처: 6단계.
+const bool confirmPendingDeleteOnForceClose = false;
+
+/// §5.11.2 휴지통·포기함·완료됨 목록을 고정할 수 있는지 — [추정]. 00 §10. 사용처: 2단계 `list_rules` 목록 판정.
+const bool pinnableTrashAbandonedCompleted = true;
+
+/// §5.11.10 오늘 목록 완료 칸 = 오늘 완료·포기 — [추정]. 00 §10. 사용처: 7단계.
+const bool todayCompletedSectionIncludesAbandoned = true;
+
+// ── 32. 정렬·그룹 (spec.md §5.11.9, Q41) ──────────────────────────────
+
+/// §5.11.9 새 목록의 기본 정렬 = 사용자 지정 순서 — [미확인]. 00 §10. 사용처: 2단계 `list_rules` 정렬·그룹.
+const bool defaultSortIsCustomOrder = true;
+
+/// §5.11.9 새 목록의 기본 그룹 = 없음 — [미확인]. 00 §10. 사용처: 2단계 `list_rules` 정렬·그룹.
+const bool defaultGroupIsNone = true;
+
+/// Q41 (새로 정함, 임시): 기본 방향이 내림(큰 값이 앞)인 정렬 기준. 우선순위는 spec §5.11.9 [확인] 「큰 값이 앞」, 나머지는 오름.
+const Set<String> sortDescendingKeys = {'priority'};
+
+/// Q41 (새로 정함, 임시): 값이 없는 항목(날짜 없음·완료 시각 없음)은 방향과 관계없이 맨 뒤.
+const bool sortMissingValuesLast = true;
+
+/// Q41 (새로 정함, 임시): 사전순은 소문자로 바꾼 뒤 UTF-16 코드 단위 순서.
+const bool sortTitleCaseInsensitive = true;
+
+/// Q45 (새로 정함, 임시): §5.11.9 「생성·수정 시각은 앱 설정에 따라 두 묶음에 더해진다 [확인], 설정 기본값 [미확인]」.
+/// 기본값은 꺼짐(더하지 않음). 사용처: 2단계 `list_rules` 선택지.
+const bool creationModifiedTimeChoicesEnabled = false;
+
+/// §5.11.2 스마트 목록 `smartListMode` 가 1·2·3 이 아닌 값이면 스마트 목록에 나오는지 — [추정]. 기본: 안 나옴(false).
+/// 사용처: 2단계 `list_rules`.
+const bool smartListUnknownModeShown = false;
+
+/// §5.11.2 담당자가 없는 1인 사용에서 `smartListMode` 3 은 아무것도 안 보임 — [추정]. 기본: 안 보임(true).
+/// 사용처: 2단계 `list_rules`.
+const bool smartListMode3HiddenForSoloUse = true;
+
+// ── 33~35. 메뉴·완료 목록·예정/아젠다 (spec.md §5.11.3, §5.11.12, §5.12) ──
+
+/// §5.11.12 슬라이드 메뉴 항목 순서 — [미확인]. 00 §10: 고정 → 특수 목록 → 목록·그룹 → 태그. 사용처: 2단계 `list_rules` 메뉴, 4단계.
+const List<String> menuItemOrder = ['pinned', 'smart', 'lists', 'tags'];
+
+/// §5.11.3 완료됨 필터를 앱 실행 중 유지 — [미확인]. 00 §10. 사용처: 4~6단계.
+const bool completedFilterKeptWhileRunning = true;
+
+/// §5.11.3 완료됨 목록 「더 불러오기」 한 번에 읽는 개수 — [미확인]. 00 §10: 50. 사용처: 6단계.
+const int completedLoadMoreCount = 50;
+
+/// §5.12 예정 목록 날짜순 묶기 — [미확인]. 00 §10. 사용처: 7단계.
+const bool upcomingGroupedByDate = true;
+
+/// §5.12 아젠다 표시 순서(종일 할 일 → 종일 노트 → 시간 지정) — [추정]. 00 §10: spec 짐작 순서. 사용처: 2단계 `agenda`.
+const List<String> agendaDisplayOrder = ['allDayTask', 'allDayNote', 'timed'];
+
+/// §5.12 주/월 저장값 — [추정]. 00 §10: spec 짐작값. 사용처: 7단계.
+const bool agendaWeekMonthStoredValuesAsGuessed = true;
+
+/// §5.12 끌어 놓은 날짜의 시각 — [추정]. 00 §10: 00:00. 사용처: 7단계.
+const Duration dropTimeOfDay = Duration.zero;
+
+// ── 37~39. 캘린더 (spec.md §5.13) ─────────────────────────────────────
+
+/// §5.13.2 처음 여는 캘린더 뷰 — [미확인]. 00 §10: 일정 목록. 사용처: 7단계.
+const String initialCalendarView = 'schedule-list';
+
+/// §5.13.4 캘린더 Pro 조건 = spec 짐작대로 덮개 — [추정]. 00 §10. 사용처: 7단계.
+const bool calendarProCoverAsGuessed = true;
+
+/// §5.13.5 칩 정렬 (1)·(5) 를 같다고 봄 — [미확인]. 00 §10. 사용처: 2단계 `time_grid`.
+const bool chipSortOneFiveSame = true;
+
+/// §5.13.5 하루가 넘는 일정의 아래 끝(분) — [미확인]. 00 §10: 1470 (= 24시간 + 30분). 사용처: 2단계 `time_grid`.
+const int chipOver24hBottomMinute = 1470;
+
+/// §5.13.5 압축 시간 범위 모드 — [미확인]. 00 §10: 압축 없음(false). 사용처: 7단계.
+const bool compressedTimeRange = false;
+
+/// §5.13.5 끌기 단위 — [미확인]. 00 §10: 15분 단위. 사용처: 7단계.
+const Duration dragSnapMinutes = Duration(minutes: 15);
+
+/// Q44 (새로 정함, 임시): §5.13.5 칩 아래 끝 −2dp 보정을 한 번만 적용 (spec 「같은 처리로 보인다 [추정]」). false 면 두 번.
+/// 00 §10 표에 이 줄이 없어 Q44 에 적었다. 사용처: 2단계 `time_grid`.
+const bool chipBottomTrimAppliedOnce = true;
+
+// ── 40~46. 집중 (spec.md §5.14) ───────────────────────────────────────
+
+/// §5.14.2 휴식 끝 → 휴식 종료 — [추정]. 00 §10: spec 짐작대로. 사용처: 2단계 `focus`.
+const bool breakEndToBreakFinishedAsGuessed = true;
+
+/// §5.14.2·§5.14.7 뽀모도로 종료 유형과 버튼의 연결 — [추정]. 00 §10. 사용처: 8단계 화면.
+const Map<String, int> pomodoroEndTypeByButton = {
+  'pausedEnd': 0,
+  'confirmEnd': 1,
+  'confirmDiscard': 2,
+  'focusingEnd': 8,
+  'earlyComplete': 6,
+  'notificationEnd': 5,
+};
+
+/// §5.14.7 스톱워치 종료 유형과 버튼의 연결 — [추정]. 00 §10. 사용처: 8단계 화면.
+const Map<String, int> stopwatchEndTypeByButton = {
+  'end': 0,
+  'runningEnd': 4,
+  'discard': 2,
+  'notificationEnd': 5,
+  'savedAfterConfirm': 1,
+};
+
+/// §5.14.4 무료 배경음 범위 — [미확인]. 00 §11.8 로 바뀐 줄: `none`·`v4_bg_sound_clock` 만 무료 (ext 14.4). 사용처: E 단계(확장).
+const List<String> freeBackgroundSounds = ['none', 'v4_bg_sound_clock'];
+
+/// §5.14.6·§5.14.7 2분 상수, 1분 안내 문구 — [미확인]. 00 §10: 쓰지 않음(false). 사용처: 8단계.
+const bool focusTwoMinuteConstantUsed = false;
+
+/// §5.14.8 집중 기록을 직접 **수정**할 수 있는 최근 일수 — [확인: 보조 도구(dexdump)]. 00 §11.8. 사용처: 8단계.
+/// (추가 기간은 위 [focusRecordAddWithinDays] 〔바뀔 수 있음〕.)
+const int focusRecordEditWithinDays = 30;
+
+/// §5.14.7 스톱워치 마지막 모드 기억 — [미확인]. 00 §10: 기억함. 사용처: 8단계.
+const bool stopwatchRemembersLastMode = true;
