@@ -1,10 +1,17 @@
-/// 편집·체크 가능 조건(§5.1, §5.11.4), 하위 깊이(§5.5), 한도 비교(§5.4),
-/// 특수 목록 조건(§5.11.2), 정렬·그룹(§5.11.9), 메뉴 구분선(§5.11.12). B-flutter.md §2.
-/// 2단계에서 구현한다.
-///
-/// 스프린트 1T 에서 앞당긴 것은 §5.11.2 공통 조건 「삭제 표시가 없고」 하나뿐이다.
-/// 나머지(본인 것·보관 목록·스마트 목록 표시 설정·삭제 대기·오늘/내일/최근 7일 조건 등)는 2단계에 남는다.
+/// 목록 규칙 — 편집·체크 가능 조건(§5.1, §5.11.4), 하위 깊이(§5.5), 한도 비교(§5.3·§5.4), 특수 목록 조건(§5.11.2),
+/// 체크리스트 진행률(§4.5·§5.5), 메뉴(§5.11.12), 정렬·그룹(§5.11.9), 목록 판정(§5.11.1), 완료 항목 불러오기(§5.11.10).
+/// B-flutter.md §2. 스프린트 1T 의 `isNotDeleted`·`withoutDeleted` 와 이 파일의 가져오기 경로는 그대로 유지한다.
 library;
+
+export 'checklist_progress.dart';
+export 'completed_paging.dart';
+export 'depth.dart';
+export 'editable.dart';
+export 'limits.dart';
+export 'list_kind.dart';
+export 'menu.dart';
+export 'smart_lists.dart';
+export 'sort_group.dart';
 
 /// spec §5.11.2 공통 조건 「삭제 표시가 없고」 — 삭제 표시(`deletedAt`, 00 §2.3 `deleted_at`)가 없으면 목록에 남는다.
 bool isNotDeleted(DateTime? deletedAt) => deletedAt == null;
