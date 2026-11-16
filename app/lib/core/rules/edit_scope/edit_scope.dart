@@ -171,7 +171,7 @@ class ScopeEditResult {
   final bool originalCountCleared;
 }
 
-/// 시리즈 나누기: 원래 시리즈의 규칙에 그 회차를 기준으로 한 `UNTIL` 을 넣고(`COUNT` 는 0 으로 지움) 새 규칙은 새 시작 기준.
+/// 시리즈 나누기 (Q50 임시 처리: `COUNT` 는 `COUNT=0` 으로 지우고 새 시리즈 남은 횟수 = 원래 `COUNT` − 그 회차 앞 회차 수): 원래 시리즈의 규칙에 그 회차를 기준으로 한 `UNTIL` 을 넣고(`COUNT` 는 0 으로 지움) 새 규칙은 새 시작 기준.
 RepeatRule _truncated(
   RepeatRule rule,
   DateTime occurrenceStart, {

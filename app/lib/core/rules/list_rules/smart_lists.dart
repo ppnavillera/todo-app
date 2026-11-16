@@ -164,7 +164,7 @@ bool inWeek(
     t.start != null &&
     t.start!.isBefore(day.weekEnd);
 
-/// 전체: 공통 조건만 (미완료).
+/// 전체: 공통 조건만 (미완료). 전체·노트 목록의 세부 조건은 명세에 없다 (Q55 임시 처리).
 bool inAll(
   SmartTask t, {
   required String me,

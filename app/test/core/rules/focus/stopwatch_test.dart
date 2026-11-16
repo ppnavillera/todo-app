@@ -18,12 +18,11 @@ void main() {
     expect(r.action.name, c.expect['action']);
     if (c.expect['discard'] != null) {
       expect(r.discard, c.expect['discard']);
-    } else {
-      // 끝낸 뒤 저장 판정 (5분 이상·종료 ≥ 시작).
-      final end = t0.add(Duration(seconds: sec));
-      final d = decideStopwatchSave(now: end, segments: [focus(Duration.zero, Duration(seconds: sec))], start: t0, end: end);
-      expect(d.saves, c.expect['saveAfter']);
     }
+    // 끝낸 뒤 저장 판정 (5분 이상·종료 ≥ 시작) — 버림이어도 길이 규칙은 따로 본다.
+    final end = t0.add(Duration(seconds: sec));
+    final d = decideStopwatchSave(now: end, segments: [focus(Duration.zero, Duration(seconds: sec))], start: t0, end: end);
+    expect(d.saves, c.expect['saveAfter']);
   });
 
   group('§5.14.7 전환 표 6줄 [확인]', () {

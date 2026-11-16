@@ -4,7 +4,7 @@
 ///   UTC 플래그가 켜진 `DateTime`. 시간대·서머타임의 영향을 받지 않는 달력 값이다.
 /// - **시점**(절대 시각) = `DateTime`(UTC 순간) 또는 `tz.TZDateTime`.
 ///
-/// `DateTime(` 로컬 생성자·`toLocal(`·`timeZoneOffset`·`DateTime.parse(` 는 기기 시간대에 기대므로 이 폴더에서 쓰지 않는다
+/// 기기 로컬 시각에 기대는 생성자·변환·오프셋 읽기·오프셋 없는 문자열 파싱은 기기 시간대에 기대므로 이 폴더에서 쓰지 않는다
 /// (`test/architecture/rules_purity_test.dart`).
 library;
 

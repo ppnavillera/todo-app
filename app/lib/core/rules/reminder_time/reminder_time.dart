@@ -92,7 +92,7 @@ List<RecurringReminder> recurringReminders({
     limit: maxOccurrenceIterations,
   );
   final todayStart = startOfDay(today);
-  // 시작 기준 알림용: 시작이 오늘 이후인 발생일 3개. 끝 기준 알림용: 끝(시작 + 길이)이 오늘 이후인 발생일 3개.
+  // Q51 임시 처리 — 시작 기준 알림용: 시작이 오늘 이후인 발생일 3개. 끝 기준 알림용: 끝(시작 + 길이)이 오늘 이후인 발생일 3개.
   final forStart = all.where((o) => !o.isBefore(todayStart)).take(3).toList();
   final forEnd = all
       .where((o) => !o.add(length).isBefore(todayStart))

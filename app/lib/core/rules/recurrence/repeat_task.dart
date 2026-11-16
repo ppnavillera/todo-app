@@ -81,7 +81,7 @@ class RepeatTask {
   final bool isChecklist;
   final List<ChecklistItem> items;
 
-  /// 예전 회차에서 남은 완료 사본인가 (하위 할 일 처리 3번).
+  /// 예전 회차에서 남은 완료 사본인가 (하위 할 일 처리 3번). 식별 방법은 Q56 임시 처리 — 규칙은 값으로 받는다.
   final bool isCompletedCopy;
 
   RepeatRule? get parsedRule => RepeatRule.tryParse(rule);

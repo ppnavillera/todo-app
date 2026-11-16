@@ -21,7 +21,7 @@ class RemoveOccurrenceResult {
   /// 저장할 원본.
   final RepeatTask task;
 
-  /// 첫 회차를 빼려는데 다음 발생일이 없어 옮기지 못했는가 (원본은 그대로).
+  /// 첫 회차를 빼려는데 다음 발생일이 없어 옮기지 못했는가 (원본은 그대로, Q54 임시 처리).
   final bool noNextOccurrence;
 }
 

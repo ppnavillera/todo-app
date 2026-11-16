@@ -2,7 +2,7 @@
   "section": "§5.14.7",
   "title": "스톱워치 끝내기 요청 (spec §5.14.7 예 5줄 + 끝내기 요청 경계). saveAfter 는 끝낸 뒤 저장 판정(5분 이상·종료 ≥ 시작)",
   "cases": [
-    {"id": "e20s", "source": "§5.14.7 예 (끝낼 때 집중 합): 20초 → 버림, 저장 안 함", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 20}, "expect": {"action": "idle", "saveAfter": false, "discard": null}},
+    {"id": "e20s", "source": "§5.14.7 예 (끝낼 때 집중 합): 20초 → 버림, 저장 안 함", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 20}, "expect": {"action": "idle", "saveAfter": false, "discard": true}},
     {"id": "e3m", "source": "§5.14.7 예 (끝낼 때 집중 합): 3분 → 포기 확인을 묻는다. 끝내도 5분 미만이라 저장 안 함", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 180}, "expect": {"action": "confirmAbandon", "saveAfter": false, "discard": null}},
     {"id": "e5m", "source": "§5.14.7 예 (끝낼 때 집중 합): 5분 정확히 → 포기 확인을 묻는다(5분 이하). 끝내면 저장", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 300}, "expect": {"action": "confirmAbandon", "saveAfter": true, "discard": null}},
     {"id": "e40m", "source": "§5.14.7 예 (끝낼 때 집중 합): 40분 → 바로 끝내고 저장", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 2400}, "expect": {"action": "idle", "saveAfter": true, "discard": null}},
@@ -11,7 +11,7 @@
     {"id": "r-type4-running", "source": "§5.14.7 끝내기 요청 경계 2번: 종료 유형 4 이고 진행 중이면 일시정지한 뒤 일반 끝내기로 다시 처리", "input": {"op": "end", "state": "running", "endType": 4, "sumSec": 600}, "expect": {"action": "pauseThenGeneralEnd", "saveAfter": true, "discard": null}},
     {"id": "r-30s-type5", "source": "§5.14.7 끝내기 요청 경계 3번: 집중 합 30초 정각, 종료 유형 5 → 버린다", "input": {"op": "end", "state": "running", "endType": 5, "sumSec": 30}, "expect": {"action": "idle", "saveAfter": false, "discard": true}},
     {"id": "r-30s-type0", "source": "§5.14.7 끝내기 요청 경계 3번: 집중 합 30초 정각, 종료 유형 0 → 포기 확인", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 30}, "expect": {"action": "confirmAbandon", "saveAfter": false, "discard": null}},
-    {"id": "r-29s-type0", "source": "§5.14.7 끝내기 요청 경계 3번: 집중 합 29초, 종료 유형 0 → 확인 없이 일반 끝내기(대기)", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 29}, "expect": {"action": "idle", "saveAfter": false, "discard": null}},
+    {"id": "r-29s-type0", "source": "§5.14.7 끝내기 요청 경계 3번: 집중 합 29초, 종료 유형 0 → 확인 없이 일반 끝내기(대기)", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 29}, "expect": {"action": "idle", "saveAfter": false, "discard": true}},
     {"id": "r-501-type0", "source": "§5.14.7 끝내기 요청 경계 3번: 집중 합 5분 1초, 종료 유형 0 → 포기 확인 없이 일반 끝내기", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 301}, "expect": {"action": "idle", "saveAfter": true, "discard": null}},
     {"id": "r-5959", "source": "§5.14.7 끝내기 요청 경계 4번: 집중 합 59분 59초 → 1시간 미만이라 대기", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 3599}, "expect": {"action": "idle", "saveAfter": true, "discard": null}},
     {"id": "r-1h", "source": "§5.14.7 끝내기 요청 경계 4번: 집중 합 1시간 정각 → 조정 상태", "input": {"op": "end", "state": "running", "endType": 0, "sumSec": 3600}, "expect": {"action": "adjust", "saveAfter": true, "discard": null}},

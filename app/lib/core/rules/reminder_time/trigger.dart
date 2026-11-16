@@ -112,7 +112,7 @@ class ReminderTrigger {
     const day = 86400000;
     final total =
         (years ?? 0) * 365 * day +
-        (months ?? 0) * 30 * day +
+        (months ?? 0) * 30 * day + // 월 = 30일 근사 — §5.10.3 [확인], policies 값과 무관
         (weeks ?? 0) * 7 * day +
         (days ?? 0) * day +
         (hours ?? 0) * 3600000 +

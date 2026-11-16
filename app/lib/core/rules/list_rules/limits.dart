@@ -44,7 +44,7 @@ ListLimitCheck checkListLimit({
   );
 }
 
-/// §5.4 체크리스트로 바꿀 때: 무료 사용자는 「항목 수 − 1 < 하위 항목 한도」여야 통과한다 (무료 기본값 19 에서 항목 19개까지).
+/// §5.4 체크리스트로 바꿀 때: 무료 사용자는 「항목 수 − 1 < 하위 항목 한도」여야 통과한다 (한도 값은 `plan_limits` 에서 받는다).
 /// Pro 사용자는 검사하지 않는다.
 bool checklistConversionAllowed({
   required int itemCount,
