@@ -10,13 +10,14 @@
 // 필요:   Playwright (harness/checks/package.json). run-all.sh 가 PLAYWRIGHT_BROWSERS_PATH=0 을 넘긴다.
 // 출력:   시나리오 하나당 한 줄 "PASS <id> ..." / "FAIL <id> ...". 하나라도 FAIL 이면 종료 코드 1.
 
+import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { openFlutter } from './flutter-page.mjs';
 
 const APP_URL = process.env.APP_URL ?? 'http://localhost:8080';
 // 제한값의 근거는 sync-contract.md §2. 명세 값이 아니라 검사의 제한값이다.
-const SIGNAL_LIMIT = Number(process.env.SYNC_SIGNAL_LIMIT_MS ?? 10000);
-const PULL_LIMIT = Number(process.env.SYNC_PULL_LIMIT_MS ?? 10000);
+const SIGNAL_LIMIT = Number(process.env.SYNC_SIGNAL_LIMIT_MS ?? 5000);
+const PULL_LIMIT = Number(process.env.SYNC_PULL_LIMIT_MS ?? 5000);
 const LOAD_LIMIT = Number(process.env.APP_LOAD_LIMIT_MS ?? 60000);
 const ARTIFACTS = new URL('./artifacts/', import.meta.url).pathname;
 
@@ -88,13 +89,20 @@ async function assertStaysAbsent(page, text, ms) {
   if (await SELECTORS.item(page, text).count()) throw new Error(`"${text}" 가 보이면 안 되는데 보임`);
 }
 
+// 페이지 예외는 검사 전체에서 1건이라도 나면 실패다 (criteria.md §1 회귀 기준). 새 페이지를 만들면 반드시 watch 를 건다.
+const pageErrors = [];
+function watch(page, tag) {
+  page.on('pageerror', (e) => pageErrors.push(`[${tag}] ${new Date().toISOString()} ${page.url().split('?')[0]}\n${String(e.stack ?? e.message)}`));
+  return page;
+}
+
 const browser = await chromium.launch();
 const ctxA = await browser.newContext(); // 기기 A
 const ctxB = await browser.newContext(); // 기기 B (같은 계정)
 const ctxC = await browser.newContext(); // 다른 계정
-const a = await ctxA.newPage();
-const b = await ctxB.newPage();
-const c = await ctxC.newPage();
+const a = watch(await ctxA.newPage(), 'A');
+const b = watch(await ctxB.newPage(), 'B');
+const c = watch(await ctxC.newPage(), 'C');
 const stamp = Date.now();
 const { TEST_EMAIL, TEST_PASSWORD, TEST_EMAIL_2, TEST_PASSWORD_2 } = process.env;
 
@@ -136,7 +144,7 @@ try {
     await a.reload();
     await SELECTORS.item(a, t2).waitFor({ timeout: PULL_LIMIT });
     const ctxD = await browser.newContext();
-    const d = await ctxD.newPage();
+    const d = watch(await ctxD.newPage(), 'D');
     await login(d, TEST_EMAIL, TEST_PASSWORD);
     await SELECTORS.item(d, t2).waitFor({ timeout: PULL_LIMIT });
     await ctxD.close();
@@ -146,6 +154,14 @@ try {
   await deleteAndConfirm(a, t2).catch(() => {});
 } finally {
   await browser.close();
+}
+
+writeFileSync(`${ARTIFACTS}sync-pageerrors.log`, pageErrors.join('\n\n') + '\n');
+if (pageErrors.length === 0) {
+  console.log('PASS PE 페이지 예외 0건 (검사 전체)');
+} else {
+  failed = true;
+  console.log(`FAIL PE 페이지 예외 ${pageErrors.length}건 (검사 전체) → ${ARTIFACTS}sync-pageerrors.log`);
 }
 
 process.exit(failed ? 1 : 0);

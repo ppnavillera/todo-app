@@ -44,8 +44,8 @@ for (const [k, v] of Object.entries(E)) {
   }
 }
 const APP_URL = process.env.APP_URL ?? 'http://localhost:8080';
-const SIGNAL_LIMIT = Number(process.env.SYNC_SIGNAL_LIMIT_MS ?? 10000);
-const PULL_LIMIT = Number(process.env.SYNC_PULL_LIMIT_MS ?? 10000);
+const SIGNAL_LIMIT = Number(process.env.SYNC_SIGNAL_LIMIT_MS ?? 5000);
+const PULL_LIMIT = Number(process.env.SYNC_PULL_LIMIT_MS ?? 5000);
 const LOAD_LIMIT = Number(process.env.APP_LOAD_LIMIT_MS ?? 60000);
 const STEP_LIMIT = 20000;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -150,7 +150,7 @@ try {
       posts.push({ url: req.url(), headers: req.headers(), body: req.postData() });
     }
   });
-  // 페이지 예외는 기록만 한다 (1T 검수 2회차에서 추가). 판정에는 쓰지 않는다: 「검사 전체 페이지 예외 0」을 기준으로 둘지는 사람이 정한다.
+  // 페이지 예외는 검사 전체에서 1건이라도 나면 실패다 (criteria.md §1 회귀 기준, Q35. 스프린트 2 검수에서 판정으로 바꿈). 스택은 artifacts 에 남긴다.
   page.on('pageerror', (e) => pageErrors.push(`[main] ${new Date().toISOString()} ${page.url().split('?')[0]}\n${String(e.stack ?? e.message)}`));
   page.setDefaultTimeout(STEP_LIMIT);
 
@@ -338,5 +338,6 @@ try {
   await browser.close();
 }
 writeFileSync(join(ART, 'sprint-1T-pageerrors.log'), pageErrors.join('\n\n') + '\n');
-console.log(`INFO PE 페이지 예외 ${pageErrors.length}건 (기록만, 판정에 쓰지 않음) → harness/checks/artifacts/sprint-1T-pageerrors.log`);
+if (pageErrors.length === 0) pass('PE', '페이지 예외 0건 (검사 전체)');
+else fail('PE', `페이지 예외 ${pageErrors.length}건 (검사 전체; 첫 줄: ${pageErrors[0].split('\n')[1]?.slice(0, 120) ?? ''}) → harness/checks/artifacts/sprint-1T-pageerrors.log`);
 process.exit(failed ? 1 : 0);

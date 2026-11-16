@@ -64,14 +64,19 @@ else
   fail A8 "형태 불량 $form_bad, 파일 $files_n, 이름 누락 $untagged_names, 10_ Q21 $old_q21, 옛 거절 단정 $old_reject_200, 머리 주석 $hdr/$hdr2/$hdr3"
 fi
 
-# --- A10: core/rules 순수성 + 범위 (list_rules 는 삭제 표시 판정만) -----------------------------------------
+# --- A10: core/rules 순수성 + 1T 삭제 표시 판정 유지 ---------------------------------------------------------
+# 스프린트 2 검수에서 갱신: 「list_rules 는 삭제 표시 판정만」은 1T 가 2단계 범위를 앞당기지 않았는지 보는 조건이었다.
+# 스프린트 2(공통 규칙, progress.md 스프린트 순서 표 「1T 로 앞당긴 범위 뺌」의 나머지)가 §5.11 규칙을 정식으로 만들므로
+# 그 조건은 뺀다. 대신 스프린트 2 계약 「회귀 확인」 4번대로 1T 의 isNotDeleted·withoutDeleted 가
+# 같은 파일(가져오기 경로 유지)에 그대로 있는지 본다. 순수성 검사는 그대로다.
 impure="$(grep -rnE "DateTime\.now\(|package:flutter|supabase|drift|riverpod|dart:ui" "$APP/lib/core/rules/" | grep -vE '^\S+:\s*///?' | wc -l | tr -d ' ')"
-lr_fns="$(grep -cE '^(bool|List<T>|int|String|double|[A-Z][A-Za-z<>?]* ) *[a-zA-Z_]+\(' "$APP/lib/core/rules/list_rules/list_rules.dart" || true)"
-lr_scope="$(grep -vE '^\s*///?' "$APP/lib/core/rules/list_rules/list_rules.dart" | grep -ciE 'isClosed|is_closed|smartList|sort|group|archived|owner|userId|today|tomorrow|week' || true)"
-if [ "$impure" = 0 ] && [ "$lr_fns" -le 2 ] && [ "$lr_scope" = 0 ]; then
-  pass A10 "core/rules 에 Flutter·Supabase·drift·Riverpod·dart:ui·DateTime.now 없음, list_rules 함수 ${lr_fns}개(삭제 표시 판정만, 다른 조건 식별자 0)"
+lr_keep1="$(grep -cE '^bool isNotDeleted\(DateTime\? deletedAt\) => deletedAt == null;' "$APP/lib/core/rules/list_rules/list_rules.dart" || true)"
+lr_keep2="$(grep -cE '^List<T> withoutDeleted<T>\(Iterable<T> items, DateTime\? Function\(T item\) deletedAt\)' "$APP/lib/core/rules/list_rules/list_rules.dart" || true)"
+lr_used="$(grep -rlE "core/rules/list_rules/list_rules\.dart" "$APP/lib/features" | wc -l | tr -d ' ')"
+if [ "$impure" = 0 ] && [ "$lr_keep1" = 1 ] && [ "$lr_keep2" = 1 ] && [ "$lr_used" -ge 1 ]; then
+  pass A10 "core/rules 에 Flutter·Supabase·drift·Riverpod·dart:ui·DateTime.now 없음, list_rules.dart 에 1T 의 isNotDeleted·withoutDeleted 가 같은 모양으로 있고 화면 ${lr_used}곳이 같은 경로로 가져옴"
 else
-  fail A10 "불순 참조 $impure, list_rules 함수 $lr_fns, 범위 밖 식별자 $lr_scope"
+  fail A10 "불순 참조 $impure, isNotDeleted $lr_keep1, withoutDeleted $lr_keep2, 화면에서 가져오는 곳 $lr_used"
 fi
 
 # --- A11: policies 상수 5개 + 주석, 화면이 읽음, 숫자 리터럴 없음 --------------------------------------------
@@ -119,14 +124,17 @@ fi
 
 # --- A31: pubspec 추가 패키지, features 의 플랫폼 분기 없음 --------------------------------------------------
 pub_added="$(git diff "$BASE"..HEAD -- app/pubspec.yaml | grep -E '^\+[[:space:]]+[a-z_]+:' | sed -E 's/^\+[[:space:]]+([a-z_]+):.*/\1/' | sort | tr '\n' ' ')"
-pub_bad="$(printf '%s' "$pub_added" | tr ' ' '\n' | grep -vE '^(flutter_riverpod|drift_dev|build_runner)$' | grep -c . || true)"
+# 스프린트 2 검수에서 갱신: rrule 은 표준 RRULE 비교 패키지(CLAUDE.md §8 「표준 RRULE 패키지(테스트 비교용)」, 스프린트 2 계약 판단 2·H1).
+# dev_dependencies 에만 있어야 한다(아래 rrule_dep).
+pub_bad="$(printf '%s' "$pub_added" | tr ' ' '\n' | grep -vE '^(flutter_riverpod|drift_dev|build_runner|rrule)$' | grep -c . || true)"
+rrule_dep="$(awk '/^dependencies:/{d=1;next} /^[a-z_]+:/{d=0} d && /^[[:space:]]+rrule:/' "$APP/pubspec.yaml" | wc -l | tr -d ' ')"
 forbidden="$(grep -cE '^\s+(go_router|uuid|connectivity_plus|web|freezed|json_serializable|riverpod_generator):' "$APP/pubspec.yaml" || true)"
 feat_plat="$(grep -rnE 'dart:io|dart:html|dart:js_interop|kIsWeb|defaultTargetPlatform' "$APP/lib/features" | wc -l | tr -d ' ')"
 outside_plat="$(grep -rlE 'kIsWeb|defaultTargetPlatform|dart:js_interop|dart:io|dart:html' "$APP/lib" | grep -vE 'lib/platform/|lib/dev/' | wc -l | tr -d ' ')"
-if [ "$pub_bad" = 0 ] && [ "$forbidden" = 0 ] && [ "$feat_plat" = 0 ] && [ "$outside_plat" = 0 ]; then
-  pass A31 "추가 패키지: ${pub_added}(flutter_riverpod + 사람이 승인한 drift_dev·build_runner), 금지 패키지 0, lib/features 플랫폼 분기 0, lib/platform·lib/dev 밖 플랫폼 분기 0"
+if [ "$pub_bad" = 0 ] && [ "$rrule_dep" = 0 ] && [ "$forbidden" = 0 ] && [ "$feat_plat" = 0 ] && [ "$outside_plat" = 0 ]; then
+  pass A31 "추가 패키지: ${pub_added}(flutter_riverpod + 사람이 승인한 drift_dev·build_runner + 스프린트 2 의 rrule 개발 의존성), 금지 패키지 0, lib/features 플랫폼 분기 0, lib/platform·lib/dev 밖 플랫폼 분기 0"
 else
-  fail A31 "허용 밖 추가 $pub_bad ($pub_added), 금지 $forbidden, features 분기 $feat_plat, platform 밖 분기 $outside_plat"
+  fail A31 "허용 밖 추가 $pub_bad ($pub_added), dependencies 의 rrule $rrule_dep, 금지 $forbidden, features 분기 $feat_plat, platform 밖 분기 $outside_plat"
 fi
 
 # --- A32: 비밀값 (스프린트 1 A47 방식, app/ 포함) ------------------------------------------------------------

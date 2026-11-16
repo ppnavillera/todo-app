@@ -133,7 +133,7 @@ function watch(page, tag) {
   page.on('console', (m) => consoleLines.push(`[${tag}] ${m.type()}: ${m.text()}`));
   page.on('pageerror', (e) => {
     pageErrors.push(`[${tag}] ${String(e.message).split('\n')[0]}`);
-    // 원인 추적용 전체 스택 (1T 검수에서 추가). 판정에는 쓰지 않고 artifacts 에만 남긴다.
+    // 원인 추적용 전체 스택 (1T 검수에서 추가). artifacts 에 남긴다. 판정은 맨 아래 PE 줄.
     pageErrorStacks.push(`[${tag}] ${new Date().toISOString()} ${page.url().split('?')[0]}\n${String(e.stack ?? e.message)}`);
   });
 }
@@ -329,8 +329,9 @@ const leaked = consoleLines.filter((l) => secrets.some((s) => s && l.includes(s)
 const redact = (l) => secrets.reduce((acc, s) => (s ? acc.split(s).join('[가림]') : acc), l);
 writeFileSync(join(ART, 'sprint-0-web-console.log'), consoleLines.map(redact).join('\n') + '\n\n# pageerror\n' + pageErrors.join('\n') + '\n');
 writeFileSync(join(ART, 'sprint-0-web-pageerrors.log'), pageErrorStacks.map(redact).join('\n\n') + '\n');
-// 검사 전체의 페이지 예외 수는 기록만 한다 (1T 검수 2회차에서 추가). 판정은 A9 구간만 그대로 쓴다.
-console.log(`INFO PE 페이지 예외 ${pageErrors.length}건 (검사 전체, 기록만) → harness/checks/artifacts/sprint-0-web-pageerrors.log`);
+// 검사 전체에서 페이지 예외가 1건이라도 나면 실패다 (criteria.md §1 회귀 기준, Q35. 스프린트 2 검수에서 판정으로 바꿈).
+if (pageErrors.length === 0) pass('PE', '페이지 예외 0건 (검사 전체)');
+else fail('PE', `페이지 예외 ${pageErrors.length}건 (검사 전체; 첫 줄: ${redact(pageErrors[0]).slice(0, 120)}) → harness/checks/artifacts/sprint-0-web-pageerrors.log`);
 if (secrets.length === 0) fail('A11f', '토큰을 하나도 얻지 못해 로그 검사를 할 수 없음 — 확인 불가');
 else if (leaked.length === 0) pass('A11f', `웹 콘솔 ${consoleLines.length}줄에 토큰·code 값 없음 (artifacts/sprint-0-web-console.log, 토큰은 가림 처리)`);
 else fail('A11f', `웹 콘솔에 토큰 또는 code 값 ${leaked.length}줄 → harness/checks/artifacts/sprint-0-web-console.log (가림 처리됨)`);
