@@ -52,6 +52,43 @@ const Map<String, String> sharedTestdata = {
     {"id": "none", "source": "§5.10.5 1번: 알림이 없으면 빈 목록", "input": {"op": "recurring", "reminders": [], "rule": "FREQ=DAILY", "start": "2026-10-21T09:00", "due": "2026-10-21T10:00", "today": "2026-10-21T08:00"}, "expect": {"at": []}}
   ]
 }''',
+  's5_12_agenda.json': r'''{
+  "section": "§5.12",
+  "title": "아젠다 모드 거름 (spec §5.12 예 5줄 + 경계). 고른 날짜 2026-10-21",
+  "cases": [
+    {"id": "e1", "source": "§5.12 예 (2026-10-21): 10-20 종일(시작 10-20 00:00, 마감 10-21 00:00) → 뺀다 (끝 = 10-20 23:59:59.999 < 하루 시작)", "input": {"day": "2026-10-21", "item": {"start": "2026-10-20T00:00", "due": "2026-10-21T00:00", "allDay": true, "status": 0}}, "expect": {"keep": false}},
+    {"id": "e2", "source": "§5.12 예 (2026-10-21): 10-21 종일(시작 10-21 00:00, 마감 10-22 00:00) → 남긴다", "input": {"day": "2026-10-21", "item": {"start": "2026-10-21T00:00", "due": "2026-10-22T00:00", "allDay": true, "status": 0}}, "expect": {"keep": true}},
+    {"id": "e3", "source": "§5.12 예 (2026-10-21): 10-20 22:00 ~ 10-21 01:00 → 남긴다", "input": {"day": "2026-10-21", "item": {"start": "2026-10-20T22:00", "due": "2026-10-21T01:00", "allDay": false, "status": 0}}, "expect": {"keep": true}},
+    {"id": "e4", "source": "§5.12 예 (2026-10-21): 날짜 없음, 미완료 → 뺀다", "input": {"day": "2026-10-21", "item": {"start": null, "due": null, "allDay": false, "status": 0}}, "expect": {"keep": false}},
+    {"id": "e5", "source": "§5.12 예 (2026-10-21): 날짜 없음, 완료 → 남긴다", "input": {"day": "2026-10-21", "item": {"start": null, "due": null, "allDay": false, "status": 2}}, "expect": {"keep": true}},
+    {"id": "b1", "source": "§5.12 시작이 하루의 끝보다 늦으면 뺀다 (시작 10-22 00:00)", "input": {"day": "2026-10-21", "item": {"start": "2026-10-22T00:00", "due": null, "allDay": false, "status": 0}}, "expect": {"keep": false}},
+    {"id": "b2", "source": "§5.12 시작이 하루의 끝(23:59:59.999) 이전이면 남긴다 (시작 10-21 23:59)", "input": {"day": "2026-10-21", "item": {"start": "2026-10-21T23:59", "due": null, "allDay": false, "status": 0}}, "expect": {"keep": true}},
+    {"id": "b3", "source": "§5.12 끝 = 마감이 없으면 시작: 시작이 하루 시작보다 이르면 뺀다 (10-20 23:59)", "input": {"day": "2026-10-21", "item": {"start": "2026-10-20T23:59", "due": null, "allDay": false, "status": 0}}, "expect": {"keep": false}},
+    {"id": "b4", "source": "§5.12 끝 = 마감 − 1ms: 마감이 하루 시작 정각(10-21 00:00)이면 뺀다", "input": {"day": "2026-10-21", "item": {"start": "2026-10-20T23:00", "due": "2026-10-21T00:00", "allDay": false, "status": 0}}, "expect": {"keep": false}},
+    {"id": "b5", "source": "§5.12 마감이 하루 시작 1분 뒤(10-21 00:01)이면 남긴다", "input": {"day": "2026-10-21", "item": {"start": "2026-10-20T23:00", "due": "2026-10-21T00:01", "allDay": false, "status": 0}}, "expect": {"keep": true}},
+    {"id": "dst-spring", "source": "Q38 America/New_York 서머타임 시작일(2026-03-08, 23시간) 하루: 03-08 종일은 남기고 03-07 종일은 뺀다(벽시계 하루)", "input": {"day": "2026-03-08", "item": {"start": "2026-03-07T00:00", "due": "2026-03-08T00:00", "allDay": true, "status": 0}}, "expect": {"keep": false}, "zones": ["America/New_York"]},
+    {"id": "dst-fall", "source": "Q38 America/New_York 서머타임 끝나는 날(2026-11-01, 25시간) 하루: 11-01 23:30 시작은 남기고 11-02 00:00 시작은 뺀다", "input": {"day": "2026-11-01", "item": {"start": "2026-11-02T00:00", "due": null, "allDay": false, "status": 0}}, "expect": {"keep": false}, "zones": ["America/New_York"]}
+  ]
+}''',
+  's5_13_5_time_grid.json': r'''{
+  "section": "§5.13.5",
+  "title": "하루 열 뷰의 세로 위치·높이와 새 일정 미리보기 (spec §5.13.5 예 4줄). 최소 높이는 인자(시험 값 12/10)",
+  "cases": [
+    {"id": "p1", "source": "§5.13.5 예 (시간 높이 60px): 09:00 ~ 10:30 → 위 540, 아래 630 (보정 전)", "input": {"op": "vertical", "day": "2026-10-21", "start": "2026-10-21T09:00", "end": "2026-10-21T10:30", "hourHeight": 60, "minHeight": 12}, "expect": {"top": 540, "bottomRaw": 630, "bottom": 628}},
+    {"id": "p2", "source": "§5.13.5 예 (시간 높이 60px): 23:00 ~ 다음 날 00:10 → 위 1380, 아래 1450 (보정 전)", "input": {"op": "vertical", "day": "2026-10-21", "start": "2026-10-21T23:00", "end": "2026-10-22T00:10", "hourHeight": 60, "minHeight": 12}, "expect": {"top": 1380, "bottomRaw": 1450, "bottom": 1448}},
+    {"id": "p3", "source": "§5.13.5 예 (시간 높이 60px): 23:00 ~ 다음 날 02:00 → 위 1380, 아래 1470 (보정 전)", "input": {"op": "vertical", "day": "2026-10-21", "start": "2026-10-21T23:00", "end": "2026-10-22T02:00", "hourHeight": 60, "minHeight": 12}, "expect": {"top": 1380, "bottomRaw": 1470, "bottom": 1468}},
+    {"id": "p4", "source": "§5.13.5 예 (시간 높이 60px): 전날 22:00 ~ 01:00 → 위 0, 아래 60 (보정 전)", "input": {"op": "vertical", "day": "2026-10-21", "start": "2026-10-20T22:00", "end": "2026-10-21T01:00", "hourHeight": 60, "minHeight": 12}, "expect": {"top": 0, "bottomRaw": 60, "bottom": 58}},
+    {"id": "t1", "source": "§5.13.5 아래 끝은 max(계산값 − 2dp, 위 + 최소 높이): 09:00 ~ 09:05 는 위 + 최소 높이(12) 로 올라간다", "input": {"op": "vertical", "day": "2026-10-21", "start": "2026-10-21T09:00", "end": "2026-10-21T09:05", "hourHeight": 60, "minHeight": 12}, "expect": {"top": 540, "bottomRaw": 545, "bottom": 552}},
+    {"id": "t2", "source": "§5.13.5 시간 높이 120px (1분 높이 2px): 09:00 ~ 10:30 → 위 1080, 아래 1260 → 보정 후 1258", "input": {"op": "vertical", "day": "2026-10-21", "start": "2026-10-21T09:00", "end": "2026-10-21T10:30", "hourHeight": 120, "minHeight": 12}, "expect": {"top": 1080, "bottomRaw": 1260, "bottom": 1258}},
+    {"id": "t3", "source": "§5.13.5 이틀 이상 뒤에 끝나는 일정은 1470 (정책 24시간 이상 일정): 23:00 ~ 모레 10:00", "input": {"op": "vertical", "day": "2026-10-21", "start": "2026-10-21T23:00", "end": "2026-10-23T10:00", "hourHeight": 60, "minHeight": 12}, "expect": {"top": 1380, "bottomRaw": 1470, "bottom": 1468}},
+    {"id": "t4", "source": "§5.13.5 끝이 없으면 시작과 같게 본다 (아래 = 위, 최소 높이로 올라감)", "input": {"op": "vertical", "day": "2026-10-21", "start": "2026-10-21T09:00", "end": null, "hourHeight": 60, "minHeight": 12}, "expect": {"top": 540, "bottomRaw": 540, "bottom": 552}},
+    {"id": "pv1", "source": "§5.13.5 새 일정 미리보기: 14:30, 끝 없음, 시간 높이 60 → 위치 870, 높이 15 (끝 없으면 15분)", "input": {"op": "preview", "day": "2026-10-21", "start": "2026-10-21T14:30", "end": null, "hourHeight": 60, "minHeight": 10}, "expect": {"rect": {"top": 870, "height": 15}}},
+    {"id": "pv2", "source": "§5.13.5 새 일정 미리보기: 고른 날짜가 이 열 날짜와 다르면 위치를 바꾸지 않는다", "input": {"op": "preview", "day": "2026-10-21", "start": "2026-10-22T14:30", "end": null, "hourHeight": 60, "minHeight": 10}, "expect": {"rect": null}},
+    {"id": "pv3", "source": "§5.13.5 새 일정 미리보기: 시작·끝 중 이른 시각을 기준으로 (끝 13:00 이 시작 14:00 보다 이름) → 위치 780, 높이 60", "input": {"op": "preview", "day": "2026-10-21", "start": "2026-10-21T14:00", "end": "2026-10-21T13:00", "hourHeight": 60, "minHeight": 10}, "expect": {"rect": {"top": 780, "height": 60}}},
+    {"id": "pv4", "source": "§5.13.5 새 일정 미리보기: 높이 = max(길이, 최소 높이) — 5분 길이는 최소 높이 10", "input": {"op": "preview", "day": "2026-10-21", "start": "2026-10-21T09:00", "end": "2026-10-21T09:05", "hourHeight": 60, "minHeight": 10}, "expect": {"rect": {"top": 540, "height": 10}}},
+    {"id": "pv5", "source": "§5.13.5 새 일정 미리보기: 위치 = (시 + 분 ÷ 60) × 시간 높이 (09:30 → 570), 높이 = 길이(분) ÷ 60 × 시간 높이 (90분 → 90)", "input": {"op": "preview", "day": "2026-10-21", "start": "2026-10-21T09:30", "end": "2026-10-21T11:00", "hourHeight": 60, "minHeight": 10}, "expect": {"rect": {"top": 570, "height": 90}}}
+  ]
+}''',
   's5_2_autosave.json': r'''{
   "section": "§5.2",
   "title": "자동 저장 지연 (spec §5.2 [확인])",
