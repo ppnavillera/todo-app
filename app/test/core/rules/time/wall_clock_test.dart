@@ -37,7 +37,7 @@ void main() {
     expect(tzs.deviceZone.name, newYork);
   });
 
-  test('Q38 서머타임 날(2026-03-08 봄, 2026-11-01 가을)의 하루 길이를 시점으로 확인한다', () {
+  test('§5.10.3 Q38 서머타임 날(2026-03-08 봄, 2026-11-01 가을)의 하루 길이를 시점으로 확인한다', () {
     final ny = zoneOf(newYork);
     int hours(String day, String next) =>
         instantOf(parseWall(next), ny).difference(instantOf(parseWall(day), ny)).inHours;
