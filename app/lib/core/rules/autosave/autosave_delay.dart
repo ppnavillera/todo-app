@@ -6,7 +6,7 @@
 ///
 /// "요청"은 제목이나 본문이 실제로 바뀐 때마다 한 번이다(§5.2). 이미 예약된
 /// 저장이 있어 새로 예약하지 않는 요청도 간격 계산에는 든다
-/// (docs/open-questions.md Q1).
+/// (docs/open-questions.md Q1, 2026-11-11 결정: 모든 요청을 간격 계산에 넣는다).
 class AutosaveDelay {
   static const Duration initial = Duration(milliseconds: 150);
   static const Duration burstGap = Duration(milliseconds: 500);
