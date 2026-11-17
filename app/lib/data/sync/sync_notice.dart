@@ -1,0 +1,25 @@
+/// 엔진이 화면에 알리는 안내 (00 §8.3, 단계 5 22번). 화면 연결은 받은편지함 화면이 한다.
+library;
+
+/// 안내 종류.
+enum SyncNoticeKind {
+  /// 「다른 기기에서 바뀜」 — 같은 필드를 양쪽이 바꿨거나 RPC 가 충돌해 서버 값을 보여 준다 (00 §8.3).
+  changedElsewhere,
+
+  /// 「저장 못 함」 — 메모리 DB 모드에서 서버에 보내지 못해 로컬 변경을 되돌렸다 (B-flutter §4.3, Q62).
+  saveFailed,
+}
+
+/// 안내 하나.
+class SyncNotice {
+  const SyncNotice(this.kind, {this.table, this.rowId});
+
+  final SyncNoticeKind kind;
+
+  /// 안내가 가리키는 행 (알 수 있을 때).
+  final String? table;
+  final String? rowId;
+
+  @override
+  String toString() => 'SyncNotice($kind, $table, $rowId)';
+}

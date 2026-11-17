@@ -4,9 +4,24 @@ library;
 
 import '../remote/remote.dart';
 
-/// 쓰기 대기열 항목 종류 (스프린트 1T 는 둘뿐이다).
+/// 쓰기 대기열 항목 종류. `insert_task`·`trash_tasks` 는 스프린트 1T 부터 있었고 나머지는 스프린트 3 (00 §8.1, ITEM-102).
 const String queueInsertTask = 'insert_task';
 const String queueTrashTasks = 'trash_tasks';
+
+/// 일반 넣기 (같은 ID 무시, 모든 사용자 테이블). 내용: `{table, row}`.
+const String queueInsertRow = 'insert_row';
+
+/// `version` 조건 수정. 내용: `{table, id, expected_version, changes, base, autosave}`.
+const String queueUpdateRow = 'update_row';
+
+/// RPC 호출. 내용: `{name, args, target, effect, goal}` (로컬 효과와 충돌 처리에 필요한 것).
+const String queueRpc = 'rpc';
+
+/// 여러 행 upsert (수동 정렬). 내용: `{table, on_conflict, rows, created, previous}`.
+const String queueUpsertRows = 'upsert_rows';
+
+/// 행 지우기. 내용: `{table, id}`.
+const String queueDeleteRow = 'delete_row';
 
 /// 쓰기 대기열 항목 상태.
 const String queuePending = 'pending';
@@ -119,6 +134,10 @@ abstract interface class LocalStore {
 
   /// 순서 번호 오름차순 전체.
   Future<List<QueueEntry>> queueEntries();
+
+  /// 항목의 내용이나 대상 행 ID 를 바꾼다 (기대 version 올리기, 충돌 뒤 다시 보낼 필드 정하기, 자연 키 교체 때 ID 옮기기).
+  /// 넘기지 않은 쪽은 그대로다.
+  Future<void> replaceQueueEntry(int seq, {List<String>? rowIds, JsonRow? payload});
 
   Future<void> removeQueueEntry(int seq);
 

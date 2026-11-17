@@ -254,6 +254,24 @@ class DriftLocalStore implements LocalStore {
   }
 
   @override
+  Future<void> replaceQueueEntry(int seq, {List<String>? rowIds, JsonRow? payload}) async {
+    if (rowIds == null && payload == null) {
+      return;
+    }
+    await _db.customUpdate(
+      'UPDATE write_queue SET '
+      '${[if (rowIds != null) 'row_ids = ?', if (payload != null) 'payload = ?'].join(', ')} WHERE seq = ?',
+      variables: [
+        if (rowIds != null) Variable.withString(jsonEncode(rowIds)),
+        if (payload != null) Variable.withString(jsonEncode(payload)),
+        Variable.withInt(seq),
+      ],
+      updates: {_db.writeQueue},
+      updateKind: UpdateKind.update,
+    );
+  }
+
+  @override
   Future<void> removeQueueEntry(int seq) => _db.customUpdate(
         'DELETE FROM write_queue WHERE seq = ?',
         variables: [Variable.withInt(seq)],

@@ -5,8 +5,14 @@ import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_codes.dart';
 import '../../core/rules/policies/policies.dart';
 import '../local/local_store.dart';
+import '../local/table_keys.dart';
+import '../remote/error_mapping.dart';
 import '../remote/remote.dart';
+import '../remote/rpc_calls.dart';
+import 'conflict.dart';
 import 'id_generator.dart';
+import 'send_lock.dart';
+import 'sync_notice.dart';
 import 'timestamps.dart';
 
 /// 만료된 접근 토큰(401)을 받았을 때 세션을 갱신한다 (00 §6 「Supabase 세션, SDK 가 저장·자동 갱신」).
@@ -28,12 +34,15 @@ class SyncEngine {
     required Scheduler scheduler,
     required SessionRefresher sessions,
     required IdGenerator newId,
+    SendLock? sendLock,
   })  : _remote = remote,
         _store = store,
         _clock = clock,
         _scheduler = scheduler,
         _sessions = sessions,
-        _newId = newId;
+        _newId = newId,
+        _lock = sendLock ?? const AlwaysSendLock(),
+        _permission = !(sendLock?.isCoordinated ?? false);
 
   final String userId;
   final Remote _remote;
@@ -42,9 +51,42 @@ class SyncEngine {
   final Scheduler _scheduler;
   final SessionRefresher _sessions;
   final IdGenerator _newId;
+  final SendLock _lock;
 
-  /// 로컬 DB 에 있고 당겨오는 테이블들 (00 §8.2). `deletions` 는 묘비 (00 §2.2).
-  static const List<String> _pulledTables = ['lists', 'tasks', 'deletions'];
+  final StreamController<SyncNotice> _notices = StreamController<SyncNotice>.broadcast();
+  final StreamController<bool> _permissionChanges = StreamController<bool>.broadcast();
+
+  /// 화면에 알릴 안내 (「다른 기기에서 바뀜」·「저장 못 함」).
+  Stream<SyncNotice> get notices => _notices.stream;
+
+  /// 이 엔진이 대기열을 서버로 보낼 권한을 가졌는가 (Q33). 조율하지 않는 잠금이면 늘 true.
+  bool get hasSendPermission => _permission;
+
+  /// 보내기 권한이 바뀔 때의 새 값.
+  Stream<bool> get sendPermissionChanges => _permissionChanges.stream;
+
+  /// 보내기 잠금이 탭 사이를 조율하는가 (화면의 「담당 탭/대기 탭」 표시 여부).
+  bool get sendLockIsCoordinated => _lock.isCoordinated;
+
+  bool _permission;
+  StreamSubscription<void>? _queueWatch;
+  ScheduledTask? _lockCheck;
+
+  void _notice(SyncNoticeKind kind, {String? table, String? rowId}) {
+    if (!_notices.isClosed) {
+      _notices.add(SyncNotice(kind, table: table, rowId: rowId));
+    }
+  }
+
+  void _setPermission(bool value) {
+    if (_permission == value) {
+      return;
+    }
+    _permission = value;
+    if (!_permissionChanges.isClosed) {
+      _permissionChanges.add(value);
+    }
+  }
 
   bool _foreground = false;
   bool _disposed = false;
@@ -56,15 +98,79 @@ class SyncEngine {
   bool _pullAgain = false;
   Future<void>? _flushing;
   bool _flushAgain = false;
+  bool _forceAgain = false;
 
   // ── 시작·생명주기 ─────────────────────────────────────────────────
 
   /// 앱 시작 (로그인된 상태로 열림): 구독하고 한 번 당겨오며, 지난 실행에서 남은 대기열을 다시 보낸다.
   void start() {
     _foreground = true;
+    _startSending();
     _subscribe();
     unawaited(pull());
     unawaited(flush(force: true));
+  }
+
+  /// 보내기 권한을 얻는다. 조율하지 않는 잠금은 바로 권한이 있다(동기). 탭 사이를 조율하는 잠금은 DB 가 열려 영속 여부가
+  /// 확정된 뒤에 요청한다 — 메모리 DB 모드는 대기열이 탭마다 따로라 잠금을 걸지 않는다 (Q63 (4)).
+  void _startSending() {
+    if (!_lock.isCoordinated) {
+      _setPermission(true);
+      return;
+    }
+    unawaited(_requestLock());
+  }
+
+  Future<void> _requestLock() async {
+    try {
+      await _store.ensureOpen();
+    } on Object {
+      // 열기 실패는 아래 읽기에서 드러난다. 잠금 없이 계속한다.
+    }
+    if (_disposed) {
+      return;
+    }
+    if (!_store.isPersistent) {
+      _setPermission(true);
+      unawaited(flush(force: true));
+      return;
+    }
+    _queueWatch = _store.watchQueue().listen((_) {
+      if (_permission) {
+        unawaited(flush());
+      }
+    });
+    _lock.acquire(
+      onGranted: () {
+        if (_disposed) {
+          return;
+        }
+        _setPermission(true);
+        unawaited(flush(force: true));
+        unawaited(pull());
+        _armLockCheck();
+      },
+      onRevoked: () {
+        _setPermission(false);
+        _lockCheck?.cancel();
+        _lockCheck = null;
+      },
+    );
+  }
+
+  /// 탭 사이 변화 알림이 닿지 않는 경우에도 재시도 간격 안에 보내도록 권한이 있으면 주기적으로 한 번 확인한다 (Q63 (5)).
+  void _armLockCheck() {
+    _lockCheck?.cancel();
+    if (_disposed) {
+      return;
+    }
+    _lockCheck = _scheduler.after(const Duration(milliseconds: syncRetryIntervalMs), () {
+      _lockCheck = null;
+      if (_permission && !_disposed) {
+        unawaited(flush());
+      }
+      _armLockCheck();
+    });
   }
 
   /// 앞에 보이는지 바꾼다 (웹: 탭이 보이는 동안만, 안드로이드: 앱이 앞에 있는 동안만, 00 §8.1).
@@ -99,7 +205,12 @@ class SyncEngine {
     _disposed = true;
     _collectTask?.cancel();
     _retryTask?.cancel();
+    _lockCheck?.cancel();
+    unawaited(_queueWatch?.cancel());
+    unawaited(_lock.release());
     unawaited(_unsubscribe());
+    unawaited(_notices.close());
+    unawaited(_permissionChanges.close());
   }
 
   /// 진행 중인 당겨오기·전송이 모두 끝날 때까지 기다린다 (테스트용).
@@ -148,6 +259,9 @@ class SyncEngine {
 
   // ── 쓰기 (로컬 먼저, 00 §8.1) ─────────────────────────────────────
 
+  /// 쓰기 직후 보낸다. 메모리 DB 모드는 온라인 우선처럼 재시도 대기 없이 곧바로 보낸다 (B-flutter §4.3, Q62).
+  void _afterWrite() => unawaited(flush(force: !_store.isPersistent));
+
   /// 받은편지함에 제목만 있는 할 일을 만든다. 한 번의 로컬 트랜잭션으로 행과 대기열 `insert_task` 1건을 넣고
   /// 서버를 기다리지 않는다. 받은편지함 행이 로컬에 아직 없으면 만들지 않고 null.
   Future<String?> createTask(String title) async {
@@ -177,18 +291,26 @@ class SyncEngine {
         payload: {'id': id, 'list_id': inbox.id, 'title': title, 'status': 'open'},
       );
     });
-    unawaited(flush());
+    _afterWrite();
     return id;
   }
 
   /// 삭제 버튼 (**1T 임시**: spec §5.11.7 과 달리 되돌리기 대기 없이 바로 R4. 6단계에서 00 §8.5 로 바꾼다).
   /// 한 번의 로컬 트랜잭션으로 `deleted_at` 을 켜고(`status` 는 그대로) 대기열에 `trash_tasks` 를 넣고 바로 보낸다.
+  ///
+  /// **중복 방지 (Q33 (1))**: 트랜잭션 안에서 행을 다시 읽어 이미 `deleted_at` 이 켜졌거나 같은 행에 보류 중인
+  /// `trash_tasks` 가 있으면 대기열에 다시 넣지 않는다 (같은 DB 를 쓰는 탭 둘이 같은 삭제를 두 번 넣지 않게).
   Future<void> deleteTask(String id) async {
     var queued = false;
     await _store.transaction(() async {
       final row = await _store.getRow('tasks', id);
-      if (row == null) {
+      if (row == null || row['deleted_at'] != null) {
         return;
+      }
+      for (final entry in await _store.queueEntries()) {
+        if (entry.isPending && entry.kind == queueTrashTasks && entry.rowIds.contains(id)) {
+          return;
+        }
       }
       final version = (row['version'] as num).toInt();
       row['deleted_at'] = _nowText();
@@ -199,13 +321,224 @@ class SyncEngine {
         payload: {
           'task_ids': [id],
           'expected_versions': {id: version},
+          // 충돌 처리용 (단계 5): 대상 행, 로컬 효과로 바꾼 행, 「이미 목표 상태」 판정 (R4 = 서버 행 deleted_at 이 켜짐).
+          'target': {'table': 'tasks', 'id': id},
+          'effect': {
+            'inserted': <Object?>[],
+            'changed': [
+              {'table': 'tasks', 'id': id},
+            ],
+            'deleted': <Object?>[],
+          },
+          'goal': const RpcGoal.deletedAtSet().toJson(),
         },
       );
       queued = true;
     });
     if (queued) {
-      unawaited(flush());
+      _afterWrite();
     }
+  }
+
+  /// 할 일 수정 (ITEM-104·105): 한 트랜잭션으로 행을 바꾸고(version 은 올리지 않는다, 서버가 올림) 대기열에 `update_row`
+  /// (`base` = 바꾸기 전 값, 기대 version = 로컬 version)를 넣고 바로 보낸다. 같은 값으로 고치면 아무것도 안 넣는다.
+  /// [autosave] 이면 충돌 때 제목·본문은 내 값을 다시 적용한다 (00 §8.3 예외, 안내 없음).
+  /// 화면에서 부르는 곳은 3B 의 수정 UI 이다.
+  Future<void> updateTask(String id, Map<String, Object?> changes, {bool autosave = false}) =>
+      updateRow('tasks', id, changes, autosave: autosave);
+
+  /// [updateTask] 의 일반형 (모든 사용자 테이블).
+  Future<void> updateRow(String table, String id, Map<String, Object?> changes, {bool autosave = false}) async {
+    var queued = false;
+    await _store.transaction(() async {
+      final row = await _store.getRow(table, id);
+      if (row == null) {
+        return;
+      }
+      final actual = <String, Object?>{
+        for (final entry in changes.entries)
+          if (!deepEquals(row[entry.key], entry.value)) entry.key: entry.value,
+      };
+      if (actual.isEmpty) {
+        return;
+      }
+      final base = {for (final field in actual.keys) field: row[field]};
+      await _store.putRow(table, {...row, ...actual});
+      await _store.enqueue(
+        kind: queueUpdateRow,
+        rowIds: [id],
+        payload: {
+          'table': table,
+          'id': id,
+          'expected_version': (row['version'] as num).toInt(),
+          'changes': actual,
+          'base': base,
+          'autosave': autosave,
+        },
+      );
+      queued = true;
+    });
+    if (queued) {
+      _afterWrite();
+    }
+  }
+
+  /// 일반 넣기 (모든 사용자 테이블): 로컬 행과 대기열 `insert_row` 를 한 트랜잭션으로 넣는다. [row] 에 `id` 가 없으면 만든다.
+  /// 자연 키가 같은 다른 로컬 행이 이미 있으면 넣지 않고 그 행의 ID 를 돌려준다 (`tags` 같은 이름은 한 행).
+  Future<String> createRow(String table, JsonRow row) async {
+    var resultId = '';
+    var queued = false;
+    await _store.transaction(() async {
+      final existing = await _store.findByNaturalKey(table, row);
+      if (existing != null) {
+        resultId = keyOf(table, existing);
+        return;
+      }
+      final id = (row['id'] as String?) ?? _newId();
+      final now = _nowText();
+      final full = <String, Object?>{
+        ...row,
+        'id': id,
+        'user_id': userId,
+        'created_at': row['created_at'] ?? now,
+        'updated_at': row['updated_at'] ?? now,
+        'changed_at': row['changed_at'] ?? now,
+        'version': 1,
+      };
+      await _store.putRow(table, full);
+      await _store.enqueue(
+        kind: queueInsertRow,
+        rowIds: [id],
+        payload: {
+          'table': table,
+          'row': {
+            for (final entry in row.entries)
+              if (entry.key != 'user_id') entry.key: entry.value,
+            'id': id,
+          },
+        },
+      );
+      resultId = id;
+      queued = true;
+    });
+    if (queued) {
+      _afterWrite();
+    }
+    return resultId;
+  }
+
+  /// 수동 정렬 저장 (`PUT /sort-orders/{viewKey}`, 00 §5.3): 여러 행 upsert 를 요청 한 번으로 보낸다.
+  /// 로컬은 (`view_key`, `task_id`) 가 같은 행을 바꾸고 없으면 새 행을 넣는다 (서버의 유일 제약과 같은 키, Q59).
+  /// 서버로 보내는 본문에는 `id` 를 넣지 않는다 (겹쳐도 서버 행의 `id` 가 바뀌지 않게).
+  Future<void> saveSortOrders(String viewKey, Map<String, double> orderByTaskId) async {
+    if (orderByTaskId.isEmpty) {
+      return;
+    }
+    await _store.transaction(() async {
+      final now = _nowText();
+      final created = <String>[];
+      final previous = <Object?>[];
+      final rowIds = <String>[];
+      final rows = <Object?>[];
+      for (final entry in orderByTaskId.entries) {
+        final probe = {'view_key': viewKey, 'task_id': entry.key};
+        final existing = await _store.findByNaturalKey('sort_orders', probe);
+        if (existing == null) {
+          final id = _newId();
+          created.add(id);
+          rowIds.add(id);
+          await _store.putRow('sort_orders', {
+            'id': id,
+            'user_id': userId,
+            'created_at': now,
+            'updated_at': now,
+            'changed_at': now,
+            'version': 1,
+            ...probe,
+            'sort_order': entry.value,
+          });
+        } else {
+          final id = keyOf('sort_orders', existing);
+          rowIds.add(id);
+          previous.add({'id': id, 'sort_order': existing['sort_order']});
+          await _store.putRow('sort_orders', {...existing, 'sort_order': entry.value});
+        }
+        rows.add({...probe, 'sort_order': entry.value});
+      }
+      await _store.enqueue(
+        kind: queueUpsertRows,
+        rowIds: rowIds,
+        payload: {
+          'table': 'sort_orders',
+          'on_conflict': 'user_id,view_key,task_id',
+          'rows': rows,
+          'created': created,
+          'previous': previous,
+        },
+      );
+    });
+    _afterWrite();
+  }
+
+  /// 목록 그룹 지우기 (00 §2.2 메모 「그룹을 지우면 `group_id` 를 비운다」, Q66 임시): 로컬 그룹 행을 지우고
+  /// 그 그룹을 가리키던 로컬 목록의 `group_id` 도 같이 비운다 (서버가 바꾼 목록 행이 당겨져 오기 전까지 없는 그룹을 가리키지 않게).
+  Future<void> deleteListGroup(String id) async {
+    await _store.transaction(() async {
+      for (final list in await _store.allRows('lists')) {
+        if (list['group_id'] == id) {
+          await _store.putRow('lists', {...list, 'group_id': null});
+        }
+      }
+      await _store.deleteRow('list_groups', id);
+      await _store.enqueue(kind: queueDeleteRow, rowIds: [id], payload: {'table': 'list_groups', 'id': id});
+    });
+    _afterWrite();
+  }
+
+  /// RPC 도 로컬 먼저 (ITEM-102, 00 §5.1): 로컬 효과를 한 트랜잭션으로 쓰고 같은 트랜잭션에서 대기열에 RPC 호출을 넣는다.
+  /// 서버를 기다리지 않는다. 새로 생기는 행의 ID(완료 사본 등)와 계산값은 **호출하는 쪽이 만들어 넘긴다**.
+  /// 반복 할 일을 R1 로 완료하는 호출이면 `repeatResult.completedInstance.id` 가 [effect] 로 넣는 완료 사본 행의 `id` 와 같아야 한다
+  /// (서버 멱등이 이 키 경로에만 걸린다). 규칙 결과 ↔ 행 변환 어댑터는 6단계(F8)가 만든다 (Q56).
+  ///
+  /// [target] 은 RPC 의 대상 행. [goal] 은 「서버 행이 이미 목표 상태」 판정(클라이언트가 만든 ID 가 없는 호출에만 쓴다, Q60).
+  Future<int> applyRpc(
+    RpcCall call, {
+    required String targetTable,
+    required String targetId,
+    RpcGoal? goal,
+    LocalEffect effect = const LocalEffect(),
+  }) async {
+    late int seq;
+    await _store.transaction(() async {
+      for (final item in effect.inserts) {
+        await _store.putRow(item.table, item.row);
+      }
+      for (final item in effect.updates) {
+        await _store.putRow(item.table, item.row);
+      }
+      for (final item in effect.deletes) {
+        await _store.deleteRow(item.table, item.id);
+      }
+      final inserted = [for (final item in effect.inserts) {'table': item.table, 'id': keyOf(item.table, item.row)}];
+      final changed = [for (final item in effect.updates) {'table': item.table, 'id': keyOf(item.table, item.row)}];
+      final deleted = [for (final item in effect.deletes) {'table': item.table, 'id': item.id}];
+      seq = await _store.enqueue(
+        kind: queueRpc,
+        rowIds: {
+          targetId,
+          for (final item in [...inserted, ...changed]) item['id']!,
+        }.toList(),
+        payload: {
+          'name': call.name,
+          'args': call.args,
+          'target': {'table': targetTable, 'id': targetId},
+          'effect': {'inserted': inserted, 'changed': changed, 'deleted': deleted},
+          if (goal != null) 'goal': goal.toJson(),
+        },
+      );
+    });
+    _afterWrite();
+    return seq;
   }
 
   String _nowText() => formatTimestampMicros(_clock.now().toUtc().microsecondsSinceEpoch);
@@ -213,10 +546,14 @@ class SyncEngine {
   // ── 쓰기 대기열 전송 (Q28) ────────────────────────────────────────
 
   /// 대기열을 순서대로 하나씩 보낸다. 이미 돌고 있으면 끝난 뒤 한 번 더 확인한다.
+  /// 보내기 권한이 없는 엔진(다른 탭이 담당, Q33)은 보내지 않는다.
   ///
   /// 일시 오류로 멈춰 재시도 시간이 예약돼 있으면 새 쓰기가 불러도 그 시간 전에는 다시 보내지 않는다.
   /// [force] 는 재시도 시간·앱 시작·앞으로 옴·네트워크 복구에서 쓴다 (예약을 취소하고 바로 보낸다).
   Future<void> flush({bool force = false}) {
+    if (!_permission) {
+      return Future<void>.value();
+    }
     if (force) {
       _retryTask?.cancel();
       _retryTask = null;
@@ -226,6 +563,9 @@ class SyncEngine {
     final running = _flushing;
     if (running != null) {
       _flushAgain = true;
+      if (force) {
+        _forceAgain = true; // 보내는 중에 강제 요청이 왔다: 지금 보내기가 일시 오류로 끝나도 한 번 더 바로 보낸다
+      }
       return running;
     }
     final future = _runFlush().whenComplete(() => _flushing = null);
@@ -238,6 +578,14 @@ class SyncEngine {
       do {
         _flushAgain = false;
         if (!await _flushOnce()) {
+          if (_forceAgain && !_disposed) {
+            // 일시 오류로 멈추면서 재시도를 예약했지만, 그 사이 강제 요청(복구·앞으로 옴 등)이 왔다: 예약을 취소하고 한 번 더 간다.
+            _forceAgain = false;
+            _retryTask?.cancel();
+            _retryTask = null;
+            _flushAgain = true;
+            continue;
+          }
           return; // 일시 오류로 멈췄다: 재시도 시간이 예약돼 있다
         }
       } while (_flushAgain && !_disposed);
@@ -254,7 +602,7 @@ class SyncEngine {
   /// 보낼 수 있는 항목을 모두 보낸다. 일시 오류로 멈췄으면 false.
   Future<bool> _flushOnce() async {
     var refreshed = false;
-    while (!_disposed) {
+    while (!_disposed && _permission) {
       final entries = await _store.queueEntries();
       // 실패한 항목이 걸린 행: 같은 행에 걸린 뒤 항목도 함께 실패로 둔다 (다른 행은 계속 보낸다).
       final blocked = <String, String>{};
@@ -301,6 +649,20 @@ class SyncEngine {
           _scheduleRetry();
           return false;
         }
+        if (!_store.isPersistent) {
+          // 메모리 DB 모드 (온라인 우선처럼, Q62): 보내기가 실패하면 항목을 지우고 로컬 변경을 되돌린 뒤 「저장 못 함」 안내.
+          await _revert(next);
+          continue;
+        }
+        if (_isUniqueViolation(e) && next.kind == queueInsertRow) {
+          // 서버에 같은 자연 키의 다른 ID 행이 있다 (Q59 P2): 서버 값을 따른다. 이 넣기 항목은 지우고
+          // 그 테이블을 처음부터 다시 읽어 서버 행으로 로컬 행을 바꾼다. 대기열 머리를 막지 않는다.
+          await _store.removeQueueEntry(next.seq);
+          final table = next.payload['table']! as String;
+          await _store.deleteCursor(table);
+          unawaited(pull());
+          continue;
+        }
         if (_isPermanent(e)) {
           // 영구 오류: 이 항목만 failed 로 표시한다. 로컬 행은 지우지 않는다 (사용자가 만든 글을 잃지 않게).
           await _store.markQueueEntryFailed(next.seq, e.message.trim());
@@ -319,15 +681,34 @@ class SyncEngine {
     switch (entry.kind) {
       case queueInsertTask:
         return _remote.insertTask(entry.payload);
+      case queueInsertRow:
+        return _remote.insertRow(entry.payload['table']! as String, Map<String, Object?>.from(entry.payload['row']! as Map));
       case queueTrashTasks:
-        final ids = [for (final id in entry.payload['task_ids']! as List) id as String];
-        final versions = <String, int>{
-          for (final item in (entry.payload['expected_versions']! as Map).entries)
-            item.key as String: (item.value as num).toInt(),
-        };
-        return _remote.trashTasks(taskIds: ids, expectedVersions: versions);
+        return _sendWithRpcConflict(entry, () {
+          final ids = [for (final id in entry.payload['task_ids']! as List) id as String];
+          final versions = <String, int>{
+            for (final item in (entry.payload['expected_versions']! as Map).entries)
+              item.key as String: (item.value as num).toInt(),
+          };
+          return _remote.trashTasks(taskIds: ids, expectedVersions: versions);
+        });
+      case queueRpc:
+        return _sendWithRpcConflict(
+          entry,
+          () => _remote.rpc(entry.payload['name']! as String, Map<String, Object?>.from(entry.payload['args']! as Map)),
+        );
+      case queueUpdateRow:
+        return _sendUpdate(entry);
+      case queueUpsertRows:
+        return _remote.upsertRows(
+          entry.payload['table']! as String,
+          [for (final row in entry.payload['rows']! as List) Map<String, Object?>.from(row as Map)],
+          onConflict: entry.payload['on_conflict']! as String,
+        );
+      case queueDeleteRow:
+        return _remote.deleteRow(entry.payload['table']! as String, entry.payload['id']! as String);
       default:
-        throw RemoteException(status: 400, message: 'VALIDATION');
+        throw const RemoteException(status: 400, message: 'VALIDATION');
     }
   }
 
@@ -338,6 +719,11 @@ class SyncEngine {
       permanentErrorStatuses.contains(e.status) &&
       permanentErrorCodes.contains(e.message.trim());
 
+  bool _isUniqueViolation(RemoteException e) => !e.isNetwork && e.code == uniqueViolationCode;
+
+  bool _isVersionConflict(RemoteException e) =>
+      !e.isNetwork && e.status == ErrorCode.versionConflict.httpStatus && errorCodeOf(e) == ErrorCode.versionConflict;
+
   void _scheduleRetry() {
     if (_disposed || (_retryTask?.isActive ?? false)) {
       return;
@@ -347,6 +733,248 @@ class SyncEngine {
       unawaited(flush(force: true));
       unawaited(pull());
     });
+  }
+
+  // ── 충돌 처리 (00 §8.3, ITEM-104~106, Q60) ────────────────────────
+
+  /// 일반 수정 보내기. `VERSION_CONFLICT`(서버 행 포함)를 받으면 `base`·서버 행·내 값을 필드별로 병합한다 (`conflict.dart`):
+  /// 서버가 안 바꾼 필드는 내 값을 서버 행 version 으로 다시 보내고, 같은 필드를 서버도 바꿨으면 서버 값을 두고 안내한다.
+  /// 다시 보낸 수정이 또 충돌하면 반복하되 [conflictRetryMax] 를 넘으면 `failed` `VERSION_CONFLICT` 로 끝난다.
+  Future<void> _sendUpdate(QueueEntry entry) async {
+    var payload = Map<String, Object?>.from(entry.payload);
+    final table = payload['table']! as String;
+    final id = payload['id']! as String;
+    for (var attempt = 0;; attempt++) {
+      try {
+        final row = await _remote.updateRow(
+          table,
+          id,
+          expectedVersion: (payload['expected_version']! as num).toInt(),
+          changes: Map<String, Object?>.from(payload['changes']! as Map),
+        );
+        await _applyUpdateResult(entry.seq, table, id, row);
+        return;
+      } on RemoteException catch (e) {
+        if (!_isVersionConflict(e)) {
+          rethrow;
+        }
+        if (attempt >= conflictRetryMax) {
+          rethrow; // 상한을 넘었다: 바깥이 failed VERSION_CONFLICT 로 표시한다
+        }
+        final server = serverRowOf(e) ?? await _remote.fetchRow(table, id);
+        if (server == null) {
+          throw const RemoteException(status: 404, message: 'NOT_FOUND');
+        }
+        final resolution = resolveFieldConflict(
+          base: Map<String, Object?>.from(payload['base']! as Map),
+          mine: Map<String, Object?>.from(payload['changes']! as Map),
+          server: server,
+          autosave: payload['autosave'] == true,
+        );
+        final serverVersion = (server['version']! as num).toInt();
+        await _store.transaction(() async {
+          final later = await _laterUpdates(entry.seq, table, id);
+          // 서버 행(오류 details 가 일부 열만 줄 수도 있다)을 로컬 행 위에 얹고, 그 위에 내가 다시 적용할 값과 뒤 보류 수정을 입힌다.
+          final current = await _store.getRow(table, id);
+          final local = _overlay(resolution.localRow({...?current, ...server}), later);
+          await _store.putRow(table, local);
+          for (final other in later) {
+            await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': serverVersion});
+          }
+          if (resolution.resend.isEmpty) {
+            await _store.removeQueueEntry(entry.seq);
+          } else {
+            payload = {
+              ...payload,
+              'expected_version': serverVersion,
+              'changes': resolution.resend,
+              'base': {for (final field in resolution.resend.keys) field: server[field]},
+            };
+            await _store.replaceQueueEntry(entry.seq, payload: payload);
+          }
+        });
+        if (resolution.notice) {
+          _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
+        }
+        if (resolution.resend.isEmpty) {
+          return; // 보낼 것이 없다: 항목을 끝낸다
+        }
+      }
+    }
+  }
+
+  /// 같은 행의 뒤쪽 보류 수정들 (순서대로).
+  Future<List<QueueEntry>> _laterUpdates(int afterSeq, String table, String id) async => [
+        for (final other in await _store.queueEntries())
+          if (other.seq > afterSeq &&
+              other.isPending &&
+              other.kind == queueUpdateRow &&
+              other.payload['table'] == table &&
+              other.payload['id'] == id)
+            other,
+      ];
+
+  /// 보류 수정 [updates] 의 `changes` 를 [row] 위에 순서대로 다시 입힌다 (Q60 (5), 화면이 되돌아가 보이지 않게).
+  JsonRow _overlay(JsonRow row, List<QueueEntry> updates) {
+    var result = row;
+    for (final update in updates) {
+      result = {...result, ...Map<String, Object?>.from(update.payload['changes']! as Map)};
+    }
+    return result;
+  }
+
+  /// 수정이 서버에 반영됐다: 서버가 돌려준 행(트리거가 올린 version, T7 보정 결과 포함)을 로컬 행에 반영한다.
+  /// 같은 행의 뒤 보류 수정은 기대 version 을 서버 version 으로 올려 충돌 없이 둘 다 반영되게 하고(00 §8.1),
+  /// 그 변경을 화면에 다시 입혀 둔다.
+  Future<void> _applyUpdateResult(int seq, String table, String id, JsonRow serverRow) async {
+    await _store.transaction(() async {
+      final later = await _laterUpdates(seq, table, id);
+      final version = (serverRow['version']! as num).toInt();
+      for (final other in later) {
+        await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': version});
+      }
+      final local = await _store.getRow(table, id);
+      final localVersion = local == null ? 0 : (local['version']! as num).toInt();
+      if (local == null || version >= localVersion) {
+        await _store.putRow(table, _overlay(serverRow, later));
+      }
+    });
+  }
+
+  /// R4 `trash_tasks` 와 모든 RPC 보내기. `VERSION_CONFLICT` 이면 **다시 계산해 보내지 않는다** (00 §8.3):
+  /// 서버 행으로 로컬을 바꾸고 안내하며 항목은 `failed` 가 아니라 끝난 것으로 지운다. 단 클라이언트가 만든 ID 가 없는 호출은
+  /// 서버 행이 이미 목표 상태면 성공으로 보고 안내하지 않는다 (재전송, Q60 (4)).
+  Future<void> _sendWithRpcConflict(QueueEntry entry, Future<Object?> Function() send) async {
+    try {
+      await send();
+    } on RemoteException catch (e) {
+      if (!_isVersionConflict(e)) {
+        rethrow;
+      }
+      await _handleRpcConflict(entry, e);
+    }
+  }
+
+  Future<void> _handleRpcConflict(QueueEntry entry, RemoteException e) async {
+    final payload = entry.payload;
+    final target = payload['target'] as Map?;
+    final effect = (payload['effect'] as Map?) ?? const {};
+    List<Map<String, Object?>> refs(String key) => [
+          for (final item in (effect[key] as List?) ?? const []) Map<String, Object?>.from(item as Map),
+        ];
+    final inserted = refs('inserted');
+    final restorable = <Map<String, Object?>>[
+      if (target != null) {'table': target['table'], 'id': target['id']},
+      ...refs('changed'),
+      ...refs('deleted'),
+    ];
+    // 서버 행: 오류 details 에 있으면 그것(대상 행), 나머지는 다시 읽는다. 다시 읽기가 실패하면(네트워크) 오류가 그대로 나가
+    // 항목은 보류로 남는다 — 서버 RPC 는 원자적이라 다시 보내도 충돌로 돌아온다 (Q60).
+    final fromDetails = serverRowOf(e);
+    final server = <String, JsonRow?>{};
+    for (final ref in restorable) {
+      final table = ref['table']! as String;
+      final rowId = ref['id']! as String;
+      final mapKey = '$table/$rowId';
+      if (server.containsKey(mapKey)) {
+        continue;
+      }
+      server[mapKey] = fromDetails != null && fromDetails[keyColumnOf(table)] == rowId
+          ? fromDetails
+          : await _remote.fetchRow(table, rowId);
+    }
+
+    final goal = RpcGoal.fromJson(payload['goal']);
+    final targetRow = target == null ? null : server['${target['table']}/${target['id']}'];
+    final reachedGoal = inserted.isEmpty &&
+        goal != null &&
+        targetRow != null &&
+        [for (final ref in refs('changed')) server['${ref['table']}/${ref['id']}']].every((row) => row != null && goal.matches(row));
+
+    await _store.transaction(() async {
+      if (!reachedGoal) {
+        for (final ref in inserted) {
+          await _store.deleteRow(ref['table']! as String, ref['id']! as String); // 서버에 없는 사본은 로컬에서 지운다
+        }
+      }
+      for (final entry in server.entries) {
+        final row = entry.value;
+        if (row != null) {
+          await _store.putRow(entry.key.substring(0, entry.key.indexOf('/')), row); // 로컬 효과로 바꾼 행도 서버 값으로 (P1)
+        }
+      }
+    });
+    if (!reachedGoal) {
+      _notice(SyncNoticeKind.changedElsewhere, table: target?['table'] as String?, rowId: target?['id'] as String?);
+    }
+  }
+
+  /// 메모리 DB 모드에서 보내기가 실패했다 (Q62): 항목을 지우고 로컬 변경을 되돌린다 — 넣은 행은 지우고, 바꾼 행은 서버 행으로
+  /// 복원한다 (서버에 닿지 못하면 고치기 전 값 `base` 로). 그리고 「저장 못 함」 안내.
+  Future<void> _revert(QueueEntry entry) async {
+    final payload = entry.payload;
+    Future<JsonRow?> tryFetch(String table, String id) async {
+      try {
+        return await _remote.fetchRow(table, id);
+      } on Object {
+        return null;
+      }
+    }
+
+    switch (entry.kind) {
+      case queueInsertTask:
+        await _store.deleteRow('tasks', payload['id']! as String);
+      case queueInsertRow:
+        final table = payload['table']! as String;
+        await _store.deleteRow(table, keyOf(table, Map<String, Object?>.from(payload['row']! as Map)));
+      case queueUpdateRow:
+        final table = payload['table']! as String;
+        final id = payload['id']! as String;
+        final fetched = await tryFetch(table, id);
+        final local = await _store.getRow(table, id);
+        if (fetched != null) {
+          await _store.putRow(table, fetched);
+        } else if (local != null) {
+          await _store.putRow(table, {...local, ...Map<String, Object?>.from(payload['base']! as Map)});
+        }
+      case queueTrashTasks:
+      case queueRpc:
+        final effect = (payload['effect'] as Map?) ?? const {};
+        for (final item in (effect['inserted'] as List?) ?? const []) {
+          final ref = item as Map;
+          await _store.deleteRow(ref['table']! as String, ref['id']! as String);
+        }
+        for (final key in ['changed', 'deleted']) {
+          for (final item in (effect[key] as List?) ?? const []) {
+            final ref = item as Map;
+            final row = await tryFetch(ref['table']! as String, ref['id']! as String);
+            if (row != null) {
+              await _store.putRow(ref['table']! as String, row);
+            }
+          }
+        }
+      case queueUpsertRows:
+        final table = payload['table']! as String;
+        for (final id in (payload['created'] as List?) ?? const []) {
+          await _store.deleteRow(table, id as String);
+        }
+        for (final item in (payload['previous'] as List?) ?? const []) {
+          final prev = item as Map;
+          final local = await _store.getRow(table, prev['id']! as String);
+          if (local != null) {
+            await _store.putRow(table, {...local, 'sort_order': prev['sort_order']});
+          }
+        }
+      case queueDeleteRow:
+        final table = payload['table']! as String;
+        final row = await tryFetch(table, payload['id']! as String);
+        if (row != null) {
+          await _store.putRow(table, row);
+        }
+    }
+    await _store.removeQueueEntry(entry.seq);
+    _notice(SyncNoticeKind.saveFailed);
+    unawaited(pull());
   }
 
   // ── 변경분 당겨오기 (00 §8.2) ─────────────────────────────────────
@@ -380,7 +1008,7 @@ class SyncEngine {
     var refreshed = false;
     final fetched = <String, List<JsonRow>>{};
     final cursors = <String, String?>{};
-    for (final table in _pulledTables) {
+    for (final table in pulledTables) {
       while (true) {
         try {
           cursors[table] = await _store.cursor(table);
@@ -398,8 +1026,8 @@ class SyncEngine {
 
     // 한 트랜잭션으로 적용한다. 도중에 실패하면 로컬도 커서도 그대로다.
     await _store.transaction(() async {
-      final pending = await _store.pendingRowIds();
-      for (final table in _pulledTables) {
+      final pending = [for (final entry in await _store.queueEntries()) if (entry.isPending) entry];
+      for (final table in pulledTables) {
         final rows = fetched[table]!;
         for (final row in rows) {
           if (table == 'deletions') {
@@ -417,7 +1045,7 @@ class SyncEngine {
     });
   }
 
-  /// `changed_at > 커서 − 겹침 시간` 인 행을 `(changed_at, id)` 순서로 쪽 단위로 모두 읽는다.
+  /// `changed_at > 커서 − 겹침 시간` 인 행을 `(changed_at, 키)` 순서로 쪽 단위로 모두 읽는다 (키는 `id`, `plan_limits` 만 `plan`).
   Future<List<JsonRow>> _fetchAll(String table, String? cursor) async {
     final lower = pullLowerBound(cursor, overlapMs: pullOverlapMs);
     final rows = <JsonRow>[];
@@ -436,32 +1064,121 @@ class SyncEngine {
         return rows;
       }
       afterChangedAt = page.last['changed_at']! as String;
-      afterId = page.last['id']! as String;
+      afterId = keyOf(table, page.last);
     }
   }
 
   /// 같은 행을 두 번 받을 때 (00 §8.2-2, Q29 임시): `version` 이 로컬보다 크면 서버 행으로 덮어쓰고,
   /// 작으면 로컬을 남긴다. 같으면 서버 값이 진실이라 덮어쓰되, 그 행에 보류 중인 대기열 항목이 있으면 덮어쓰지 않는다.
-  Future<void> _applyRow(String table, JsonRow server, Set<String> pending) async {
-    final id = server['id']! as String;
-    final local = await _store.getRow(table, id);
+  /// 덮어쓸 때 보류 중인 내 수정(`update_row`·수동 정렬 upsert)의 변경은 서버 행 위에 다시 입힌다 (Q60 (5)).
+  ///
+  /// 서버 행과 **자연 키가 같고 ID 가 다른 로컬 행**(`sort_orders`·`tags` 를 로컬에서 먼저 쓴 경우)은 서버 행으로 바꾼다 (Q59).
+  /// 그 로컬 행 ID 만 가리키던 보류 넣기·수정·지우기 항목은 지운다 (서버 값을 따르고, 대기열 머리를 막지 않는다).
+  Future<void> _applyRow(String table, JsonRow server, List<QueueEntry> pending) async {
+    final key = keyOf(table, server);
+    if (naturalKeyOf(table, server) != null) {
+      final other = await _store.findByNaturalKey(table, server);
+      if (other != null && keyOf(table, other) != key) {
+        await _replaceByNaturalKey(table, keyOf(table, other), server, pending);
+        return;
+      }
+    }
+    final local = await _store.getRow(table, key);
     if (local == null) {
       await _store.putRow(table, server);
       return;
     }
     final serverVersion = (server['version']! as num).toInt();
     final localVersion = (local['version']! as num).toInt();
-    if (serverVersion > localVersion || (serverVersion == localVersion && !pending.contains(id))) {
+    final hasPending = pending.any((entry) => entry.rowIds.contains(key));
+    if (serverVersion > localVersion) {
+      await _store.putRow(table, _overlayPending(table, server, pending));
+    } else if (serverVersion == localVersion && !hasPending) {
       await _store.putRow(table, server);
     }
   }
 
-  /// 묘비 (00 §8.2-3): `tasks`·`lists` 면 로컬에서 그 행을 지운다. 로컬에 없거나 로컬 테이블이 없는 이름이면 넘긴다.
+  /// 보류 중인 내 변경을 서버 행 위에 다시 입힌다.
+  JsonRow _overlayPending(String table, JsonRow server, List<QueueEntry> pending) {
+    var result = server;
+    final key = keyOf(table, server);
+    final natural = naturalKeyOf(table, server);
+    for (final entry in pending) {
+      if (entry.kind == queueUpdateRow && entry.payload['table'] == table && entry.payload['id'] == key) {
+        result = {...result, ...Map<String, Object?>.from(entry.payload['changes']! as Map)};
+      } else if (entry.kind == queueUpsertRows && entry.payload['table'] == table && natural != null) {
+        for (final item in entry.payload['rows']! as List) {
+          final row = Map<String, Object?>.from(item as Map);
+          if (naturalKeyOf(table, row) == natural) {
+            result = {...result, ...row, 'id': result['id']};
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<void> _replaceByNaturalKey(String table, String oldKey, JsonRow server, List<QueueEntry> pending) async {
+    await _store.deleteRow(table, oldKey);
+    await _store.putRow(table, _overlayPending(table, server, pending));
+    final newKey = keyOf(table, server);
+    for (final entry in pending) {
+      if (!entry.rowIds.contains(oldKey)) {
+        continue;
+      }
+      if (entry.kind == queueUpsertRows) {
+        // 자연 키로 upsert 하는 항목은 그대로 유효하다: 대상 행 ID 만 서버 행 ID 로 옮긴다.
+        await _store.replaceQueueEntry(entry.seq, rowIds: [for (final id in entry.rowIds) id == oldKey ? newKey : id]);
+      } else if (entry.rowIds.length == 1 &&
+          (entry.kind == queueInsertRow || entry.kind == queueUpdateRow || entry.kind == queueDeleteRow)) {
+        await _store.removeQueueEntry(entry.seq);
+      }
+    }
+  }
+
+  /// 묘비 (00 §8.2-3): 로컬에 있는 어느 테이블이든 `row_id` 로 그 행을 지운다. 로컬에 없거나 로컬 테이블이 없는 이름이면 넘긴다.
   Future<void> _applyDeletion(JsonRow tombstone) async {
     final table = tombstone['table_name'];
     final rowId = tombstone['row_id'];
-    if ((table == 'tasks' || table == 'lists') && rowId is String) {
-      await _store.deleteRow(table as String, rowId);
+    if (table is String && rowId is String && localTables.contains(table)) {
+      await _store.deleteRow(table, rowId);
     }
+  }
+}
+
+/// RPC 의 로컬 효과 (00 §5.1 「RPC 도 로컬 먼저」): 새로 넣는 행(완료 사본 등), 바뀐 기존 행(바뀐 뒤 전체 행), 지우는 행.
+class LocalEffect {
+  const LocalEffect({this.inserts = const [], this.updates = const [], this.deletes = const []});
+
+  final List<({String table, JsonRow row})> inserts;
+  final List<({String table, JsonRow row})> updates;
+  final List<({String table, String id})> deletes;
+}
+
+/// 「서버 행이 이미 목표 상태」 판정 (Q60 (4)): 클라이언트가 만든 ID 가 없는 호출(R4, 반복이 아닌 R1)의 재전송이
+/// `VERSION_CONFLICT` 로 왔을 때 쓴다. R4 = 서버 행 `deleted_at` 이 켜짐, 반복이 아닌 R1 = 서버 행 `status` 가 요청한 값.
+/// 반복 할 일의 R1 은 원본 `status` 가 바뀌지 않으므로 쓰지 않는다.
+class RpcGoal {
+  const RpcGoal._(this.field, this.op, [this.value]);
+
+  /// `field` 가 비어 있지 않다(켜졌다).
+  const RpcGoal.deletedAtSet() : this._('deleted_at', 'set');
+
+  /// `status` 가 [value] 다.
+  const RpcGoal.statusEquals(String value) : this._('status', 'equals', value);
+
+  final String field;
+  final String op;
+  final Object? value;
+
+  bool matches(JsonRow serverRow) => op == 'set' ? serverRow[field] != null : serverRow[field] == value;
+
+  Map<String, Object?> toJson() => {'field': field, 'op': op, if (value != null) 'value': value};
+
+  static RpcGoal? fromJson(Object? json) {
+    if (json is! Map) {
+      return null;
+    }
+    return RpcGoal._(json['field']! as String, json['op']! as String, json['value']);
   }
 }
