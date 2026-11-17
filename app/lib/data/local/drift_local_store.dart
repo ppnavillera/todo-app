@@ -8,21 +8,47 @@ import '../../core/rules/policies/policies.dart';
 import '../remote/remote.dart';
 import 'app_database.dart';
 import 'local_store.dart';
+import 'storage_mode.dart';
+import 'table_keys.dart';
 
 /// [LocalStore] 의 drift 구현. 행은 서버 열 이름 그대로의 맵으로 주고받고,
 /// 시각은 서버 문자열 그대로(TEXT), 배열 열은 JSON 문자열로 보관한다.
 class DriftLocalStore implements LocalStore {
-  DriftLocalStore(this._db, {Scheduler scheduler = const SystemScheduler()}) : _scheduler = scheduler;
+  DriftLocalStore(this._db, {Scheduler scheduler = const SystemScheduler(), LocalStorageMode? mode})
+      : _scheduler = scheduler,
+        _mode = mode ?? LocalStorageMode();
 
   final AppDatabase _db;
   final Scheduler _scheduler;
+  final LocalStorageMode _mode;
 
-  /// JSON 문자열로 보관하는 배열 열 (00 §2.3 `tags`, `ex_dates`, `reminders`).
-  static const Set<String> _arrayColumns = {'tags', 'ex_dates', 'reminders'};
+  /// JSON 문자열로 보관하는 배열·객체 열 (00 §2.3 `tags`, `ex_dates`, `reminders`, §2.2 `user_settings.data`,
+  /// `plan_limits.allowed_attachment_mime`).
+  static const Set<String> _jsonColumns = {'tags', 'ex_dates', 'reminders', 'data', 'allowed_attachment_mime'};
+
+  @override
+  bool get isPersistent => !_mode.inMemory;
+
+  @override
+  Stream<bool> watchPersistent() => _mode.persistentChanges;
+
+  @override
+  Future<void> ensureOpen() => _db.doWhenOpened((_) {});
 
   TableInfo<Table, dynamic> _info(String table) => switch (table) {
         'lists' => _db.lists,
         'tasks' => _db.tasks,
+        'checklist_items' => _db.checklistItems,
+        'attachments' => _db.attachments,
+        'focus_records' => _db.focusRecords,
+        'focus_segments' => _db.focusSegments,
+        'sort_orders' => _db.sortOrders,
+        'pins' => _db.pins,
+        'tags' => _db.tags,
+        'list_groups' => _db.listGroups,
+        'user_settings' => _db.userSettings,
+        'entitlements' => _db.entitlements,
+        'plan_limits' => _db.planLimits,
         _ => throw ArgumentError.value(table, 'table', '로컬에 없는 테이블'),
       };
 
@@ -33,7 +59,8 @@ class DriftLocalStore implements LocalStore {
   Future<JsonRow?> getRow(String table, String id) async {
     final info = _info(table);
     final rows = await _db
-        .customSelect('SELECT * FROM $table WHERE id = ?', variables: [Variable.withString(id)], readsFrom: {info})
+        .customSelect('SELECT * FROM $table WHERE ${keyColumnOf(table)} = ?',
+            variables: [Variable.withString(id)], readsFrom: {info})
         .get();
     return rows.isEmpty ? null : _decode(info, rows.first.data);
   }
@@ -41,24 +68,30 @@ class DriftLocalStore implements LocalStore {
   @override
   Future<List<JsonRow>> allRows(String table) async {
     final info = _info(table);
-    final rows = await _db.customSelect('SELECT * FROM $table ORDER BY id', readsFrom: {info}).get();
+    final rows = await _db.customSelect('SELECT * FROM $table ORDER BY ${keyColumnOf(table)}', readsFrom: {info}).get();
     return [for (final row in rows) _decode(info, row.data)];
   }
 
+  /// 기본 키가 같은 행은 바꾸고 없으면 넣는다. 빠진 열은 새 행이면 테이블 기본값이고 바뀌는 행이면 그대로 둔다.
+  /// 기본 키가 아닌 자연 키(유일 인덱스)가 다른 행과 겹치면 조용히 지우지 않고 오류를 낸다 —
+  /// 서버 행으로 바꿀 때만 엔진이 겹친 행을 먼저 지운다 (Q59).
   @override
   Future<void> putRow(String table, JsonRow row) async {
     final info = _info(table);
+    final key = keyColumnOf(table);
     final names = <String>[];
     final variables = <Variable>[];
     for (final column in info.$columns) {
       if (!row.containsKey(column.$name)) {
-        continue; // 빠진 열은 테이블 기본값
+        continue;
       }
       names.add(column.$name);
       variables.add(_variable(column, row[column.$name]));
     }
+    final updates = [for (final n in names) if (n != key) '$n = excluded.$n'];
     await _db.customInsert(
-      'INSERT OR REPLACE INTO $table (${names.join(', ')}) VALUES (${List.filled(names.length, '?').join(', ')})',
+      'INSERT INTO $table (${names.join(', ')}) VALUES (${List.filled(names.length, '?').join(', ')}) '
+      '${updates.isEmpty ? 'ON CONFLICT($key) DO NOTHING' : 'ON CONFLICT($key) DO UPDATE SET ${updates.join(', ')}'}',
       variables: variables,
       updates: {info},
     );
@@ -68,7 +101,7 @@ class DriftLocalStore implements LocalStore {
   Future<void> deleteRow(String table, String id) async {
     final info = _info(table);
     await _db.customUpdate(
-      'DELETE FROM $table WHERE id = ?',
+      'DELETE FROM $table WHERE ${keyColumnOf(table)} = ?',
       variables: [Variable.withString(id)],
       updates: {info},
       updateKind: UpdateKind.delete,
@@ -102,7 +135,7 @@ class DriftLocalStore implements LocalStore {
         result[column.$name] = null;
       } else if (column.type == DriftSqlType.bool) {
         result[column.$name] = value is bool ? value : (value as num) != 0;
-      } else if (_arrayColumns.contains(column.$name) && value is String) {
+      } else if (_jsonColumns.contains(column.$name) && value is String) {
         result[column.$name] = jsonDecode(value);
       } else {
         result[column.$name] = value;
@@ -110,6 +143,39 @@ class DriftLocalStore implements LocalStore {
     }
     return result;
   }
+
+  @override
+  Future<JsonRow?> findByNaturalKey(String table, JsonRow row) async {
+    final wanted = naturalKeyOf(table, row);
+    if (wanted == null) {
+      return null;
+    }
+    final info = _info(table);
+    if (table == 'sort_orders') {
+      final rows = await _db.customSelect('SELECT * FROM sort_orders WHERE view_key = ? AND task_id = ? LIMIT 1',
+          variables: [Variable.withString('${row['view_key']}'), Variable.withString('${row['task_id']}')],
+          readsFrom: {info}).get();
+      return rows.isEmpty ? null : _decode(info, rows.first.data);
+    }
+    // tags·user_settings·entitlements 는 행이 적어 Dart 에서 비교한다 (서버 `lower()` 와 같은 소문자 규칙).
+    for (final candidate in await allRows(table)) {
+      if (naturalKeyOf(table, candidate) == wanted) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Stream<void> watchQueue() => _db.customSelect('SELECT seq, status FROM write_queue', readsFrom: {_db.writeQueue}).watch().map((_) {});
+
+  @override
+  Future<void> deleteCursor(String table) => _db.customUpdate(
+        'DELETE FROM sync_cursors WHERE sync_table = ?',
+        variables: [Variable.withString(table)],
+        updates: {_db.syncCursors},
+        updateKind: UpdateKind.delete,
+      );
 
   @override
   Future<LocalList?> inboxList() async {

@@ -88,6 +88,24 @@ abstract interface class LocalStore {
 
   Future<List<JsonRow>> allRows(String table);
 
+  /// 서버에 유일 제약이 있는 자연 키(`table_keys.dart` 의 `naturalKeyOf`)가 [row] 와 같은 **로컬 행**(ID 가 달라도). 없으면 null (Q59).
+  Future<JsonRow?> findByNaturalKey(String table, JsonRow row);
+
+  /// 로컬 저장이 영속인가. 웹에서 저장소가 막혀 메모리 DB 로 내려갔으면 false (B-flutter §4.3, Q62).
+  bool get isPersistent;
+
+  /// [isPersistent] 가 바뀔 때(DB 가 열리며 알게 됨)의 새 값.
+  Stream<bool> watchPersistent();
+
+  /// DB 가 열릴 때까지 기다린다 (열린 뒤에야 [isPersistent] 가 확정된다).
+  Future<void> ensureOpen();
+
+  /// 쓰기 대기열이 바뀔 때마다 하나씩 내보낸다 (같은 DB 를 쓰는 다른 탭이 넣은 항목 포함, Q63).
+  Stream<void> watchQueue();
+
+  /// 테이블의 커서를 지운다 (다음 당겨오기가 처음부터 다시 읽는다).
+  Future<void> deleteCursor(String table);
+
   /// 받은편지함 목록(`is_inbox = true`). 아직 당겨오기 전이면 null.
   Future<LocalList?> inboxList();
 

@@ -78,11 +78,227 @@ class Tasks extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+// ── 스프린트 3: 00 §2.2 의 나머지 테이블 11개 (`profiles` 는 로컬에 두지 않는다, Q59) ─────────────────
+// 열 이름·널 허용은 서버 마이그레이션 `20261109120001_tables.sql` 과 같다. 배열·jsonb 열은 JSON 문자열로 보관한다.
+// 서버에 유일 제약이 있는 자연 키(`sort_orders`·`tags`·`user_settings`·`entitlements`)는 로컬에도 유일 인덱스를 둔다 (Q59).
+
+/// 00 §2.2 `checklist_items` (spec §4.6).
+class ChecklistItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  TextColumn get taskId => text()();
+  TextColumn get title => text().withDefault(const Constant(''))();
+  BoolColumn get isChecked => boolean().withDefault(const Constant(false))();
+  RealColumn get sortOrder => real().withDefault(const Constant(0))();
+  BoolColumn get isAllDay => boolean().withDefault(const Constant(false))();
+  TextColumn get startLocal => text().nullable()();
+  TextColumn get timeZone => text().nullable()();
+  TextColumn get completedAt => text().nullable()();
+  TextColumn get deletedAt => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 00 §2.2 `attachments` (spec §4.7). 다운로드 주소는 저장하지 않는다.
+class Attachments extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  TextColumn get taskId => text()();
+  TextColumn get fileName => text()();
+  TextColumn get mimeType => text().nullable()();
+  IntColumn get size => integer().nullable()();
+  TextColumn get description => text().nullable()();
+  TextColumn get storagePath => text().nullable()();
+  TextColumn get deletedAt => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 00 §2.2 `focus_records` (spec §4.8). `duration_ms` 는 서버가 계산한 값을 그대로 보관한다 (로컬에서 계산하지 않는다).
+class FocusRecords extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  TextColumn get taskId => text().nullable()();
+  TextColumn get type => text()();
+  TextColumn get startAt => text()();
+  TextColumn get endAt => text()();
+  IntColumn get pausedMs => integer().withDefault(const Constant(0))();
+  IntColumn get adjustMs => integer().nullable()();
+  TextColumn get note => text().withDefault(const Constant(''))();
+  IntColumn get pomoState => integer().nullable()();
+  IntColumn get state => integer().withDefault(const Constant(0))();
+  IntColumn get durationMs => integer().nullable()();
+  TextColumn get deletedAt => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 00 §2.2 `focus_segments` (spec §4.9).
+class FocusSegments extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  TextColumn get recordId => text()();
+  TextColumn get startAt => text()();
+  TextColumn get endAt => text()();
+  TextColumn get taskId => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 00 §2.2 `sort_orders` (spec §4.10). 키 = (`user_id`, `view_key`, `task_id`) → 로컬은 사용자별 DB 라 (`view_key`, `task_id`) 유일 (Q59).
+class SortOrders extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  TextColumn get viewKey => text()();
+  TextColumn get taskId => text()();
+  RealColumn get sortOrder => real().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {viewKey, taskId},
+      ];
+}
+
+/// 00 §2.2 `pins` (spec §4.11).
+class Pins extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  TextColumn get type => text()();
+  TextColumn get refId => text()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 00 §2.2 `tags` (spec §4.4). 키 = (`user_id`, 이름을 소문자로 바꾼 값) → 로컬은 `lower(name)` 유일 인덱스 (Q59, `AppDatabase` 가 만든다).
+class Tags extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  TextColumn get name => text()();
+  TextColumn get color => text().nullable()();
+  RealColumn get sortOrder => real().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 00 §2.2 `list_groups` (spec §4.3).
+class ListGroups extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  TextColumn get name => text()();
+  RealColumn get sortOrder => real().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 00 §2.2 `user_settings` (spec §4.12). 사용자당 한 행 → 로컬은 `user_id` 유일 (Q59). `data`(jsonb)는 JSON 문자열.
+class UserSettings extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  TextColumn get data => text().withDefault(const Constant('{}'))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {userId},
+      ];
+}
+
+/// 00 §2.2 `entitlements` (spec §4.1). 읽기 사본(로컬에서 쓰지 않는다). 사용자당 한 행 → `user_id` 유일 (Q59).
+class Entitlements extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  TextColumn get plan => text().withDefault(const Constant('free'))();
+  TextColumn get proExpiresAt => text().nullable()();
+  TextColumn get monthGridTrialEndsAt => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {userId},
+      ];
+}
+
+/// 00 §2.2 `plan_limits` (spec §4.1). 읽기 사본. `id`·`user_id` 가 없고 키가 `plan` 이다 (Q22, Q59).
+class PlanLimits extends Table {
+  TextColumn get plan => text()();
+  TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get changedAt => text()();
+  IntColumn get version => integer().withDefault(const Constant(1))();
+  IntColumn get maxLists => integer()();
+  IntColumn get maxTasksPerList => integer()();
+  IntColumn get maxChecklistItems => integer()();
+  IntColumn get maxUploadsPerDay => integer()();
+  IntColumn get maxReminders => integer()();
+  IntColumn get maxAttachments => integer()();
+  IntColumn get maxSubtaskDepth => integer()();
+  IntColumn get maxAttachmentBytes => integer().nullable()();
+  TextColumn get allowedAttachmentMime => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {plan};
+}
+
 /// 쓰기 대기열 (00 §8.1 쓰기, B-flutter §4.3). 순서 번호 `seq` 순서대로 하나씩 서버에 보낸다.
 class WriteQueue extends Table {
   IntColumn get seq => integer().autoIncrement()();
 
-  /// `insert_task` 또는 `trash_tasks`.
+  /// 항목 종류 (`local_store.dart` 의 `queue…` 상수).
   TextColumn get kind => text()();
 
   /// 대상 행 ID 들 (JSON 배열).
@@ -99,7 +315,7 @@ class WriteQueue extends Table {
   IntColumn get attempts => integer().withDefault(const Constant(0))();
 }
 
-/// 당겨오기 커서 (00 §8.2-1): 테이블(`lists`·`tasks`·`deletions`)별로 마지막으로 받은 `changed_at` 문자열.
+/// 당겨오기 커서 (00 §8.2-1): 테이블(당겨오는 14개, `table_keys.dart`)별로 마지막으로 받은 `changed_at` 문자열.
 class SyncCursors extends Table {
   TextColumn get syncTable => text()();
   TextColumn get value => text()();
