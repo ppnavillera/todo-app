@@ -7,6 +7,7 @@ import 'package:todo_app/data/local/drift_local_store.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/id_generator.dart';
+import 'package:todo_app/data/sync/send_lock.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
 
 import 'fake_remote.dart';
@@ -33,6 +34,7 @@ class SyncHarness {
     FakeScheduler? scheduler,
     IdGenerator? newId,
     String userId = 'user-a',
+    SendLock? sendLock,
   }) {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     final theClock = clock ?? FakeClock(DateTime.utc(2026, 11, 10, 9));
@@ -49,6 +51,7 @@ class SyncHarness {
       scheduler: theScheduler,
       sessions: refresher,
       newId: newId ?? () => 'task-${++counter}',
+      sendLock: sendLock,
     );
     return SyncHarness._(theClock, theScheduler, theRemote, theStore, refresher, engine);
   }
