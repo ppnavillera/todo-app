@@ -62,6 +62,10 @@
 -
 
 ## 기록
+### 2026-11-17 스프린트 3 구현 진행 (generator, 진행 중 — 평가 전)
+- 시작 루틴: guard 통과, `./init.sh --test`, `run-all.sh` exit 0(기준선). 기준선 테스트: VM 1098, Chrome 927 (로그 `artifacts/sprint-3-baseline-*.log`).
+- 단계 1 끝(커밋 3개): § 없는 이름 10개, `occurrences_test` 두 그룹 두 시간대, 화면 오류 줄·`close()` 대기 제한. 단계 2 끝(커밋 2개): 로컬 테이블 11개·스키마 2·자연 키 인덱스·키 대응 한 곳(`table_keys.dart`).
+- 남은 것: 단계 3(원격·오류 대응) → 4(대기열·당겨오기) → 5(충돌 P1·P2·P3 포함) → 6(웹 잠금·메모리 폴백, A34 재현 확인) → 7(화면) → 자체 점검.
 ### 2026-11-16 스프린트 2 검수 1회차 수정 (generator)
 - A7 닫음: 사람이 공식 자료와 대조해 고친 `shared-data/holidays-kr.json`(verified true, 46줄)을 반영해 `holidays_kr.g.dart` 를 다시 생성(`--check` 종료 0). 표에 기대는 테스트·JSON 케이스는 고칠 것이 없었다(2026 연휴·한글날·10-05 대체공휴일·2027-01-01 은 표에서 그대로, 2027 설날을 쓰는 케이스 없음). analyze 0, VM 1098, Chrome 927, 서울·뉴욕 test/core 927/927. 로그 `artifacts/sprint-2-fix1-*.log`.
 ### 2026-11-16 스프린트 2 구현 (generator, 평가 전)
