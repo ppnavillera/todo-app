@@ -39,9 +39,20 @@ while IFS= read -r f; do
   fi
   out_of_scope="$out_of_scope $f"
 done < <(git diff --name-only "$BASE..$END")
+# 검수 1회차 뒤의 수정 커밋(사람의 질문 결정 기록, 생성자의 필수 수정 대응)도 같은 허용 경로만 건드려야 한다.
+FIX_COMMITS="848d40b 2a347d2"
+for c in $FIX_COMMITS; do
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in
+      app/lib/core/*|app/test/*|app/tool/*|app/pubspec.yaml|app/pubspec.lock|shared-testdata/*|shared-data/*|docs/open-questions.md|harness/progress.md|harness/contracts/*) continue ;;
+    esac
+    out_of_scope="$out_of_scope $c:$f"
+  done < <(git show --name-only --format= "$c")
+done
 feat_changed="$(git diff --name-only "$BASE..$END" -- harness/features.json | wc -l | tr -d ' ')"
 if [ -z "$out_of_scope" ] && [ "$feat_changed" = 0 ]; then
-  pass A1 "$BASE..$END 에서 바뀐 파일 $(git diff --name-only "$BASE..$END" | wc -l | tr -d ' ')개가 모두 허용 경로(사람 커밋 $HUMAN_COMMIT 의 파일 제외), features.json 불변"
+  pass A1 "$BASE..$END 에서 바뀐 파일 $(git diff --name-only "$BASE..$END" | wc -l | tr -d ' ')개와 수정 커밋($FIX_COMMITS)의 파일이 모두 허용 경로(사람 커밋 $HUMAN_COMMIT 의 파일 제외), 생성자 범위에서 features.json 불변"
 else
   fail A1 "허용 밖 경로:$out_of_scope / features.json 변경 $feat_changed"
 fi
