@@ -92,7 +92,7 @@ void main() {
     expect(executor.closed, isTrue);
   });
 
-  test('00 §8.1 Q61 1T 권장 수정 2: 열기가 영영 끝나지 않으면 localStoreCloseWaitMs − 1ms 까지는 close() 가 끝나지 않고 상한에서 끝난다', () async {
+  test('00 §8.1 Q67 1T 권장 수정 2: 열기가 영영 끝나지 않으면 localStoreCloseWaitMs − 1ms 까지는 close() 가 끝나지 않고 상한에서 끝난다', () async {
     final executor = _SlowOpenExecutor(); // openGate 를 풀지 않는다
     final clock = FakeClock(DateTime.utc(2026, 11, 17));
     final scheduler = FakeScheduler(clock);
