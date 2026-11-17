@@ -23,6 +23,9 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   final _input = TextEditingController();
   final _focus = FocusNode();
 
+  /// 만들기·삭제 호출이 던진 오류가 있는지 (Q61 임시 오류 줄). 다음 호출이 성공하면 지운다.
+  final _actionFailed = ValueNotifier<bool>(false);
+
   @override
   void initState() {
     super.initState();
@@ -38,6 +41,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   void dispose() {
     _input.dispose();
     _focus.dispose();
+    _actionFailed.dispose();
     super.dispose();
   }
 
@@ -49,11 +53,18 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     if (quickInputBlockBlankTitle && text.trim().isEmpty) {
       return; // 빈 입력·공백만이면 만들지 않는다 (Q34)
     }
-    // 앞뒤를 자르지 않고 그대로 저장한다.
-    final id = await ref.read(syncSessionProvider).engine.createTask(text);
-    if (id != null && mounted) {
-      _input.clear();
-      _focus.requestFocus();
+    // 앞뒤를 자르지 않고 그대로 저장한다. 저장소 오류는 잡히지 않는 예외로 번지지 않게 오류 줄로 보인다 (Q61).
+    try {
+      final id = await ref.read(syncSessionProvider).engine.createTask(text);
+      if (id != null && mounted) {
+        _actionFailed.value = false;
+        _input.clear();
+        _focus.requestFocus();
+      }
+    } on Object {
+      if (mounted) {
+        _actionFailed.value = true; // 입력한 글은 지우지 않는다
+      }
     }
   }
 
@@ -81,8 +92,13 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                         child: Text(inbox?.name ?? '불러오는 중…', style: textTheme.titleLarge),
                       ),
+                      if (inboxSnapshot.hasError) const _StorageErrorLine(),
+                      ValueListenableBuilder<bool>(
+                        valueListenable: _actionFailed,
+                        builder: (context, failed, _) => failed ? const _StorageErrorLine() : const SizedBox.shrink(),
+                      ),
                       _SyncErrorLine(store: session.store),
-                      Expanded(child: _TaskList(inbox: inbox)),
+                      Expanded(child: _TaskList(inbox: inbox, onActionError: () => _actionFailed.value = true)),
                       _InputBar(
                         controller: _input,
                         focusNode: _focus,
@@ -101,6 +117,22 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   }
 }
 
+/// 저장소 읽기·쓰기 오류 한 줄 (스프린트 3 단계 1, 1T 권장 수정 1). 문구는 Q61 임시.
+class _StorageErrorLine extends StatelessWidget {
+  const _StorageErrorLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Semantics(
+        label: '저장 오류',
+        child: Text('저장하지 못했습니다', key: const Key('storage-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      ),
+    );
+  }
+}
+
 class _SyncErrorLine extends StatelessWidget {
   const _SyncErrorLine({required this.store});
 
@@ -111,6 +143,9 @@ class _SyncErrorLine extends StatelessWidget {
     return StreamBuilder<String?>(
       stream: store.watchSyncError(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const _StorageErrorLine();
+        }
         final code = snapshot.data;
         if (code == null) {
           return const SizedBox.shrink();
@@ -128,9 +163,10 @@ class _SyncErrorLine extends StatelessWidget {
 }
 
 class _TaskList extends ConsumerWidget {
-  const _TaskList({required this.inbox});
+  const _TaskList({required this.inbox, required this.onActionError});
 
   final LocalList? inbox;
+  final VoidCallback onActionError;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -142,6 +178,9 @@ class _TaskList extends ConsumerWidget {
     return StreamBuilder<List<LocalTask>>(
       stream: session.store.watchTasks(list.id),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Align(alignment: Alignment.topLeft, child: _StorageErrorLine());
+        }
         // spec §5.11.2 공통 조건 「삭제 표시가 없고」 — 삭제 표시가 켜진 할 일은 뺀다 (원래 순서 유지).
         final tasks = withoutDeleted(snapshot.data ?? const <LocalTask>[], (t) => t.deletedAt);
         return Semantics(
@@ -151,7 +190,7 @@ class _TaskList extends ConsumerWidget {
           child: ListView.builder(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             itemCount: tasks.length,
-            itemBuilder: (context, index) => _TaskRow(task: tasks[index]),
+            itemBuilder: (context, index) => _TaskRow(task: tasks[index], onActionError: onActionError),
           ),
         );
       },
@@ -160,9 +199,19 @@ class _TaskList extends ConsumerWidget {
 }
 
 class _TaskRow extends ConsumerWidget {
-  const _TaskRow({required this.task});
+  const _TaskRow({required this.task, required this.onActionError});
 
   final LocalTask task;
+  final VoidCallback onActionError;
+
+  /// 삭제 호출이 던진 오류는 오류 줄로 보인다 (Q61).
+  Future<void> _delete(WidgetRef ref) async {
+    try {
+      await ref.read(syncSessionProvider).engine.deleteTask(task.id);
+    } on Object {
+      onActionError();
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -187,11 +236,11 @@ class _TaskRow extends ConsumerWidget {
               container: true,
               label: '${task.title} 삭제',
               button: true,
-              onTap: () => unawaited(ref.read(syncSessionProvider).engine.deleteTask(task.id)),
+              onTap: () => unawaited(_delete(ref)),
               excludeSemantics: true,
               child: IconButton(
                 icon: const Icon(Icons.delete_outline),
-                onPressed: () => unawaited(ref.read(syncSessionProvider).engine.deleteTask(task.id)),
+                onPressed: () => unawaited(_delete(ref)),
               ),
             ),
           ],

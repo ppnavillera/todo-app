@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../core/clock/scheduler.dart';
+import '../../core/rules/policies/policies.dart';
 import '../remote/remote.dart';
 import 'app_database.dart';
 import 'local_store.dart';
@@ -9,9 +12,10 @@ import 'local_store.dart';
 /// [LocalStore] 의 drift 구현. 행은 서버 열 이름 그대로의 맵으로 주고받고,
 /// 시각은 서버 문자열 그대로(TEXT), 배열 열은 JSON 문자열로 보관한다.
 class DriftLocalStore implements LocalStore {
-  DriftLocalStore(this._db);
+  DriftLocalStore(this._db, {Scheduler scheduler = const SystemScheduler()}) : _scheduler = scheduler;
 
   final AppDatabase _db;
+  final Scheduler _scheduler;
 
   /// JSON 문자열로 보관하는 배열 열 (00 §2.3 `tags`, `ex_dates`, `reminders`).
   static const Set<String> _arrayColumns = {'tags', 'ex_dates', 'reminders'};
@@ -249,11 +253,18 @@ class DriftLocalStore implements LocalStore {
   Future<void> close() async {
     // 열리는 중에 닫으면 열기를 기다리던 요청이 `Channel was closed before receiving a response` 로 실패한다
     // (웹: 작업자에게 보낸 열기 요청이 연결이 닫히며 끊김). 열기가 끝난 뒤에 닫는다.
-    try {
-      await _db.doWhenOpened((_) {});
-    } on Object {
-      // 열기 자체가 실패했어도 닫기는 이어서 한다.
+    // 열기가 영영 끝나지 않으면 [localStoreCloseWaitMs] 뒤에 기다리기를 멈추고 닫기를 이어 한다 (닫는 쪽 오류는 삼키지 않는다).
+    final opened = Completer<void>();
+    void done() {
+      if (!opened.isCompleted) {
+        opened.complete();
+      }
     }
+
+    unawaited(_db.doWhenOpened((_) {}).then((_) => done(), onError: (Object _) => done())); // 열기 실패도 닫기는 이어서 한다
+    final limit = _scheduler.after(const Duration(milliseconds: localStoreCloseWaitMs), done);
+    await opened.future;
+    limit.cancel();
     await _db.close();
   }
 }

@@ -6,6 +6,9 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/clock/clock.dart';
+import 'package:todo_app/core/clock/scheduler.dart';
+import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/data/local/app_database.dart';
 import 'package:todo_app/data/local/drift_local_store.dart';
 import 'package:todo_app/data/local/local_store.dart';
@@ -87,6 +90,26 @@ void main() {
     expect(await reading, isEmpty);
     await closing;
     expect(executor.closed, isTrue);
+  });
+
+  test('00 §8.1 Q61 1T 권장 수정 2: 열기가 영영 끝나지 않으면 localStoreCloseWaitMs − 1ms 까지는 close() 가 끝나지 않고 상한에서 끝난다', () async {
+    final executor = _SlowOpenExecutor(); // openGate 를 풀지 않는다
+    final clock = FakeClock(DateTime.utc(2026, 11, 17));
+    final scheduler = FakeScheduler(clock);
+    final store = DriftLocalStore(AppDatabase(executor), scheduler: scheduler);
+
+    var closed = false;
+    final closing = store.close().then((_) => closed = true);
+    await pumpEventQueue();
+    scheduler.advance(const Duration(milliseconds: localStoreCloseWaitMs - 1));
+    await pumpEventQueue();
+    expect(closed, isFalse);
+    expect(executor.closed, isFalse);
+
+    scheduler.advance(const Duration(milliseconds: 1));
+    await closing;
+    expect(closed, isTrue);
+    expect(executor.closed, isTrue, reason: '기다리기를 멈추고 닫기를 이어 했다');
   });
 
   test('00 §6 · 계약 A29: 열기가 실패했어도 닫기는 끝난다', () async {
