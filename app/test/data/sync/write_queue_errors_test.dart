@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/data/sync/sync_notice.dart';
 
 import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
@@ -198,18 +199,24 @@ void main() {
       expect(row!['title'], '남아야 하는 글');
     });
 
-    test('§8.1 Q28 실패한 trash_tasks 는 보류가 아니라서 이후 당겨오기가 서버 값(삭제 표시 없음)으로 되돌린다', () async {
+    test('§8.1 Q28 Q60 trash_tasks 가 409 VERSION_CONFLICT 를 받으면 failed 가 아니라 충돌 처리로 간다: 항목이 지워지고 로컬이 서버 값(삭제 표시 없음)으로 되돌아오며 안내가 난다', () async {
       await h.engine.createTask('지우려는 글');
       await h.engine.idle();
       expect((await h.localTask('task-1'))!['deleted_at'], isNull);
 
+      final notices = <SyncNotice>[];
+      final sub = h.engine.notices.listen(notices.add);
       h.remote.trashErrors.add(const RemoteException(status: 409, message: 'VERSION_CONFLICT'));
       await h.engine.deleteTask('task-1');
       await h.engine.idle();
+      await pumpEventQueue();
 
-      expect((await entries()).single.status, queueFailed);
+      expect(await entries(), isEmpty, reason: 'failed 로 남지 않고 끝난 것으로 지운다');
+      expect(await h.store.watchSyncError().first, isNull);
       expect(h.remote.serverTaskById('task-1')!['deleted_at'], isNull);
       expect((await h.localTask('task-1'))!['deleted_at'], isNull, reason: '서버 값으로 되돌아왔다');
+      expect(notices.map((n) => n.kind), [SyncNoticeKind.changedElsewhere]);
+      await sub.cancel();
     });
   });
 

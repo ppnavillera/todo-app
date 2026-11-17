@@ -64,6 +64,9 @@ class FakeRemote implements Remote {
   /// 서버가 RPC 를 처리한 **뒤** 응답이 유실되는 횟수 (네트워크 오류로 보인다).
   int rpcLoseResponses = 0;
   final List<RemoteException> updateErrors = [];
+
+  /// 서버 트리거가 값을 보정하는 것을 흉내 낸다 (T7 등): 수정을 반영한 직후 행에 적용한다.
+  void Function(String table, JsonRow row)? afterUpdate;
   final List<RemoteException> insertRowErrors = [];
   final List<RemoteException> upsertErrors = [];
   final List<RemoteException> fetchRowErrors = [];
@@ -282,6 +285,7 @@ class FakeRemote implements Remote {
       ..addAll(changes)
       ..['version'] = expectedVersion + 1
       ..['changed_at'] = nowText;
+    afterUpdate?.call(table, row);
     return Map<String, Object?>.from(row);
   }
 
