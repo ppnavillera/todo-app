@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_services.dart';
+import '../../app/sync_session.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../data/local/local_store.dart';
+import '../../data/sync/sync_notice.dart';
 
 /// 받은편지함 최소 화면 (스프린트 1T, 문구는 Q30 임시). 정식 화면(반응형 틀·메뉴·정렬·상세)은 4단계.
 ///
@@ -26,13 +28,19 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   /// 만들기·삭제 호출이 던진 오류가 있는지 (Q61 임시 오류 줄). 다음 호출이 성공하면 지운다.
   final _actionFailed = ValueNotifier<bool>(false);
 
+  /// 엔진이 알린 가장 최근 안내 (「다른 기기에서 바뀜」·「저장 못 함」, Q61 임시 줄). 다음 안내가 오면 바뀐다.
+  final _notice = ValueNotifier<SyncNoticeKind?>(null);
+  StreamSubscription<SyncNotice>? _noticeSubscription;
+
   @override
   void initState() {
     super.initState();
     // 화면 진입 (00 §8.1 당겨오는 때).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(syncSessionProvider).engine.screenEntered();
+        final engine = ref.read(syncSessionProvider).engine;
+        _noticeSubscription = engine.notices.listen((notice) => _notice.value = notice.kind);
+        engine.screenEntered();
       }
     });
   }
@@ -42,6 +50,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     _input.dispose();
     _focus.dispose();
     _actionFailed.dispose();
+    unawaited(_noticeSubscription?.cancel());
+    _notice.dispose();
     super.dispose();
   }
 
@@ -90,7 +100,17 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                        child: Text(inbox?.name ?? '불러오는 중…', style: textTheme.titleLarge),
+                        child: Row(
+                          children: [
+                            Flexible(child: Text(inbox?.name ?? '불러오는 중…', style: textTheme.titleLarge)),
+                            _OfflineUnavailableBadge(store: session.store),
+                            _SendRoleMarker(session: session),
+                          ],
+                        ),
+                      ),
+                      ValueListenableBuilder<SyncNoticeKind?>(
+                        valueListenable: _notice,
+                        builder: (context, kind, _) => kind == null ? const SizedBox.shrink() : _SyncNoticeLine(kind: kind),
                       ),
                       if (inboxSnapshot.hasError) const _StorageErrorLine(),
                       ValueListenableBuilder<bool>(
@@ -112,6 +132,95 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 메모리 DB 로 내려가 로컬 저장을 못 쓰는 상태 표시 (B-flutter §4.3 「오프라인 사용 불가」 문구 그대로, 위치는 제목 줄 옆 — Q61 임시).
+class _OfflineUnavailableBadge extends StatelessWidget {
+  const _OfflineUnavailableBadge({required this.store});
+
+  final LocalStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<bool>(
+      stream: store.watchPersistent(),
+      initialData: store.isPersistent,
+      builder: (context, snapshot) {
+        if (snapshot.data ?? true) {
+          return const SizedBox.shrink();
+        }
+        return Flexible(
+          child: Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Semantics(
+              label: '오프라인 사용 불가',
+              excludeSemantics: true, // 접근성 이름이 문구 그대로 하나만 되게 한다
+              child: Text(
+                '오프라인 사용 불가',
+                key: const Key('offline-unavailable'),
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 보내기 담당 탭인지 알리는 보이지 않는 접근성 노드 (Q33, Q63): 웹 영속 모드에서만 있다 (메모리 모드·안드로이드에는 노드 자체가 없다).
+class _SendRoleMarker extends StatelessWidget {
+  const _SendRoleMarker({required this.session});
+
+  final SyncSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final engine = session.engine;
+    if (!engine.sendLockIsCoordinated) {
+      return const SizedBox.shrink();
+    }
+    return StreamBuilder<bool>(
+      stream: session.store.watchPersistent(),
+      initialData: session.store.isPersistent,
+      builder: (context, persistent) {
+        if (!(persistent.data ?? true)) {
+          return const SizedBox.shrink();
+        }
+        return StreamBuilder<bool>(
+          stream: engine.sendPermissionChanges,
+          initialData: engine.hasSendPermission,
+          builder: (context, permission) => Semantics(
+            label: (permission.data ?? false) ? '동기화 보내기 담당 탭' : '동기화 보내기 대기 탭',
+            container: true,
+            child: const SizedBox(width: 1, height: 1),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 엔진 안내 한 줄 (접근성 이름 `동기화 안내`). 「다른 기기에서 바뀜」은 00 §8.3 따옴표 문구 그대로, 「저장 못 함」은 Q61 임시 문구.
+class _SyncNoticeLine extends StatelessWidget {
+  const _SyncNoticeLine({required this.kind});
+
+  final SyncNoticeKind kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = switch (kind) {
+      SyncNoticeKind.changedElsewhere => '다른 기기에서 바뀜',
+      SyncNoticeKind.saveFailed => '저장하지 못했습니다',
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      child: Semantics(
+        label: '동기화 안내',
+        child: Text(text, key: const Key('sync-notice'), style: TextStyle(color: Theme.of(context).colorScheme.tertiary)),
       ),
     );
   }
