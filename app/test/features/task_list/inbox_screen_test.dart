@@ -73,7 +73,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('Q34 공백만 있거나 빈 입력이면 아무것도 만들지 않는다 (입력은 그대로 둔다)', (tester) async {
+  testWidgets('spec §5.2 · 00 §10 · Q34 공백만 있거나 빈 입력이면 아무것도 만들지 않는다 (입력은 그대로 둔다)', (tester) async {
     final bed = await openInbox(tester);
 
     await tester.tap(find.widgetWithText(FilledButton, '추가'));
@@ -90,7 +90,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('Q30 한글 제목이 그대로(한 번만) 들어간다, 앞뒤 공백을 자르지 않는다', (tester) async {
+  testWidgets('spec §2 S1 · 00 §10 · Q30 한글 제목이 그대로(한 번만) 들어간다, 앞뒤 공백을 자르지 않는다', (tester) async {
     final bed = await openInbox(tester);
 
     await tester.enterText(titleField, ' 안녕하세요 ');
@@ -104,7 +104,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('Q30 로컬에 받은편지함 행이 아직 없으면 추가 버튼이 비활성이고 입력한 글을 지우지 않는다', (tester) async {
+  testWidgets('spec §2 S1 · 00 §8.1 · Q30 로컬에 받은편지함 행이 아직 없으면 추가 버튼이 비활성이고 입력한 글을 지우지 않는다', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     // 서버에 받은편지함 목록이 아직 없는 상태 (첫 로그인 직후 당겨오기 전)
     await tester.pumpWidget(TodoApp(services: bed.services));
@@ -160,7 +160,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('criteria.md 웹 테스트 준비: 받은편지함 접근성 이름들', (tester) async {
+  testWidgets('00 §8.1 · criteria.md 웹 테스트 준비: 받은편지함 접근성 이름들', (tester) async {
     final bed = await openInbox(tester, seed: (bed) {
       bed.harness.remote.addTask(serverTask(id: 'a', changedAt: '2026-11-10T09:00:01.000000+00:00', title: '장보기'));
     });

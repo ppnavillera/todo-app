@@ -87,7 +87,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('Q30 자격 증명 말고 다른 실패(네트워크 끊김·429)는 SDK 오류 메시지를 그대로 한 줄 보인다', (tester) async {
+  testWidgets('spec §7.3 · Q30 자격 증명 말고 다른 실패(네트워크 끊김·429)는 SDK 오류 메시지를 그대로 한 줄 보인다', (tester) async {
     final bed = AppTestBed();
     bed.auth.failure = const AuthFailure(invalidCredentials: false, message: 'Request rate limit reached');
     await tester.pumpWidget(TodoApp(services: bed.services));
@@ -103,7 +103,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('criteria.md 웹 테스트 준비: 로그인 화면의 접근성 이름 4종', (tester) async {
+  testWidgets('spec §7.3 · criteria.md 웹 테스트 준비: 로그인 화면의 접근성 이름 4종', (tester) async {
     final bed = AppTestBed();
     bed.auth.failure = const AuthFailure(invalidCredentials: true, message: 'x');
     await tester.pumpWidget(TodoApp(services: bed.services));
