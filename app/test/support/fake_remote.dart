@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:todo_app/core/clock/clock.dart';
+import 'package:todo_app/data/local/table_keys.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
 import 'package:todo_app/data/sync/timestamps.dart';
@@ -27,7 +29,11 @@ class FakeRemote implements Remote {
   final Clock _clock;
   final String userId;
 
-  final Map<String, List<JsonRow>> tables = {'lists': [], 'tasks': [], 'deletions': []};
+  /// 서버 테이블 14개 (당겨오는 것 전부, `table_keys.dart`).
+  final Map<String, List<JsonRow>> tables = {for (final t in pulledTables) t: <JsonRow>[]};
+
+  /// 서버가 새 행에 붙이는 ID 번호 (upsert 로 새로 생기는 행).
+  int _serverIdCounter = 0;
 
   // ── 호출 기록 ────────────────────────────────────────────────────
   final List<JsonRow> insertedPayloads = [];
@@ -36,8 +42,36 @@ class FakeRemote implements Remote {
   final List<Map<String, int>> trashedVersions = [];
   final List<FetchRequest> fetches = [];
 
-  /// 호출 순서 기록: `insert:<id>`, `trash:<id,...>`.
+  /// 호출 순서 기록: `insert:<id>`, `trash:<id,...>`, `insertRow:<table>:<id>`, `update:<table>:<id>`, `upsert:<table>`,
+  /// `delete:<table>:<id>`, `rpc:<이름>`, `fetchRow:<table>:<id>`.
   final List<String> callLog = [];
+
+  // ── 3단계 새 호출 기록 ───────────────────────────────────────────
+  final List<({String table, JsonRow row})> insertedRows = [];
+  final List<({String table, String id, int expectedVersion, JsonRow changes})> updateCalls = [];
+  final List<({String table, List<JsonRow> rows, String onConflict})> upsertCallsLog = [];
+  final List<({String table, String id})> deleteCalls = [];
+  final List<({String table, String id})> rowFetches = [];
+  final List<({String name, JsonRow args})> rpcCalls = [];
+  int deleteAccountCalls = 0;
+
+  /// RPC 이름 → 서버 동작. 없으면 null 을 돌려준다. 던지면 그 오류가 그대로 나간다.
+  final Map<String, Object? Function(JsonRow args)> rpcHandlers = {};
+
+  /// 다음 RPC 호출들이 차례로 낼 오류 (한 호출에 하나, 서버가 처리하기 **전**).
+  final List<RemoteException> rpcErrors = [];
+
+  /// 서버가 RPC 를 처리한 **뒤** 응답이 유실되는 횟수 (네트워크 오류로 보인다).
+  int rpcLoseResponses = 0;
+  final List<RemoteException> updateErrors = [];
+  final List<RemoteException> insertRowErrors = [];
+  final List<RemoteException> upsertErrors = [];
+  final List<RemoteException> fetchRowErrors = [];
+  final List<RemoteException> deleteRowErrors = [];
+
+  /// 설정하면 새 호출이 이 Completer 가 끝날 때까지 서버 응답을 기다린다.
+  Completer<void>? rpcGate;
+  Completer<void>? updateGate;
 
   /// 설정하면 해당 호출이 이 Completer 가 끝날 때까지 서버 응답을 기다린다 (응답 전 상태를 만들려고).
   Completer<void>? insertGate;
@@ -148,7 +182,8 @@ class FakeRemote implements Remote {
       }
       final expected = expectedVersions[id];
       if (expected != null && expected != row['version']) {
-        throw const RemoteException(status: 409, message: 'VERSION_CONFLICT');
+        // 서버 R4 는 VERSION_CONFLICT 의 detail 에 현재 행을 담는다 (app_internal.fail).
+        throw RemoteException(status: 409, message: 'VERSION_CONFLICT', details: jsonEncode(row));
       }
     }
     for (final id in taskIds) {
@@ -157,6 +192,151 @@ class FakeRemote implements Remote {
       row['version'] = (row['version']! as int) + 1;
       row['changed_at'] = nowText;
     }
+  }
+
+  JsonRow _serverFields(String table, JsonRow row) {
+    final now = nowText;
+    return {
+      ...row,
+      if (keyColumnOf(table) == 'id') 'user_id': userId,
+      'created_at': row['created_at'] ?? now,
+      'updated_at': row['updated_at'] ?? now,
+      'changed_at': now,
+      'version': 1,
+    };
+  }
+
+  JsonRow? serverRow(String table, String key) {
+    for (final row in tables[table]!) {
+      if (row[keyColumnOf(table)] == key) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  /// 서버의 자연 키 유일 제약: 같은 자연 키 다른 ID 가 있으면 그 행.
+  JsonRow? _naturalKeyOwner(String table, JsonRow row) {
+    final wanted = naturalKeyOf(table, row);
+    if (wanted == null) {
+      return null;
+    }
+    for (final other in tables[table]!) {
+      if (other['id'] != row['id'] && naturalKeyOf(table, other) == wanted) {
+        return other;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<JsonRow?> fetchRow(String table, String id) async {
+    callLog.add('fetchRow:$table:$id');
+    rowFetches.add((table: table, id: id));
+    if (fetchRowErrors.isNotEmpty) {
+      throw fetchRowErrors.removeAt(0);
+    }
+    final row = serverRow(table, id);
+    return row == null ? null : Map<String, Object?>.from(row);
+  }
+
+  @override
+  Future<JsonRow?> fetchProfile() async => null;
+
+  @override
+  Future<void> insertRow(String table, JsonRow row) async {
+    callLog.add('insertRow:$table:${row['id']}');
+    insertedRows.add((table: table, row: Map<String, Object?>.from(row)));
+    if (insertRowErrors.isNotEmpty) {
+      throw insertRowErrors.removeAt(0);
+    }
+    if (serverRow(table, row['id']! as String) != null) {
+      return; // 같은 ID 는 무시한다
+    }
+    if (_naturalKeyOwner(table, row) != null) {
+      throw const RemoteException(
+        status: 409,
+        code: '23505',
+        message: 'duplicate key value violates unique constraint',
+      );
+    }
+    tables[table]!.add(_serverFields(table, row));
+  }
+
+  @override
+  Future<JsonRow> updateRow(String table, String id, {required int expectedVersion, required JsonRow changes}) async {
+    callLog.add('update:$table:$id');
+    updateCalls.add((table: table, id: id, expectedVersion: expectedVersion, changes: Map<String, Object?>.from(changes)));
+    await updateGate?.future;
+    if (updateErrors.isNotEmpty) {
+      throw updateErrors.removeAt(0);
+    }
+    final row = serverRow(table, id);
+    if (row == null) {
+      throw const RemoteException(status: 404, message: 'NOT_FOUND');
+    }
+    if (row['version'] != expectedVersion) {
+      throw RemoteException(status: 409, message: 'VERSION_CONFLICT', details: jsonEncode(row));
+    }
+    row
+      ..addAll(changes)
+      ..['version'] = expectedVersion + 1
+      ..['changed_at'] = nowText;
+    return Map<String, Object?>.from(row);
+  }
+
+  @override
+  Future<void> upsertRows(String table, List<JsonRow> rows, {required String onConflict}) async {
+    callLog.add('upsert:$table');
+    upsertCallsLog.add((table: table, rows: [for (final r in rows) Map<String, Object?>.from(r)], onConflict: onConflict));
+    if (upsertErrors.isNotEmpty) {
+      throw upsertErrors.removeAt(0);
+    }
+    for (final row in rows) {
+      final existing = _naturalKeyOwner(table, row) ?? (row['id'] == null ? null : serverRow(table, row['id']! as String));
+      final wanted = naturalKeyOf(table, row);
+      final match = existing ??
+          tables[table]!.cast<JsonRow?>().firstWhere((o) => naturalKeyOf(table, o!) == wanted, orElse: () => null);
+      if (match != null) {
+        match
+          ..addAll({for (final e in row.entries) if (e.key != 'id') e.key: e.value})
+          ..['version'] = (match['version']! as int) + 1
+          ..['changed_at'] = nowText;
+      } else {
+        tables[table]!.add(_serverFields(table, {...row, 'id': 'srv-${++_serverIdCounter}'}));
+      }
+    }
+  }
+
+  @override
+  Future<void> deleteRow(String table, String id) async {
+    callLog.add('delete:$table:$id');
+    deleteCalls.add((table: table, id: id));
+    if (deleteRowErrors.isNotEmpty) {
+      throw deleteRowErrors.removeAt(0);
+    }
+    tables[table]!.removeWhere((r) => r[keyColumnOf(table)] == id);
+  }
+
+  @override
+  Future<Object?> rpc(String name, JsonRow args) async {
+    callLog.add('rpc:$name');
+    rpcCalls.add((name: name, args: Map<String, Object?>.from(args)));
+    await rpcGate?.future;
+    if (rpcErrors.isNotEmpty) {
+      throw rpcErrors.removeAt(0);
+    }
+    final result = rpcHandlers[name]?.call(args);
+    if (rpcLoseResponses > 0) {
+      rpcLoseResponses--;
+      throw const RemoteException.network('response lost');
+    }
+    return result;
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    deleteAccountCalls++;
   }
 
   @override
@@ -187,7 +367,7 @@ class FakeRemote implements Remote {
         if (micros < afterMicros) {
           return false;
         }
-        if (micros == afterMicros && (row['id']! as String).compareTo(afterId!) <= 0) {
+        if (micros == afterMicros && keyOf(table, row).compareTo(afterId!) <= 0) {
           return false;
         }
       }
@@ -195,7 +375,7 @@ class FakeRemote implements Remote {
     }).toList()
       ..sort((a, b) {
         final byTime = parseTimestampMicros(a['changed_at']! as String).compareTo(parseTimestampMicros(b['changed_at']! as String));
-        return byTime != 0 ? byTime : (a['id']! as String).compareTo(b['id']! as String);
+        return byTime != 0 ? byTime : keyOf(table, a).compareTo(keyOf(table, b));
       });
     return [for (final row in matching.take(limit)) Map<String, Object?>.from(row)];
   }
