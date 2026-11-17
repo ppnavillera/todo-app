@@ -9,7 +9,7 @@ typedef JsonRow = Map<String, Object?>;
 
 /// 서버 호출 실패. 엔진이 일시 오류와 영구 오류를 가르는 데 쓴다 (Q28).
 class RemoteException implements Exception {
-  const RemoteException({this.status, required this.message, this.isNetwork = false});
+  const RemoteException({this.status, required this.message, this.isNetwork = false, this.details, this.code});
 
   /// 네트워크가 끊겨 서버에 닿지 못했다 (시간 초과 포함).
   const RemoteException.network([String detail = 'network']) : this(message: detail, isNetwork: true);
@@ -22,6 +22,12 @@ class RemoteException implements Exception {
 
   final bool isNetwork;
 
+  /// PostgREST `details` (JSON 문자열). `VERSION_CONFLICT` 는 현재 서버 행, `LIMIT_EXCEEDED` 는 `limit`·`attempted` (00 §7).
+  final String? details;
+
+  /// PostgREST 오류 코드 그대로 (`PT409`, 유일 제약 위반 `23505` 등). 상태를 알 수 없어도 남는다.
+  final String? code;
+
   @override
   String toString() => 'RemoteException(status: $status, message: $message, network: $isNetwork)';
 }
@@ -32,6 +38,40 @@ abstract interface class SignalSubscription {
 }
 
 abstract interface class Remote {
+  // ── 읽기 (00 §7 「읽기」 줄, §8.2) ─────────────────────────────────────
+
+  /// 행 하나 읽기 (`GET /tasks/{id}`, 0행 재조회, RPC 충돌 때 서버 행 되받기). RLS 로 안 보이거나 없으면 null.
+  Future<JsonRow?> fetchRow(String table, String id);
+
+  /// 내 프로필 읽기 (`GET /me` 의 `profiles` 쪽, 로컬 테이블은 없다 — Q59). 없으면 null.
+  Future<JsonRow?> fetchProfile();
+
+  // ── 일반 쓰기 (00 §5.3) ───────────────────────────────────────────────
+
+  /// 일반 넣기 — 클라이언트가 만든 `id` 로 넣고 같은 ID 는 무시한다 (`on_conflict=id` + `resolution=ignore-duplicates`).
+  /// [row] 에 `user_id` 를 넣지 않는다 (서버 기본값 = 로그인 사용자).
+  Future<void> insertRow(String table, JsonRow row);
+
+  /// `version` 조건 수정 (00 §5.3): `PATCH …?id=eq.<id>&version=eq.<기대>` + `return=representation`.
+  /// 바뀐 행이 0이면 같은 ID 를 다시 읽어 구분한다 — 행이 보이면 `VERSION_CONFLICT`(상세에 서버 행), 안 보이면 `NOT_FOUND` (Q60).
+  /// [changes] 에 `version`·`changed_at` 을 넣지 않는다 (서버 트리거가 올린다). 성공하면 서버가 돌려준 행(T7 보정 결과 포함).
+  Future<JsonRow> updateRow(String table, String id, {required int expectedVersion, required JsonRow changes});
+
+  /// 여러 행 upsert, 요청 한 번 (`PUT /sort-orders/{viewKey}`, 00 §5.3 「한 요청은 원자적」).
+  /// 충돌 키는 서버의 유일 제약 [onConflict] 이고 `resolution=merge-duplicates`. 본문에 `id` 를 넣지 않는다 (Q59).
+  Future<void> upsertRows(String table, List<JsonRow> rows, {required String onConflict});
+
+  /// 행 지우기 (`DELETE /rest/v1/<table>?id=eq.<id>`, `version` 조건 없음). `/list-groups` 지우기용 (Q66 임시).
+  Future<void> deleteRow(String table, String id);
+
+  /// RPC 호출 (00 §5.2 R1~R15). 이름·인자는 `rpc_calls.dart` 의 [RpcCall] 이 만든다. 돌려받은 JSON 그대로.
+  Future<Object?> rpc(String name, JsonRow args);
+
+  /// E1 탈퇴 (00 §5.2, §7 `DELETE /me`). 서버 함수는 스프린트 9 에서 만든다 — 지금은 호출 모양만 있다 (Q64 임시: 함수 이름 `delete-account`).
+  Future<void> deleteAccount();
+
+  // ── 1T 부터 있던 것 ───────────────────────────────────────────────────
+
   /// 할 일 넣기 — 클라이언트가 만든 `id` 로 넣고 같은 ID 는 무시한다 (00 §5.3, §2.1, spec §7.1).
   /// [row] 에 `user_id` 를 넣지 않는다 (서버 기본값 = 로그인 사용자).
   Future<void> insertTask(JsonRow row);
@@ -39,10 +79,11 @@ abstract interface class Remote {
   /// R4 `trash_tasks` — 휴지통으로 보내기 확정 (00 §5.2). [expectedVersions] 는 id → 로컬이 아는 version.
   Future<void> trashTasks({required List<String> taskIds, required Map<String, int> expectedVersions});
 
-  /// 테이블(`lists`·`tasks`·`deletions`)의 변경분 읽기, `(changed_at, id)` 순서, 최대 [limit] 행 (00 §8.2).
+  /// 테이블(당겨오는 14개, `table_keys.dart`)의 변경분 읽기, `(changed_at, 키)` 순서, 최대 [limit] 행 (00 §8.2).
+  /// 키는 `id` 이고 `plan_limits` 만 `plan` 이다 (Q59). 행을 거르지 않는다 (완료·포기·삭제 표시 행도 모두 받는다).
   ///
   /// - [changedAfter]: `changed_at > 이 값` (엄격). null 이면 하한 없음.
-  /// - [afterChangedAt]·[afterId]: 앞 쪽의 마지막 행. `(changed_at, id)` 가 이 쌍보다 큰 행만 (이어 읽기).
+  /// - [afterChangedAt]·[afterId]: 앞 쪽의 마지막 행. `(changed_at, 키)` 가 이 쌍보다 큰 행만 (이어 읽기). [afterId] 는 키 값이다.
   /// 시각 값은 서버가 준 문자열이거나 마이크로초가 보존된 문자열이다.
   Future<List<JsonRow>> fetchChanges(
     String table, {
@@ -52,7 +93,7 @@ abstract interface class Remote {
     required int limit,
   });
 
-  /// 실시간 신호 구독 (00 §8.1). `lists`·`tasks`·`deletions` 의 변경을 [onSignal] 로 **내용 없이** 알린다.
+  /// 실시간 신호 구독 (00 §8.1). `signalTables`(13개)의 변경을 [onSignal] 로 **내용 없이** 알린다.
   /// 구독이 (재)연결되면 [onConnected] 를 부른다.
   SignalSubscription subscribeSignals({required void Function() onSignal, required void Function() onConnected});
 }

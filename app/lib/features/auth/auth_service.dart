@@ -1,12 +1,16 @@
+import '../../core/errors/error_codes.dart';
 import '../../data/sync/sync_engine.dart';
 
 /// 로그인 실패. [invalidCredentials] 가 true 면 이메일·비밀번호가 틀린 것이고(spec §7.3 `INVALID_CREDENTIALS`),
 /// 아니면(네트워크 끊김·429 등) [message] 는 SDK 오류 문구 그대로다 (Q30 임시).
 class AuthFailure implements Exception {
-  const AuthFailure({required this.invalidCredentials, required this.message});
+  const AuthFailure({required this.invalidCredentials, required this.message, this.errorCode});
 
   final bool invalidCredentials;
   final String message;
+
+  /// spec §7.3 코드 (`INVALID_CREDENTIALS`·`EMAIL_TAKEN`·`RATE_LIMITED`, 00 §6). 네트워크 끊김 등 코드가 없으면 null.
+  final ErrorCode? errorCode;
 
   @override
   String toString() => message;
