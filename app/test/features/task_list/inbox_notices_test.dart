@@ -77,7 +77,7 @@ void main() {
     await closeApp(tester, persistent);
   });
 
-  testWidgets('Q33 Q63 웹 영속 모드(탭 사이 잠금)에서만 보내기 담당/대기 노드가 있고 한 탭은 담당, 다른 탭은 대기다', (tester) async {
+  testWidgets('00 §8.1 Q33 Q63 웹 영속 모드(탭 사이 잠금)에서만 보내기 담당/대기 노드가 있고 한 탭은 담당, 다른 탭은 대기다', (tester) async {
     final arbiter = FakeLockArbiter();
     // 다른 탭이 이미 권한을 쥐고 있다: 이 화면의 엔진은 대기 탭이다.
     final holder = arbiter.lockFor('todo-send-queue:user-a')..acquire(onGranted: () {}, onRevoked: () {});
@@ -92,7 +92,7 @@ void main() {
     await closeApp(tester, waiting);
   });
 
-  testWidgets('Q63 (4) 메모리 모드와 안드로이드(조율하지 않는 잠금)에는 담당/대기 노드 자체가 없다', (tester) async {
+  testWidgets('B-flutter §4.3 Q63 (4) 메모리 모드와 안드로이드(조율하지 않는 잠금)에는 담당/대기 노드 자체가 없다', (tester) async {
     final memory = await openWith(tester, SyncHarness.create(
       store: DriftLocalStore(AppDatabase(NativeDatabase.memory()), mode: LocalStorageMode(inMemory: true)),
       sendLock: FakeLockArbiter().lockFor('todo-send-queue:user-a'),

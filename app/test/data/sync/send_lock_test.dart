@@ -45,7 +45,7 @@ void main() {
     await first.dispose();
   });
 
-  group('Q33 · Q63 보내기 권한 (A32)', () {
+  group('00 §8.1 Q33 · Q63 보내기 권한 (A32)', () {
     test('Q33 먼저 요청한 탭만 권한을 얻고, 잠금 이름은 todo-send-queue:<사용자 ID> 이다 (사용자가 다르면 이름이 다르다)', () {
       expect(first.engine.hasSendPermission, isTrue);
       expect(second.engine.hasSendPermission, isFalse);

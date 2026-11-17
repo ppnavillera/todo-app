@@ -141,7 +141,7 @@ void main() {
     expect((await h.store.getRow('user_settings', 's1'))!['data'], {'smartListVisibility': 'show'}, reason: '응답 행으로 보정됐다');
   });
 
-  test('Q60 (5) 보류 중인 수정이 있는 동안 서버 행이 와도 화면이 되돌아가 보이지 않는다 (덧입히기)', () async {
+  test('§8.3 Q60 (5) 보류 중인 수정이 있는 동안 서버 행이 와도 화면이 되돌아가 보이지 않는다 (덧입히기)', () async {
     h.remote.updateErrors.add(const RemoteException.network());
     await h.engine.updateTask('x', {'title': '내 제목'});
     await h.engine.idle();
