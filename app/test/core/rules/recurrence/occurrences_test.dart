@@ -51,7 +51,7 @@ void main() {
     expect(text(list), (c.expect['dates'] as List).cast<String>());
   });
 
-  group('§5.9.4 반복 돌리기 제한', () {
+  forEachZone('§5.9.4 반복 돌리기 제한', (_, _) {
     test('§5.9.4 최대 3000번까지만 돈다 (매일 반복, 한도 5000 요청 → 3000개)', () {
       final list = run('FREQ=DAILY', limit: 5000, start: '2026-01-01T09:00');
       expect(list.length, 3000);
@@ -116,7 +116,7 @@ void main() {
     });
   });
 
-  group('§5.13.1 Q12 회차 펼치기', () {
+  forEachZone('§5.13.1 Q12 회차 펼치기', (_, _) {
     List<DateTime> expand({bool both = true}) => expandOccurrences(
           ruleText: 'FREQ=DAILY',
           start: parseWall('2026-06-01T09:00'),
