@@ -27,7 +27,7 @@ class SupabaseAuthService implements AuthService {
       await _auth.signInWithPassword(email: email, password: password);
     } on AuthException catch (e) {
       final code = _errorCodeOf(e);
-      throw AuthFailure(invalidCredentials: code == ErrorCode.invalidCredentials, message: e.message, errorCode: code);
+      throw AuthFailure(invalidCredentials: code == ErrorCode.invalidCredentials, message: e.message);
     } on Object catch (e) {
       throw AuthFailure(invalidCredentials: false, message: e.toString());
     }
