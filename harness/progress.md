@@ -62,6 +62,8 @@
 -
 
 ## 기록
+### 2026-11-20 스프린트 3 검수 1회차 수정 (generator)
+- A1 실패 1건 처리: `features/auth/auth_service.dart` 를 `3fb5fed` 내용으로 되돌리고(`AuthFailure.errorCode` 제거), `supabase_auth_service.dart` 는 `authErrorCodeOf` 로 `invalidCredentials` 만 정한다. `auth_errors_test.dart` 는 같은 동작을 `authErrorCodeOf` 로 단정(테스트 수 그대로). 아래 구현 기록의 「계약과 달리 한 것」 (7)은 사라졌다. VM 1391·Chrome 985·`TZ=America/New_York` test/core 936·analyze 0·apk·web 빌드 성공(`artifacts/sprint-3-fix1-*.log`). 새 질문 없음.
 ### 2026-11-17 스프린트 3 구현 (generator, 평가 전) — ITEM-100~106·110·111 (3A, 안드로이드 3B 는 별도)
 - 시작 루틴: `guard.sh` 통과, `./init.sh --test`, `run-all.sh` exit 0(기준선). 기준선 테스트 VM 1098 · Chrome 927 (`artifacts/sprint-3-baseline-*.log`).
 - **한 일 (커밋 순서)**: 단계 1 `test` § 없는 이름 10개 / `test` 회차 펼치기·3000번 상한 두 시간대 / `fix` 받은편지함 오류 줄(`저장 오류`)·`DriftLocalStore.close()` 대기 상한(`localStoreCloseWaitMs`) → 단계 2 `feat`+`test` 로컬 테이블 11개·스키마 2(버전 1 이어받기)·자연 키 인덱스·키 대응 한 곳(`data/local/table_keys.dart`) → 단계 3 `feat`+`test` `Remote` 확장(행 읽기·프로필·일반 넣기·version 조건 수정·여러 행 upsert·행 지우기·RPC·탈퇴)·`rpc_calls.dart`(R1~R15 이름·인자)·`error_mapping.dart` → 단계 4·5 `feat` 하나로 묶음(대기열 종류 확장·14개 테이블 당겨오기·충돌 처리가 `sync_engine.dart` 한 파일이라 나눌 수 없었다)+`test` → 단계 6 `feat`+`test` 웹 보내기 잠금·메모리 DB 폴백·구독 범위 → 단계 7 `feat`+`test` 받은편지함 안내·표시 → `docs(spec)` Q59~Q67.
