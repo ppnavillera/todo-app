@@ -1,11 +1,13 @@
-# 스프린트 3 검수 (1회차)
+# 스프린트 3 검수 (1회차 실패 → 2회차 통과)
+
+> **최종 판정: 통과 (2회차, 맨 아래 「2회차」 절).** 아래 1회차 기록은 그대로 둔다.
 
 - 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**. 사용 한도로 한 번 끊겼다가(2026-11-17 시작) 2026-11-20 에 끊긴 곳부터 이어서 마쳤다.
 - 대상: ITEM-100~106·110·111 (9개). ITEM-107~109 는 3B 라 대상이 아니다.
 - 비교 범위: 계약 제안 때 HEAD `3fb5fed` ~ 생성자의 마지막 스프린트 3 커밋 `b338996` (계약 승인 `4674e79`). 사람 커밋 제외는 `cd224c0` 의 변경분만(해석 5).
 - 생성자 자체 점검 로그는 증거로 쓰지 않았다. 아래 수치는 모두 평가자가 직접 돌린 것이다.
 
-## 판정: 실패
+## 판정 (1회차): 실패
 
 계약 기준 **A1 실패 1건**(범위 밖 파일 변경)과, 그 때문에 `run-all.sh` 가 종료 코드 1 이 되어 **A37** 도 실패로 적었다(다른 원인 없음). 그 밖의 계약 기준(A2~A36, A38~A40, D1·D2)과 품질 기준은 모두 합격선 이상이다. 필수 수정은 1건이다(아래).
 
@@ -167,5 +169,63 @@
 
 계약 「회귀 확인」의 기존 스크립트는 고친 것이 없다.
 
-## features.json 변경
+## features.json 변경 (1회차)
 - 없음 (판정 실패).
+
+---
+
+# 2회차 (2026-11-20)
+
+- 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**. 1회차와 같은 평가자.
+- 검사 대상: 1회차 뒤 생성자 수정 커밋 `cabe937` fix(3) 필드 되돌림, `6723855` test(3) 인증 오류 단정, `cb4f2a1` docs(3) progress. 생성자 보고는 증거로 쓰지 않고 아래를 직접 돌렸다.
+
+## 판정: 통과
+
+## 필수 수정 1 (A1) 확인
+- `git diff 3fb5fed..cb4f2a1 -- app/lib/features/auth/` 결과 0줄이다(`auth_service.dart` 가 계약 전 내용과 같음). `supabase_auth_service.dart` 는 `errorCode:` 전달만 빠졌고, `invalidCredentials` 는 여전히 `authErrorCodeOf` 로 정한다(매핑 한 곳, 계약 단계 12 (라)).
+- 범위 확인(`sprint-3.sh` A1 갱신: `sprint-2.sh` 의 `FIX_COMMITS` 방식, A1 은 계약 문장대로 `3fb5fed..cb4f2a1` 최종 diff): 허용 경로 밖에 남은 것은 `CLAUDE.md`·`harness/features.json`·`harness/sync-contract.md`(셋 다 그 범위에서 바꾼 커밋이 `cd224c0` 하나뿐 — 해석 5 의 사람 결정분)와 평가자 파일(`harness/checks/sprint-3.*`, `harness/evaluations/sprint-3.md`, 평가자 커밋 `0510db7`·`3e8cebc`)뿐이다. 수정 커밋 셋은 허용 경로이거나 BASE 로 되돌린 파일(`auth_service.dart`, 최종 diff 0)만 건드렸다.
+- 인증 오류 단정이 약해졌는지: 테스트 수는 4개 그대로다(`auth_errors_test.dart`). 400 `invalid_credentials`·429 `over_request_rate_limit` 은 가짜 HTTP 응답을 **실제 SDK 가 던진 `AuthException`** 으로 받아 `authErrorCodeOf` 에 넣어 코드를 단정하고, 같은 응답으로 `SupabaseAuthService.signIn` 의 `invalidCredentials` 참/거짓도 그대로 단정한다. 가입 422 두 코드 → `EMAIL_TAKEN` 테스트는 바뀌지 않았다. 의미 있는 검증이 유지된다. 한 곳만 약해졌다: 네트워크 끊김 케이스의 `expect(authErrorCodeOf(), isNull)` 은 인자 없는 호출이라 서비스 동작과 무관한 단정이다. 그 케이스의 실제 확인은 `invalidCredentials == false` 이고 `error_mapping_test` 의 「네트워크 끊김은 코드 없음」(RemoteException 경로)이 따로 있어 A21 을 흔들지 않는다 → 권장.
+
+## 다시 돌린 것
+- `run-all.sh` (`./init.sh --test` 서버): **종료 코드 0** (`artifacts/ev3r2-runall-2.log`). 같은 날 첫 실행(`ev3r2-runall.log`)은 내가 고친 `sprint-3.sh` 의 메시지 줄에서 변수 이름 뒤에 한글 가운뎃점이 붙어 bash 가 변수로 읽은 평가자 스크립트 오류로 멈췄다(앱과 무관). 고친 뒤 다시 돌린 결과를 판정에 썼다.
+
+| 스크립트 | 결과 |
+|---|---|
+| sweep | 0건 |
+| sprint-0-android.sh | OK (SKIP 줄, 통과 근거 아님) |
+| sprint-0-web.mjs | OK 6, 페이지 예외 0 |
+| sprint-0.sh | OK 13 |
+| sprint-1.mjs | OK 30, 페이지 예외 0 |
+| sprint-1.sh | OK 4 |
+| sprint-1T.mjs | OK 6, 페이지 예외 0 |
+| sprint-1T.sh | OK 11 (A31 그대로) |
+| sprint-2.sh | OK 21 (A42 그대로) |
+| sprint-3.mjs | OK 10 — A31 (가)(나) 서버 252ms·대기 탭 쓰기 0·담당 탭 넣기 1번 (바) 1260ms (다) `trash_tasks` 1번·동기화 오류 0 (라) 막은 동안 5000ms 서버에 없음 → 닫은 뒤 206ms, A36 다시 보이면 659ms, DEL 되살아남 + 「다른 기기에서 바뀜」 3362ms, A34 두 방법(서버 1294ms·1642ms, 새로고침 뒤 다시 보임), PE 0 |
+| sprint-3.sh | OK 40 — A1 PASS(위), A2 analyze 이슈 0·VM 1391/1391 건너뜀 0·Chrome 985/985·core 기본 936 = 뉴욕 936·apk·web 빌드 성공, A3~A40 PASS |
+| sync-acceptance.mjs | OK 7 — S1 1517ms, S2 B 로컬 140ms, S3·S4·S5 PASS, PE 0 |
+
+## 계약 기준 (2회차)
+| # | 결과 | 근거 |
+|---|---|---|
+| A1 | 통과 | 위 「필수 수정 1 확인」 |
+| A2~A36, A38~A40 | 통과 | `artifacts/run-all-sprint-3.sh.log`·`run-all-sprint-3.mjs.log`. 1회차 결과에서 바뀐 것 없음 |
+| A37 | 통과 | `run-all.sh` 종료 코드 0, 브라우저 검사 5개 모두 페이지 예외 0, 대기 제한 안 |
+| D1·D2 | 통과 | 1회차 판정 그대로(이번 수정은 `conflict.dart`·받은편지함 화면을 건드리지 않음). `저장 오류` 줄 화면은 1회차대로 확인 불가 |
+| 삭제 충돌 안내(직접) | 통과 | 위 sprint-3.mjs DEL |
+
+## 품질 점수 (2회차)
+1회차 점수 그대로다(명세 충실도 8, 명세 추적 9, 동기화 9, 기능성 8, 제품 완성도 7, 디자인 품질 7, 완성도 7, 코드 상태 7). 모두 합격선 이상. 동기화는 S1~S5·U1~U7·탭 두 개 E2E 가 이번 회귀에서도 통과했다.
+
+## 원본 화면 비교
+확인 불가 (1회차와 같음, `harness/reference/` 에 원본 없음).
+
+## 권장 수정 (2회차에 더함)
+- `auth_errors_test.dart` 네트워크 끊김 케이스의 `expect(authErrorCodeOf(), isNull)` 은 인자 없는 호출이라 아무것도 확인하지 않는다. 지우거나 `SupabaseAuthService` 가 던진 `AuthFailure` 에서 확인할 수 있는 것으로 바꾼다.
+- 1회차 권장 수정은 그대로 남는다.
+
+## 확인 필요 (사람 몫, 2회차)
+- 1회차의 「A1 허용 목록」 항목은 생성자가 필드를 되돌려 닫혔다. 4단계 F1 에서 화면이 인증 오류 코드를 쓰게 되면 그 계약에서 `features/auth` 를 범위에 넣는다.
+- 임시 처리 값(Q59~Q64·Q66·Q67), P2 의 「로컬에서 먼저 한 태그 수정이 버려진다」, A31 (바)·A36 의 REST 넣기는 1회차 기록 그대로다.
+
+## features.json 변경 (2회차)
+- passes → true: **ITEM-100, 101, 102, 103, 104, 105, 106, 110, 111** (9개). 각 항목의 steps 가 명세 근거가 있는 기준으로 섰다. 100 → A12·A13·A14·A15, 101 → A17·A18·A19·A20(줄 안의 「미룸」 부분은 근거에서 뺌), 102 → A22·A23 (가)·서버 전제 PRE2(같은 완료 사본 ID 두 번 → 1행), 103 → A21·서버 전제 PRE1(남의 행 수정 0행), 104 → A26·A27 + DEL 의 화면 안내, 105 → A28, 106 → A29 + DEL, 110 → A33·A34(두 방법), 111 → A35·A36. 임시 처리 갈래(Q59~Q64·Q66·Q67)에만 기대는 항목은 없어 올리지 않은 항목은 없다. 3B 의 ITEM-107~109 는 그대로 `false`.
