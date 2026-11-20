@@ -21,6 +21,11 @@ END=b338996
 HUMAN_COMMIT=cd224c0   # 사람 결정(3B 분리·connectivity_plus 허락)을 반영한 커밋. 그 변경분만 제외한다(해석 5).
 NAME_COMMIT=0ac895b    # 단계 1 이름 바꾸기 커밋
 TZ_COMMIT=33ae68c      # 단계 1 꼬리표 감싸기 커밋
+# 검수 1회차 뒤 생성자의 수정 커밋(필수 수정 A1)과 그 끝. A1 은 계약 문장대로 BASE..FIX_END 의 최종 diff(--name-only)로 본다.
+FIX_COMMITS="cabe937 6723855 cb4f2a1"
+FIX_END=cb4f2a1
+# 범위 안의 평가자 커밋(검증 스크립트·평가 파일). 이 커밋들만 바꾼 파일은 A1 에서 뺀다.
+EVAL_COMMITS="0510db7 3e8cebc"
 
 failed=0
 pass() { echo "PASS $1 $2"; }
@@ -29,27 +34,43 @@ fail() { echo "FAIL $1 $2"; failed=1; }
 cd "$ROOT" || exit 1
 
 # --- A1: 바뀐 경로 ---------------------------------------------------------------------------------
-human_files="$(git show --name-only --format= "$HUMAN_COMMIT" | sort -u)"
+allowed() {
+  case "$1" in
+    app/lib/app/*|app/lib/data/*|app/lib/platform/*|app/lib/features/task_list/*|app/lib/main.dart|\
+    app/lib/core/rules/policies/policies.dart|app/lib/core/errors/*|app/test/*|app/pubspec.lock|\
+    docs/open-questions.md|harness/progress.md|harness/contracts/*) return 0 ;;
+  esac
+  return 1
+}
+exempt="$HUMAN_COMMIT $EVAL_COMMITS"
 out=""
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  case "$f" in
-    app/lib/app/*|app/lib/data/*|app/lib/platform/*|app/lib/features/task_list/*|app/lib/main.dart|\
-    app/lib/core/rules/policies/policies.dart|app/lib/core/errors/*|app/test/*|app/pubspec.lock|\
-    docs/open-questions.md|harness/progress.md|harness/contracts/*) continue ;;
-  esac
-  if printf '%s\n' "$human_files" | grep -qxF "$f"; then
-    others="$(git log --format=%h "$BASE..$END" -- "$f" | grep -vc "^${HUMAN_COMMIT}" || true)"
-    [ "$others" = 0 ] && continue
-  fi
+  allowed "$f" && continue
+  # 이 파일을 바꾼 커밋이 모두 사람 커밋(해석 5)·평가자 커밋이면 뺀다.
+  others=0
+  for c in $(git log --format=%h "$BASE..$FIX_END" -- "$f"); do
+    case " $exempt " in *" ${c:0:7} "*) ;; *) others=$((others + 1)) ;; esac
+  done
+  [ "$others" = 0 ] && continue
   out="$out $f"
-done < <(git diff --name-only "$BASE..$END")
-lock_changed="$(git diff --name-only "$BASE..$END" -- app/pubspec.lock | wc -l | tr -d ' ')"
-web_assets="$(git diff --name-only "$BASE..$END" -- app/web | wc -l | tr -d ' ')"
-if [ -z "$out" ] && [ "$web_assets" = 0 ]; then
-  pass A1 "$BASE..$END 의 바뀐 파일이 모두 허용 경로(사람 커밋 $HUMAN_COMMIT 의 변경분 제외), pubspec.lock 변경 $lock_changed, app/web 변경 0"
+done < <(git diff --name-only "$BASE..$FIX_END")
+# 수정 커밋은 허용 경로이거나, BASE 와 같게 되돌린 파일(최종 diff 0)만 건드려야 한다.
+fix_out=""
+for c in $FIX_COMMITS; do
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    allowed "$f" && continue
+    [ -z "$(git diff --name-only "$BASE..$FIX_END" -- "$f")" ] && continue
+    fix_out="$fix_out $c:$f"
+  done < <(git show --name-only --format= "$c")
+done
+lock_changed="$(git diff --name-only "$BASE..$FIX_END" -- app/pubspec.lock | wc -l | tr -d ' ')"
+web_assets="$(git diff --name-only "$BASE..$FIX_END" -- app/web | wc -l | tr -d ' ')"
+if [ -z "$out" ] && [ -z "$fix_out" ] && [ "$web_assets" = 0 ]; then
+  pass A1 "$BASE..$FIX_END 의 바뀐 파일이 모두 허용 경로(사람 커밋 ${HUMAN_COMMIT}, 평가자 커밋 ${EVAL_COMMITS} 의 변경분 제외), 수정 커밋($FIX_COMMITS)도 허용 경로이거나 BASE 로 되돌린 파일뿐, pubspec.lock 변경 $lock_changed, app/web 변경 0"
 else
-  fail A1 "허용 밖 경로:$out (app/web 변경 $web_assets)"
+  fail A1 "허용 밖 경로:$out / 수정 커밋:$fix_out (app/web 변경 $web_assets)"
 fi
 
 # --- A3·A4 ------------------------------------------------------------------------------------------
@@ -446,7 +467,7 @@ read -r a38_f a38_n a38_bad <<<"$a38"
   || fail A38 "바뀐 테스트 파일 $a38_f 개 중 § 없는 이름 $a38_bad / $a38_n"
 
 # --- A39: 기록 --------------------------------------------------------------------------------------
-bad_titles="$(git log --format=%s "${BASE}..${END}" | grep -vE '^(feat|fix|docs|test|refactor|style|chore|build|ci|perf)\((3|3B|spec|harness)\): [^ ].*' || true)"
+bad_titles="$(git log --format=%s "${BASE}..${FIX_END}" | grep -vE '^(feat|fix|docs|test|refactor|style|chore|build|ci|perf)\((3|3B|spec|harness)\): [^ ].*' || true)"
 num_titles="$(git log --format=%s "${BASE}..${END}" | grep -E '\(3\): .*[0-9]' | grep -vE '§|Q[0-9]+|[0-9]+번|3000' || true)"
 prog="$ROOT/harness/progress.md"
 sec="$(awk '/^### 2026-11-17 스프린트 3 구현/{f=1;print;next} /^### /{f=0} f' "$prog")"
