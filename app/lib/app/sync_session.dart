@@ -17,7 +17,7 @@ class SyncSession {
   final LocalStore store;
   final SyncEngine engine;
 
-  /// 네트워크 복구 알림 (웹 `online` 이벤트). 없으면 재시도 타이머만 쓴다.
+  /// 네트워크 복구 알림 (웹 `online` 이벤트, 안드로이드 `connectivity_plus` 의 「연결 없음 → 연결됨」, Q68). 없으면 재시도 타이머만 쓴다.
   final Stream<void>? networkRecovery;
 
   late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(engine);
