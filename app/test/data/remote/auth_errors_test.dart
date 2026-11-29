@@ -45,7 +45,16 @@ void main() {
     final failure = await signIn((_) => throw StateError('socket closed'));
     expect(failure, isNotNull);
     expect(failure!.invalidCredentials, isFalse);
-    expect(authErrorCodeOf(), isNull, reason: '네트워크 끊김은 코드가 아니다');
+    expect(failure.message, isNotEmpty, reason: 'SupabaseAuthService 가 던진 AuthFailure 에 SDK 오류 문구가 그대로 있다');
+    // SupabaseAuthService 가 받는 것과 같은 SDK 오류(같은 끊긴 응답)에서 코드를 읽으면 없다.
+    final backend = FakeBackend((_) => throw StateError('socket closed'));
+    addTearDown(backend.dispose);
+    final error = await backend.client.auth
+        .signInWithPassword(email: 'a@example.com', password: 'secret123')
+        .then<Object?>((_) => null, onError: (Object e) => e);
+    expect(error, isA<AuthException>(), reason: 'SDK 는 끊김도 AuthException 으로 던진다');
+    final sdkError = error! as AuthException;
+    expect(authErrorCodeOf(code: sdkError.code, status: int.tryParse(sdkError.statusCode ?? '')), isNull, reason: '네트워크 끊김은 코드가 아니다');
   });
 
   test('00 §6 가입 422 user_already_exists·email_exists 를 SDK 가 던진 오류에서 EMAIL_TAKEN 으로 바꾼다 (가입 호출은 4단계)', () async {
