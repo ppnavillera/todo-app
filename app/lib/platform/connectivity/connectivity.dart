@@ -4,4 +4,4 @@
 /// 안드로이드 연결 상태 감지는 플러그인이 필요해 3단계 계약에서 사람에게 묻는다 (Q31). 그동안은 재시도 타이머만 쓴다.
 library;
 
-export 'connectivity_stub.dart' if (dart.library.js_interop) 'connectivity_web.dart';
+export 'connectivity_stub.dart' if (dart.library.js_interop) 'web/connectivity_web.dart';
