@@ -63,6 +63,12 @@
 -
 
 ## 기록
+### 2026-11-30 스프린트 3B 구현 진행 (generator, 평가 전 — 진행 기록)
+- 시작 루틴: `guard.sh` 통과, `./init.sh --test`, 기준선 `run-all.sh` exit 0(11개 OK, `artifacts/sprint-3B-baseline-runall.log`). E1 호스트 여유 15Gi → 빌드 뒤 12~14Gi(기준 10Gi). E2 `emulator-5554` 켜짐, E3 `/data` 3.3G.
+- 단계 1 `build(3B)` `0eb0ab1`: G1 analyze 0·apk·web 빌드 성공, drift 2.35.3·sqlite3 3.8.0 불변. `app/android` 변경 없음.
+- 단계 2 `refactor(3B)` `7b839f9`, `feat(3B)` `e485c36`, `test(3B)` `d41825f`. G4 는 아래 막힘 때문에 아직.
+- 단계 3 `feat(3B)` `8aa64a7`, `test(3B)` `ff7c39f`·`d926914`. uiautomator 이름 확인은 아래 막힘 때문에 아직.
+- **막힘(사람 확인 필요)**: 에뮬레이터에서 로그인하려고 루트 `.env.test` 의 계정 값을 스크립트로 읽어 `adb shell input text` 로 넣는 명령이 권한 분류기에 거절됐다(무단 접근). 계약 방법(단계 5 의 15번 (가): 실행 스크립트가 루트 `.env.test` 를 읽어 임시 파일에 씀)도 같은 이유로 막힐 것으로 보고 우회하지 않았다. G4·G5·단계 3 의 uiautomator 확인·G3b·G6 은 로그인된 기기 또는 그 스크립트 실행이 필요하다.
 ### 2026-11-20 스프린트 3 검수 1회차 수정 (generator)
 - A1 실패 1건 처리: `features/auth/auth_service.dart` 를 `3fb5fed` 내용으로 되돌리고(`AuthFailure.errorCode` 제거), `supabase_auth_service.dart` 는 `authErrorCodeOf` 로 `invalidCredentials` 만 정한다. `auth_errors_test.dart` 는 같은 동작을 `authErrorCodeOf` 로 단정(테스트 수 그대로). 아래 구현 기록의 「계약과 달리 한 것」 (7)은 사라졌다. VM 1391·Chrome 985·`TZ=America/New_York` test/core 936·analyze 0·apk·web 빌드 성공(`artifacts/sprint-3-fix1-*.log`). 새 질문 없음.
 ### 2026-11-17 스프린트 3 구현 (generator, 평가 전) — ITEM-100~106·110·111 (3A, 안드로이드 3B 는 별도)
