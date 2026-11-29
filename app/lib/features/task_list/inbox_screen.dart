@@ -322,6 +322,23 @@ class _TaskRow extends ConsumerWidget {
     }
   }
 
+  /// 임시 수정 대화상자 (3B, Q61·Q73 임시 — 4단계 상세 화면이 바꾼다): 새 제목을 받아 엔진 `updateTask` 로 로컬 먼저 고친다
+  /// (00 §8.1 쓰기, 오프라인에서도 화면에 바로). 같은 제목이거나 공백뿐이면 아무것도 하지 않는다(Q73).
+  /// 앞뒤는 자르지 않고 그대로 저장한다(Q30). 호출이 던진 오류는 오류 줄로 보인다 (Q61).
+  Future<void> _edit(BuildContext context, WidgetRef ref) async {
+    // 대화상자를 기다리는 동안 행이 다시 그려지거나 사라질 수 있어 엔진을 먼저 잡아 둔다.
+    final engine = ref.read(syncSessionProvider).engine;
+    final title = await showDialog<String>(context: context, builder: (_) => const _EditTitleDialog());
+    if (title == null || title.trim().isEmpty || title == task.title) {
+      return;
+    }
+    try {
+      await engine.updateTask(task.id, {'title': title});
+    } on Object {
+      onActionError();
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // 제목 노드와 삭제 버튼 노드가 하나로 합쳐지지 않게 행을 경계로 두고 각각 따로 둔다.
@@ -332,13 +349,24 @@ class _TaskRow extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         child: Row(
           children: [
-            // 행 본문의 접근성 이름 = 제목 그대로 (제목만 든 노드). 삭제 버튼은 별도 노드.
+            // 행 본문의 접근성 이름 = 제목 그대로 (제목만 든 노드). 수정·삭제 버튼은 별도 노드.
             Expanded(
               child: Semantics(
                 container: true,
                 label: task.title,
                 excludeSemantics: true,
                 child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(task.title)),
+              ),
+            ),
+            Semantics(
+              container: true,
+              label: '${task.title} 수정',
+              button: true,
+              onTap: () => unawaited(_edit(context, ref)),
+              excludeSemantics: true,
+              child: IconButton(
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => unawaited(_edit(context, ref)),
               ),
             ),
             Semantics(
@@ -355,6 +383,58 @@ class _TaskRow extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 제목 수정 대화상자 (3B 임시, Q61·Q73): 칸 `제목 수정`·버튼 `저장`. `저장` 은 칸의 글을 그대로 돌려준다.
+/// 칸은 비어 있고 자판 포커스를 받은 채 열린다 — 사람·`adb input text` 모두 칸을 누른 뒤 그대로 새 제목을 친다.
+/// 칸 노드에 접근성 이름이 `content-desc` 로 붙도록 칸을 감싼 노드를 경계로 둔다(안드로이드는 입력칸의 이름을 힌트로만 내보낸다).
+class _EditTitleDialog extends StatefulWidget {
+  const _EditTitleDialog();
+
+  @override
+  State<_EditTitleDialog> createState() => _EditTitleDialogState();
+}
+
+class _EditTitleDialogState extends State<_EditTitleDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() => Navigator.of(context).pop(_controller.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      content: Semantics(
+        label: '제목 수정',
+        container: true,
+        explicitChildNodes: true,
+        child: TextField(
+          controller: _controller,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _save(),
+          decoration: InputDecoration(
+            label: const ExcludeSemantics(child: Text('제목')),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      ),
+      actions: [
+        Semantics(
+          label: '저장',
+          button: true,
+          onTap: _save,
+          excludeSemantics: true,
+          child: FilledButton(onPressed: _save, child: const Text('저장')),
+        ),
+      ],
     );
   }
 }
