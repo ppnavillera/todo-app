@@ -247,6 +247,11 @@ try:
     if e_text != ['abc']: FAIL('E4', f'이메일 칸에 input text abc → 읽은 값이 abc 가 아님(길이 {len(e_text[0]) if e_text else "-"}) — 자판 확인 (확인 불가)'); raise EnvStop
     PASS('E4', '로그인 이메일 칸(EditText 1)에 input text abc → uiautomator 로 abc 그대로(영어 자판)')
     adb('shell', 'am', 'force-stop', PKG)
+    # E4 에서 띄운 자판이 닫힌 뒤에 로그인 스크립트를 부른다(그 스크립트의 hide_keyboard 가 남은 표시를 보고 뒤로 가기를 보내 앱을 내보내지 않게).
+    for _ in range(30):
+        rc, ime, _ = adb('shell', 'dumpsys', 'input_method', timeout=30)
+        if 'mInputShown=true' not in ime: break
+        time.sleep(1)
     time.sleep(1)
     lr = subprocess.run(['bash', os.path.join(ROOT, 'harness/checks/android-login.sh')], capture_output=True, text=True, timeout=400)
     login_line = (lr.stdout.strip().splitlines() or [''])[-1]
