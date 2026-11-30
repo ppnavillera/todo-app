@@ -1,0 +1,333 @@
+// 스프린트 3B 웹 E2E 검사 (평가자 작성). 계약 harness/contracts/sprint-3B.md 「평가자 스크립트 계획 (확정)」:
+//   B16 웹 U1 (00 §8.3): 한 탭의 REST 를 막은 채 다른 클라이언트(사용자 토큰 REST)가 같은 할 일의 제목을 고쳐 version 을 올리고,
+//       탭에서 `{제목} 수정` → 다른 값 `저장` → 막은 것을 푼다 → 서버 값이 남고 「다른 기기에서 바뀜」 안내, 동기화 오류 없음.
+//       같은 값이면 안내가 없다(Q60 임시).
+//   EDIT 수정 대화상자가 웹에서 보이고 저장이 로컬 먼저 보이며 서버에 오른다(계약 「평가자 확인 절차」 sprint-3B.mjs 줄).
+//   D1 웹 화면: 수정 대화상자를 폭 390·800·1280 에서 찍어 artifacts 에 남긴다(판정은 평가자가 눈으로).
+//   SAVE-A11Y 대화상자 버튼 `저장` 이 웹 접근성 트리에 있다(계약 단계 3 의 8번 「접근성 이름만으로 조작」, criteria 「Flutter 웹 테스트 준비」).
+//   PE 전 구간 페이지 예외 0 (criteria.md §1).
+// - 사용자처럼 조작한다: 버튼을 누르고 키보드로 친다. 서버 확인은 사용자 토큰 REST 로만 한다(service role 키 없음).
+// - 비밀값·토큰을 출력하지 않는다. 검사 데이터는 제목에 실행 시각을 붙이고 시작·끝에 R6(p_skip_trash)로 지운다.
+// - 서버에 닿기 전에 guard.sh 를 부른다. 대기 제한은 sync-contract §2 (5000·5000·20000, 로컬 먼저 3000).
+// 출력: 기준 하나당 `PASS|FAIL <기준#> <사유> (<ms>ms)`. 하나라도 FAIL 이면 종료 코드 1.
+
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { openFlutter } from './flutter-page.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, '..', '..');
+const ART = join(HERE, 'artifacts');
+mkdirSync(ART, { recursive: true });
+
+try {
+  execFileSync('bash', [join(HERE, 'guard.sh')], { stdio: ['ignore', 'ignore', 'inherit'] });
+} catch {
+  console.log('FAIL B16 guard.sh 가 중단시킴 — 서버 검사를 하지 않음');
+  process.exit(1);
+}
+function envFrom(file, key) {
+  return execFileSync('bash', ['-c', '. "$1"; env_value "$2" "$3"', '_', join(HERE, 'env.sh'), file, key], { encoding: 'utf8' });
+}
+const E = {
+  url: process.env.SUPABASE_URL || envFrom(join(ROOT, 'app/.env.test'), 'SUPABASE_URL'),
+  anon: process.env.SUPABASE_ANON_KEY || envFrom(join(ROOT, 'app/.env.test'), 'SUPABASE_ANON_KEY'),
+  email: process.env.TEST_EMAIL || envFrom(join(ROOT, '.env.test'), 'TEST_EMAIL'),
+  password: process.env.TEST_PASSWORD || envFrom(join(ROOT, '.env.test'), 'TEST_PASSWORD'),
+};
+for (const k of Object.keys(E)) {
+  if (!E[k]) {
+    console.log(`FAIL B16 검사 값 ${k} 가 비어 있음 (.env.test 확인 필요)`);
+    process.exit(1);
+  }
+}
+const APP_URL = process.env.APP_URL ?? 'http://localhost:8080';
+const SIGNAL_LIMIT = Number(process.env.SYNC_SIGNAL_LIMIT_MS ?? 5000);
+const LOAD_LIMIT = Number(process.env.APP_LOAD_LIMIT_MS ?? 60000);
+const STEP_LIMIT = 20000;
+const LOCAL_LIMIT = 3000;
+
+const SEL = {
+  email: (p) => p.getByLabel('로그인 이메일', { exact: true }),
+  password: (p) => p.getByLabel('로그인 비밀번호', { exact: true }),
+  loginButton: (p) => p.getByRole('button', { name: '로그인 버튼', exact: true }),
+  inboxTitle: (p) => p.getByText('받은편지함', { exact: true }),
+  item: (p, text) => p.getByText(text, { exact: true }),
+  editButtonFor: (p, text) => p.getByRole('button', { name: `${text} 수정`, exact: true }),
+  editField: (p) => p.getByLabel('제목 수정', { exact: true }),
+  save: (p) => p.getByRole('button', { name: '저장', exact: true }),
+  syncError: (p) => p.locator('flt-semantics', { hasText: /^동기화 오류/ }),
+  notice: (p) => p.locator('flt-semantics', { hasText: /^동기화 안내/ }),
+};
+
+let failed = 0;
+const pageErrors = [];
+const pass = (id, msg, ms) => console.log(`PASS ${id} ${msg}${ms == null ? '' : ` (${ms}ms)`}`);
+const fail = (id, msg, ms) => {
+  failed++;
+  console.log(`FAIL ${id} ${msg}${ms == null ? '' : ` (${ms}ms)`}`);
+};
+const info = (id, msg) => console.log(`INFO ${id} ${msg}`);
+process.on('unhandledRejection', (e) => fail('B16', `처리되지 않은 거절: ${String(e?.message ?? e).split('\n')[0]}`));
+async function shot(page, name) {
+  const p = join(ART, `sprint-3B-${name}.png`);
+  await page.screenshot({ path: p }).catch(() => {});
+  return `harness/checks/artifacts/sprint-3B-${name}.png`;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitUntil(fn, limit, step = 150) {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v) return { ok: true, ms: Date.now() - t0, value: v };
+    if (Date.now() - t0 >= limit) return { ok: false, ms: Date.now() - t0 };
+    await sleep(step);
+  }
+}
+
+function track(page, tag) {
+  const writes = [];
+  page.on('pageerror', (e) => pageErrors.push(`[${tag}] ${new Date().toISOString()} ${page.url().split('?')[0]}\n${String(e.stack ?? e.message)}`));
+  page.on('request', (req) => {
+    const u = req.url();
+    if (!u.includes('/rest/v1/')) return;
+    const m = req.method();
+    if (m === 'POST' || m === 'PATCH' || m === 'DELETE' || u.includes('/rest/v1/rpc/')) writes.push({ m, u, body: req.postData() ?? '', at: Date.now() });
+  });
+  page.setDefaultTimeout(STEP_LIMIT);
+  return writes;
+}
+async function typeInto(page, locator, label, text) {
+  await locator.click();
+  const start = Date.now();
+  while ((await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) !== label) {
+    if (Date.now() - start > 5000) throw new Error(`입력칸 "${label}" 에 포커스가 가지 않음`);
+    await sleep(100);
+  }
+  await sleep(600);
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type(text, { delay: 15 });
+  const got = await locator.inputValue();
+  if (got !== text) throw new Error(`입력칸 "${label}" 값이 친 글과 다름 (길이 ${got.length}/${text.length})`);
+}
+async function login(page) {
+  await openFlutter(page, APP_URL, { limitMs: LOAD_LIMIT });
+  await SEL.email(page).waitFor({ timeout: LOAD_LIMIT });
+  await typeInto(page, SEL.email(page), '로그인 이메일', E.email);
+  await typeInto(page, SEL.password(page), '로그인 비밀번호', E.password);
+  await SEL.loginButton(page).click();
+  await SEL.inboxTitle(page).waitFor({ timeout: LOAD_LIMIT });
+}
+const visible = async (page, text) => (await SEL.item(page, text).count()) > 0;
+// 수정 대화상자: `{제목} 수정` 을 누르면 대화상자가 열리고 칸에 자판 포커스가 간다(Q73 메모). 칸에 그대로 치고 `저장` 을 누른다.
+async function openEditor(page, current) {
+  await SEL.editButtonFor(page, current).click();
+  await SEL.editField(page).waitFor({ timeout: STEP_LIMIT });
+  const f = await waitUntil(() => page.evaluate(() => {
+    const a = document.activeElement;
+    return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
+  }), 5000, 100);
+  if (!f.ok) throw new Error('수정 대화상자 칸에 자판 포커스가 가지 않음');
+  await sleep(400);
+}
+async function editTo(page, current, next) {
+  await openEditor(page, current);
+  await page.keyboard.type(next, { delay: 15 });
+  const got = await page.evaluate(() => document.activeElement?.value ?? null);
+  if (got !== next) throw new Error(`수정 칸 값이 친 글과 다름 (길이 ${got?.length}/${next.length})`);
+  // 계약 단계 3 의 8번: 버튼 `저장` 을 접근성 이름으로 누른다. 웹 접근성 트리에 `저장` 이 없으면(평가에서 확인됨) 그 사실을
+  // SAVE-A11Y 로 FAIL 하고, 같은 대화상자가 받는 사용자 동작인 Enter(칸의 onSubmitted → 저장)로 이어 가 동기화 결과(B16)를 본다.
+  const n = await SEL.save(page).count();
+  saveA11y.push(n);
+  const t0 = Date.now();
+  if (n > 0) await SEL.save(page).click();
+  else await page.keyboard.press('Enter');
+  return t0;
+}
+const saveA11y = [];
+
+// --- 사용자 토큰 REST ------------------------------------------------------------------------------
+async function userToken(email, password) {
+  const res = await fetch(`${E.url}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: { apikey: E.anon, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!res.ok) throw new Error(`사용자 토큰 로그인 실패 HTTP ${res.status}`);
+  const body = await res.json();
+  return { token: body.access_token, userId: body.user?.id };
+}
+async function rest(token, path, init = {}) {
+  const res = await fetch(`${E.url}/rest/v1/${path}`, {
+    ...init,
+    headers: { apikey: E.anon, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers ?? {}) },
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { /* JSON 아님 */ }
+  return { status: res.status, ok: res.ok, json, text };
+}
+const byId = async (token, id) => (await rest(token, `tasks?select=id,title,version,deleted_at&id=eq.${id}`)).json?.[0] ?? null;
+async function purge(token, ids) {
+  if (!ids.length) return;
+  await rest(token, 'rpc/purge_tasks', { method: 'POST', body: JSON.stringify({ p_task_ids: ids, p_skip_trash: true }) });
+}
+
+const stamp = Date.now();
+const T = (k) => `S3B-${k}-${stamp}`;
+const browser = await chromium.launch();
+let tok = null;
+const created = new Set();
+try {
+  tok = (await userToken(E.email, E.password)).token;
+  const stale = (await rest(tok, `tasks?select=id&title=like.${encodeURIComponent('S3B-*')}`)).json ?? [];
+  await purge(tok, stale.map((r) => r.id));
+  const inbox = (await rest(tok, 'lists?select=id&is_inbox=eq.true')).json?.[0]?.id;
+  if (!inbox) throw new Error('받은편지함 행 없음');
+  const live = (await rest(tok, `tasks?select=id&list_id=eq.${inbox}&deleted_at=is.null`)).json ?? [];
+  info('ENV', `시작 때 받은편지함의 삭제 표시 없는 할 일 ${live.length}개(이전 S3B 행 ${stale.length}개 지움) — 화면 밖 행 때문에 못 찾는 경우를 가리기 위한 기록`);
+  async function serverInsert(title) {
+    const id = randomUUID();
+    created.add(id);
+    const r = await rest(tok, 'tasks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ id, list_id: inbox, title }) });
+    if (!r.ok) throw new Error(`REST 넣기 실패 HTTP ${r.status}`);
+    return r.json[0];
+  }
+  async function serverPatchTitle(row, title) {
+    const p = await rest(tok, `tasks?id=eq.${row.id}&version=eq.${row.version}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ title }) });
+    if (p.json?.length !== 1) throw new Error(`REST 로 제목 고치기 실패 ${p.status}`);
+    return p.json[0];
+  }
+
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const P = await ctx.newPage();
+  const writes = track(P, 'B16');
+  await login(P);
+
+  // ===================== EDIT: 수정 대화상자 → 로컬 먼저 → 서버 =====================================
+  try {
+    const title = T('edit');
+    const row = await serverInsert(title);
+    if (!(await waitUntil(() => visible(P, title), STEP_LIMIT)).ok) throw new Error('REST 로 넣은 할 일이 화면에 안 보임');
+    const next = `${title}-v2`;
+    // D1: 대화상자를 연 화면을 세 폭에서 찍는다(넣지 않고 닫는다 — 빈 칸 저장은 아무것도 하지 않음, Q73).
+    for (const [w, h] of [[390, 844], [800, 900], [1280, 900]]) {
+      await P.setViewportSize({ width: w, height: h });
+      await sleep(600);
+      await openEditor(P, title);
+      await P.keyboard.type(`${title}-보기`, { delay: 5 });
+      await shot(P, `d1-dialog-${w}`);
+      await P.keyboard.press('Escape');
+      await waitUntil(async () => (await SEL.editField(P).count()) === 0, STEP_LIMIT);
+    }
+    await P.setViewportSize({ width: 1280, height: 900 });
+    await sleep(600);
+    info('D1', '수정 대화상자 화면: harness/checks/artifacts/sprint-3B-d1-dialog-{390,800,1280}.png (Escape 로 닫음 → 저장 없음)');
+    const afterEsc = await byId(tok, row.id);
+    if (afterEsc.title !== title || afterEsc.version !== row.version) throw new Error('Escape 로 닫았는데 서버 값이 바뀜');
+    const t0 = await editTo(P, title, next);
+    const local = await waitUntil(async () => (await visible(P, next)) && !(await visible(P, title)), LOCAL_LIMIT, 50);
+    const srv = await waitUntil(async () => {
+      const r = await byId(tok, row.id);
+      return r?.title === next ? r : null;
+    }, SIGNAL_LIMIT, 150);
+    if (!local.ok) throw new Error(`저장 뒤 ${LOCAL_LIMIT}ms 안에 새 제목이 화면에 안 보임`);
+    if (!srv.ok) throw new Error(`저장 뒤 ${SIGNAL_LIMIT}ms 안에 서버 제목이 안 바뀜`);
+    if (srv.value.version !== row.version + 1) throw new Error(`서버 version ${row.version} → ${srv.value.version} (+1 이어야 함)`);
+    if (await SEL.syncError(P).count()) throw new Error('동기화 오류 줄이 보임');
+    pass('EDIT', `{제목} 수정 → 제목 수정 칸 → 저장: 화면에 ${local.ms}ms(로컬 먼저 ${LOCAL_LIMIT} 안), 서버 제목 바뀜·version +1, 동기화 오류 0`, Date.now() - t0);
+  } catch (e) {
+    fail('EDIT', `${String(e.message).split('\n')[0]} → ${await shot(P, 'edit')}`);
+  }
+
+  // ===================== B16 (같은 값): 안내 없음 (Q60) ============================================
+  try {
+    const title = T('same');
+    const row = await serverInsert(title);
+    if (!(await waitUntil(() => visible(P, title), STEP_LIMIT)).ok) throw new Error('REST 로 넣은 할 일이 화면에 안 보임');
+    const noticeBefore = await SEL.notice(P).count();
+    await P.route('**/rest/v1/**', (r) => r.abort());
+    const same = `${title}-같음`;
+    const srvRow = await serverPatchTitle(row, same);
+    writes.length = 0;
+    await editTo(P, title, same);
+    const local = await waitUntil(() => visible(P, same), LOCAL_LIMIT, 50);
+    await sleep(500);
+    await P.unroute('**/rest/v1/**');
+    // 보내기 재시도가 돌고(막힌 동안 실패한 쓰기) 결과가 정해질 때까지: 이 할 일에 대한 쓰기 요청이 풀린 뒤 나가고, 그 뒤 신호 경로만큼 더 본다.
+    const sent = await waitUntil(() => writes.some((w) => w.at > 0 && w.u.includes(row.id)), STEP_LIMIT, 150);
+    const quiet = await waitUntil(async () => (await SEL.notice(P).count()) > noticeBefore, SIGNAL_LIMIT, 150);
+    const srv = await byId(tok, row.id);
+    const errs = await SEL.syncError(P).count();
+    if (!local.ok) throw new Error(`막힌 동안 저장한 값이 ${LOCAL_LIMIT}ms 안에 화면에 안 보임`);
+    if (quiet.ok) throw new Error(`같은 값인데 동기화 안내가 보임: 「${(await SEL.notice(P).first().innerText().catch(() => '')).replace(/\s+/g, ' ')}」`);
+    if (errs) throw new Error('동기화 오류 줄이 보임');
+    if (srv.title !== same) throw new Error('서버 제목이 REST 로 고친 값이 아님');
+    if (!(await visible(P, same))) throw new Error('화면에 같은 값이 남아 있지 않음');
+    pass('B16(같은 값)', `막은 채 REST 가 같은 값으로 고침(version ${row.version}→${srvRow.version}) → 탭에서 같은 값 저장 → 풀기 → 쓰기 재시도 ${sent.ok ? '나감' : '안 나감(대기열이 같은 값으로 정리)'}, ${SIGNAL_LIMIT}ms 동안 동기화 안내 없음, 동기화 오류 0, 서버 version ${srv.version}`);
+  } catch (e) {
+    await P.unroute('**/rest/v1/**').catch(() => {});
+    fail('B16(같은 값)', `${String(e.message).split('\n')[0]} → ${await shot(P, 'b16-same')}`);
+  }
+
+  // ===================== B16 (다른 값): 서버 값 + 「다른 기기에서 바뀜」 (00 §8.3 U1) ========================
+  try {
+    const title = T('u1');
+    const row = await serverInsert(title);
+    if (!(await waitUntil(() => visible(P, title), STEP_LIMIT)).ok) throw new Error('REST 로 넣은 할 일이 화면에 안 보임');
+    await P.route('**/rest/v1/**', (r) => r.abort());
+    const serverValue = `${title}-서버`;
+    const mine = `${title}-탭`;
+    const srvRow = await serverPatchTitle(row, serverValue);
+    await editTo(P, title, mine);
+    const local = await waitUntil(() => visible(P, mine), LOCAL_LIMIT, 50);
+    await sleep(500);
+    await P.unroute('**/rest/v1/**');
+    const t0 = Date.now();
+    const r = await waitUntil(async () => {
+      const n = await SEL.notice(P).first().innerText().catch(() => '');
+      return (await visible(P, serverValue)) && !(await visible(P, mine)) && n.includes('다른 기기에서 바뀜') ? n : null;
+    }, STEP_LIMIT, 200);
+    const errs = await SEL.syncError(P).count();
+    const srv = await byId(tok, row.id);
+    if (!local.ok) throw new Error(`막힌 동안 저장한 값이 ${LOCAL_LIMIT}ms 안에 화면에 안 보임`);
+    if (!r.ok) throw new Error(`풀고 ${STEP_LIMIT}ms 안에 서버 값 + 「다른 기기에서 바뀜」 이 안 보임 (서버 값 보임 ${await visible(P, serverValue)}, 내 값 보임 ${await visible(P, mine)}, 안내 「${(await SEL.notice(P).first().innerText().catch(() => '')).replace(/\s+/g, ' ')}」)`);
+    if (errs) throw new Error('동기화 오류 줄이 보임');
+    if (srv.title !== serverValue || srv.version !== srvRow.version) throw new Error(`서버 값이 바뀜: version ${srvRow.version} → ${srv.version}, 서버 값 그대로 ${srv.title === serverValue}`);
+    pass('B16', `막은 채 REST 가 제목을 고침(version ${row.version}→${srvRow.version}) → 탭에서 다른 값 저장(화면 ${local.ms}ms) → 풀면 서버 값이 남고(서버 version 그대로 ${srv.version}) 화면도 서버 값, 동기화 안내 「${r.value.replace(/\s+/g, ' ').trim()}」, 동기화 오류 0`, Date.now() - t0);
+    for (const [w, h] of [[390, 844], [800, 900], [1280, 900]]) {
+      await P.setViewportSize({ width: w, height: h });
+      await sleep(600);
+      await shot(P, `d1-notice-${w}`);
+    }
+    info('D1', '안내 줄 화면: harness/checks/artifacts/sprint-3B-d1-notice-{390,800,1280}.png');
+  } catch (e) {
+    await P.unroute('**/rest/v1/**').catch(() => {});
+    fail('B16', `${String(e.message).split('\n')[0]} → ${await shot(P, 'b16')}`);
+  }
+  await ctx.close();
+} catch (e) {
+  fail('B16', `준비 실패: ${String(e.message).split('\n')[0]}`);
+} finally {
+  if (tok) {
+    const left = (await rest(tok, `tasks?select=id&title=like.${encodeURIComponent('S3B-*')}`)).json ?? [];
+    await purge(tok, [...new Set([...created, ...left.map((r) => r.id)])]);
+  }
+  await browser.close();
+}
+
+if (saveA11y.length === 0) fail('SAVE-A11Y', '수정 대화상자를 한 번도 저장하지 못해 확인 불가');
+else if (saveA11y.every((n) => n === 1)) pass('SAVE-A11Y', `수정 대화상자의 버튼 「저장」 이 웹 접근성 트리에 있음(${saveA11y.length}번 모두)`);
+else fail('SAVE-A11Y', `수정 대화상자의 버튼 「저장」 이 웹 접근성 트리(flt-semantics)에 없음 — getByRole('button', {name: '저장'}) 개수 ${JSON.stringify(saveA11y)}, 저장은 Enter 로 대신함 (계약 단계 3 의 8번·criteria 「Flutter 웹 테스트 준비」)`);
+if (pageErrors.length) {
+  writeFileSync(join(ART, 'sprint-3B-pageerrors.log'), pageErrors.join('\n\n'));
+  fail('PE', `페이지 예외 ${pageErrors.length}건 → harness/checks/artifacts/sprint-3B-pageerrors.log`);
+} else {
+  pass('PE', '전 구간 페이지 예외 0');
+}
+process.exit(failed ? 1 : 0);
