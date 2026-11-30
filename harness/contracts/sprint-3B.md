@@ -162,6 +162,10 @@
 - **그 밖의 새 패키지**(단계 1 의 둘 말고, `http` 옮기기 포함), `app/web/` 의 drift 자산 재생성, 소스 매니페스트 변경, 새 `.env.*`, service role 키를 클라이언트·`app/.env*` 에 넣는 것, `docs/` 명세 파일 수정(`open-questions.md` 추가는 한다), `features.json` 의 `passes`·`steps`·`sprint` 수정, `lib/dev` 변경.
 - 계정 값이 든 apk 를 저장소에 넣거나 다른 곳에 두는 것. 시연용 프로젝트 반영.
 
+### 사람 결정 2026-11-30 (검수 1회차 뒤)
+
+- **예외**: 위 「충돌 처리·대기열·로컬 DB 구조(스프린트 3)도 바꾸지 않는다」와 별개로, 검수 1회차 필수 수정 1(재구독 사이 변경 누락)은 3B 범위다 — 서버가 postgres 변경 구독을 확인한 때(`system` 메시지 「Subscribed to PostgreSQL」, `status` `ok`·`extension` `postgres_changes`)에 한 번 더 당겨오도록 `lib/data/remote`·`lib/data/sync` 의 구독 경로만 고치고 § 가 든 단위 테스트를 더한다(평가자가 2회차에 확인).
+
 ## 알려진 위험 (평가자가 알아 둘 것)
 
 - **`connectivity_plus` 는 연결 상태일 뿐 서버 도달이 아니다**(Q68). 링크가 올라온 직후 이름 해석이 준비되기 전에 당겨오기가 실패할 수 있고 그때는 재시도 간격(`syncRetryIntervalMs`)이 메운다. 평가자는 기기가 서버에 닿은 것을 확인한 시각부터 잰다.
