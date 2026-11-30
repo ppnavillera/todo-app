@@ -26,6 +26,7 @@ EMAIL="$(env_value "$ROOT/.env.test" TEST_EMAIL)"
 PASSWORD="$(env_value "$ROOT/.env.test" TEST_PASSWORD)"
 [ -n "$EMAIL" ] && [ -n "$PASSWORD" ] || { echo "FAIL LOGIN .env.test 의 TEST_EMAIL·TEST_PASSWORD 가 비어 있음"; exit 1; }
 
+TAP_WHAT=""
 UI="$ART/android-login-ui.xml"; NODES="$ART/android-login-nodes.txt"
 dump() {
   "${A[@]}" shell uiautomator dump /sdcard/android-login-ui.xml >/dev/null 2>&1
@@ -50,9 +51,9 @@ trap cleanup EXIT
 desc_prefix() { awk -F'\t' -v d="$1" 'index($2, d) == 1 { print $3, $4; exit }' "$NODES"; }
 edit_center() { awk -F'\t' -v n="$1" '$1 == "EditText" { c++; if (c == n) { print $3, $4; exit } }' "$NODES"; }
 wait_for() { local deadline=$((SECONDS + $1)); shift; while :; do dump; if eval "$@"; then return 0; fi; [ "$SECONDS" -lt "$deadline" ] || return 1; sleep 0.5; done; }
-tap() { "${A[@]}" shell input tap "$1" "$2"; }
+# 좌표를 못 찾으면(빈 값) 바로 실패로 끝낸다.
+tap() { if [ "$#" -ne 2 ]; then echo "FAIL LOGIN 화면에서 누를 곳을 찾지 못함 ($TAP_WHAT)"; exit 1; fi; "${A[@]}" shell input tap "$1" "$2"; }
 type_secret() { printf '%s' "$1" | "${A[@]}" shell 'read -r v; input text "$v"'; }
-hide_keyboard() { if "${A[@]}" shell dumpsys input_method 2>/dev/null | grep -q 'mInputShown=true'; then "${A[@]}" shell input keyevent 4; sleep 1; fi; }
 
 "${A[@]}" shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1
 # 로그인 화면(「로그인 버튼」)이나 로그인 뒤 화면(입력칸이 하나뿐이거나 로그인 버튼 없음)이 나올 때까지 기다린다.
@@ -61,9 +62,14 @@ if ! wait_for 90 '[ -n "$(desc_prefix "로그인 버튼")" ] || { [ -n "$(edit_c
 fi
 if [ -z "$(desc_prefix "로그인 버튼")" ]; then echo "SKIP LOGIN 이미 로그인됨"; exit 0; fi
 
-tap $(edit_center 1); sleep 0.5; type_secret "$EMAIL"
-dump; tap $(edit_center 2); sleep 0.5; type_secret "$PASSWORD"
-hide_keyboard; dump; tap $(desc_prefix "로그인 버튼")
+TAP_WHAT="이메일 칸"; tap $(edit_center 1); sleep 0.5; type_secret "$EMAIL"
+dump; TAP_WHAT="비밀번호 칸"; tap $(edit_center 2); sleep 0.5; type_secret "$PASSWORD"
+# 자판을 닫으려고 BACK 을 보내지 않는다(첫 화면에서 BACK 은 앱을 닫는다, 3B 검수 1회차). 비밀번호 칸의
+# 완료(Enter)가 로그인을 보낸다(login_screen.dart onSubmitted). 10초 안에 반응이 없으면 버튼을 누른다.
+"${A[@]}" shell input keyevent 66
+if ! wait_for 10 '[ -z "$(desc_prefix "로그인 버튼")" ] || [ -n "$(desc_prefix "로그인 오류")" ]'; then
+  TAP_WHAT="로그인 버튼"; tap $(desc_prefix "로그인 버튼")
+fi
 if wait_for 60 '[ -z "$(desc_prefix "로그인 버튼")" ] || [ -n "$(desc_prefix "로그인 오류")" ]'; then
   if [ -n "$(desc_prefix "로그인 오류")" ]; then echo "FAIL LOGIN 로그인 오류가 표시됨(계정·자판 확인)"; exit 1; fi
   echo "PASS LOGIN 검사용 계정으로 로그인됨"; exit 0
