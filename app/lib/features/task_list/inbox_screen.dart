@@ -427,8 +427,11 @@ class _EditTitleDialogState extends State<_EditTitleDialog> {
         ),
       ),
       actions: [
+        // container: AlertDialog 는 iOS·macOS(웹 Chrome on Mac 포함)에서 이름 붙은 explicitChildNodes 래퍼를 두지 않아,
+        // 경계가 아닌 이 노드는 대화상자 노드에 합쳐져 웹 접근성 트리에서 사라진다 (3B 검수 1회차 SAVE-A11Y).
         Semantics(
           label: '저장',
+          container: true,
           button: true,
           onTap: _save,
           excludeSemantics: true,
