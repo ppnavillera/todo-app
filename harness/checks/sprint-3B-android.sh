@@ -315,6 +315,7 @@ try:
     time.sleep(3)
 
     # ═════ B12 [SC-A1 · ITEM-107] 비행기 모드 편집 ═════════════════════════════════════════════════
+    SAVE_NODE_SAVED = []
     def edit(current, new, shot=None):
         """`{current} 수정` → 칸에 new → (기기 시각) → `저장`. 저장 누르기 직전 기기 시각을 돌려준다."""
         nodes = wait_screen(lambda n: has(n, f'{current} 수정'), 30)
@@ -330,6 +331,12 @@ try:
         if shot: screencap(shot)
         s = find(nodes, '저장')
         if not s: raise AssertionError('대화상자의 「저장」 이 uiautomator content-desc 에 없음')
+        if not SAVE_NODE_SAVED:
+            # 2회차(필수 수정 2 의 container: true 뒤): 「저장」·「제목 수정」 노드 줄을 그대로 남긴다(class·clickable 확인용).
+            _, xml, _ = adb('exec-out', 'cat', '/sdcard/s3b-ui.xml', timeout=30)
+            with open(os.path.join(ART, 'sprint-3B-android-save-node.txt'), 'w', encoding='utf-8') as fh:
+                fh.write('\n'.join(re.findall(r'<node [^>]*content-desc="(?:저장|제목 수정)"[^>]*>', xml)) + '\n')
+            SAVE_NODE_SAVED.append(1)
         t = dev_ms()
         tap(s)
         step(f'저장 「…{new[-3:]}」 {t}')

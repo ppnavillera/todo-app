@@ -15,12 +15,14 @@ mkdir -p "$ART"
 # shellcheck source=env.sh
 . "$HERE/env.sh"
 
-# 비교 범위 고정: 계약 제안 때 HEAD(BASE) ~ 생성자의 마지막 3B 구현 커밋(END). 뒤의 평가자 커밋이 섞이지 않게.
+# 비교 범위 고정: 계약 제안 때 HEAD(BASE) ~ 생성자의 마지막 3B 커밋(END). 뒤의 평가자 커밋이 섞이지 않게.
+# 2회차: END 를 1회차 수정의 마지막 커밋(21020c3)으로 옮겼다(1회차 END 는 c5c09a4).
 BASE=5d1629d
-END=c5c09a4
-# 범위 안의 평가자 커밋(계약 검토)과 사람 커밋. 이 커밋들만 바꾼 파일은 B1 에서 뺀다.
-EVAL_COMMITS="b0e2483 718d5cf"
-HUMAN_LOGIN_COMMIT=a5f8608   # 사람이 쓴 잠긴 파일 android-login.sh 와 settings.json (2026-11-30 사람 결정 1)
+END=21020c3
+# 범위 안의 평가자 커밋(계약 검토, 1회차 검수 스크립트·평가)과 사람 커밋. 이 커밋들만 바꾼 파일은 B1 에서 뺀다.
+EVAL_COMMITS="b0e2483 718d5cf ee07b6a f6e6c04 128c241 f4aa4a6"
+# 사람이 쓴 잠긴 파일 android-login.sh 와 settings.json (2026-11-30 사람 결정 1), 0851488 = 자판 닫기 BACK 제거(2회차 사람 결정 1)
+HUMAN_LOGIN_COMMIT="a5f8608 0851488"
 HUMAN_SPLIT_COMMIT=0baa0f8   # H1: features.json ITEM-109 sprint 한 줄 · progress.md 순서 표 (계약 B1 비고)
 
 failed=0
@@ -44,7 +46,7 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   allowed "$f" && continue
   others=0
-  for c in $(git log --format=%h "$BASE..$END" -- "$f"); do
+  for c in $(git log --format=%h --abbrev=7 "$BASE..$END" -- "$f"); do
     case " $EVAL_COMMITS $HUMAN_LOGIN_COMMIT " in *" ${c:0:7} "*) continue ;; esac
     if [ "${c:0:7}" = "$HUMAN_SPLIT_COMMIT" ] && [ "$f" = harness/features.json ]; then continue; fi
     others=$((others + 1))
@@ -114,7 +116,11 @@ for f in files:
 log = sh('git', 'log', '-p', '--format=%B', f'{base}..HEAD')
 hit_log = sum(1 for l in log.splitlines() if any(v in l for v in vals))
 added = '\n'.join(l for l in log.splitlines() if l.startswith('+'))
-keys = len(re.findall(r'sb_secret_|service_role\s*[:=]|SUPABASE_DB_PASSWORD\s*=\s*\S', added))
+# 키 모양 검사. 2회차: 이 검사 줄 자신(정규식 원문)이 평가자 커밋의 추가 줄로 걸렸다(ee07b6a). 그래서 비밀 키 접두어
+# 뒤에 실제 키 글자(8자 이상)가 이어질 때만 센다 — 정규식 원문에서는 접두어 바로 뒤가 `|` 라 걸리지 않고, 진짜 키는 걸린다.
+# 파일·커밋은 빼지 않는다(검사 스크립트에 붙인 진짜 키도 걸려야 한다). 양성 대조 결과는 평가 파일 B2 근거에 적었다.
+KEY_RE = r'sb_secret_[A-Za-z0-9_-]{8,}|service_role\s*[:=]|SUPABASE_DB_PASSWORD\s*=\s*\S'
+keys = len(re.findall(KEY_RE, added))
 for m in re.findall(r'eyJ[A-Za-z0-9_-]{10,}\.([A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{10,}', added):
     try:
         if json.loads(base64.urlsafe_b64decode(m + '=' * (-len(m) % 4))).get('role') == 'service_role': keys += 1
@@ -172,7 +178,7 @@ cd "$APP" || exit 1
 flutter analyze >"$ART/sprint-3B-analyze.log" 2>&1; rc_an=$?
 grep -q 'No issues found' "$ART/sprint-3B-analyze.log" && analyze_ok=1 || analyze_ok=0
 flutter test --reporter json >"$ART/sprint-3B-vm.json" 2>"$ART/sprint-3B-vm.err"; rc_vm=$?
-CHROME_FILES="test/core test/platform/connectivity/recovery_events_test.dart test/data/sync/pull_cursor_test.dart test/data/remote/error_mapping_test.dart test/data/sync/conflict_merge_test.dart test/data/sync/conflict_autosave_test.dart"
+CHROME_FILES="test/core test/platform/connectivity/recovery_events_test.dart test/data/remote/realtime_system_test.dart test/data/sync/pull_cursor_test.dart test/data/remote/error_mapping_test.dart test/data/sync/conflict_merge_test.dart test/data/sync/conflict_autosave_test.dart"
 # shellcheck disable=SC2086
 flutter test --platform chrome --reporter json $CHROME_FILES >"$ART/sprint-3B-chrome.json" 2>"$ART/sprint-3B-chrome.err"; rc_ch=$?
 TZ=Asia/Seoul flutter test --reporter json test/core >"$ART/sprint-3B-core-seoul.json" 2>"$ART/sprint-3B-core-seoul.err"; rc_cs=$?
@@ -290,6 +296,7 @@ need(V, RE, None, 20, '00 §8.1 네트워크 복구', bad)
 need(V, ED, None, 5, '00 §8.1 쓰기', bad); need(V, 'data/local/queue_reopen_test.dart', None, 1, '00 §8.1 쓰기(대기열 순서)', bad)
 need(V, OC, None, 2, 'B-flutter §4.3', bad)
 need(V, 'data/sync/conflict_engine_test.dart', r'U1', 1, '00 §8.3 U1(스프린트 3)', bad)
+need(V, 'data/sync/subscription_ready_test.dart', None, 5, '00 §8.1 구독 신호(2회차 필수 수정 1)', bad)
 new_files = [f.split('app/test/', 1)[1] for f in subprocess.run(['git', '-C', root, 'diff', '--name-only', '--diff-filter=A', f'{base}..{end}', '--', 'app/test'],
              capture_output=True, text=True).stdout.split()]
 new_rows = [r for r in V if any(r[1].endswith(f) for f in new_files)]
@@ -318,6 +325,75 @@ print('\n'.join(out))
 PY
 cat "$ART/sprint-3B-units.txt"
 grep -q '^FAIL' "$ART/sprint-3B-units.txt" && failed=1
+
+# --- 2회차: 검수 1회차 필수 수정 1·2 (FIX1·FIX2) ---------------------------------------------------------
+# FIX1-SCOPE: 사람 결정(계약 「사람 결정 2026-11-30 (검수 1회차 뒤)」)의 예외는 lib/data/remote·lib/data/sync 의 구독 경로뿐이다.
+FIX1_CODE=548d385; FIX1_TEST=c25f72f
+python3 -I - "$ROOT" "$FIX1_CODE" "$FIX1_TEST" "$ART/sprint-3B-vm.json" "$ART/sprint-3B-chrome.json" >"$ART/sprint-3B-fix.txt" <<'PY2'
+import json, re, subprocess, sys
+root, code_c, test_c, vm, chrome = sys.argv[1:6]
+sh = lambda *a: subprocess.run(a, cwd=root, capture_output=True, text=True).stdout
+out = []
+def line(ok, cid, msg): out.append(f"{'PASS' if ok else 'FAIL'} {cid} {msg}")
+files_code = sh('git', 'show', '--name-only', '--format=', code_c).split()
+files_test = sh('git', 'show', '--name-only', '--format=', test_c).split()
+ok_paths = all(f.startswith(('app/lib/data/remote/', 'app/lib/data/sync/', 'app/test/')) for f in files_code) and all(f.startswith('app/test/') for f in files_test)
+lib_sync = [f for f in files_code if f.startswith('app/lib/data/sync/')]
+# sync_engine.dart 의 바뀐 덩어리가 구독 경로(_subscribe·_onConnected 옆 _onReady)만인가: 바뀐 줄(+/-)을 모아 본다
+diff = sh('git', 'show', '-U0', '--format=', code_c, '--', 'app/lib/data/sync/sync_engine.dart')
+chg = [l[1:] for l in diff.splitlines() if l[:1] in '+-' and not l.startswith(('+++', '---'))]
+allowed = re.compile(r'subscribeSignals\(onSignal: _onSignal, onConnected: _onConnected|_onReady|_disposed|return;|unawaited\(pull\(\)\);|^\s*}\s*$|^\s*$|^\s*///')
+stray = [l.strip()[:70] for l in chg if not allowed.search(l)]
+other_sync = [f for f in lib_sync if f != 'app/lib/data/sync/sync_engine.dart']
+# 그 밖의 lib 변경 파일(remote): 대기열·충돌·로컬 DB 가 아닌가
+local_or_queue = [f for f in files_code if re.search(r'lib/data/(local|sync/(write_queue|conflict|send_lock))', f)]
+ok = ok_paths and not stray and not other_sync and not local_or_queue
+line(ok, 'FIX1-SCOPE', f"{code_c} 파일 {files_code} — lib/data/remote·sync 와 test 만, sync_engine.dart 바뀐 줄 {len(chg)}개가 모두 구독 경로(_subscribe 의 onReady 인자·_onReady), 대기열·충돌·로컬 DB 0; {test_c} 는 test 만" if ok
+     else f"경로 {ok_paths} 구독 밖 줄 {stray[:4]} 다른 sync 파일 {other_sync} 대기열·로컬 {local_or_queue}")
+
+def load(path):
+    suites, tests, res = {}, {}, {}
+    for l in open(path, encoding='utf-8', errors='ignore'):
+        if not l.startswith('{'): continue
+        try: e = json.loads(l)
+        except Exception: continue
+        t = e.get('type')
+        if t == 'suite': suites[e['suite']['id']] = e['suite']['path'] or ''
+        elif t == 'testStart':
+            x = e['test']
+            if x.get('url') is None and x['name'].startswith('loading '): continue
+            tests[x['id']] = (x['name'], suites.get(x['suiteID'], ''))
+        elif t == 'testDone':
+            res[e['testID']] = (e['result'] == 'success' and not e.get('skipped', False), e.get('hidden', False))
+    return [(n, p.split('/test/', 1)[-1], res[i][0]) for i, (n, p) in tests.items() if i in res and not res[i][1]]
+V, C = load(vm), load(chrome)
+def rows(R, f, pat=None): return [r for r in R if r[1].endswith(f) and (pat is None or re.search(pat, r[0]))]
+bad = []
+for R, lab, f, least in ((V, 'VM', 'data/remote/realtime_system_test.dart', 5), (C, 'Chrome', 'data/remote/realtime_system_test.dart', 5),
+                         (V, 'VM', 'data/remote/supabase_signals_test.dart', 3), (V, 'VM', 'data/sync/subscription_ready_test.dart', 5)):
+    g = rows(R, f)
+    if len(g) < least or not all(r[2] for r in g) or any('§' not in r[0] for r in g):
+        bad.append(f"{lab} {f} 통과 {sum(r[2] for r in g)}/{len(g)}(최소 {least}), § 없음 {sum('§' not in r[0] for r in g)}")
+for pat, lab in ((r'처음 구독', '처음 구독'), (r'다시 보임\(재구독\)', '재구독'), (r'구독 확인이 없으면', '대조'), (r'닫은 뒤', '닫은 뒤')):
+    if len([r for r in rows(V, 'data/sync/subscription_ready_test.dart', pat) if r[2]]) < 1: bad.append(f"엔진 {lab} 테스트 없음")
+for pat, lab in ((r'가입 응답 때는 onConnected 만', 'SDK 가입·확인'), (r'status error', 'SDK error'), (r'새로 구독한 채널', 'SDK 새 채널')):
+    if len([r for r in rows(V, 'data/remote/supabase_signals_test.dart', pat) if r[2]]) < 1: bad.append(f"{lab} 테스트 없음")
+line(not bad, 'FIX1-UNIT', "구독 확인 단위 테스트: realtime_system VM·Chrome 각 5+, supabase_signals 3+, subscription_ready 5+ 모두 통과·이름에 §, 처음 구독·재구독·대조·닫은 뒤 / SDK 가입·error·새 채널 각각 있음" if not bad else '; '.join(bad))
+
+bad = []
+ED = 'features/task_list/edit_dialog_test.dart'
+for plat in ('android', 'iOS', 'macOS'):
+    g = rows(V, ED, r'SAVE-A11Y.*variant: TargetPlatform\.' + plat + r'\)')
+    if len(g) != 1 or not g[0][2]: bad.append(f"{plat} {len(g)}개 통과 {sum(r[2] for r in g)}")
+src = open(f'{root}/app/lib/features/task_list/inbox_screen.dart', encoding='utf-8').read()
+m = re.search(r"Semantics\(\s*label: '저장',(.*?)\)", src, re.S)
+cont = bool(m and re.search(r'container: true', m.group(1)))
+if not cont: bad.append('저장 Semantics 에 container: true 없음')
+line(not bad, 'FIX2-UNIT', "저장 노드 위젯 테스트 android·iOS·macOS 변형 각 1개 통과, inbox_screen.dart 의 저장 Semantics 에 container: true" if not bad else '; '.join(bad))
+print('\n'.join(out))
+PY2
+cat "$ART/sprint-3B-fix.txt"
+grep -q '^FAIL' "$ART/sprint-3B-fix.txt" && failed=1
 
 # --- B20: 기록 -------------------------------------------------------------------------------------
 cd "$ROOT" || exit 1

@@ -6,6 +6,9 @@
 //   D1 웹 화면: 수정 대화상자를 폭 390·800·1280 에서 찍어 artifacts 에 남긴다(판정은 평가자가 눈으로).
 //   SAVE-A11Y 대화상자 버튼 `저장` 이 웹 접근성 트리에 있다(계약 단계 3 의 8번 「접근성 이름만으로 조작」, criteria 「Flutter 웹 테스트 준비」).
 //   PE 전 구간 페이지 예외 0 (criteria.md §1).
+//   SUB-READY (2회차, 검수 1회차 필수 수정 1) 구독 확인(system 「Subscribed to PostgreSQL」) 뒤에 당겨오기가 한 번 더 나가고,
+//       가입 응답 뒤 첫 당겨오기의 tasks 읽기가 끝난 직후 다른 기기(REST)가 넣은 행이 SYNC_SIGNAL_LIMIT_MS 안에 화면에 보인다.
+//       처음 구독(로그인 직후, 새로고침으로 다시 켠 앱)과 재구독(숨김 → 보임) 둘 다. 틈에 걸렸는지(확인 프레임이 넣은 뒤에 왔는지)는 기록한다.
 // - 사용자처럼 조작한다: 버튼을 누르고 키보드로 친다. 서버 확인은 사용자 토큰 REST 로만 한다(service role 키 없음).
 // - 비밀값·토큰을 출력하지 않는다. 검사 데이터는 제목에 실행 시각을 붙이고 시작·끝에 R6(p_skip_trash)로 지운다.
 // - 서버에 닿기 전에 guard.sh 를 부른다. 대기 제한은 sync-contract §2 (5000·5000·20000, 로컬 먼저 3000).
@@ -311,6 +314,77 @@ try {
     fail('B16', `${String(e.message).split('\n')[0]} → ${await shot(P, 'b16')}`);
   }
   await ctx.close();
+
+  // ===================== SUB-READY: 구독 확인 뒤 다시 당겨오기 (00 §8.1 구독 신호, 2회차) ======================
+  {
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const Q = await ctx2.newPage();
+    track(Q, 'SUB-READY');
+    const frames = []; // {at, ev, topic, ok}
+    const taskGets = []; // {start, end}
+    Q.on('websocket', (ws) => {
+      if (!ws.url().includes('/realtime/')) return;
+      ws.on('framereceived', (f) => {
+        try {
+          const m = JSON.parse(String(f.payload));
+          const [topic, ev, pl] = Array.isArray(m) ? [m[2], m[3], m[4]] : [m.topic, m.event, m.payload];
+          if (!String(topic).includes('sync-signals')) return;
+          frames.push({ at: Date.now(), ev, ok: ev === 'system' && pl?.status === 'ok' && pl?.extension === 'postgres_changes' });
+        } catch {}
+      });
+    });
+    Q.on('request', (r) => { if (r.method() === 'GET' && /\/rest\/v1\/tasks\?/.test(r.url())) taskGets.push({ req: r, start: Date.now(), end: 0 }); });
+    Q.on('requestfinished', (r) => { const g = taskGets.find((x) => x.req === r); if (g) g.end = Date.now(); });
+    const vis = (h) => Q.evaluate((hid) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hid ? 'hidden' : 'visible') });
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hid });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, h);
+    const rounds = [];
+    // 한 회차: since 뒤의 가입 응답 → 그 뒤 tasks 읽기가 끝나자마자 REST 로 넣는다 → 화면·확인 프레임·확인 뒤 tasks 읽기를 본다.
+    async function round(kind, since) {
+      const reply = await waitUntil(() => frames.find((f) => f.ev === 'phx_reply' && f.at > since) ?? null, STEP_LIMIT, 5);
+      if (!reply.ok) return { kind, err: '가입 응답(phx_reply)이 오지 않음' };
+      const got = await waitUntil(() => taskGets.find((g) => g.start > reply.value.at && g.end > 0) ?? null, STEP_LIMIT, 5);
+      if (!got.ok) return { kind, err: '가입 응답 뒤 tasks 읽기가 없음' };
+      const title = T(`sub-${kind}-${rounds.length}`);
+      await serverInsert(title);
+      const tIns = Date.now();
+      const shown = await waitUntil(() => visible(Q, title), SIGNAL_LIMIT, 100);
+      await sleep(1500); // 확인 프레임·뒤따르는 읽기가 다 들어오게
+      const sys = frames.filter((f) => f.ok && f.at > reply.value.at);
+      const sysAt = sys[0]?.at ?? 0;
+      const getsAfterSys = sysAt ? taskGets.filter((g) => g.start >= sysAt).length : 0;
+      const getsAfterReply = taskGets.filter((g) => g.start > reply.value.at && g.start < reply.value.at + 4000).length;
+      return { kind, shownMs: shown.ok ? shown.ms : null, sysOk: sys.length, gap: sysAt > tIns, sysRel: sysAt ? sysAt - tIns : null, getsAfterSys, getsAfterReply };
+    }
+    try {
+      let since = Date.now();
+      await login(Q);
+      rounds.push(await round('첫구독-로그인', since));
+      for (let i = 0; i < 2; i++) {
+        since = Date.now();
+        await Q.reload();
+        await SEL.inboxTitle(Q).waitFor({ timeout: LOAD_LIMIT });
+        rounds.push(await round('첫구독-새로고침', since));
+      }
+      await sleep(2000);
+      for (let i = 0; i < 3; i++) {
+        await vis(true); await sleep(1500);
+        since = Date.now();
+        await vis(false);
+        rounds.push(await round('재구독', since));
+      }
+      writeFileSync(join(ART, 'sprint-3B-sub-ready.json'), JSON.stringify(rounds, null, 1));
+      const bad = rounds.filter((r) => r.err || r.shownMs == null || r.sysOk < 1 || r.getsAfterSys < 1);
+      const desc = rounds.map((r) => r.err ? `${r.kind}: ${r.err}` : `${r.kind}: 보임 ${r.shownMs ?? '없음'}ms·확인 ${r.sysOk}번(넣은 뒤 ${r.sysRel}ms${r.gap ? ', 틈' : ''})·확인 뒤 tasks 읽기 ${r.getsAfterSys}·가입 뒤 4초 tasks 읽기 ${r.getsAfterReply}`).join(' / ');
+      if (bad.length) fail('SUB-READY', `${desc} → ${await shot(Q, 'sub-ready')}`);
+      else pass('SUB-READY', `처음 구독·재구독 ${rounds.length}회 모두: 넣은 행이 ${SIGNAL_LIMIT}ms 안에 보이고 구독 확인 뒤 tasks 읽기가 나감, 틈에 걸린 회차 ${rounds.filter((r) => r.gap).length} — ${desc}`);
+    } catch (e) {
+      fail('SUB-READY', `${String(e.message).split('\n')[0]} → ${await shot(Q, 'sub-ready')}`);
+    }
+    await ctx2.close();
+  }
 } catch (e) {
   fail('B16', `준비 실패: ${String(e.message).split('\n')[0]}`);
 } finally {
