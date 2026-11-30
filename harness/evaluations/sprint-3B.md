@@ -7,6 +7,8 @@
 - 비교 범위: BASE `5d1629d`(계약 제안 때 HEAD) ~ END `c5c09a4`(생성자의 마지막 3B 커밋). 범위 안에서 제외한 커밋은 평가자 `b0e2483`·`718d5cf`, 사람 `a5f8608`(`android-login.sh`·settings), `0baa0f8` 의 `features.json` ITEM-109 한 줄이다.
 - 생성자의 자체 점검 로그는 증거로 쓰지 않았다. 아래 수치는 모두 평가자가 직접 돌린 결과다.
 
+이 회차는 **3회 실패 한도 중 1회차 실패**다(앱 실패 DEL·SAVE-A11Y 때문). 한도에서 빠지는 것은 안드로이드 확인 불가 부분뿐이다(H5).
+
 실패 사유는 셋이다.
 1. **B17 회귀 실패.** `run-all.sh` 종료 코드가 1 이다. `sprint-3B.mjs` 의 SAVE-A11Y 가 실패했다: 웹 접근성 트리에 수정 대화상자의 「저장」 버튼이 없다.
 2. **`sprint-3.mjs` DEL 흔들림은 앱 실패다.** 화면 밖 가설은 틀렸다. 탭이 재구독하는 사이에 들어온 변경을 놓친다(아래 「DEL 가설 확인」). 사람 결정 4 에 따라 앱 실패로 친다.
@@ -123,7 +125,7 @@
 | B14 | SC-A3 끊긴 채 껐다 켜기 | 자동 | **확인 불가** | 〃 |
 | B15 | logcat 청결 | 자동+직접 | **확인 불가** | 〃. 멈춘 뒤 기기에 「할일앱 isn't responding」(ANR) 대화상자가 떠 있었다 |
 | B16 | 웹 U1 E2E | 자동 | 통과 (조작 일부 대체) | 동기화 결과는 통과했다. 「저장」 이 웹 접근성 트리에 없어 Enter(칸의 onSubmitted)로 저장했다 → SAVE-A11Y |
-| B17 | 회귀 `run-all.sh` 종료 코드 0, 페이지 예외 0 | 자동 | **실패** | 종료 코드 1(SAVE-A11Y). DEL 간헐 실패는 앱 실패로 판정 |
+| B17 | 회귀 `run-all.sh` 종료 코드 0, 페이지 예외 0 | 자동 | **실패** | 종료 코드 1. 이번 회차의 유일한 원인은 평가자가 이번에 새로 넣은 검사 SAVE-A11Y 다(근거: 계약 단계 3 의 8번, criteria §4). DEL 간헐 실패도 앱 실패로 판정(이번 run-all 회차에서는 통과) |
 | B18 | integration_test 절차 | 자동+직접 | 통과 | 아래 참고 |
 | B19 | 명세 추적 | 자동+직접 | 통과 | 위 대조 표 |
 | B20 | 기록 | 자동+직접 | 통과 | 커밋 제목 형식, progress 항목, Q68·Q72·Q73. 권장 1 참고 |
@@ -152,7 +154,7 @@
 - 대화상자를 연 채 3초를 기다린 뒤 `flt-semantics` 노드를 덤프했다.
   - 있는 노드: `alertdialog`, `role=group aria-label=제목 수정`, 입력칸 노드, 바깥 「Dismiss」 버튼.
   - 「저장」 노드가 없다. `getByRole('button',{name:'저장'})` 와 `getByLabel('저장')` 둘 다 0개다.
-- `{제목} 수정` 버튼은 `container: true` 로 감싸 웹 트리에 나온다. 「저장」 의 `Semantics` 에는 `container: true` 가 없다(`inbox_screen.dart` `_EditTitleDialogState.build` 의 actions).
+- `{제목} 수정` 버튼은 `container: true` 로 감싸 웹 트리에 나온다. 「저장」 의 `Semantics` 에는 `container: true` 가 없다(`inbox_screen.dart` `_EditTitleDialogState.build` 의 actions). **원인으로 보이지만 증명하지는 않았다.**
 - 위젯 테스트(B10)는 이것을 못 잡는다. 테스트의 의미 트리가 웹 엔진의 트리와 다르기 때문이다.
 
 **D1 근거**
@@ -181,8 +183,9 @@
      - 결정적 재현은 `node harness/checks/artifacts/sprint-3B-race-diag.mjs`: 재가입 응답 뒤 `tasks` GET 이 끝나자마자 넣는다.
    - 기대: 구독 중인 화면은 다른 기기의 변경을 신호 경로 안에 당겨 온다(00 §8.1 「구독 신호」, sync-contract S1).
    - 고치는 방법 예: postgres 변경 구독이 확인된 시점(`system` 메시지, 또는 그에 맞는 SDK 콜백)에 한 번 더 당겨온다.
+   - 확인한 것은 탭이 숨김 → 보임으로 재구독하는 경로뿐이다. 1T 의 처음 구독에도 같은 틈이 있을 것으로 보지만 **미확인**이다.
    - 아티팩트: `artifacts/sprint-3B-eval-del-diag-6.log`, `artifacts/sprint-3B-eval-race-diag2.log`, `artifacts/sprint-3B-diag-diag-del.png`
-2. **[웹 접근성 이름 「저장」]** `app/lib/features/task_list/inbox_screen.dart` `_EditTitleDialogState.build` actions 의 `Semantics(label: '저장', …)`
+2. **[웹 접근성 이름 「저장」]** (평가자가 이번 회차에 새로 넣은 검사 SAVE-A11Y. 근거는 계약 단계 3 의 8번 「버튼 `저장`」, criteria §4 「테스트할 위젯에 Semantics(label)」) `app/lib/features/task_list/inbox_screen.dart` `_EditTitleDialogState.build` actions 의 `Semantics(label: '저장', …)`
    - 증상: 웹의 `flt-semantics` 트리에 노드가 생기지 않는다. 그래서 `run-all.sh` 가 종료 코드 1 이 된다(SAVE-A11Y).
    - 재현: `node harness/checks/sprint-3B.mjs` → `FAIL SAVE-A11Y`.
    - 기대: 계약 단계 3 의 8번 「버튼 `저장`」, criteria §4 「테스트할 위젯에 Semantics(label)」, B16 을 접근성 이름으로 조작할 수 있어야 한다.
@@ -193,14 +196,15 @@
 - `docs/open-questions.md` Q72 의 「에뮬레이터 확인은 사람 확인을 기다린다」 문장이 낡았다. G5 는 `c5c09a4` 에서 끝났다. `progress.md` 에는 결과가 있다.
 
 ## 확인 필요
-1. **H5 — 환경 문제가 두 번 이어져 멈췄다(다시 돌리지 않음).** 3회 실패 한도에 세지 않는다.
-   - 1번째: `sprint-3B-android.sh` 의 E7 에서 `android-login.sh` 가 종료 1 로 끝났다(`line 53: $1: unbound variable`). 빈 좌표로 `tap` 을 불렀다. 그 뒤 기기는 런처의 앱 목록 화면에 있었다.
+1. **H5 — 안드로이드 검사가 두 번 이어서 멈췄다(다시 돌리지 않음).** 이 부분만 3회 실패 한도에 세지 않는다. 두 번의 증상이 달라 「같은 환경 문제가 두 번」인지는 사람이 정해 주세요.
+   - 1번째: `sprint-3B-android.sh` 의 E7 에서 `android-login.sh` 가 종료 1 로 끝났다(`line 53: $1: unbound variable`, 빈 좌표로 `tap`). 그 뒤 기기는 런처의 앱 목록 화면에 있었다. **평가자 스크립트 탓일 수 있다**: E4 에서 로그인 칸에 글을 친 뒤 `force-stop` 하고 바로 `android-login.sh` 를 불렀다. 그때 자판 표시(`mInputShown`)가 남아 있으면 그 스크립트의 `hide_keyboard` 가 뒤로 가기를 보낸다. 스크립트를 고쳤다(E4 뒤 `mInputShown=false` 를 기다림). 고친 스크립트는 아직 돌려 보지 않았다.
    - 2번째: 바로 `android-login.sh` 를 손으로 다시 돌렸다. 「FAIL LOGIN 60초 안에 로그인 화면이 닫히지 않음」. 화면에는 시스템 대화상자 「할일앱 isn't responding」(Close app / Wait)이 떠 있었다.
+     - logcat(`artifacts/sprint-3B-eval-anr.log`): `ANR in io.github.ppnavillera.halilapp`, `Reason: Input dispatching timed out`, Load 11.16/14.43/13.44, 앱 CPU 46%, major fault 4021, 전체 76%(irq 33%).
    - 기기 상태
      - 켜진 지 6시간 31분, load average 22.
      - 메모리 2.5GB 중 여유 약 210MB, 스왑 867MB 사용, iowait 48%.
      - 그때 앱의 CPU 는 3.8%, RES 649MB.
-   - 판단: 기기 자원 고갈로 본다. 계약 「알려진 위험」(여유 메모리 약 215MB)과 맞는다. 다만 앱의 ANR 이라는 가능성을 배제하지 못했다.
+   - 판단: 2번째는 자원이 고갈된 상태(메모리 부족과 major fault 로 페이징)에서 난 ANR 로 본다. 계약 「알려진 위험」(여유 메모리 약 215MB)과 맞는다. 다만 앱의 메인 스레드가 막혔을 가능성은 배제하지 못했다.
    - 사람에게 요청: 에뮬레이터 콜드 부팅(`-no-snapshot-load`)과 메모리 늘리기 등을 검토해 주세요.
    - 지금 기기 상태
      - 일반 디버그 apk(계정 값 없음)가 설치돼 있다.
@@ -214,7 +218,9 @@
 3. 아직 기기에서 확인하지 못한 것
    - `sprint-3B-android.sh` 의 E5~E8 과 B12~B15 는 이번에 기기에서 한 번도 끝까지 돌지 못했다.
    - 기기 안 `nc -z -w 2 <호스트 이름> 443` 은 따로 시험했다: 연결된 상태 0, 없는 호스트 1. 비행기 모드에서의 음성 대조는 스크립트의 E6 이 하는데, 돌지 못했다.
-4. 임시 처리(Q61·Q68·Q72·Q73) 부분은 통과 근거로 세지 않았다. 계약 「임시 처리 표시」대로 계약 구현만 판정했다.
+4. SAVE-A11Y 는 평가자가 이번에 새로 넣은 검사라 `run-all` 을 막는다. 고친 뒤에도 Flutter 웹이 그 노드를 내보내지 못하면, 이 검사가 계속 `run-all` 을 막아야 하는지는 사람이 정해 주세요.
+5. 필수 수정 1 은 스프린트 1T·3 의 동기화 코드(`supabase_remote.dart`, `_onConnected`)를 고쳐야 한다. 경로는 B1 허용 범위 안이다. 다만 계약 「만들지 않는 것」에 「충돌 처리·대기열·로컬 DB 구조(스프린트 3)도 바꾸지 않는다」는 문장이 있다. 이 수정이 3B 범위인지 오케스트레이터나 사람이 확인해 주세요(생성자가 계약 문장 때문에 막히지 않게).
+6. 임시 처리(Q61·Q68·Q72·Q73) 부분은 통과 근거로 세지 않았다. 계약 「임시 처리 표시」대로 계약 구현만 판정했다.
 
 ## features.json 변경
 - passes → true: 없음. ITEM-107·108 은 `false` 그대로다(B12~B15 확인 불가, B17 실패).
