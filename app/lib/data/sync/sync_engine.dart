@@ -226,7 +226,7 @@ class SyncEngine {
     if (_subscription != null || !_foreground || _disposed) {
       return;
     }
-    _subscription = _remote.subscribeSignals(onSignal: _onSignal, onConnected: _onConnected);
+    _subscription = _remote.subscribeSignals(onSignal: _onSignal, onConnected: _onConnected, onReady: _onReady);
   }
 
   Future<void> _unsubscribe() async {
@@ -256,6 +256,15 @@ class SyncEngine {
 
   /// 구독이 (재)연결됐다: 끊긴 동안의 신호를 놓쳤을 수 있어 당겨온다 (Q31 (1)).
   void _onConnected() => unawaited(pull());
+
+  /// 서버가 postgres 변경 구독을 확인했다: 가입 응답 뒤 이 확인 전에 커밋된 변경은 신호가 오지 않으므로 한 번 더 당겨온다
+  /// (00 §8.1 구독 신호, 3B 검수 1회차). 당겨오는 중이면 [pull] 이 그 뒤에 한 번 더 하므로 다시 읽기는 늘 이 확인 뒤에 시작한다.
+  void _onReady() {
+    if (_disposed) {
+      return;
+    }
+    unawaited(pull());
+  }
 
   // ── 쓰기 (로컬 먼저, 00 §8.1) ─────────────────────────────────────
 

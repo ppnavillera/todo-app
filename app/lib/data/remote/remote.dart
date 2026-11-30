@@ -94,6 +94,12 @@ abstract interface class Remote {
   });
 
   /// 실시간 신호 구독 (00 §8.1). `signalTables`(13개)의 변경을 [onSignal] 로 **내용 없이** 알린다.
-  /// 구독이 (재)연결되면 [onConnected] 를 부른다.
-  SignalSubscription subscribeSignals({required void Function() onSignal, required void Function() onConnected});
+  /// 구독이 (재)연결되면(가입 응답) [onConnected] 를 부른다.
+  /// 서버가 postgres 변경 구독을 확인하면(`system` 메시지) [onReady] 를 부른다. 가입 응답은 이 확인보다 먼저 오므로
+  /// 그 사이에 커밋된 변경은 신호가 오지 않는다 — 받는 쪽은 [onReady] 때 다시 당겨와 메운다 (3B 검수 1회차).
+  SignalSubscription subscribeSignals({
+    required void Function() onSignal,
+    required void Function() onConnected,
+    required void Function() onReady,
+  });
 }

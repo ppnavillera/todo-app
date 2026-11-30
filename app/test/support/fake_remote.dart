@@ -100,6 +100,7 @@ class FakeRemote implements Remote {
   int activeSubscriptions = 0;
   void Function()? _onSignal;
   void Function()? _onConnected;
+  void Function()? _onReady;
 
   /// true 면 구독하자마자 연결됐다고 알린다.
   bool autoConnect = false;
@@ -110,6 +111,9 @@ class FakeRemote implements Remote {
   void emitSignal({Object? data}) => _onSignal?.call();
 
   void connect() => _onConnected?.call();
+
+  /// 서버가 postgres 변경 구독을 확인했다(`system` 메시지)고 알린다.
+  void ready() => _onReady?.call();
 
   // ── 서버 상태 편의 ───────────────────────────────────────────────
   String get nowText => formatTimestampMicros(_clock.now().toUtc().microsecondsSinceEpoch);
@@ -385,11 +389,16 @@ class FakeRemote implements Remote {
   }
 
   @override
-  SignalSubscription subscribeSignals({required void Function() onSignal, required void Function() onConnected}) {
+  SignalSubscription subscribeSignals({
+    required void Function() onSignal,
+    required void Function() onConnected,
+    required void Function() onReady,
+  }) {
     subscribeCount++;
     activeSubscriptions++;
     _onSignal = onSignal;
     _onConnected = onConnected;
+    _onReady = onReady;
     if (autoConnect) {
       onConnected();
     }
@@ -412,6 +421,7 @@ class _FakeSubscription implements SignalSubscription {
     _remote.activeSubscriptions--;
     _remote._onSignal = null;
     _remote._onConnected = null;
+    _remote._onReady = null;
   }
 }
 

@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../local/table_keys.dart';
 import 'error_mapping.dart';
+import 'realtime_system.dart';
 import 'remote.dart';
 
 /// [Remote] 의 Supabase 구현. 서버 오류를 [RemoteException] 으로 바꾼다 (상태·메시지·`details`·코드).
@@ -117,7 +118,11 @@ class SupabaseRemote implements Remote {
       });
 
   @override
-  SignalSubscription subscribeSignals({required void Function() onSignal, required void Function() onConnected}) {
+  SignalSubscription subscribeSignals({
+    required void Function() onSignal,
+    required void Function() onConnected,
+    required void Function() onReady,
+  }) {
     final channel = _client.channel('sync-signals');
     for (final table in signalTables) {
       // 신호의 내용은 읽지 않는다 (00 §8.1). 변경이 있었다는 사실만 전달한다.
@@ -128,6 +133,13 @@ class SupabaseRemote implements Remote {
         callback: (_) => onSignal(),
       );
     }
+    // 가입 응답(subscribed)은 서버의 postgres 변경 구독 준비보다 먼저 온다. 준비 확인(system)을 따로 알린다 (Remote.subscribeSignals).
+    // 채널마다 붙이므로 처음 구독·다시 보일 때의 새 구독·SDK 의 자동 재가입이 모두 같은 경로를 탄다.
+    channel.onSystemEvents((payload) {
+      if (isPostgresChangesReady(payload)) {
+        onReady();
+      }
+    });
     channel.subscribe((status, error) {
       if (status == RealtimeSubscribeStatus.subscribed) {
         onConnected();
