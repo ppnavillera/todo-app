@@ -1,6 +1,14 @@
 # 스프린트 3B 검수 (2회차)
 
-## 판정: 실패 (앱 실패 사유 없음 — 남은 것은 환경 때문의 확인 불가뿐, 「2회차 이어서」 포함)
+## 판정: 실패 — **앱 실패(B13), 3회 한도 중 2회차 실패**
+
+**최종 판정은 맨 아래 「2회차 이어서 (2)」 를 본다.**
+- 깨끗한 환경에서 다시 돌렸다(Mac 재시작, 새 AVD 콜드 부팅, 호스트 load 1분 5~9).
+- B13 (가)가 FAIL 이다: 복구 뒤 보류 수정 2건이 서버로 올라가지 않았다.
+- 원인은 진단으로 앱 쪽에 있다(끊기기 전 연결에 걸린 요청이 끝나지 않음). 그래서 앱 실패로 친다.
+- 아래 「판정」 문단과 「필수 수정」·「확인 필요」 는 2회차 처음 시점(15:30)의 기록이다.
+
+### 2회차 처음 시점의 판정: 실패 (앱 실패 사유 없음 — 남은 것은 환경 때문의 확인 불가뿐, 「2회차 이어서」 포함)
 
 - 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**.
 - 대상: ITEM-107, ITEM-108. 계약 `harness/contracts/sprint-3B.md`(승인 `718d5cf`, 예외 줄 `31f671a`). 사람 결정(2026-11-30, 1회차 뒤) 1~6 을 계약보다 먼저 적용했다.
@@ -291,5 +299,108 @@
    - 디스크가 넉넉하면 HEAD 로 `flutter build apk --debug --dart-define-from-file=.env.test` 를 먼저 하고, E1 을 계속 잰다.
    - 콜드 부팅 뒤에도 비행기 모드 직후 같은 정지가 나오면, 그것은 같은 문제 두 번 연속이다. 멈추고 보고한다.
 
+## 2회차 이어서 (2) (2026-11-30 16:16~16:30) — 새 AVD 에서 안드로이드 다시 돌림: **B13 FAIL (앱)**
+
+### 시작 전 측정 (평가자, 16:16:54)
+- 호스트: uptime 5분(재시작 확인), 스왑 0. load 1/5/15분 = 122.3 / 158.8 / 83.6, 코어 10개.
+- 기기 `Pixel_6a`(`ro.boot.qemu.avd_name`): uptime 5분, load 56.3 / 23.8 / 9.3.
+- E1: 20.42Gi.
+- `git diff 21020c3 HEAD -- app/` 0줄.
+- 시간을 재는 단계는 미뤘다. 호스트 1분 load 가 16:21:01 에 18.9 가 됐고, 16:22:50 에는 8.4(기기 1.4)였다.
+- 스크립트가 돈 동안(16:23~16:27): 호스트 1분 load 5.5~8.7, 기기 0.5~5.0, E1 14.4~17.9Gi.
+- 기록: `artifacts/sprint-3B-r2c-watch.log`(15초 간격, 빌드 때부터).
+
+### 빌드와 설치
+- HEAD 로 `flutter build apk --debug --dart-define-from-file=.env.test`: 성공(16:19, Gradle 40.9초, `artifacts/sprint-3B-r2c-apk.log`).
+- 빌드 중 E1: 20.4 → 18.4Gi.
+- 만든 apk 확인
+  - 계정 값과 일치하는 항목: 570개 중 0. 양성 대조로 `SUPABASE_URL` 은 1개 항목에서 나온다.
+  - 커널에 `isPostgresChangesReady` 3, `_onReady` 3, `G4-TEMP` 0.
+  - `app/build` 는 git 상태 0, `git ls-files app/build app/.dart_tool` 0.
+- 설치와 로그인은 스크립트가 했다: `install -r` → `pm clear` → `android-login.sh`(E7 PASS LOGIN). 스크립트는 바꾸지 않았다(기기 이름 `emulator-5554` 그대로).
+
+### 결과 (`artifacts/sprint-3B-r2c-android.log`, 단계 `artifacts/sprint-3B-android-steps.log`, logcat `artifacts/sprint-3B-android-logcat.log`)
+- **환경 확인**
+  - PASS: E0 health 200, E1 17.7Gi, E2, E3 `/data` 4.71GB, E4 영어 자판, E7 로그인, E5 덤프 2217·2184·2199ms, E6 비행기 모드 양성·음성 대조.
+  - E8 기록: 기기−호스트 시계 차 −18107ms. 새 AVD 의 시계가 어긋나 있다. 시각은 모두 기기 시계로만 쟀다. DB 복사 왕복 69ms.
+- **B12 PASS**
+  - 비행기 모드에서 기기 안 도달 불가를 확인했다.
+  - 대화상자로 두 번 고쳤다.
+  - (가) 두 번째 저장 → 로컬 DB 값2 까지 182ms(≤3000).
+  - (나) 화면에 값2 가 있다.
+  - (다) 5000ms 뒤 서버 제목·version(1) 그대로다.
+- **「저장」·「제목 수정」 노드 줄**(`artifacts/sprint-3B-android-save-node.txt`, 칸의 글자는 생략)
+  ```
+  <node … class="android.view.View" … content-desc="제목 수정" … clickable="false" … bounds="[225,646][855,793]">
+  <node … class="android.widget.Button" … content-desc="저장" … clickable="true" enabled="true" focusable="true" … bounds="[661,856][855,982]" />
+  ```
+  - 필수 수정 2(`container: true`) 뒤에도 안드로이드에서 「저장」 은 이름이 정확히 「저장」 인 누를 수 있는 버튼이다. **통과.**
+- **B13 FAIL — (가) 대기열 순서**
+  - 비행기 모드 끔: 1796023465792.
+  - T0: 1796023467077(끈 뒤 1285ms).
+  - T0 부터 5000ms 동안 서버의 X 는 처음 제목·version 1 그대로였다. 끊긴 동안 고친 두 수정(값1·값2)이 올라가지 않았다.
+  - 같은 회차의 (나)·(다)는 충족했다. 기록만 한다.
+    - (나) W 의 웹 수정이 로컬 DB 에 T0+702ms 에 들어왔다.
+    - (다) 복구 표지 `[sync-recovery] recovered` 가 1796023467009 에 있다(끈 뒤 1217ms).
+- **B13(보류 없음)·B14: 판정하지 못함(B13 실패의 결과)**
+  - B13(보류 없음)은 시작 조건 「대기열 0」 이 깨졌다. `update_row` 2건이 `pending` 이었다.
+  - B14 는 X 의 화면 제목이 값2 로 남아 「{처음 제목} 수정」 버튼을 찾지 못했다(`artifacts/sprint-3B-android-b14-fail.png`).
+  - 둘 다 앱의 기능 판정이 아니다. 앞 단계 실패가 이어진 것이다.
+- **B15 PASS**: 전 구간 logcat 4004줄에 금지 패턴 8종 0건(앱 ANR·FATAL·`Unhandled Exception`·SQLITE_BUSY 등 없음).
+
+### B13 원인 진단 (스크립트가 끝난 뒤, 평가자 `adb`, `artifacts/sprint-3B-r2c-stuck-evidence.log`)
+- **복구 약 125초 뒤에도 대기열이 그대로였다.** 기기 시각 1796023590523 의 `write_queue`:
+  - seq 1 `update_row` `pending` attempts **1**
+  - seq 2 `update_row` `pending` attempts 0
+  - 비행기 모드는 꺼져 있었다.
+  - 일시 오류였다면 `syncRetryIntervalMs`(3000) 마다 attempts 가 늘어야 한다. 1에서 멈췄다는 것은 **첫 보내기 요청이 끝나지 않고 걸려 있다**는 뜻이다. `_flushOnce` 는 `_send` 를 기다리는 중이다.
+  - 그 사이 복구(`networkRecovered` → `flush(force: true)`)가 와도 `_flushing` 이 살아 있어 `_forceAgain` 표시만 하고 돌아간다(`sync_engine.dart` 570~600행).
+- **앱 uid(10207)의 TCP 소켓**(`/proc/net/tcp*`)
+  - `10.0.2.15:… → <서버>:443 ESTABLISHED`, 보내지 못한 바이트(tx_queue) 0x59F = **1439**.
+  - `10.0.2.16:… → <서버>:443 ESTABLISHED`, tx_queue 0.
+  - 기기의 지금 주소는 `10.0.2.16` 이다. 비행기 모드를 켜고 끄면서 주소가 바뀌었다.
+  - 그래서 수정 요청(PATCH)은 **끊기기 전에 열어 둔 연결(옛 주소 .15)** 로 나가 보내지지 못한 채 남아 있다.
+  - 복구 뒤 당겨오기는 새 연결(.16)을 열어 정상으로 돌았다. W 가 들어온 것과 맞는다.
+- **앱 쪽에 요청 시간 제한이 없다**: `lib/data/remote`·`lib/app` 에 `timeout` 0건. 이 요청은 TCP 재전송 한도(수 분 이상)까지 끝나지 않는다.
+- **대조**: 같은 기기에서 `am force-stop` → `am start` 로 프로세스만 새로 띄웠다.
+  - 15초 안에 seq 1 이 다시 나갔다(attempts 2).
+  - 서버 행은 스크립트 정리 때 이미 지워져 있어서 `NOT_FOUND` 로 끝났다.
+  - 새 연결에서는 곧바로 보낸다. 걸린 것은 옛 프로세스의 옛 연결이다.
+- **판단: 앱 실패.**
+  - 휴대폰이 네트워크를 바꾸면(비행기 모드, 와이파이 ↔ 모바일) 주소가 바뀌는 것은 흔하다.
+  - 그때 대기열 머리의 요청이 끝없이 걸리면 00 §8.1 「대기열 … 연결이 오면 올린다」·sync-contract SC-A2 를 지키지 못한다.
+  - 환경 지표(호스트 load 5~9, 기기 0.5~5, 디스크 14Gi 이상, 앱 ANR 0)는 정상이었다.
+  - 생성자 G5 에서는 올라갔다. 그때는 수정 시점에 쓸 수 있는 오래된 연결이 없었던 것으로 보인다(타이밍에 따라 갈림).
+  - 계약대로 시간 초과는 다시 돌리지 않았다.
+
+### 필수 수정 (2회차 이어서 (2))
+1. **[보류 쓰기가 끊기기 전 연결에 걸림]** `lib/data/remote/supabase_remote.dart`(HTTP 클라이언트), `lib/data/sync/sync_engine.dart` `_flushOnce`·`networkRecovered`
+   - 증상: 연결된 채 쓰던 앱에서 비행기 모드를 켜고 할 일을 고친다. 첫 보내기 요청이 끊기기 전의 keep-alive 연결로 나가 끝나지 않는다. 끄고 나서 2분이 지나도 올라가지 않고, 복구 신호도 그 요청을 끊지 못한다.
+   - 재현: `SPRINT3B_ANDROID=1 bash harness/checks/sprint-3B-android.sh`(새 AVD, 연결된 채 로그인 → E6 비행기 모드 켜고 끔 → B12 끊긴 채 두 번 수정 → B13 끔).
+     - 확인: `run-as … sqlite` 의 `write_queue` attempts 가 1에서 멈춤.
+     - 확인: `/proc/net/tcp` 에 옛 주소의 ESTABLISHED 소켓, tx_queue 0 아님.
+   - 기대
+     - 00 §8.1 쓰기 「대기열이 순서대로, 연결이 오면 올린다」.
+     - SC-A2: 비행기 모드를 끈 뒤 서버 도달(T0)부터 `SYNC_PULL_LIMIT_MS`(5000) 안에 서버 X 가 값2·version +2.
+   - 고치는 방향 예(구현은 생성자가 정한다)
+     - 원격 요청에 시간 제한을 두어 일시 오류로 바꾸고 재시도 경로를 타게 한다. 값은 `policies.dart` 상수(새로 정함)와 질문 번호로 둔다.
+     - 또는 복구 신호 때 걸린 요청·연결을 버리고 새 연결로 다시 보낸다.
+     - 어느 쪽이든 `lib/data/remote`·`lib/data/sync` 의 대기열 보내기 경로를 바꾸는 일이다. 계약 「만들지 않는 것」의 「대기열 … 바꾸지 않는다」와 부딪치므로 **사람이 범위 예외를 정해야 한다**(1회차 필수 수정 1 과 같은 절차).
+   - 단위 테스트(이름에 §): 가짜 원격의 요청이 끝나지 않을 때(Completer 를 끝내지 않음) 다음을 본다.
+     - 시간 제한 뒤 재시도로 이어진다.
+     - 또는 복구 신호에 다시 보낸다.
+     - 그 사이 뒤 항목 순서가 지켜진다.
+2. 고친 뒤 평가자는 안드로이드 B12~B15 를 다시 돌린다. 이번에 판정하지 못한 B13(보류 없음)·B14 를 포함한다. 앱 코드가 바뀌므로 웹·정적·회귀(`run-all.sh`)도 다시 돈다.
+
+### 품질 점수 (2회차 이어서 (2) 반영)
+- 동기화 **5**(합격선 8): 안드로이드 복구 뒤 보류 쓰기가 올라가지 않는다(SC-A2 (가) FAIL). 웹은 통과.
+- 기능성 **6**(합격선 7): 끊긴 동안 고친 것이 복구 뒤 서버에 오르지 않는다(ITEM-107 steps ④). 다른 점수는 위 표 그대로.
+
+### 기기 상태 (끝)
+- 진단 뒤 `pm clear` → `android-login.sh` 「PASS LOGIN」.
+- 이번에 만든 일반 디버그 apk(계정 값 0)가 깔려 있다. 로그인된 채 받은편지함, 비행기 모드 꺼짐.
+- 서버의 검사 행(`S3BA-*`)은 0개다(스크립트 정리 뒤 사용자 토큰 REST 로 확인).
+- `adb root` 는 진단 때 `/proc/net` 을 읽으려고 한 번 썼다. 판정 절차(E6·시각 규칙)에는 쓰지 않았다.
+
 ## features.json 변경
-- passes → true: 없음. ITEM-107·108 은 `false` 그대로다(B12~B15 확인 불가).
+- passes → true: 없음. ITEM-107·108 은 `false` 그대로다(2회차 이어서 (2): B13 FAIL, B14 판정 못함).
