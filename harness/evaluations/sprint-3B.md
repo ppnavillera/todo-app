@@ -1,105 +1,152 @@
-# 스프린트 3B 검수 (1회차)
+# 스프린트 3B 검수 (2회차)
 
-## 판정: 실패
+## 판정: 실패 (앱 실패 사유 없음 — 남은 것은 환경 때문의 확인 불가뿐)
 
 - 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**.
-- 대상: ITEM-107, ITEM-108. 계약 `harness/contracts/sprint-3B.md`(승인 `718d5cf`), 사람 결정(2026-11-30) 1~6 을 계약보다 먼저 적용했다.
-- 비교 범위: BASE `5d1629d`(계약 제안 때 HEAD) ~ END `c5c09a4`(생성자의 마지막 3B 커밋). 범위 안에서 제외한 커밋은 평가자 `b0e2483`·`718d5cf`, 사람 `a5f8608`(`android-login.sh`·settings), `0baa0f8` 의 `features.json` ITEM-109 한 줄이다.
-- 생성자의 자체 점검 로그는 증거로 쓰지 않았다. 아래 수치는 모두 평가자가 직접 돌린 결과다.
+- 대상: ITEM-107, ITEM-108. 계약 `harness/contracts/sprint-3B.md`(승인 `718d5cf`, 예외 줄 `31f671a`). 사람 결정(2026-11-30, 1회차 뒤) 1~6 을 계약보다 먼저 적용했다.
+- 비교 범위: BASE `5d1629d` ~ END `21020c3`(생성자의 1회차 수정 마지막 커밋).
+  - 제외한 커밋: 평가자 `b0e2483`·`718d5cf`·`ee07b6a`·`f6e6c04`·`128c241`·`f4aa4a6`, 사람 `a5f8608`·`0851488`(`android-login.sh`), `0baa0f8` 의 `features.json` ITEM-109 한 줄.
+- 1회차 기록은 git(`128c241`)에 있다. 생성자의 자체 점검 로그는 증거로 쓰지 않았다. 아래 수치는 모두 평가자가 이번 회차에 직접 돌린 결과다.
 
-이 회차는 **3회 실패 한도 중 1회차 실패**다(앱 실패 DEL·SAVE-A11Y 때문). 한도에서 빠지는 것은 안드로이드 확인 불가 부분뿐이다(H5).
+**이 회차는 3회 실패 한도에 세지 않는다(H5).** 앱 실패 사유가 하나도 남지 않았다. 통과하지 못한 이유는 안드로이드 B12~B15 가 「확인 불가」이기 때문이다. 원인은 환경(E1 호스트 디스크 여유 10Gi 미만)이다. 1회차의 ANR(메모리·부하)과는 다른 문제다.
 
-실패 사유는 셋이다.
-1. **B17 회귀 실패.** `run-all.sh` 종료 코드가 1 이다. `sprint-3B.mjs` 의 SAVE-A11Y 가 실패했다: 웹 접근성 트리에 수정 대화상자의 「저장」 버튼이 없다.
-2. **`sprint-3.mjs` DEL 흔들림은 앱 실패다.** 화면 밖 가설은 틀렸다. 탭이 재구독하는 사이에 들어온 변경을 놓친다(아래 「DEL 가설 확인」). 사람 결정 4 에 따라 앱 실패로 친다.
-3. **안드로이드 B12~B15(SC-A1~A3, ITEM-107·108)는 확인 불가.** 원인은 환경이다(H5). 같은 환경 문제가 두 번 이어져 다시 돌리지 않았다. 통과로 치지 않았다.
+- 필수 수정 1(재구독 사이 변경 누락): **통과**
+- 필수 수정 2(SAVE-A11Y): **통과**(웹). 안드로이드 uiautomator 의 「저장」 은 B12 와 함께 확인 불가
+- 필수 수정 3(B12~B15 다시 돌리기): **확인 불가** — 「확인 필요」 1
 
 ## 정적 검사와 단위 테스트
-- `flutter analyze`: 이슈 0 (`artifacts/sprint-3B-analyze.log`)
-- `flutter test` (VM): PASS 1426 / FAIL 0. 건너뜀 0, 이름에 § 가 없는 테스트 0 (`artifacts/sprint-3B-vm.json`)
-- `flutter test --platform chrome`: PASS 1008 / FAIL 0 (`artifacts/sprint-3B-chrome.json`)
-  - 대상: `test/core`, 복구 변환(`recovery_events_test.dart`, `@TestOn` 없음), 스프린트 3 의 순수 데이터 층 4개
-- `test/core` 를 시간대별로 돌림: `TZ=Asia/Seoul` 936 = `TZ=America/New_York` 936
-- `flutter build apk --debug`·`flutter build web`(`--dart-define-from-file=.env.test`): 성공
-- 정책 값 검사(`policy-literals.sh`): 후보 82 → 위반 0
-  - 후보는 모두 `lib/core/rules/` 안에 있다. 이번 범위에서 `lib/core` 는 바뀌지 않았다(B1). 그래서 스프린트 3 의 판단을 그대로 쓴다.
-  - `policies.dart` 에 추가된 줄 0.
-  - `lib/data`·`lib/platform`·`lib/app`·`lib/features` 에 300·500·3000·5000 리터럴 0.
-  - `lib/data/sync` 에 시계·타이머를 직접 부른 곳 0.
+`sprint-3B.sh` 가 돌린 결과(`run-all` 안, `artifacts/run-all-sprint-3B.sh.log`)
+- `flutter analyze`: 이슈 0
+- `flutter test`(VM): 1442/1442 통과, 건너뜀 0, 이름에 § 가 없는 테스트 0
+- `flutter test --platform chrome`: 1013/1013 통과
+  - 대상: `test/core`, 복구 변환, 스프린트 3 순수 데이터 층 4개
+  - 이번에 `test/data/remote/realtime_system_test.dart` 를 더했다(순수 함수, `@TestOn` 없음)
+- `test/core`: `TZ=Asia/Seoul` 936 = `TZ=America/New_York` 936
+- `flutter build apk --debug`·`flutter build web`(`--dart-define-from-file=.env.test`): 성공. apk 시각 15:06(수정 커밋 14:16 뒤)
+- 정책 값(`policy-literals.sh`): 후보 82, 위반 0
+  - 후보는 모두 `lib/core/rules/` 안에 있다. `c5c09a4..21020c3` 에서 `lib/core` 변경은 0이다. 그래서 1회차 판단을 그대로 쓴다.
+  - `policies.dart` 추가 줄 0.
+  - 수정 코드(`realtime_system.dart`, `sync_engine.dart` `_onReady`, `inbox_screen.dart`)에 시간·크기 리터럴 0. `lib/data/sync` 에 시계·타이머 직접 호출 0(B5).
   - [추정]·[미확인] 새 값 없음.
 
 ## 명세 추적 대조
 | § | 예시·표·경계값 | 테스트 위치 | 결과 |
 |---|---|---|---|
-| 00 §8.1 「네트워크 복구」 (Q68 임시) | 계약 B8 상태열 7개(`[wifi]`→0, `[none,wifi]`→1, `[wifi,none,mobile]`→1, `[none,none,wifi]`→1, `[wifi,mobile]`→0, `[none]`→0, `[wifi,none]`→0), 첫 값이 조회로 들어오는 갈래와 첫 이벤트로 들어오는 갈래 각각 | `test/platform/connectivity/recovery_events_test.dart` (VM·Chrome) | 있음, 값이 계약 표와 같다 |
-| 〃 | 조회 none 뒤 [wifi]→1, 조회 wifi 뒤 [wifi]→0, 늦은 조회 none 은 버림→0, 조회 실패 → [none,wifi]→1, 스트림 오류를 삼킴 | 같은 파일 | 있음 |
+| 00 §8.1 「네트워크 복구」 (Q68 임시) | 계약 B8 상태열 7개 × 첫 값 두 갈래 + 조회 갈래 4 + 스트림 오류 | `test/platform/connectivity/recovery_events_test.dart` (VM·Chrome) | 있음 (1회차와 같음, 합 38) |
 | 00 §8.1 당겨오는 때 (안드로이드, 3B 몫) | 복구 → 보류 쓰기 없이 당겨오기 1번 / 보류 쓰기 보냄 | `test/app/sync_session_recovery_test.dart` | 있음 |
-| 00 §8.1 쓰기 | `updateTask` 가 `{title}` 로 1번 불림, 로컬 먼저, 같은 값·공백 → 호출 없음(Q73), 던지면 `저장 오류` 줄 | `test/features/task_list/edit_dialog_test.dart` | 있음 |
-| 00 §8.1 쓰기 「대기열이 순서대로」 | 파일 DB 를 닫았다 다시 열어도 `update_row`·`update_row`·`rpc`·`trash_tasks` 가 그 순서로 남고 그 순서로 보낸다 | `test/data/local/queue_reopen_test.dart` | 있음 |
+| 00 §8.1 「구독 신호」 (2회차 필수 수정 1) | 가입 응답 뒤, 구독 확인(`system` ok·`postgres_changes`) 전에 생긴 행을 확인 때 받는다 — 처음 구독 / 재구독 / tasks 읽기 도중 / 확인 없음 대조 / 닫은 뒤 늦은 확인 | `test/data/sync/subscription_ready_test.dart` 5개 | 있음 |
+| 〃 | 확인 프레임 판정: 1회차에 잡은 프레임 그대로 → 확인, `status` error → 아님, 다른 extension → 아님, Map 아님 → 아님 | `test/data/remote/realtime_system_test.dart` 5개 (VM·Chrome) | 있음. 프레임 값은 1회차 평가자 기록(`sprint-3B-eval-race-diag2.log`)과 같다 |
+| 〃 | 실제 SDK 채널: 가입 응답 → `onConnected` 만, `system` 확인 → `onReady`, error → 부르지 않음, 해제 뒤 새 채널도 | `test/data/remote/supabase_signals_test.dart` 3개 | 있음 |
+| 00 §8.1 쓰기 | `updateTask` `{title}` 1번, 같은 값·공백 → 호출 없음(Q73), 던지면 `저장 오류` 줄 | `test/features/task_list/edit_dialog_test.dart` | 있음 |
+| 〃 (2회차 필수 수정 2, Q61) | 「저장」 이 android·iOS·macOS 에서 이름이 정확히 「저장」 인 따로 선 버튼 잎 노드 | 같은 파일, `TargetPlatformVariant` 3개 | 있음 |
+| 00 §8.1 쓰기 「대기열이 순서대로」 | 파일 DB 를 다시 열어도 `update_row`·`update_row`·`rpc`·`trash_tasks` 순서 | `test/data/local/queue_reopen_test.dart` | 있음 |
 | B-flutter §4.3 (Q72 임시) | 끊긴 채 콜드 스타트 → 받은편지함, 로그아웃(null) → 로그인 화면 | `test/app/offline_cold_start_test.dart` | 있음 |
-| 00 §8.3 U1 | 서버 값 + 「다른 기기에서 바뀜」 / 같은 값이면 안내 없음(Q60) | 스프린트 3 단위 테스트 + `sprint-3B.mjs` B16 (평가자) | 있음 |
+| 00 §8.3 U1 | 서버 값 + 「다른 기기에서 바뀜」 / 같은 값이면 안내 없음(Q60) | 스프린트 3 단위 테스트 + `sprint-3B.mjs` B16 | 있음 |
 
-빠진 줄 없음. 새 테스트 파일 6개, 35개 이름에 모두 § 가 있다. 임시 처리 테스트 이름에는 질문 번호가 있다.
+빠진 줄 없음. 범위 안의 새 테스트 파일은 9개, 테스트 51개이고 이름에 모두 § 가 있다(B19).
 
 ## 검증 스크립트 결과
 - 이번 스프린트
-  - `sprint-3B.sh`: PASS 14 / FAIL 0 (B1~B11, B19~B21)
-  - `sprint-3B.mjs`: PASS 4 / FAIL 1
-    - PASS: EDIT, B16(같은 값), B16, PE
-    - FAIL: SAVE-A11Y
-  - `sprint-3B-b18.sh` (`SPRINT3B_B18=1`): PASS 1 (B18)
-  - `sprint-3B-android.sh` (`SPRINT3B_ANDROID=1`, 따로 실행): E0~E4 는 PASS. E7(로그인)에서 환경 때문에 멈췄고, B12~B15 는 **확인 불가**.
-- 회귀 검사: `run-all.sh` 종료 코드 **1** (`artifacts/sprint-3B-eval-runall-1.log`)
-  - OK: `sprint-0-android`(SKIP), `0-web`, `0`, `1.mjs`, `1.sh`, `1T.mjs`, `1T.sh`(A31 갱신분 포함 11), `2.sh`(A42 갱신분 포함 21), `3.mjs` 10(이번 회차에는 DEL 통과), `3.sh` 40, `3B-android`(SKIP), `3B.sh` 14, `sync-acceptance` 7
-  - FAIL: `sprint-3B.mjs` SAVE-A11Y
-  - 페이지 예외 0
-- `guard.sh`: 통과
+  - `sprint-3B.sh`: PASS 17 / FAIL 0
+    - B1~B11, B19~B21
+    - 새 검사: FIX1-SCOPE, FIX1-UNIT, FIX2-UNIT
+  - `sprint-3B.mjs`: PASS 6 / FAIL 0
+    - EDIT, B16(같은 값), B16
+    - **SUB-READY**(새 검사, 막는 검사)
+    - **SAVE-A11Y**: 3번 모두
+    - PE
+  - `sprint-3B-b18.sh`: 이번에 다시 돌리지 않았다. 1회차 통과를 이어 쓴다. 이유는 아래 「B18」.
+  - `sprint-3B-android.sh`(`SPRINT3B_ANDROID=1`, 따로 실행): **확인 불가**(E1). 아래 「확인 필요」 1.
+- 회귀 검사: `run-all.sh`(`SPRINT3B_ANDROID` 없이, P6) **종료 코드 0** (`artifacts/sprint-3B-r2-runall-1.log`)
+  - OK 18개: `0-android`(SKIP), `0-web` 6, `0` 13, `1.mjs` 30, `1.sh` 4, `1T.mjs` 6, `1T.sh` 11, `2.sh` 21, `3.mjs` 10(DEL 포함), `3.sh` 40, `3B-android`(SKIP), `3B-b18`(SKIP), `3B.mjs` 6, `3B.sh` 17, `sync-acceptance` 7
+  - SKIP 은 통과 근거로 세지 않았다.
+  - 페이지 예외 0.
+- `guard.sh`: 통과.
 
-### 평가자가 갱신한 기존 스크립트 (계약 「회귀 확인」 1·2)
-- `sprint-1T.sh` A31
-  - 허용 목록에 `connectivity_plus`·`integration_test` 를 더했다.
-  - 추출에서 `sdk:` 줄을 뺐다.
-  - 금지 목록에서는 `connectivity_plus` 만 뺐다.
-  - `outside_plat`·`feat_plat` 검사는 그대로 두었다.
-- `sprint-2.sh` A42
-  - `dependencies` 에는 `connectivity_plus` 만 더 허용한다.
-  - `dev_dependencies` 에는 `rrule`·`integration_test` 만 허용한다.
-  - 나머지 검사는 그대로 두었다.
+### 필수 수정 1 — 재구독 사이 변경 누락 (평가자 독립 확인)
+- **계약 예외**: 계약 165~167행 「사람 결정 2026-11-30 (검수 1회차 뒤)」 에 예외 줄이 있다(`31f671a`).
+- **예외 범위**(FIX1-SCOPE, 자동)
+  - `548d385` 이 바꾼 파일은 `lib/data/remote/{realtime_system,remote,supabase_remote}.dart`, `lib/data/sync/sync_engine.dart`, `test/support/fake_remote.dart` 이다.
+  - `sync_engine.dart` 에서 바뀐 11줄은 모두 구독 경로다. `_subscribe` 의 `onReady` 인자, 새 `_onReady` 두 곳뿐이다.
+  - 대기열·충돌·로컬 DB 파일 변경은 0이다. `c25f72f` 는 `test/` 만 바꿨다.
+- **코드 읽기**
+  - `SupabaseRemote.subscribeSignals` 는 채널마다 `onSystemEvents` 를 붙인다. `isPostgresChangesReady` 이면 `onReady` 를 부른다.
+  - `_onReady` 는 닫힌 뒤가 아니면 `pull()` 을 부른다.
+  - `pull()` 은 당겨오는 중이면 `_pullAgain` 으로 끝난 뒤 한 번 더 돈다(`sync_engine.dart` 992~1013행). 그래서 다시 읽기는 늘 확인 뒤에 시작한다.
+- **단위 테스트**(FIX1-UNIT): 13개가 VM 에서 통과한다(`realtime_system_test` 는 Chrome 에서도 5개). 이름에 모두 「00 §8.1」 이 있다.
+- **웹 E2E — 평가자 반복 실행**
+  - `SPRINT3_ONLY=A31,A36,DEL node sprint-3.mjs` 를 **10번 돌려 10번 모두 PASS**(`artifacts/sprint-3B-r2-del-summary.log`, 회차별 `sprint-3B-r2-del-{1..10}.log`). 1회차 수정 전에는 10번 중 2번 실패였다.
+  - `run-all` 의 `sprint-3.mjs` 도 DEL 을 포함해 10 pass 였다.
+  - 결정적 재현(`artifacts/sprint-3B-race-diag.mjs`)을 2번 돌렸다. 3회차씩 모두 6번 화면에 나타났다(811~1021ms).
+    - 6번 모두 구독 확인 프레임이 **넣은 뒤**(475~976ms) 왔다. 모두 틈에 걸렸는데도 받았다.
+    - 페이지 예외 0 (`artifacts/sprint-3B-r2-race-{1,2}.log`).
+- **처음 구독도 덮이는가(생성자 주장 확인)** — `sprint-3B.mjs` SUB-READY(새 검사, `artifacts/sprint-3B-sub-ready.json`)
+  - 방법: 가입 응답(`phx_reply`, 주제 `sync-signals`) 뒤 첫 tasks 읽기가 끝나자마자 REST 로 넣는다. 그 뒤 세 가지를 본다.
+    - (가) 넣은 행이 `SYNC_SIGNAL_LIMIT_MS`(5000) 안에 화면에 보이는가
+    - (나) 구독 확인 프레임이 왔는가
+    - (다) 확인 프레임 **뒤에 시작한** tasks 읽기가 있는가
+  - 결과: 6회 모두 통과.
 
-### DEL 가설 확인 (사람 결정 4)
-가설은 이것이었다: A31·A36 이 할 일을 더해 목록이 길어지면, 지울 할 일이 화면 밖으로 밀려 접근성 트리에 없다. **이 가설은 틀렸다. 앱 실패로 판정한다.**
+  | 회차 | 화면에 보임 | 확인 프레임 (넣은 때 기준) | 확인 뒤 tasks 읽기 | 가입 뒤 4초의 tasks 읽기 |
+  |---|---|---|---|---|
+  | 처음 구독(로그인 직후) | 1457ms | −1346ms (넣기 전에 옴, 틈 아님) | 2 | 3 |
+  | 처음 구독(새로고침 1) | 644ms | +421ms (**틈**) | 1 | 3 |
+  | 처음 구독(새로고침 2) | 642ms | +384ms (**틈**) | 2 | 4 |
+  | 재구독 1 | 831ms | +328ms (**틈**) | 2 | 3 |
+  | 재구독 2 | 1193ms | +680ms (**틈**) | 1 | 2 |
+  | 재구독 3 | 923ms | +490ms (**틈**) | 1 | 2 |
 
-- **실패 때 화면**: 생성자의 `artifacts/sprint-3-del.png` 에는 행이 5개뿐이고 1280×900 화면의 아래쪽이 비어 있다. 화면 밖으로 밀릴 길이가 아니다.
-- **진단을 넣은 사본으로 재현** (`artifacts/sprint-3-diag.mjs`, 커밋하지 않음)
-  - `A31,A36,DEL` 을 6번 돌려 1번 실패했다. 원본 `sprint-3.mjs` 는 3번 중 1번 실패했다. 이번 `run-all` 에서는 통과했다.
-  - 합치면 10번 중 2번 실패다.
-  - 실패한 회차의 기록(`artifacts/sprint-3B-eval-del-diag-6.log`)
-    - 서버에는 행이 있다.
-    - 목록을 끝까지 굴려도 안 보인다. 화면을 1280×3000 으로 늘려도 안 보인다. 30초를 더 기다려도 안 보인다.
-    - 넣은 뒤 WebSocket 으로 `postgres_changes` 프레임이 한 번도 오지 않았다.
-    - 넣은 뒤 384ms 에 `system`(sync-signals) 메시지가 왔다.
-    - 넣은 뒤 `tasks` GET 은 없었다. 앞선 당겨오기의 뒷부분만 있었다.
-- **원인 재현** (`artifacts/sprint-3B-race-diag.mjs`, 로그 `artifacts/sprint-3B-eval-race-diag2.log`)
-  - 순서: 탭을 숨겼다가 다시 보이게 한다 → 재가입 응답(`phx_reply`)이 오고, 그 뒤 당겨오기의 `tasks` GET 이 끝난다 → 그 직후 REST 로 할 일을 넣는다.
-  - 3번 중 1번은 서버의 `{"message":"Subscribed to PostgreSQL",…}` 가 **넣은 뒤 496ms** 에 왔다. 그 회차에는 신호가 오지 않았고, 20초 동안 화면에 나타나지 않았다.
-- **판정**
-  - `lib/data/remote/supabase_remote.dart` 의 `subscribeSignals` 는 `RealtimeSubscribeStatus.subscribed`(가입 응답) 때 `onConnected` → 당겨오기를 한다.
-  - 서버 쪽 postgres 변경 구독은 그보다 늦게 준비된다(`system` "Subscribed to PostgreSQL").
-  - 그 사이에 커밋된 변경은 신호도 당겨오기도 받지 못한다. 다음 계기(다른 변경 신호, 숨김→보임, 복구)가 올 때까지 화면에 없다.
-  - 검사 스크립트의 문제가 아니다. 그래서 `sprint-3.mjs` 는 고치지 않았다.
-  - 3B 가 만든 결함은 아니다. 생성자는 스프린트 전 코드에서도 2번 중 1번 재현했고, 같은 구조가 1T 의 처음 구독에도 있다. 그래도 사람 결정 4 에 따라 앱 실패로 친다.
+  - 처음 구독 경로의 근거는 **새로고침 두 회차**다(새 앱 인스턴스의 첫 구독, 틈에 걸림). 로그인 직후 회차는 확인이 넣기 전에 와서 틈을 시험하지 못했다.
+  - 가입 한 번에 확인 프레임은 1개다. 13개 바인딩이라도 당겨오기 폭주는 없다. 가입 뒤 4초 동안 tasks 읽기는 2~4번이다.
+- 판정: **통과.**
+
+### 필수 수정 2 — SAVE-A11Y
+- 코드: `inbox_screen.dart` 「저장」 `Semantics` 에 `container: true` (FIX2-UNIT 이 원문을 읽어 확인)
+- 위젯 테스트: android·iOS·macOS 변형 각 1개 통과
+  - 이름이 정확히 「저장」 인 노드가 1개다.
+  - 버튼이고, 누를 수 있다.
+  - `alertDialog` 가 아니고, 잎 노드다.
+- 웹: `sprint-3B.mjs` SAVE-A11Y PASS(3번 모두 `getByRole('button',{name:'저장'})` 1개). EDIT·B16 이 Enter 대신 「저장」 을 눌러 저장했다.
+- 안드로이드: 확인 불가(E1). `sprint-3B-android.sh` 의 B12 가 「저장」 content-desc 로 누르고, 그 노드 줄을 `artifacts/sprint-3B-android-save-node.txt` 에 남기게 고쳤다. 아직 돌지 못했다.
+- 판정: 웹 **통과**. 안드로이드 확인은 B12 와 함께 남는다.
+
+### `sprint-3B.sh` B2 이견 — 평가자 결정: 생성자 말이 맞다
+- **확인**
+  - 옛 정규식으로 `5d1629d..HEAD` 의 추가 줄을 세면 1건이다.
+  - 그 줄은 평가자 커밋 `ee07b6a` 가 더한 `sprint-3B.sh` 의 `keys = len(re.findall(r'<접두어>_|…` 줄, 곧 정규식 원문이다(`artifacts/sprint-3B-r2-b2-keyre-control.log`).
+  - 생성자 커밋의 추가 줄은 0건이다.
+- **고친 것**(`d075901`)
+  - 비밀 키 접두어 다음에 키 글자 `[A-Za-z0-9_-]{8,}` 가 이어질 때만 센다.
+  - 정규식 원문에서는 접두어 바로 뒤가 `|`·`[` 라서 걸리지 않는다.
+  - **파일이나 커밋은 빼지 않았다.** 검사 스크립트에 붙여 넣은 진짜 키도 걸린다.
+  - `service_role[:=]`·`SUPABASE_DB_PASSWORD=값`·JWT `role=service_role` 검사는 그대로 두었다.
+- **강도를 지켰는가(대조)**: 메모리 안의 가짜 값으로만 시험했고, 파일에 쓰지 않았다.
+  - 양성 4건 모두 1이다: 접두어+31자, JSON 안 접두어+16자, `service_role: x`, `SUPABASE_DB_PASSWORD=…`.
+  - 음성: 값 없는 접두어는 0이다.
+  - 새 정규식으로 `5d1629d..HEAD` 를 세면 0이다. 평가자 커밋 `d075901` 뒤에도 0이다.
+- `run-all` 에서 B2 PASS.
+
+### B18 (integration_test 절차) — 1회차 통과를 이어 씀
+- `c5c09a4..HEAD` 에서 `app/tool`·`app/integration_test` 변경은 0이다. 실행 절차(G6·임시 파일·계정 값)는 1회차와 같은 코드다.
+- 다시 돌리지 않은 이유
+  - 통합 테스트는 Gradle 전체 빌드를 한 번 더 한다. 호스트 디스크가 E1 경계 아래인데 그보다 더 줄인다.
+  - B18 은 계약에서 「통과 근거가 아니다」.
+- 바뀐 「저장」 노드를 기기에서 누르는 확인은 B12 몫이다(확인 불가).
 
 ## 동기화 (`harness/sync-contract.md`, 3B 까지 해당하는 줄)
 | 수단 | 시나리오 | 결과 | 걸린 시간 / 근거 |
 |---|---|---|---|
 | E2E | S1~S5 | PASS | `sync-acceptance.mjs` 7 pass (`run-all`) |
-| E2E | (S1 계열) 재구독 직후의 변경 | **FAIL (간헐)** | 위 DEL 가설 확인 |
-| 에뮬레이터 | A1 / A2 / A3 | **확인 불가** | 환경(아래 「확인 필요」 1). 통과로 치지 않음 |
-| 단위 테스트 | U1~U7 | PASS | VM 1426 통과(스프린트 3 테스트 그대로) |
-| 웹 E2E | U1 (B16) | PASS | 막은 채 REST 가 version 1→2 → 탭에서 다른 값 저장 → 풀면 서버 값이 남고 「다른 기기에서 바뀜」, 동기화 오류 0 (2884ms). 같은 값이면 안내 없음 |
-| SQL | D1~D4 | 이번에 서버 변경 없음 | `supabase/` 변경 0 (B3) |
+| E2E | (S1 계열) 처음 구독·재구독 직후의 변경 | PASS | SUB-READY 6/6(틈 5회 포함, 642~1457ms), race-diag 6/6, DEL 10/10 |
+| 에뮬레이터 | A1 / A2 / A3 | **확인 불가** | E1(아래 「확인 필요」 1). 통과로 치지 않음 |
+| 단위 테스트 | U1~U7 | PASS | VM 1442 통과(스프린트 3 테스트 그대로) |
+| 웹 E2E | U1 (B16) | PASS | 막은 채 REST 가 version 1→2 → 탭에서 다른 값 「저장」 → 풀면 서버 값 + 「다른 기기에서 바뀜」, 동기화 오류 0 (2938ms). 같은 값이면 안내 없음 |
+| SQL | D1~D4 | 서버 변경 없음 | `supabase/` 변경 0 (B3) |
 
-- 명세 일치: `lib/data`·`supabase/` 는 이번 범위에서 바뀌지 않았다(`git diff --stat 5d1629d..c5c09a4 -- app/lib/data` 0). 그래서 스프린트 3 의 대조가 그대로 유효하다.
+- 명세 일치
+  - `c5c09a4..21020c3` 의 `lib/data` 변경은 `remote` 의 구독 인터페이스와 `sync_engine` 의 구독 경로뿐이다.
+  - 모델·마이그레이션·RLS 는 바뀌지 않았다. 그래서 `docs/00-shared-backend.md` 와의 대조는 스프린트 3 의 결과가 그대로 유효하다.
+  - `onReady` 는 00 §8.1 「구독 신호 → 당겨오기」 를 메우는 추가 계기다. 신호의 내용은 읽지 않는다(00 §8.1 그대로).
 
 ## 원본 화면 비교
 | 화면 | 화면 크기 | 원본 파일 | layout | pixel | 크게 다른 영역 |
@@ -109,118 +156,74 @@
 ## 계약 기준
 | # | 기준 | 방식 | 결과 | 근거 |
 |---|---|---|---|---|
-| B1 | 바뀐 경로 | 자동 | 통과 | `sprint-3B.sh` B1 |
-| B2 | 패키지·락·비밀값·계정 값·app/build | 자동 | 통과 | 새 의존성은 `connectivity_plus` 와 dev `integration_test` 뿐이다. drift·sqlite3 계열 6개의 버전이 같다. 계정 값 일치는 커밋 파일 0, 메시지·패치 0. `app/build`·`.dart_tool` 추적 0 |
-| B3 | 서버 불변 | 자동 | 통과 | `supabase/` 0 |
-| B4 | 플랫폼 분리 | 자동 | 통과 | `connectivity_plus` 를 가져오는 파일은 `lib/platform/connectivity/android/connectivity_android.dart` 하나뿐이다. web build 성공 |
-| B5 | 정책 값 | 자동 | 통과 | 위 정적 검사 |
-| B6 | analyze·test·Chrome·NY·빌드 | 자동 | 통과 | 위 정적 검사 |
-| B7 | 소스 매니페스트 | 자동 | 통과 | 변경 0. `sprint-0.sh` A10 OK |
-| B8 | 복구 변환 | 단위 | 통과 | 계약 경우 7×2 + 5, VM·Chrome |
-| B9 | 복구 → 엔진 | 단위 | 통과 | |
-| B10 | 수정 대화상자 (위젯) | 단위 | 통과 | 5개 |
-| B11 | 끊긴 채 콜드 스타트 (위젯) | 단위 | 통과 | 2개 |
-| B12 | SC-A1 비행기 모드 편집 | 자동 | **확인 불가** | E7 에서 멈춤(환경). 「확인 필요」 1 |
-| B13 | SC-A2 복구 (+ 보류 쓰기 없는 복구) | 자동 | **확인 불가** | 〃 |
-| B14 | SC-A3 끊긴 채 껐다 켜기 | 자동 | **확인 불가** | 〃 |
-| B15 | logcat 청결 | 자동+직접 | **확인 불가** | 〃. 멈춘 뒤 기기에 「할일앱 isn't responding」(ANR) 대화상자가 떠 있었다 |
-| B16 | 웹 U1 E2E | 자동 | 통과 (조작 일부 대체) | 동기화 결과는 통과했다. 「저장」 이 웹 접근성 트리에 없어 Enter(칸의 onSubmitted)로 저장했다 → SAVE-A11Y |
-| B17 | 회귀 `run-all.sh` 종료 코드 0, 페이지 예외 0 | 자동 | **실패** | 종료 코드 1. 이번 회차의 유일한 원인은 평가자가 이번에 새로 넣은 검사 SAVE-A11Y 다(근거: 계약 단계 3 의 8번, criteria §4). DEL 간헐 실패도 앱 실패로 판정(이번 run-all 회차에서는 통과) |
-| B18 | integration_test 절차 | 자동+직접 | 통과 | 아래 참고 |
-| B19 | 명세 추적 | 자동+직접 | 통과 | 위 대조 표 |
-| B20 | 기록 | 자동+직접 | 통과 | 커밋 제목 형식, progress 항목, Q68·Q72·Q73. 권장 1 참고 |
-| B21 | 임시 처리 구현 | 자동+직접 | 통과 | 주석 5/5, 테스트 Q68 23·Q72 2·Q73 3·Q61 2 |
-| D1 | 임시 화면 겹침·잘림 | 직접 | 웹 통과 / 에뮬레이터·`저장 오류` 줄 확인 불가 | 아래 참고 |
-| D2 | 복구 판정·`updateTask` 호출이 한 곳 | 직접 | 통과 | 복구 판정은 `recovery_events.dart` 한 곳, 어댑터는 플러그인 원천과 표지만 넣는다. 웹 `online` 구현은 별도 경로다. `lib/features` 의 `updateTask` 호출은 `inbox_screen.dart` 336행 한 곳 |
-| SAVE-A11Y | 대화상자 버튼 「저장」 이 웹 접근성 트리에 있음 (계약 단계 3 의 8번, criteria 「Flutter 웹 테스트 준비」) | 자동 | **실패** | 아래 참고 |
-
-**B18 근거** (`artifacts/sprint-3B-eval-b18.log`, 통합 테스트 로그 `artifacts/sprint-3B-integration-20261130-102738.log`)
-- 줄 순서(사람 결정 2 의 기준)
-  - 38행 `✓ Built`
-  - 39행 `[G6] 임시 정의 파일 삭제`
-  - 40행 `Installing …`
-  - 41행 첫 테스트 이름 줄
-  - 이어서 `All tests passed!`
-- 앱 데이터
-  - 앱 패키지: 실행 전 1 → 실행 뒤 0. 로컬 DB: 1 → 0. 생성자의 G3b 기록과 같다.
-- 임시 파일과 계정 값
-  - 시스템 임시 폴더에 남은 `defines.json` 0.
-  - 계정 값 일치: 로그 줄 0, 다시 만든 일반 apk 의 570개 항목 중 0.
-  - apk 검색 방법의 양성 대조: 같은 방법으로 `SUPABASE_URL` 을 찾으면 1개 항목에서 나온다.
-- git: `check-ignore` 됨, 추적 0, status 0. 일반 apk 를 다시 만들었다.
-- 시험 파일 본문을 읽었다. 조작은 `bySemanticsLabel` 로 하고, 끝에 R6 `purge_tasks(p_skip_trash)` 를 부른다.
-
-**SAVE-A11Y 근거** (`artifacts/sprint-3B-eval-mjs-3.log`, 탐색 `artifacts/sprint-3B-probe-save.mjs`)
-- 대화상자를 연 채 3초를 기다린 뒤 `flt-semantics` 노드를 덤프했다.
-  - 있는 노드: `alertdialog`, `role=group aria-label=제목 수정`, 입력칸 노드, 바깥 「Dismiss」 버튼.
-  - 「저장」 노드가 없다. `getByRole('button',{name:'저장'})` 와 `getByLabel('저장')` 둘 다 0개다.
-- `{제목} 수정` 버튼은 `container: true` 로 감싸 웹 트리에 나온다. 「저장」 의 `Semantics` 에는 `container: true` 가 없다(`inbox_screen.dart` `_EditTitleDialogState.build` 의 actions). **원인으로 보이지만 증명하지는 않았다.**
-- 위젯 테스트(B10)는 이것을 못 잡는다. 테스트의 의미 트리가 웹 엔진의 트리와 다르기 때문이다.
-
-**D1 근거**
-- 웹 폭 390·800·1280 에서 찍은 화면: `artifacts/sprint-3B-d1-dialog-{390,800,1280}.png`, `artifacts/sprint-3B-d1-notice-{390,800,1280}.png`
-- 대화상자·칸·「저장」·「다른 기기에서 바뀜」 줄에 겹침, 잘림, 넘침이 없다. 390 폭에서 긴 제목은 칸 안에서 가로로 밀린다. 보통의 입력칸 동작이다.
-- 에뮬레이터 화면: 안드로이드 검사가 멈춰서 확인 불가.
-- `저장 오류` 줄: 실제 앱에서 `updateTask` 를 던지게 할 방법이 없어 확인 불가. 위젯 테스트로 통과 처리하지 않았다.
+| B1 | 바뀐 경로 | 자동 | 통과 | 범위 끝 `21020c3`, 수정 커밋 7개의 파일 모두 허용 경로 |
+| B2 | 패키지·락·비밀값·계정 값·app/build | 자동 | 통과 | 위 「B2 이견」. 계정 값 4개 일치 0 |
+| B3 | 서버 불변 | 자동 | 통과 | |
+| B4 | 플랫폼 분리 | 자동 | 통과 | `realtime_system.dart` 는 플러그인·플랫폼 낱말을 가져오지 않는다 |
+| B5 | 정책 값 | 자동 | 통과 | |
+| B6 | analyze·test·Chrome·NY·빌드 | 자동 | 통과 | |
+| B7 | 소스 매니페스트 | 자동 | 통과 | |
+| B8~B11 | 단위·위젯 | 단위 | 통과 | B10 은 8개(SAVE-A11Y 변형 3개 포함) |
+| B12 | SC-A1 비행기 모드 편집 | 자동 | **확인 불가** | E1 |
+| B13 | SC-A2 복구 (+ 보류 쓰기 없는 복구) | 자동 | **확인 불가** | E1 |
+| B14 | SC-A3 끊긴 채 껐다 켜기 | 자동 | **확인 불가** | E1 |
+| B15 | logcat 청결 | 자동+직접 | **확인 불가** | E1 |
+| B16 | 웹 U1 E2E | 자동 | 통과 | 이번에는 「저장」 버튼을 눌러 조작(1회차의 Enter 대체 없음) |
+| B17 | 회귀 `run-all.sh` 0, 페이지 예외 0 | 자동 | 통과 | 종료 코드 0 |
+| B18 | integration_test 절차 | 자동+직접 | 통과 (1회차 이어 씀) | 위 「B18」 |
+| B19 | 명세 추적 | 자동+직접 | 통과 | |
+| B20 | 기록 | 자동+직접 | 통과 | 수정 커밋 제목 모두 형식대로, 숫자 0 |
+| B21 | 임시 처리 구현 | 자동+직접 | 통과 | |
+| D1 | 임시 화면 겹침·잘림 | 직접 | 웹 통과 / 에뮬레이터 확인 불가 | `artifacts/sprint-3B-d1-dialog-{390,800,1280}.png`, `…-d1-notice-…` 를 다시 찍어 보았다 |
+| D2 | 한 곳 | 직접 | 통과 | `onReady` 판정은 `realtime_system.dart` 한 곳, 당겨오기 호출은 `_onReady` 한 곳 |
+| SAVE-A11Y | 「저장」 이 웹 접근성 트리에 있음 | 자동 | 통과 | |
+| SUB-READY | 구독 확인 뒤 다시 당겨오기, 틈의 행 표시 (2회차 새 검사, 막는 검사) | 자동 | 통과 | 위 표 |
+| FIX1-SCOPE·FIX1-UNIT·FIX2-UNIT | 계약 예외 범위·필수 수정 단위 테스트 | 자동 | 통과 | |
 
 ## 품질 점수
 | 기준 | 점수 | 합격선 | 근거 |
 |---|---|---|---|
-| 명세 충실도 | 8 | 8 | 임시 화면(Q61)이라 문구·위치는 채점에서 뺐다. `updateTask` 로 로컬 먼저 고치고 대기열에 넣는 것은 00 §8.1 과 같다(EDIT: 화면 202ms, 서버 version +1) |
+| 명세 충실도 | 8 | 8 | 임시 화면(Q61)은 채점에서 뺐다. 로컬 먼저(EDIT 203ms), 구독 신호 경로가 00 §8.1 대로 틈 없이 당겨온다 |
 | 명세 추적 | 9 | 8 | 빠진 줄 없음 |
-| 동기화 | **4** | 8 | A1~A3 확인 불가, 재구독 사이 변경을 놓침(간헐 FAIL) |
-| 기능성 | 7 | 7 | 웹에서 고치기는 끝까지 된다. 안드로이드 흐름은 확인 불가 |
+| 동기화 | **6** | 8 | 웹 쪽 틈은 고쳐졌다(SUB-READY·DEL·race-diag). 안드로이드 A1~A3 은 확인 불가라 합격선에 못 미친다 |
+| 기능성 | 7 | 7 | 웹에서 고치기·충돌 안내가 끝까지 된다. 안드로이드 흐름은 확인 불가 |
 | 제품 완성도 | 7 | 6 | 스텁 없음 |
-| 디자인 품질 | 7 | 6 | 기존 화면과 같은 테마. 원본 자산 없음(SWEEP 0) |
+| 디자인 품질 | 7 | 6 | 기존 테마 그대로, SWEEP 0 |
 | 완성도(craft) | 7 | 6 | D1 웹 세 폭 문제 없음 |
-| 코드 상태 | 7 | 6 | analyze 0, 중복 없음(D2) |
+| 코드 상태 | 8 | 6 | analyze 0, 수정이 작고 한 곳에 있다. 순수 판정 함수를 따로 두고 테스트했다 |
 
 ## 필수 수정 (실패 사유)
-1. **[재구독 사이 변경 누락]** `lib/data/remote/supabase_remote.dart` `subscribeSignals` / `lib/data/sync/sync_engine.dart` `_onConnected`
-   - 증상: 탭이 다시 보이거나 처음 구독할 때 문제가 생긴다. 가입 응답(`subscribed`) 때의 당겨오기가 끝난 뒤, 서버의 postgres 변경 구독 확인(`system` "Subscribed to PostgreSQL")이 오기 전에 다른 기기가 바꾼 행은 신호가 오지 않는다. 다음 계기까지 화면에 나오지 않는다.
-   - 재현
-     - `SPRINT3_ONLY=A31,A36,DEL node harness/checks/sprint-3.mjs` 를 돌리면 10번 중 2번 「삭제할 할 일이 화면에 안 보임」.
-     - 결정적 재현은 `node harness/checks/artifacts/sprint-3B-race-diag.mjs`: 재가입 응답 뒤 `tasks` GET 이 끝나자마자 넣는다.
-   - 기대: 구독 중인 화면은 다른 기기의 변경을 신호 경로 안에 당겨 온다(00 §8.1 「구독 신호」, sync-contract S1).
-   - 고치는 방법 예: postgres 변경 구독이 확인된 시점(`system` 메시지, 또는 그에 맞는 SDK 콜백)에 한 번 더 당겨온다.
-   - 확인한 것은 탭이 숨김 → 보임으로 재구독하는 경로뿐이다. 1T 의 처음 구독에도 같은 틈이 있을 것으로 보지만 **미확인**이다.
-   - 아티팩트: `artifacts/sprint-3B-eval-del-diag-6.log`, `artifacts/sprint-3B-eval-race-diag2.log`, `artifacts/sprint-3B-diag-diag-del.png`
-2. **[웹 접근성 이름 「저장」]** (평가자가 이번 회차에 새로 넣은 검사 SAVE-A11Y. 근거는 계약 단계 3 의 8번 「버튼 `저장`」, criteria §4 「테스트할 위젯에 Semantics(label)」) `app/lib/features/task_list/inbox_screen.dart` `_EditTitleDialogState.build` actions 의 `Semantics(label: '저장', …)`
-   - 증상: 웹의 `flt-semantics` 트리에 노드가 생기지 않는다. 그래서 `run-all.sh` 가 종료 코드 1 이 된다(SAVE-A11Y).
-   - 재현: `node harness/checks/sprint-3B.mjs` → `FAIL SAVE-A11Y`.
-   - 기대: 계약 단계 3 의 8번 「버튼 `저장`」, criteria §4 「테스트할 위젯에 Semantics(label)」, B16 을 접근성 이름으로 조작할 수 있어야 한다.
-   - 고친 뒤 확인할 것: 같은 이름이 안드로이드 uiautomator 에도 계속 보이는지.
-3. **[재검수 조건] 안드로이드 B12~B15 를 다시 돌려야 한다.** 환경을 복구한 뒤에 한다(「확인 필요」 1). 이것은 코드 수정이 아니다. 다만 확인 불가는 통과가 아니라서 ITEM-107·108 을 통과로 둘 수 없다.
+- 앱 코드의 필수 수정은 없다.
+- 통과하려면 **안드로이드 B12~B15 를 한 번 끝까지 돌려야 한다.** 환경을 복구한 뒤 평가자가 돌린다(「확인 필요」 1).
+  - 코드가 바뀌지 않으면 웹·정적·회귀 결과는 이 회차 것을 그대로 쓴다.
+  - 그 뒤 앱 코드가 바뀌면 전부 다시 한다.
 
 ## 권장 수정
-- `docs/open-questions.md` Q72 의 「에뮬레이터 확인은 사람 확인을 기다린다」 문장이 낡았다. G5 는 `c5c09a4` 에서 끝났다. `progress.md` 에는 결과가 있다.
+- 없음.
 
 ## 확인 필요
-1. **H5 — 안드로이드 검사가 두 번 이어서 멈췄다(다시 돌리지 않음).** 이 부분만 3회 실패 한도에 세지 않는다. 두 번의 증상이 달라 「같은 환경 문제가 두 번」인지는 사람이 정해 주세요.
-   - 1번째: `sprint-3B-android.sh` 의 E7 에서 `android-login.sh` 가 종료 1 로 끝났다(`line 53: $1: unbound variable`, 빈 좌표로 `tap`). 그 뒤 기기는 런처의 앱 목록 화면에 있었다. **평가자 스크립트 탓일 수 있다**: E4 에서 로그인 칸에 글을 친 뒤 `force-stop` 하고 바로 `android-login.sh` 를 불렀다. 그때 자판 표시(`mInputShown`)가 남아 있으면 그 스크립트의 `hide_keyboard` 가 뒤로 가기를 보낸다. 스크립트를 고쳤다(E4 뒤 `mInputShown=false` 를 기다림). 고친 스크립트는 아직 돌려 보지 않았다.
-   - 2번째: 바로 `android-login.sh` 를 손으로 다시 돌렸다. 「FAIL LOGIN 60초 안에 로그인 화면이 닫히지 않음」. 화면에는 시스템 대화상자 「할일앱 isn't responding」(Close app / Wait)이 떠 있었다.
-     - logcat(`artifacts/sprint-3B-eval-anr.log`): `ANR in io.github.ppnavillera.halilapp`, `Reason: Input dispatching timed out`, Load 11.16/14.43/13.44, 앱 CPU 46%, major fault 4021, 전체 76%(irq 33%).
-   - 기기 상태
-     - 켜진 지 6시간 31분, load average 22.
-     - 메모리 2.5GB 중 여유 약 210MB, 스왑 867MB 사용, iowait 48%.
-     - 그때 앱의 CPU 는 3.8%, RES 649MB.
-   - 판단: 2번째는 자원이 고갈된 상태(메모리 부족과 major fault 로 페이징)에서 난 ANR 로 본다. 계약 「알려진 위험」(여유 메모리 약 215MB)과 맞는다. 다만 앱의 메인 스레드가 막혔을 가능성은 배제하지 못했다.
-   - 사람에게 요청: 에뮬레이터 콜드 부팅(`-no-snapshot-load`)과 메모리 늘리기 등을 검토해 주세요.
+1. **H5 — E1(호스트 디스크 여유) 때문에 안드로이드 검사를 시작하지 않았다.** 이 회차는 3회 실패 한도에 세지 않는다. 1회차의 ANR 과는 다른 환경 문제다.
+   - 측정
+     - 세션 시작 때 `df` 여유는 14Gi 였다.
+     - 웹·회귀 검사 뒤(15:18)에는 9.7Gi 였다. 검사 스크립트와 같은 `shutil.disk_usage` 로 9.68Gi.
+     - 계약 E1 의 중단 기준은 10Gi 미만이다.
+   - 원인으로 보이는 것
+     - 호스트 스왑이 13.3GB 중 12.5GB 쓰였다(`vm.swapusage`). 스왑 파일은 같은 APFS 컨테이너의 디스크를 쓴다.
+     - load 는 44→20 이었다. macOS StorageManagement 프로세스가 CPU 90% 안팎으로 돌고 있었다.
+     - 로컬 스냅숏은 없다.
+     - 평가자의 `run-all`(apk·web 빌드, 테스트)도 14Gi 측정 뒤에 돌았다. 다만 `app/build` 는 2.4G 로, 빌드가 덮어쓰는 크기다.
+   - 기다리며 다시 잼: `artifacts/sprint-3B-r2-e1-watch.log`(30초 간격)
+   - 하지 않은 것
+     - 기준을 느슨하게 고치지 않았다.
+     - `app/build`·`.dart_tool`·`~/.gradle` 은 평가자 쓰기 범위 밖이라 지우지 않았다.
+   - 사람에게 요청: 호스트 디스크를 10Gi 이상 비우거나 스왑을 줄여(재시작 등) 주세요. 그 뒤 평가자가 `sprint-3B-android.sh` 만 따로 돌린다.
+     - 이번에 처음으로 사람 수정 `0851488` 의 로그인 스크립트를 탄다.
    - 지금 기기 상태
-     - 일반 디버그 apk(계정 값 없음)가 설치돼 있다.
-     - 앱 데이터는 지워졌다. B18 이 앱을 지웠고, 평가자 스크립트가 `pm clear` 했다.
-     - 로그인되지 않은 채 ANR 대화상자가 떠 있다.
-     - 비행기 모드는 꺼져 있다.
-2. `android-login.sh`(사람 파일)의 `hide_keyboard` 문제
-   - `mInputShown=true` 만 보고 `keyevent 4`(뒤로)를 보낸다. 자판이 이미 닫히는 중이면 앱을 뒤로 내보낼 수 있다. 생성자도 「뒤로 가기로 앱이 홈으로 나감」을 기록했다.
-   - 화면에 없는 좌표로 `tap` 을 부르면 `set -u` 오류로 끝난다.
-   - 사람이 고칠지 정해 주세요.
-3. 아직 기기에서 확인하지 못한 것
-   - `sprint-3B-android.sh` 의 E5~E8 과 B12~B15 는 이번에 기기에서 한 번도 끝까지 돌지 못했다.
-   - 기기 안 `nc -z -w 2 <호스트 이름> 443` 은 따로 시험했다: 연결된 상태 0, 없는 호스트 1. 비행기 모드에서의 음성 대조는 스크립트의 E6 이 하는데, 돌지 못했다.
-4. SAVE-A11Y 는 평가자가 이번에 새로 넣은 검사라 `run-all` 을 막는다. 고친 뒤에도 Flutter 웹이 그 노드를 내보내지 못하면, 이 검사가 계속 `run-all` 을 막아야 하는지는 사람이 정해 주세요.
-5. 필수 수정 1 은 스프린트 1T·3 의 동기화 코드(`supabase_remote.dart`, `_onConnected`)를 고쳐야 한다. 경로는 B1 허용 범위 안이다. 다만 계약 「만들지 않는 것」에 「충돌 처리·대기열·로컬 DB 구조(스프린트 3)도 바꾸지 않는다」는 문장이 있다. 이 수정이 3B 범위인지 오케스트레이터나 사람이 확인해 주세요(생성자가 계약 문장 때문에 막히지 않게).
-6. 임시 처리(Q61·Q68·Q72·Q73) 부분은 통과 근거로 세지 않았다. 계약 「임시 처리 표시」대로 계약 구현만 판정했다.
+     - 평가자는 에뮬레이터를 만지지 않았다(설치·`pm clear`·로그인 없음).
+     - 생성자 보고대로 일반 디버그 apk 가 설치돼 있다. 로그인된 채 받은편지함, 비행기 모드 꺼짐.
+     - 기기 load 0.05, MemAvailable 약 2.1GB.
+2. SUB-READY 는 평가자가 이번 회차에 새로 넣은 막는 검사다(1회차 SAVE-A11Y 와 같은 성격). 근거는 1회차 필수 수정 1 의 기대 「구독 중인 화면은 다른 기기의 변경을 신호 경로 안에 당겨 온다(00 §8.1, sync-contract S1)」 이다.
+3. 임시 처리(Q61·Q68·Q72·Q73) 부분은 통과 근거로 세지 않았다. 계약 「임시 처리 표시」 대로 계약 구현만 판정했다.
 
 ## features.json 변경
-- passes → true: 없음. ITEM-107·108 은 `false` 그대로다(B12~B15 확인 불가, B17 실패).
+- passes → true: 없음. ITEM-107·108 은 `false` 그대로다(B12~B15 확인 불가).
