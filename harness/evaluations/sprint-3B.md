@@ -1,6 +1,6 @@
 # 스프린트 3B 검수 (2회차)
 
-## 판정: 실패 (앱 실패 사유 없음 — 남은 것은 환경 때문의 확인 불가뿐)
+## 판정: 실패 (앱 실패 사유 없음 — 남은 것은 환경 때문의 확인 불가뿐, 「2회차 이어서」 포함)
 
 - 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**.
 - 대상: ITEM-107, ITEM-108. 계약 `harness/contracts/sprint-3B.md`(승인 `718d5cf`, 예외 줄 `31f671a`). 사람 결정(2026-11-30, 1회차 뒤) 1~6 을 계약보다 먼저 적용했다.
@@ -229,6 +229,67 @@
      - 기기 load 0.05, MemAvailable 약 2.1GB.
 2. SUB-READY 는 평가자가 이번 회차에 새로 넣은 막는 검사다(1회차 SAVE-A11Y 와 같은 성격). 근거는 1회차 필수 수정 1 의 기대 「구독 중인 화면은 다른 기기의 변경을 신호 경로 안에 당겨 온다(00 §8.1, sync-contract S1)」 이다.
 3. 임시 처리(Q61·Q68·Q72·Q73) 부분은 통과 근거로 세지 않았다. 계약 「임시 처리 표시」 대로 계약 구현만 판정했다.
+
+## 2회차 이어서 (2026-11-30 15:37~15:46) — 안드로이드 B12~B15 다시 시도: 확인 불가 (환경)
+
+사람이 「호스트 정리 끝, Mac 재시작」을 알린 뒤, `sprint-3B-android.sh` 만 따로 돌렸다(P6). 웹·정적·회귀는 다시 돌리지 않았다. `git diff 21020c3 HEAD -- app/` 은 0줄이다.
+
+### E1 (호스트 디스크 여유)
+- 시작 전 11.74Gi(`shutil.disk_usage`). 같은 때 `df` 로는 `/`·`/System/Volumes/Data` 모두 12Gi.
+- 스크립트 안의 E1: 13.6Gi.
+- 도는 동안 15초 간격으로 쟀다(`artifacts/sprint-3B-r2b-e1-watch.log`). 13.6~14.5Gi 로, 10Gi 아래로 내려간 적이 없다.
+
+### 쓴 apk
+`app/build` 가 호스트 정리로 지워져 있었다. 다시 빌드하면(약 2.5~3Gi) E1 경계에 닿을 수 있어서, 기기에 깔린 apk 를 받아 썼다. 스크립트에 `SPRINT3B_APK` 를 더했다.
+- 기기에 깔린 시각: `lastUpdateTime` 14:42:48. 앱 코드의 마지막 커밋 `548d385`(14:16) 뒤다.
+- `kernel_blob.bin` 에 있는 것: `isPostgresChangesReady` 3, `_onReady` 3, `[sync-recovery] recovered` 2. 임시 표지 `G4-TEMP` 0.
+- 계정 값과 일치하는 항목: 570개 중 0. 양성 대조로 `SUPABASE_URL` 을 찾으면 1개 항목에서 나온다.
+- 한계: `container: true`(필수 수정 2)는 문자열로 확인할 수 없다. 이 수정은 `548d385` 보다 앞선 `4c59d88` 이라 같은 트리에 들었을 것으로 보지만 증명하지는 못했다. 그래서 기기의 「저장」 노드를 직접 보는 것이 필요하다.
+
+### 결과 (`artifacts/sprint-3B-r2b-android.log`, 단계 기록 `artifacts/sprint-3B-android-steps.log`)
+- PASS 한 환경 확인
+  - E0 health 200
+  - E1 13.6Gi
+  - E2 기기 켜짐
+  - E3 `/data` 3.20GB
+  - E4 영어 자판(`abc` 그대로)
+  - **E7 `android-login.sh` 「PASS LOGIN」.** 사람 수정 `0851488`(BACK 없이 Enter 로 로그인)이 처음 실제로 통과했다.
+  - E5 덤프 2244·2256·2203ms
+  - E6 비행기 모드 양성·음성 대조
+  - E8 기록: 시계 차 −427ms, DB 복사 왕복 105ms
+- **멈춘 곳: B12.** 비행기 모드를 켜고 도달 불가를 확인했다. 그 뒤 첫 수정 대화상자에 값1 을 친 다음, 화면 찍기(`screencap`)가 30초 안에 끝나지 않았다. 스크립트가 「FAIL ENV … (확인 불가)」 로 끝났다(종료 코드 2).
+  - B12~B15 는 **확인 불가**다. 통과로 치지 않는다.
+  - 「저장」·「제목 수정」 노드 줄은 남기지 못했다. 저장 줄을 화면 찍기 뒤에 남기게 짜 둔 탓이다.
+- **환경 탓으로 보는 근거**
+  - 기기(15:43): load 26~32 가 4분 넘게 이어졌다.
+    - `ActivityManager: ANR in com.google.android.bluetooth`(50405ms 기다림), `system_server` 의 `pre_watchdog` 기록, `com.android.phone` 에 `crash_dump64` (`artifacts/sprint-3B-r2b-logcat-after.log`)
+    - 화면 찍기 한 번에 64초 걸렸다.
+    - top 의 CPU 사용: composer 53%, `system_server` 45%, 앱 21%.
+  - 앱 쪽: 두 logcat 파일(연속 수집 `sprint-3B-android-logcat.log`, 멈춘 뒤 덤프)에서 `ANR in io.github…`·`FATAL EXCEPTION`·`Unhandled Exception` 이 0건이다. 앱 문제로 볼 증거는 없다. 다만 기기 부하에 앱이 얼마나 보탰는지는 배제하지 못했다.
+  - 호스트(15:43)
+    - **uptime 24일** — Mac 은 재시작되지 않았다.
+    - load 18~25, 스왑 10.2GB 중 9.0GB 사용.
+    - CPU: Whale 보조 프로세스 99%, qemu 95%.
+    - 에뮬레이터도 켜진 지 2시간 44분이라, 재시작도 콜드 부팅도 되지 않았다.
+- 다시 돌리지 않은 이유: 기기가 계속 느린 채였다. 이 상태로 다시 돌리면 B12(3000ms)·B13·B14(5000ms)의 시간 초과가 환경 탓인데도 FAIL(앱 실패)로 찍힐 수 있다. 계약은 시간 초과를 다시 돌리지 않는다.
+- 같은 환경 문제 연속인가: 바로 앞 멈춤은 디스크(E1)였고 이번은 기기 정지다. 그래서 「같은 문제 두 번 연속」은 아니다. 다만 1회차 2번째 멈춤(자원 고갈 ANR)과 같은 종류다.
+
+### 평가자 스크립트 수정 (기준은 그대로)
+- `screencap` 이 30초를 넘기면 기록만 하고 이어 간다. 화면은 증거이지 판정 기준이 아니다.
+- 「저장」·「제목 수정」 노드 줄을 방금 읽은 덤프에서 화면 찍기보다 먼저 남긴다.
+
+### 지금 기기 상태
+- 비행기 모드 꺼짐(`airplane_mode_on` 0).
+- E7 에서 로그인됨. 앞 창은 이 앱이다.
+- 같은 apk 를 `install -r` 로 다시 깔았다(계정 값 0 확인).
+- 평가자는 그 뒤 기기를 건드리지 않았다.
+
+### 사람에게 요청
+1. Mac 을 실제로 재시작하거나 무거운 앱(Whale 등)을 닫아 주세요.
+2. 에뮬레이터를 `-no-snapshot-load` 로 콜드 부팅해 주세요.
+3. 그 뒤 평가자가 `sprint-3B-android.sh` 를 한 번 더 돌린다.
+   - 디스크가 넉넉하면 HEAD 로 `flutter build apk --debug --dart-define-from-file=.env.test` 를 먼저 하고, E1 을 계속 잰다.
+   - 콜드 부팅 뒤에도 비행기 모드 직후 같은 정지가 나오면, 그것은 같은 문제 두 번 연속이다. 멈추고 보고한다.
 
 ## features.json 변경
 - passes → true: 없음. ITEM-107·108 은 `false` 그대로다(B12~B15 확인 불가).
