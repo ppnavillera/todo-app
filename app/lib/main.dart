@@ -34,6 +34,7 @@ Future<void> main() async {
     }
   }
   // Supabase 연결이 됐을 때만 로그인/받은편지함 화면을 연다. 아니면 0단계 확인 화면 모음 그대로.
-  final AppServices? services = auth == null ? null : createProductionServices();
+  final AppServices? services =
+      auth == null ? null : createProductionServices(url: _supabaseUrl, anonKey: _supabaseAnonKey);
   runApp(TodoApp(auth: auth, services: services));
 }

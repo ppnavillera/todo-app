@@ -10,6 +10,7 @@ import '../remote/error_mapping.dart';
 import '../remote/remote.dart';
 import '../remote/rpc_calls.dart';
 import 'conflict.dart';
+import 'guarded_remote.dart';
 import 'id_generator.dart';
 import 'send_lock.dart';
 import 'sync_notice.dart';
@@ -35,7 +36,7 @@ class SyncEngine {
     required SessionRefresher sessions,
     required IdGenerator newId,
     SendLock? sendLock,
-  })  : _remote = remote,
+  })  : _remote = GuardedRemote(remote, scheduler: scheduler, timeout: const Duration(milliseconds: remoteRequestTimeoutMs)),
         _store = store,
         _clock = clock,
         _scheduler = scheduler,
@@ -45,6 +46,8 @@ class SyncEngine {
         _permission = !(sendLock?.isCoordinated ?? false);
 
   final String userId;
+
+  /// 받은 원격을 [GuardedRemote] 로 감싼 것: 요청마다 시간 제한(`remoteRequestTimeoutMs`)과 복구 때 끊기가 걸린다 (Q74).
   final Remote _remote;
   final LocalStore _store;
   final Clock _clock;
@@ -96,6 +99,9 @@ class SyncEngine {
 
   Future<void>? _pulling;
   bool _pullAgain = false;
+
+  /// 당겨오는 중에 네트워크 복구 신호가 왔다: 지금 당겨오기가 (끊겨서) 실패해도 재시도 시간을 기다리지 않고 바로 다시 당겨온다 (Q74).
+  bool _pullForceAgain = false;
   Future<void>? _flushing;
   bool _flushAgain = false;
   bool _forceAgain = false;
@@ -196,8 +202,16 @@ class SyncEngine {
   void screenEntered() => unawaited(pull());
 
   /// 네트워크가 복구됐다 (00 §8.1 당겨오는 때). 대기열도 다시 보낸다.
+  ///
+  /// 끊기기 전에 열어 둔 연결로 나간 요청은 복구 뒤에도 끝나지 않고 걸려 있을 수 있다(안드로이드에서 기기 주소가 바뀜). 그래서 먼저
+  /// 진행 중인 요청을 끊고 HTTP 연결 묶음을 새로 만든다(옛 연결은 다시 쓰지 않는다). 끊긴 요청의 항목은 대기열에 그대로 있으므로
+  /// 대기열은 처음 항목부터 순서대로 다시 나간다 (Q74). 끊긴 요청이 서버에 닿았으면 다시 보낸 요청의 충돌은 충돌 처리가 가른다.
   void networkRecovered() {
-    unawaited(flush(force: true));
+    if (_pulling != null) {
+      _pullForceAgain = true;
+    }
+    _remote.resetConnections();
+    unawaited(flush(force: true)); // 보내는 중이면 _forceAgain: 끊겨 일시 오류로 멈춰도 바로 한 번 더 보낸다
     unawaited(pull());
   }
 
@@ -209,6 +223,7 @@ class SyncEngine {
     unawaited(_queueWatch?.cancel());
     unawaited(_lock.release());
     unawaited(_unsubscribe());
+    _remote.close(); // 걸린 요청을 끊고 연결 묶음을 닫는다
     unawaited(_notices.close());
     unawaited(_permissionChanges.close());
   }
@@ -995,7 +1010,10 @@ class SyncEngine {
       _pullAgain = true;
       return running;
     }
-    final future = _runPull().whenComplete(() => _pulling = null);
+    final future = _runPull().whenComplete(() {
+      _pulling = null;
+      _pullForceAgain = false;
+    });
     _pulling = future;
     return future;
   }
@@ -1007,6 +1025,12 @@ class SyncEngine {
         await _pullOnce();
       } on Object {
         // 읽다가 실패하면 아무것도 바꾸지 않았다. 재시도 간격 뒤 다시 한다.
+        if (_pullForceAgain && !_disposed) {
+          // 복구 신호가 진행 중인 요청을 끊었다 (Q74): 재시도 시간을 기다리지 않고 바로 다시 당겨온다.
+          _pullForceAgain = false;
+          _pullAgain = true;
+          continue;
+        }
         _scheduleRetry();
         return;
       }

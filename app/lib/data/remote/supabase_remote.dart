@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -8,31 +9,87 @@ import 'realtime_system.dart';
 import 'remote.dart';
 
 /// [Remote] 의 Supabase 구현. 서버 오류를 [RemoteException] 으로 바꾼다 (상태·메시지·`details`·코드).
+///
+/// 행·RPC 요청(REST)은 [newRestClient] 가 만든 클라이언트로 보낸다. 그 클라이언트는 자기 HTTP 연결 묶음을 가지므로
+/// [resetConnections] 때 새로 만들고 옛 것을 닫아, 끊기기 전에 열어 둔 연결을 다시 쓰지 않는다 (Q74). [newRestClient] 가 없으면
+/// REST 도 [_client] 로 보내고 연결 묶음은 바꾸지 못한다(진행 중인 요청 끊기만 한다). 실시간 구독·탈퇴는 늘 [_client] 다.
 class SupabaseRemote implements Remote {
-  SupabaseRemote(this._client);
+  SupabaseRemote(this._client, {SupabaseClient Function()? newRestClient}) : _newRestClient = newRestClient {
+    _rest = newRestClient?.call() ?? _client;
+  }
 
   final SupabaseClient _client;
+  final SupabaseClient Function()? _newRestClient;
+
+  /// 지금 REST 요청을 보내는 클라이언트 (연결 묶음 하나).
+  late SupabaseClient _rest;
+
+  /// 지금 세대의 끊기 신호. 모든 REST 요청에 붙인다 (`abortSignal`). [resetConnections] 가 끝내면 그 요청들이 끊긴다.
+  Completer<void> _abort = Completer<void>();
+  bool _closed = false;
+
+  @override
+  void resetConnections() {
+    _abortInFlight();
+    final factory = _newRestClient;
+    if (factory == null || _closed) {
+      return;
+    }
+    final previous = _rest;
+    _rest = factory();
+    unawaited(_disposeQuietly(previous));
+  }
+
+  @override
+  void close() {
+    if (_closed) {
+      return;
+    }
+    _closed = true;
+    _abortInFlight();
+    if (_newRestClient != null) {
+      unawaited(_disposeQuietly(_rest));
+    }
+  }
+
+  void _abortInFlight() {
+    final previous = _abort;
+    _abort = Completer<void>();
+    previous.complete();
+  }
+
+  /// 옛 REST 클라이언트를 닫는다 — 자기가 만든 HTTP 클라이언트를 닫아 연결 묶음의 소켓을 모두 끊는다. 닫다 난 오류는 버린다.
+  static Future<void> _disposeQuietly(SupabaseClient client) async {
+    try {
+      await client.dispose();
+    } on Object {
+      // 이미 끊긴 연결을 닫다 난 오류다. 새 클라이언트는 이미 쓰고 있다.
+    }
+  }
+
+  /// REST 요청에 붙일 끊기 신호.
+  Future<void> get _signal => _abort.future;
 
   /// 수정 본문에 넣지 않는 열: 서버가 정하거나(트리거) 바뀌면 안 되는 것 (00 §2.1, §5.3).
   static const Set<String> _serverOwnedColumns = {'id', 'user_id', 'version', 'changed_at'};
 
   @override
   Future<JsonRow?> fetchRow(String table, String id) => _guard(() async {
-        final row = await _client.from(table).select().eq(keyColumnOf(table), id).maybeSingle();
+        final row = await _rest.from(table).select().eq(keyColumnOf(table), id).maybeSingle().abortSignal(_signal);
         return row == null ? null : Map<String, Object?>.from(row);
       });
 
   @override
   Future<JsonRow?> fetchProfile() => _guard(() async {
         // RLS 로 내 행만 보인다 (00 §3).
-        final row = await _client.from('profiles').select().limit(1).maybeSingle();
+        final row = await _rest.from('profiles').select().limit(1).maybeSingle().abortSignal(_signal);
         return row == null ? null : Map<String, Object?>.from(row);
       });
 
   @override
   Future<void> insertRow(String table, JsonRow row) => _guard(() async {
         // 같은 ID 는 무시한다: on_conflict=id + Prefer: resolution=ignore-duplicates (00 §5.3, §2.1).
-        await _client.from(table).upsert(row, onConflict: 'id', ignoreDuplicates: true);
+        await _rest.from(table).upsert(row, onConflict: 'id', ignoreDuplicates: true).abortSignal(_signal);
       });
 
   @override
@@ -47,12 +104,13 @@ class SupabaseRemote implements Remote {
         };
         final key = keyColumnOf(table);
         // version 조건 수정: PATCH …?id=eq.<id>&version=eq.<기대> + Prefer: return=representation (00 §5.3).
-        final updated = await _client.from(table).update(body).eq(key, id).eq('version', expectedVersion).select();
+        final updated =
+            await _rest.from(table).update(body).eq(key, id).eq('version', expectedVersion).select().abortSignal(_signal);
         if (updated.isNotEmpty) {
           return Map<String, Object?>.from(updated.first);
         }
         // 0행: 같은 ID 를 다시 읽어 구분한다. 행이 보이면 충돌(서버 행 포함), 안 보이면 없음/남의 행 (00 §5.3, §7, Q60).
-        final current = await _client.from(table).select().eq(key, id).maybeSingle();
+        final current = await _rest.from(table).select().eq(key, id).maybeSingle().abortSignal(_signal);
         if (current == null) {
           throw const RemoteException(status: 404, message: 'NOT_FOUND', code: 'PT404');
         }
@@ -69,16 +127,17 @@ class SupabaseRemote implements Remote {
                 if (entry.key != 'id') entry.key: entry.value,
             },
         ];
-        await _client.from(table).upsert(body, onConflict: onConflict);
+        await _rest.from(table).upsert(body, onConflict: onConflict).abortSignal(_signal);
       });
 
   @override
   Future<void> deleteRow(String table, String id) => _guard(() async {
-        await _client.from(table).delete().eq(keyColumnOf(table), id);
+        await _rest.from(table).delete().eq(keyColumnOf(table), id).abortSignal(_signal);
       });
 
   @override
-  Future<Object?> rpc(String name, JsonRow args) => _guard(() => _client.rpc<Object?>(name, params: args));
+  Future<Object?> rpc(String name, JsonRow args) =>
+      _guard(() => _rest.rpc<Object?>(name, params: args).abortSignal(_signal));
 
   @override
   Future<void> deleteAccount() => _guard(() async {
@@ -89,10 +148,10 @@ class SupabaseRemote implements Remote {
   @override
   Future<void> trashTasks({required List<String> taskIds, required Map<String, int> expectedVersions}) =>
       _guard(() async {
-        await _client.rpc<Object?>('trash_tasks', params: {
+        await _rest.rpc<Object?>('trash_tasks', params: {
           'p_task_ids': taskIds,
           'p_expected_versions': expectedVersions,
-        });
+        }).abortSignal(_signal);
       });
 
   @override
@@ -104,7 +163,7 @@ class SupabaseRemote implements Remote {
     required int limit,
   }) =>
       _guard(() async {
-        var query = _client.from(table).select();
+        var query = _rest.from(table).select();
         if (changedAfter != null) {
           query = query.gt('changed_at', changedAfter);
         }
@@ -112,8 +171,11 @@ class SupabaseRemote implements Remote {
           final key = keyColumnOf(table);
           query = query.or('changed_at.gt.$afterChangedAt,and(changed_at.eq.$afterChangedAt,$key.gt.$afterId)');
         }
-        final rows =
-            await query.order('changed_at', ascending: true).order(keyColumnOf(table), ascending: true).limit(limit);
+        final rows = await query
+            .order('changed_at', ascending: true)
+            .order(keyColumnOf(table), ascending: true)
+            .limit(limit)
+            .abortSignal(_signal);
         return [for (final row in rows) Map<String, Object?>.from(row)];
       });
 
@@ -149,6 +211,9 @@ class SupabaseRemote implements Remote {
   }
 
   Future<T> _guard<T>(Future<T> Function() call) async {
+    if (_closed) {
+      throw const RemoteException.network('closed');
+    }
     try {
       return await call();
     } on RemoteException {
@@ -166,7 +231,7 @@ class SupabaseRemote implements Remote {
     } on AuthException catch (e) {
       throw RemoteException(status: 401, message: e.message);
     } on Object catch (e) {
-      // 소켓·시간 초과·연결 끊김 등 서버에 닿지 못한 모든 실패. 로그에 값을 남기지 않는다.
+      // 소켓·시간 초과·연결 끊김·요청 끊기(`RequestAbortedException`, Q74) 등 서버에 닿지 못한 모든 실패. 로그에 값을 남기지 않는다.
       throw RemoteException.network(e.runtimeType.toString());
     }
   }

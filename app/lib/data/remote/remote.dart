@@ -102,4 +102,13 @@ abstract interface class Remote {
     required void Function() onConnected,
     required void Function() onReady,
   });
+
+  // ── 연결 (00 §8.1, Q74) ───────────────────────────────────────────────
+
+  /// 진행 중인 요청을 모두 끊고(일시 오류로 끝남) HTTP 연결 묶음을 새로 만든다. 이 뒤의 요청은 옛 연결을 다시 쓰지 않는다.
+  /// 네트워크 복구 신호와 요청 시간 제한(`remoteRequestTimeoutMs`) 때 부른다 — 끊기기 전에 열어 둔 연결에 걸린 요청 대책.
+  void resetConnections();
+
+  /// 이 원격을 다 썼다 (세션 닫기). 진행 중인 요청을 끊고 연결 묶음을 닫는다. 이 뒤의 요청은 일시 오류로 끝난다.
+  void close();
 }

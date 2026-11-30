@@ -15,7 +15,8 @@ import 'app_services.dart';
 import 'sync_session.dart';
 
 /// 실제 서비스 연결: `Supabase.initialize` 가 끝난 뒤에 부른다.
-AppServices createProductionServices() {
+/// [url]·[anonKey] 는 `Supabase.initialize` 에 넘긴 것과 같은 값이다(`--dart-define-from-file`, 로그에 남기지 않는다).
+AppServices createProductionServices({required String url, required String anonKey}) {
   final client = Supabase.instance.client;
   final auth = SupabaseAuthService(client);
   return AppServices(
@@ -26,7 +27,17 @@ AppServices createProductionServices() {
       final store = DriftLocalStore(openAppDatabase(userId, mode: mode), mode: mode);
       final engine = SyncEngine(
         userId: userId,
-        remote: SupabaseRemote(client),
+        // 행·RPC 요청은 자기 연결 묶음을 가진 REST 전용 클라이언트로 보낸다. 복구·시간 초과 때 새로 만든다 (Q74).
+        // 접근 토큰은 로그인한 [client] 의 세션에서 읽는다(만료면 그쪽이 갱신한다). 이 클라이언트는 스스로 세션을 갖지 않는다.
+        remote: SupabaseRemote(
+          client,
+          newRestClient: () => SupabaseClient(
+            url,
+            anonKey,
+            accessToken: () async => (await client.auth.getSession())?.accessToken,
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+          ),
+        ),
         store: store,
         clock: const SystemClock(),
         scheduler: const SystemScheduler(),
