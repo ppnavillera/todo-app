@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app.dart';
 import 'package:todo_app/app/app_services.dart';
@@ -147,5 +149,48 @@ void main() {
       expect(semantics('장보기'), findsOneWidget, reason: '던진 호출은 로컬을 바꾸지 않았다');
       await closeApp(tester, bed);
     },
+  );
+
+  /// 의미 트리 전체에서 이름이 정확히 [label] 인 노드 (합쳐진 노드의 이름은 다른 이름과 이어지므로 걸리지 않는다).
+  List<SemanticsNode> nodesLabelled(WidgetTester tester, String label) {
+    final found = <SemanticsNode>[];
+    bool visit(SemanticsNode node) {
+      if (node.label == label) {
+        found.add(node);
+      }
+      node.visitChildren(visit);
+      return true;
+    }
+
+    visit(tester.binding.renderViews.single.owner!.semanticsOwner!.rootSemanticsNode!);
+    return found;
+  }
+
+  testWidgets(
+    '00 §8.1 쓰기 Q61 (검수 1회차 SAVE-A11Y): 대화상자의 저장 버튼은 플랫폼과 무관하게 이름이 정확히 「저장」 인 따로 선 버튼 노드다 — '
+    'macOS·iOS 에서는 AlertDialog 가 이름 붙은 explicitChildNodes 래퍼를 두지 않아 저장 노드가 대화상자 노드에 합쳐질 수 있다 (웹 Chrome on Mac 이 macOS)',
+    (tester) async {
+      final (bed, _) = await open(tester);
+      await tester.tap(semantics('장보기 수정'));
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+
+      final nodes = nodesLabelled(tester, '저장');
+      expect(nodes, hasLength(1), reason: '이름이 정확히 「저장」 인 노드가 하나 ($defaultTargetPlatform)');
+      final data = nodes.single.getSemanticsData();
+      expect(data.flagsCollection.isButton, isTrue, reason: '버튼');
+      expect(data.hasAction(SemanticsAction.tap), isTrue, reason: '누를 수 있음');
+      expect(data.role, isNot(SemanticsRole.alertDialog), reason: '대화상자 노드에 합쳐지지 않음');
+      expect(data.flagsCollection.scopesRoute, isFalse, reason: '경로 노드가 아님');
+      expect(nodes.single.childrenCount, 0, reason: '다른 노드를 품지 않은 잎 노드');
+
+      await tester.tap(semantics('저장'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      await settle(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      await closeApp(tester, bed);
+    },
+    variant: TargetPlatformVariant(const {TargetPlatform.android, TargetPlatform.iOS, TargetPlatform.macOS}),
   );
 }
