@@ -102,6 +102,12 @@ class FakeRemote implements Remote {
   void Function()? _onConnected;
   void Function()? _onReady;
 
+  /// 지금 구독의 [onReady] (해제 뒤에 늦게 온 확인을 흉내 내려고 테스트가 잡아 둔다).
+  void Function()? get readyCallback => _onReady;
+
+  /// 설정하면 `fetchChanges` 가 불릴 때마다(응답 전에) 테이블 이름으로 부른다 (당겨오는 도중의 서버 변경을 흉내 내려고).
+  void Function(String table)? onFetch;
+
   /// true 면 구독하자마자 연결됐다고 알린다.
   bool autoConnect = false;
 
@@ -356,6 +362,7 @@ class FakeRemote implements Remote {
     required int limit,
   }) async {
     fetches.add(FetchRequest(table, changedAfter, afterChangedAt, afterId, limit));
+    onFetch?.call(table);
     await fetchGate?.future;
     final byTable = fetchErrorsByTable[table];
     if (byTable != null && byTable.isNotEmpty) {
