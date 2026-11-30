@@ -26,7 +26,9 @@ mkdir -p "$ART"
 . "$HERE/env.sh"
 "$HERE/guard.sh" >/dev/null || { echo "FAIL E0 guard.sh 가 중단시킴 (확인 불가)"; exit 2; }
 
-APK="$ROOT/app/build/app/outputs/flutter-apk/app-debug.apk"
+# SPRINT3B_APK: 다른 경로의 계정 값 없는 일반 디버그 apk(예: 기기에 깔린 것을 받아 둔 것). 2회차 이어서 — 호스트 정리로 app/build 가 지워졌고
+# 다시 빌드하면 E1(10Gi) 아래로 내려가서, 기기의 apk 를 받아 수정 코드가 들었는지·계정 값 0 을 확인한 뒤 그것을 쓴다(평가 파일에 기록).
+APK="${SPRINT3B_APK:-$ROOT/app/build/app/outputs/flutter-apk/app-debug.apk}"
 [ -f "$APK" ] || { echo "FAIL E2 일반 디버그 apk 가 없음 — flutter build apk --debug --dart-define-from-file=.env.test 먼저 (확인 불가)"; exit 2; }
 
 SUPA_URL="$(env_value "$ROOT/app/.env.test" SUPABASE_URL)" \
@@ -135,7 +137,12 @@ def wait_screen(cond, limit_s):
         time.sleep(0.3)
 def tap(node): adb('shell', 'input', 'tap', str(node[3]), str(node[4]))
 def screencap(name):
-    rc, png, _ = adb('exec-out', 'screencap', '-p', binary=True, timeout=30)
+    # 화면은 증거일 뿐 판정 기준이 아니다: 늦거나 실패하면 기록만 하고 이어 간다(2회차 이어서 — 기기 부하로 30초 넘김).
+    try:
+        rc, png, _ = adb('exec-out', 'screencap', '-p', binary=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        step(f'screencap {name} 30초 넘김 — 화면 없이 이어 감')
+        return f'(화면 없음: screencap {name} 30초 넘김)'
     p = os.path.join(ART, f'sprint-3B-android-{name}.png')
     open(p, 'wb').write(png)
     return f'harness/checks/artifacts/sprint-3B-android-{name}.png'
@@ -328,15 +335,16 @@ try:
         nodes = wait_screen(lambda n: any(x[0] == 'EditText' and x[2] == new for x in n), 20)
         if not any(x[0] == 'EditText' and x[2] == new for x in nodes or []):
             raise AssertionError('수정 칸 값이 친 글과 다름')
-        if shot: screencap(shot)
         s = find(nodes, '저장')
         if not s: raise AssertionError('대화상자의 「저장」 이 uiautomator content-desc 에 없음')
         if not SAVE_NODE_SAVED:
             # 2회차(필수 수정 2 의 container: true 뒤): 「저장」·「제목 수정」 노드 줄을 그대로 남긴다(class·clickable 확인용).
+            # 방금 읽은 덤프에서, 화면 찍기보다 먼저 남긴다.
             _, xml, _ = adb('exec-out', 'cat', '/sdcard/s3b-ui.xml', timeout=30)
             with open(os.path.join(ART, 'sprint-3B-android-save-node.txt'), 'w', encoding='utf-8') as fh:
                 fh.write('\n'.join(re.findall(r'<node [^>]*content-desc="(?:저장|제목 수정)"[^>]*>', xml)) + '\n')
             SAVE_NODE_SAVED.append(1)
+        if shot: screencap(shot)
         t = dev_ms()
         tap(s)
         step(f'저장 「…{new[-3:]}」 {t}')
