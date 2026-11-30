@@ -95,6 +95,38 @@ class FakeRemote implements Remote {
   /// 특정 테이블 읽기만 차례로 낼 오류.
   final Map<String, List<RemoteException>> fetchErrorsByTable = {};
 
+  // ── 끝나지 않는 요청 (Q74) ────────────────────────────────────────
+  /// 다음 수정 호출 몇 번은 서버에 닿기 **전에** 걸려 끝나지 않는다 (끊기기 전 연결에 걸린 요청). 걸린 호출의 Completer 는 [hung] 에 쌓인다.
+  int hangUpdates = 0;
+
+  /// 다음 수정 호출 몇 번은 서버가 반영한 **뒤** 응답이 오지 않는다 (「닿았지만 응답 없음」).
+  int applyThenHangUpdates = 0;
+
+  /// 다음 넣기(`insertTask`) 호출 몇 번은 서버가 저장한 **뒤** 응답이 오지 않는다.
+  int applyThenHangInserts = 0;
+
+  /// 다음 변경분 읽기 몇 번은 응답 전에 걸려 끝나지 않는다.
+  int hangFetches = 0;
+
+  /// 걸린 호출들의 Completer. 테스트가 끝내면 그 호출이 (늦게) 이어서 진행한다.
+  final List<Completer<void>> hung = [];
+
+  /// [resetConnections]·[close] 호출 수.
+  int resetCount = 0;
+  int closeCount = 0;
+
+  Future<void> _hang() {
+    final gate = Completer<void>();
+    hung.add(gate);
+    return gate.future;
+  }
+
+  @override
+  void resetConnections() => resetCount++;
+
+  @override
+  void close() => closeCount++;
+
   // ── 신호 ─────────────────────────────────────────────────────────
   int subscribeCount = 0;
   int activeSubscriptions = 0;
@@ -159,6 +191,10 @@ class FakeRemote implements Remote {
     insertedPayloads.add(Map<String, Object?>.from(row));
     await insertGate?.future;
     final error = insertErrors.isEmpty ? null : insertErrors.removeAt(0);
+    final hangAfter = error == null && applyThenHangInserts > 0;
+    if (hangAfter) {
+      applyThenHangInserts--;
+    }
     if (error == null || insertStoresBeforeError) {
       if (serverTaskById(row['id']! as String) == null) {
         final now = nowText;
@@ -176,6 +212,9 @@ class FakeRemote implements Remote {
     }
     if (error != null) {
       throw error;
+    }
+    if (hangAfter) {
+      await _hang();
     }
   }
 
@@ -281,6 +320,10 @@ class FakeRemote implements Remote {
     callLog.add('update:$table:$id');
     updateCalls.add((table: table, id: id, expectedVersion: expectedVersion, changes: Map<String, Object?>.from(changes)));
     await updateGate?.future;
+    if (hangUpdates > 0) {
+      hangUpdates--;
+      await _hang();
+    }
     if (updateErrors.isNotEmpty) {
       throw updateErrors.removeAt(0);
     }
@@ -296,7 +339,12 @@ class FakeRemote implements Remote {
       ..['version'] = expectedVersion + 1
       ..['changed_at'] = nowText;
     afterUpdate?.call(table, row);
-    return Map<String, Object?>.from(row);
+    final result = Map<String, Object?>.from(row);
+    if (applyThenHangUpdates > 0) {
+      applyThenHangUpdates--;
+      await _hang();
+    }
+    return result;
   }
 
   @override
@@ -364,6 +412,10 @@ class FakeRemote implements Remote {
     fetches.add(FetchRequest(table, changedAfter, afterChangedAt, afterId, limit));
     onFetch?.call(table);
     await fetchGate?.future;
+    if (hangFetches > 0) {
+      hangFetches--;
+      await _hang();
+    }
     final byTable = fetchErrorsByTable[table];
     if (byTable != null && byTable.isNotEmpty) {
       throw byTable.removeAt(0);
