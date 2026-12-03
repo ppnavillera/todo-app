@@ -26,7 +26,7 @@ void main() {
     );
   });
 
-  test('§8.1 Q75 같은 종류를 다른 순서·중복으로 줄 세워도 같은 집합이다', () {
+  test('§8.1 Q68·Q75 같은 종류를 다른 순서·중복으로 줄 세워도 같은 집합이다', () {
     expect(
       connectionTypes(const [ConnectivityResult.wifi, ConnectivityResult.vpn]),
       connectionTypes(const [
