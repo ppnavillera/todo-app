@@ -3,8 +3,18 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/platform/connectivity/recovery_events.dart';
 
-/// 가짜 연결 상태: 'none' 만 연결 없음이다 (플러그인 없이, VM·Chrome 둘 다).
-bool _offline(String state) => state == 'none';
+/// 가짜 연결 상태: 'none' 만 연결 없음이다 (플러그인 없이, VM·Chrome 둘 다). 'wifi'·'mobile' 은 서로 다른 연결 종류다.
+Set<Object> _types(String state) => state == 'none' ? const {} : {state};
+
+/// 복구(연결 없음 → 연결됨)만 센다. 종류가 바뀌는 `changed` 는 별도 테스트(`network_events_test.dart`)가 본다.
+Stream<NetworkEvent> _recoveries({
+  required Stream<String> changes,
+  required Future<String> Function() current,
+}) => networkEvents<String>(
+  changes: changes,
+  current: current,
+  typesOf: _types,
+).where((e) => e == NetworkEvent.recovered);
 
 /// 복구 변환을 돌려 나온 복구 횟수를 센다. [query] 는 현재 상태 조회, [events] 는 구독 뒤 변화 이벤트.
 Future<int> _count({
@@ -13,10 +23,9 @@ Future<int> _count({
 }) async {
   final changes = StreamController<String>();
   var count = 0;
-  final sub = recoveryEvents<String>(
+  final sub = _recoveries(
     changes: changes.stream,
     current: query,
-    isOffline: _offline,
   ).listen((_) => count++);
   await pumpEventQueue();
   for (final e in events) {
@@ -82,10 +91,9 @@ void main() {
         final query = Completer<String>();
         final changes = StreamController<String>();
         var count = 0;
-        final sub = recoveryEvents<String>(
+        final sub = _recoveries(
           changes: changes.stream,
           current: () => query.future,
-          isOffline: _offline,
         ).listen((_) => count++);
         await pumpEventQueue();
         changes.add('wifi');
@@ -157,10 +165,9 @@ void main() {
       final query = Completer<String>();
       final changes = StreamController<String>();
       var count = 0;
-      final sub = recoveryEvents<String>(
+      final sub = _recoveries(
         changes: changes.stream,
         current: () => query.future,
-        isOffline: _offline,
       ).listen((_) => count++);
       await pumpEventQueue();
       await sub.cancel();
