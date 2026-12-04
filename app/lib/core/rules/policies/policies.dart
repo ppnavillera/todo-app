@@ -411,3 +411,9 @@ const bool focusTwoMinuteConstantUsed = false;
 
 /// §5.14.7 스톱워치 마지막 모드 기억 — [미확인]. 00 §10: 기억함. 사용처: 8단계.
 const bool stopwatchRemembersLastMode = true;
+
+/// 00 §8.1 당겨오는 때 「주기 작업(백그라운드)」 (새로 정함) 〔바뀔 수 있음〕 — 명세에 간격이 없다. 안드로이드 WorkManager 의 최소 주기 15분. Q65 (1), H7.
+const int periodicPullIntervalMs = 900000;
+
+/// B-flutter §4.3 로컬 DB, 00 §8.1 (새로 정함) 〔바뀔 수 있음〕 — 본체와 백그라운드가 같은 SQLite 파일을 열 때 잠금을 기다리는 시간. 사람 결정(O3, 2026-12-04). Q71.
+const int sqliteBusyTimeoutMs = 5000;

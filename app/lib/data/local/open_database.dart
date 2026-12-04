@@ -2,6 +2,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 
 import '../../platform/local_db/local_db.dart';
 import 'app_database.dart';
+import 'native_options.dart';
 import 'storage_mode.dart';
 
 /// 사용자 ID 로 로컬 DB 를 연다 (Q32: 이름에 사용자 ID 를 넣어 계정마다 따로 둔다).
@@ -14,6 +15,7 @@ AppDatabase openAppDatabase(String userId, {LocalStorageMode? mode}) {
   return AppDatabase(
     driftDatabase(
       name: localDatabaseName(userId),
+      native: nativeDatabaseOptions(), // 안드로이드: WAL + busy timeout (본체와 백그라운드가 같은 파일을 연다, Q71)
       web: DriftWebOptions(
         sqlite3Wasm: Uri.parse('sqlite3.wasm'),
         driftWorker: Uri.parse('drift_worker.js'),
