@@ -31,8 +31,16 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
-  /// 별도 isolate 의 SQLite 연결이 일을 마칠 짧은 실제 시간.
-  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 250));
+  /// 별도 isolate 의 SQLite 연결이 일을 마칠 짧은 실제 시간 (「오지 않는다」를 보는 단정 앞에서만 쓴다).
+  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 400));
+
+  /// 「온다」를 보는 단정은 조건이 될 때까지 기다린다(부하가 높아도 흔들리지 않게, 최대 10초).
+  Future<void> until(bool Function() condition) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+  }
 
   DriftLocalStore open() => DriftLocalStore(
         AppDatabase(
@@ -51,7 +59,7 @@ void main() {
 
     final seen = <List<LocalTask>>[];
     final sub = app.watchTasks('list-inbox').listen(seen.add);
-    await settle();
+    await until(() => seen.isNotEmpty);
     expect(seen.last, isEmpty);
 
     await background.putRow('tasks', serverTask(id: 't-bg', changedAt: '2026-12-04T10:00:00.000000+00:00', title: '백그라운드가 넣음'));
@@ -64,7 +72,7 @@ void main() {
     expect(seen.last, isEmpty, reason: 'inactive·paused 에서는 다시 읽지 않는다');
 
     observer.didChangeAppLifecycleState(AppLifecycleState.resumed);
-    await settle();
+    await until(() => seen.last.isNotEmpty);
     expect(seen.last.map((t) => t.id), ['t-bg']);
 
     await sub.cancel();

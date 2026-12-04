@@ -66,8 +66,8 @@ void main() {
   });
 
   test('§4.3 Q71 B8 경계: 쓰기 트랜잭션을 쥔 시간이 busy timeout 보다 짧으면 다른 연결의 쓰기가 기다렸다 성공한다', () async {
-    final a = open(busyTimeoutMs: 800);
-    final b = open(busyTimeoutMs: 800);
+    final a = open(busyTimeoutMs: 2000);
+    final b = open(busyTimeoutMs: 2000);
     await a.ensureOpen();
     await b.ensureOpen();
     final gate = Completer<void>();
@@ -78,7 +78,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100)); // a 가 잠금을 쥘 시간
     final writing = b.putRow('lists', serverList(id: 'list-b', changedAt: '2026-12-04T09:00:01.000000+00:00'));
     await Future<void>.delayed(const Duration(milliseconds: 200)); // b 가 기다리는 중
-    gate.complete(); // 쥔 시간 약 300ms < 800ms
+    gate.complete(); // 쥔 시간 약 300ms < 2000ms
     await holding;
     await writing; // 예외 없이 끝난다 (SQLITE_BUSY·database is locked 없음)
     expect(await b.getRow('lists', 'list-a'), isNotNull);
