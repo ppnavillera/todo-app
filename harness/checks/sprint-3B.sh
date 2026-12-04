@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 스프린트 3B (안드로이드 데이터 층 — 정적·단위·범위) 검사 — 평가자 작성. 계약 harness/contracts/sprint-3B.md
 # 「평가자 스크립트 계획 (확정)」: B1~B7, B8~B11 (단위 JSON 집계), B19~B21.
+# 2회차: FIX1-SCOPE·FIX1-UNIT·FIX2-UNIT. 3회차: FIX3-SCOPE·FIX3-UNIT(B13, Q74)·Q75-UNIT, B2 키 모양 대조, B5 의 Q74 상수 한 줄.
 # 서버에 닿지 않는다. 작업 폴더의 파일을 바꾸지 않는다(빌드 산출물 app/build 제외). 계정 값·키를 출력하지 않는다(일치 수만).
 # 테스트 본문의 값이 명세 값인지, policy-literals 후보 판단, D2 는 평가자가 직접 읽어 평가 파일에 적는다.
 # 출력: 기준 하나당 `PASS|FAIL <기준#> <사유>`. 하나라도 FAIL 이면 종료 코드 1.
@@ -17,10 +18,12 @@ mkdir -p "$ART"
 
 # 비교 범위 고정: 계약 제안 때 HEAD(BASE) ~ 생성자의 마지막 3B 커밋(END). 뒤의 평가자 커밋이 섞이지 않게.
 # 2회차: END 를 1회차 수정의 마지막 커밋(21020c3)으로 옮겼다(1회차 END 는 c5c09a4).
+# 3회차: END 를 2회차 수정(B13, Q74)·Q75 의 마지막 생성자 커밋(3817a7e)으로 옮겼다.
 BASE=5d1629d
-END=21020c3
-# 범위 안의 평가자 커밋(계약 검토, 1회차 검수 스크립트·평가)과 사람 커밋. 이 커밋들만 바꾼 파일은 B1 에서 뺀다.
-EVAL_COMMITS="b0e2483 718d5cf ee07b6a f6e6c04 128c241 f4aa4a6"
+END=3817a7e
+# 범위 안의 평가자 커밋(계약 검토, 1·2회차 검수 스크립트·평가)과 사람 커밋. 이 커밋들만 바꾼 파일은 B1 에서 뺀다.
+# 3회차에 더한 것: d075901(검사 갱신)·2b52750·e5f6ac5·dab1015·cf215b4(평가 기록)·b07c90e(안드로이드 검사).
+EVAL_COMMITS="b0e2483 718d5cf ee07b6a f6e6c04 128c241 f4aa4a6 d075901 2b52750 e5f6ac5 b07c90e dab1015 cf215b4"
 # 사람이 쓴 잠긴 파일 android-login.sh 와 settings.json (2026-11-30 사람 결정 1), 0851488 = 자판 닫기 BACK 제거(2회차 사람 결정 1)
 HUMAN_LOGIN_COMMIT="a5f8608 0851488"
 HUMAN_SPLIT_COMMIT=0baa0f8   # H1: features.json ITEM-109 sprint 한 줄 · progress.md 순서 표 (계약 B1 비고)
@@ -101,10 +104,15 @@ PY
 )"
 EMAIL="$(env_value "$ROOT/.env.test" TEST_EMAIL)" PASSWORD="$(env_value "$ROOT/.env.test" TEST_PASSWORD)" \
 EMAIL2="$(env_value "$ROOT/.env.test" TEST_EMAIL_2)" PASSWORD2="$(env_value "$ROOT/.env.test" TEST_PASSWORD_2)" \
+DBPW="$(env_value "$ROOT/.env.test" SUPABASE_DB_PASSWORD)" \
 python3 -I - "$ROOT" "$BASE" >"$TMPD/acct.txt" <<'PY'
 import os, re, subprocess, sys, base64, json
 root, base = sys.argv[1:3]
-vals = [v for v in (os.environ.get(k, '') for k in ('EMAIL', 'PASSWORD', 'EMAIL2', 'PASSWORD2')) if len(v) >= 4]
+# 계정 값 + 3회차: 검사용 DB 비밀번호의 실제 값도 같은 방식(일치 수만)으로 센다 — 키 모양이 아니어도 진짜 값이면 걸린다.
+vals = [v for v in (os.environ.get(k, '') for k in ('EMAIL', 'PASSWORD', 'EMAIL2', 'PASSWORD2', 'DBPW')) if len(v) >= 4]
+n_dbpw = int(len(os.environ.get('DBPW', '')) >= 4)
+for k in ('EMAIL', 'PASSWORD', 'EMAIL2', 'PASSWORD2', 'DBPW'):
+    os.environ.pop(k, None)
 sh = lambda *a: subprocess.run(a, cwd=root, capture_output=True, text=True, errors='replace').stdout
 # (1) HEAD 에 커밋된 파일 내용, (2) BASE..HEAD 커밋 메시지와 패치. 값은 출력하지 않고 일치 수만 센다.
 files = [f for f in sh('git', 'ls-files', '-z').split('\0') if f]
@@ -119,23 +127,42 @@ added = '\n'.join(l for l in log.splitlines() if l.startswith('+'))
 # 키 모양 검사. 2회차: 이 검사 줄 자신(정규식 원문)이 평가자 커밋의 추가 줄로 걸렸다(ee07b6a). 그래서 비밀 키 접두어
 # 뒤에 실제 키 글자(8자 이상)가 이어질 때만 센다 — 정규식 원문에서는 접두어 바로 뒤가 `|` 라 걸리지 않고, 진짜 키는 걸린다.
 # 파일·커밋은 빼지 않는다(검사 스크립트에 붙인 진짜 키도 걸려야 한다). 양성 대조 결과는 평가 파일 B2 근거에 적었다.
-KEY_RE = r'sb_secret_[A-Za-z0-9_-]{8,}|service_role\s*[:=]|SUPABASE_DB_PASSWORD\s*=\s*\S'
-keys = len(re.findall(KEY_RE, added))
-for m in re.findall(r'eyJ[A-Za-z0-9_-]{10,}\.([A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{10,}', added):
-    try:
-        if json.loads(base64.urlsafe_b64decode(m + '=' * (-len(m) % 4))).get('role') == 'service_role': keys += 1
-    except Exception: pass
+# 3회차: `service_role[:=]`·`SUPABASE_DB_PASSWORD=` 도 같은 원칙으로, 뒤에 실제 값 모양(키 글자 20자 이상 / 비밀번호 8자 이상,
+# 따옴표 허용)이 이어질 때만 센다. 평가 기록의 예시 문구(`service_role: x`, `SUPABASE_DB_PASSWORD=…`, `…=값`)는 값이 없어 걸리지 않는다.
+# 파일·커밋은 여전히 빼지 않는다. 진짜 값은 키 모양과 따로, 위 vals 의 실제 값 일치로도 잡는다.
+KEY_RE = (r'sb_secret_[A-Za-z0-9_-]{8,}'
+          r'|service_role\s*[:=]\s*["\']?[A-Za-z0-9_.\-]{20,}'
+          r'|SUPABASE_DB_PASSWORD\s*=\s*["\']?[^\s"\'`…<>]{8,}')
+def key_hits(text):
+    n = len(re.findall(KEY_RE, text))
+    for m in re.findall(r'eyJ[A-Za-z0-9_-]{10,}\.([A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{10,}', text):
+        try:
+            if json.loads(base64.urlsafe_b64decode(m + '=' * (-len(m) % 4))).get('role') == 'service_role': n += 1
+        except Exception: pass
+    return n
+# 대조(매번, 메모리 안 가짜 값만 — 파일에 키 모양을 남기지 않게 실행 때 조립한다). 양성은 모두 1, 음성은 모두 0 이어야 한다.
+_p, _s = 'sb_' + 'secret_', 'service' + '_role'
+_jwt = lambda payload: 'eyJ' + 'hbGciOiJIUzI1NiJ9.' + base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip('=') + '.' + 'Q' * 20
+pos = [_p + 'Ab3' * 11, '{"k": "' + _p + 'x' * 16 + '"}', _s + ': ' + 'eyJ' + 'k' * 30, _s + '="' + 'Z9' * 12 + '"',
+       'SUPABASE_DB_' + 'PASSWORD=' + 'Fk9' * 4, "SUPABASE_DB_" + "PASSWORD = 'Fk9Fk9Fk9'", _jwt({'role': _s})]
+neg = [_p, _s + ': x', 'SUPABASE_DB_' + 'PASSWORD=…', 'SUPABASE_DB_' + 'PASSWORD=값', 'SUPABASE_DB_' + 'PASSWORD=<값>',
+       _s + '[:=]', _jwt({'role': 'anon'})]
+ctl_ok = int(all(key_hits(t) == 1 for t in pos) and all(key_hits(t) == 0 for t in neg))
+# 실제 값 일치의 대조: 가짜 값이 든 줄은 1, 없는 줄은 0
+_fake = 'Fk' + '9q' * 6
+ctl_ok &= int(sum(1 for l in ('a ' + _fake + ' b', 'none') if any(v in l for v in [_fake])) == 1)
+keys = key_hits(added)
 new_env = [l for l in sh('git', 'diff', '--name-only', '--diff-filter=A', f'{base}..HEAD').splitlines() if re.search(r'(^|/)\.env', l)]
 disk_env = [os.path.relpath(os.path.join(d, n), root) for d in (root, os.path.join(root, 'app')) for n in os.listdir(d)
             if n.startswith('.env') and n not in ('.env', '.env.test', '.env.example')]
 build = len([l for l in sh('git', 'ls-files', 'app/build', 'app/.dart_tool').splitlines() if l])
-print(f"{len(vals)} {hit_files} {hit_log} {keys} {len(new_env)} {len(disk_env)} {build}")
+print(f"{len(vals)} {hit_files} {hit_log} {keys} {len(new_env)} {len(disk_env)} {build} {ctl_ok} {n_dbpw}")
 PY
-read -r n_vals hit_files hit_log keys new_env disk_env build_files <"$TMPD/acct.txt"
-if [ "${pkg_report%%|*}" = 1 ] && [ "$n_vals" -ge 2 ] && [ "$hit_files" = 0 ] && [ "$hit_log" = 0 ] && [ "$keys" = 0 ] && [ "$new_env" = 0 ] && [ "$disk_env" = 0 ] && [ "$build_files" = 0 ]; then
-  pass B2 "${pkg_report#*|}; 계정 값(${n_vals}개) 일치: 커밋된 파일 0·커밋 메시지·패치 줄 0, 키 모양 0, 새 .env 0(커밋 ${new_env}·디스크 ${disk_env}), git 의 app/build·app/.dart_tool 파일 0"
+read -r n_vals hit_files hit_log keys new_env disk_env build_files key_ctl n_dbpw <"$TMPD/acct.txt"
+if [ "${pkg_report%%|*}" = 1 ] && [ "$n_vals" -ge 2 ] && [ "$hit_files" = 0 ] && [ "$hit_log" = 0 ] && [ "$keys" = 0 ] && [ "$new_env" = 0 ] && [ "$disk_env" = 0 ] && [ "$build_files" = 0 ] && [ "$key_ctl" = 1 ]; then
+  pass B2 "${pkg_report#*|}; 계정 값·검사용 DB 비밀번호(${n_vals}개, DB ${n_dbpw}) 일치: 커밋된 파일 0·커밋 메시지·패치 줄 0, 키 모양 0(대조 양성 7·음성 7 통과), 새 .env 0(커밋 ${new_env}·디스크 ${disk_env}), git 의 app/build·app/.dart_tool 파일 0"
 else
-  fail B2 "${pkg_report#*|}; 계정 값 ${n_vals}개 — 파일 ${hit_files}·로그 줄 ${hit_log}, 키 ${keys}, 새 env ${new_env}/${disk_env}, app/build 커밋 ${build_files}"
+  fail B2 "${pkg_report#*|}; 값 ${n_vals}개 — 파일 ${hit_files}·로그 줄 ${hit_log}, 키 ${keys}, 키 대조 ${key_ctl}, 새 env ${new_env}/${disk_env}, app/build 커밋 ${build_files}"
 fi
 
 # --- B3: 서버 불변 ----------------------------------------------------------------------------------
@@ -158,15 +185,34 @@ grep -q "if (dart.library.io) 'android/connectivity_android.dart'" "$APP/lib/pla
 web_imports_outside="$(cd "$APP" && grep -rlE "^import '(dart:js_interop|dart:html)" lib/platform/connectivity | grep -v '/web/' || true)"
 pure_imports="$(grep -cE "^import '(package:(flutter|connectivity_plus|supabase|drift)|dart:(io|ui|html|js_interop))" "$APP/lib/platform/connectivity/recovery_events.dart" || true)"
 
-lit="$(cd "$APP" && grep -rnwE "300|500|3000|5000" lib/data lib/features lib/platform lib/app --include='*.dart' \
-  | grep -v 'app_database.g.dart' | grep -vE '^[^:]+:[0-9]+:\s*///?' | grep -vE '//.*\b(300|500|3000|5000)\b' || true)"
-clock_hits="$(cd "$APP" && grep -rnE "DateTime\.now\(|Timer\(|Timer\.periodic\(|Future\.delayed\(|sleep\(" lib/data/sync | grep -vE '^[^:]+:[0-9]+:\s*///?' || true)"
-pol_diff="$(git diff "$BASE..$END" -- app/lib/core/rules/policies/policies.dart | grep -cE '^\+[^+]' || true)"
+# 3회차: Q74 의 15000(remoteRequestTimeoutMs)도 리터럴로 다시 쓰면 안 된다. `seconds: 15` 모양도 본다.
+lit="$(cd "$APP" && grep -rnwE "300|500|3000|5000|15000" lib/data lib/features lib/platform lib/app lib/main.dart --include='*.dart' \
+  | grep -v 'app_database.g.dart' | grep -vE '^[^:]+:[0-9]+:\s*///?' | grep -vE '//.*\b(300|500|3000|5000|15000)\b' || true)"
+lit15="$(cd "$APP" && grep -rnE "seconds:\s*15\b|milliseconds:\s*15000\b" lib --include='*.dart' | grep -v 'lib/core/rules/policies/' || true)"
+lit="$lit$lit15"
+clock_hits="$(cd "$APP" && grep -rnE "DateTime\.now\(|Timer\(|Timer\.periodic\(|Future\.delayed\(|sleep\(|\.timeout\(" lib/data/sync | grep -vE '^[^:]+:[0-9]+:\s*///?' || true)"
+# 3회차: policies.dart 의 추가는 사람 결정(계약 「검수 2회차 뒤: 대기열 보내기 경로 수정(B13) 예외」, Q74)의 상수 한 줄만 허용한다.
+# 주석이 아닌 추가 줄이 정확히 `const int remoteRequestTimeoutMs = 15000;` 하나, 지운 줄 0, 그 앞 주석에 Q74·(새로 정함)이 있어야 한다.
+# 그 밖의 상수가 하나라도 더해지거나 값이 다르면 FAIL.
+pol_report="$(git diff -U0 "$BASE..$END" -- app/lib/core/rules/policies/policies.dart | python3 -I -c '
+import re, sys
+add, rem = [], []
+for l in sys.stdin.read().splitlines():
+    if l.startswith(("+++", "---")): continue
+    if l.startswith("+"): add.append(l[1:])
+    elif l.startswith("-"): rem.append(l[1:])
+code = [l.strip() for l in add if l.strip() and not l.strip().startswith("//")]
+doc = " ".join(l for l in add if l.strip().startswith("///"))
+q74, new = "Q74" in doc, "새로 정함" in doc
+ok = code == ["const int remoteRequestTimeoutMs = 15000;"] and not rem and q74 and new
+print(f"{int(ok)}|추가 코드 줄 {code}, 지운 줄 {len(rem)}, 주석 Q74 {q74}·새로 정함 {new}")
+')"
+pol_diff="$([ "${pol_report%%|*}" = 1 ] && echo 0 || echo "${pol_report#*|}")"
 bash "$HERE/policy-literals.sh" >"$ART/sprint-3B-policy-literals.log" 2>&1
 pl_n="$(grep -c '^후보 [A-Za-z]' "$ART/sprint-3B-policy-literals.log" || true)"
 pl_outside="$(grep '^후보 [A-Za-z]' "$ART/sprint-3B-policy-literals.log" | grep -vc ' app/lib/core/rules/' || true)"
 if [ -z "$lit" ] && [ -z "$clock_hits" ] && [ "$pol_diff" = 0 ]; then
-  pass B5 "새 정책 상수 0(policies.dart 추가 줄 0), lib/data·features·platform·app 에 300·500·3000·5000 리터럴 0, lib/data/sync 시계·타이머 직접 호출 0, policy-literals 후보 ${pl_n}건(lib/core/rules 밖 ${pl_outside}, 판단은 평가 파일)"
+  pass B5 "새 정책 상수는 사람 결정(Q74)의 remoteRequestTimeoutMs = 15000 한 줄뿐(${pol_report#*|}), lib/data·features·platform·app·main 에 300·500·3000·5000·15000 리터럴 0, lib/data/sync 시계·타이머·.timeout( 직접 호출 0, policy-literals 후보 ${pl_n}건(lib/core/rules 밖 ${pl_outside}, 판단은 평가 파일)"
 else
   fail B5 "리터럴 [$lit] 시계 [$clock_hits] policies 추가 줄 $pol_diff"
 fi
@@ -178,7 +224,7 @@ cd "$APP" || exit 1
 flutter analyze >"$ART/sprint-3B-analyze.log" 2>&1; rc_an=$?
 grep -q 'No issues found' "$ART/sprint-3B-analyze.log" && analyze_ok=1 || analyze_ok=0
 flutter test --reporter json >"$ART/sprint-3B-vm.json" 2>"$ART/sprint-3B-vm.err"; rc_vm=$?
-CHROME_FILES="test/core test/platform/connectivity/recovery_events_test.dart test/data/remote/realtime_system_test.dart test/data/sync/pull_cursor_test.dart test/data/remote/error_mapping_test.dart test/data/sync/conflict_merge_test.dart test/data/sync/conflict_autosave_test.dart"
+CHROME_FILES="test/core test/platform/connectivity/recovery_events_test.dart test/data/remote/realtime_system_test.dart test/data/sync/pull_cursor_test.dart test/data/remote/error_mapping_test.dart test/data/sync/conflict_merge_test.dart test/data/sync/conflict_autosave_test.dart test/platform/connectivity/network_events_test.dart test/data/sync/guarded_remote_test.dart"
 # shellcheck disable=SC2086
 flutter test --platform chrome --reporter json $CHROME_FILES >"$ART/sprint-3B-chrome.json" 2>"$ART/sprint-3B-chrome.err"; rc_ch=$?
 TZ=Asia/Seoul flutter test --reporter json test/core >"$ART/sprint-3B-core-seoul.json" 2>"$ART/sprint-3B-core-seoul.err"; rc_cs=$?
@@ -394,6 +440,87 @@ print('\n'.join(out))
 PY2
 cat "$ART/sprint-3B-fix.txt"
 grep -q '^FAIL' "$ART/sprint-3B-fix.txt" && failed=1
+
+# --- 3회차: 검수 2회차 이어서 (2) 필수 수정 1(B13, Q74)과 Q75 (FIX3·Q75) ----------------------------------------
+# FIX3-SCOPE: 계약 「검수 2회차 뒤: 대기열 보내기 경로 수정(B13) 예외」 줄이 있고, 21020c3..END 의 lib 변경이 그 예외(lib/data/remote·
+#   lib/data/sync·policies.dart 한 줄·lib/app·lib/main.dart)와 Q75(lib/platform/connectivity) 안에 있으며, 로컬 DB·충돌 파일은 바뀌지 않았다.
+# FIX3-UNIT: (a) 끝나지 않는 요청 → 복구 때 다시 보냄·순서 유지 (b) 시간 제한 → 재시도 (c) 닿았지만 응답 없음 → 충돌이어도 성공·안내 없음.
+# Q75-UNIT: classifyNetworkChange·networkEvents 의 사람 결정 갈래, 표지는 recovered 일 때만(원문).
+python3 -I - "$ROOT" "$END" "$ART/sprint-3B-vm.json" "$ART/sprint-3B-chrome.json" >"$ART/sprint-3B-fix3.txt" <<'PY3'
+import json, re, subprocess, sys
+root, end, vm, chrome = sys.argv[1:5]
+sh = lambda *a: subprocess.run(a, cwd=root, capture_output=True, text=True).stdout
+out = []
+def line(ok, cid, msg): out.append(f"{'PASS' if ok else 'FAIL'} {cid} {msg}")
+contract = open(f'{root}/harness/contracts/sprint-3B.md', encoding='utf-8').read()
+exc = re.search(r'검수 2회차 뒤: 대기열 보내기 경로 수정\(B13\) 예외.*?remoteRequestTimeoutMs|검수 2회차 뒤: 대기열 보내기 경로 수정\(B13\) 예외.*?15초.*?Q74', contract, re.S) is not None
+exc_commit = '1f2da38' in sh('git', 'log', '--format=%h', '--abbrev=7', '--', 'harness/contracts/sprint-3B.md')
+files = [f for f in sh('git', 'diff', '--name-only', f'21020c3..{end}', '--', 'app/lib').split() if f]
+allowed = re.compile(r'^app/lib/(data/remote/|data/sync/|app/|main\.dart$|core/rules/policies/policies\.dart$|platform/connectivity/)')
+outside = [f for f in files if not allowed.match(f)]
+forbidden = [f for f in files if re.search(r'lib/data/(local/|sync/(write_queue|conflict|send_lock))', f)]
+line(exc and exc_commit and not outside and not forbidden, 'FIX3-SCOPE',
+     f"계약 예외 줄 있음(1f2da38), 21020c3..{end} 의 lib 변경 {len(files)}개 파일이 예외·Q75 경로 안, 로컬 DB·대기열 저장·충돌 파일 변경 0" if exc and exc_commit and not outside and not forbidden
+     else f"예외 줄 {exc}/{exc_commit} 밖 {outside} 금지 {forbidden}")
+
+def load(path):
+    suites, tests, res = {}, {}, {}
+    for l in open(path, encoding='utf-8', errors='ignore'):
+        if not l.startswith('{'): continue
+        try: e = json.loads(l)
+        except Exception: continue
+        t = e.get('type')
+        if t == 'suite': suites[e['suite']['id']] = e['suite']['path'] or ''
+        elif t == 'testStart':
+            x = e['test']
+            if x.get('url') is None and x['name'].startswith('loading '): continue
+            tests[x['id']] = (x['name'], suites.get(x['suiteID'], ''))
+        elif t == 'testDone':
+            res[e['testID']] = (e['result'] == 'success' and not e.get('skipped', False), e.get('hidden', False))
+    return [(n, p.split('/test/', 1)[-1], res[i][0]) for i, (n, p) in tests.items() if i in res and not res[i][1]]
+V, C = load(vm), load(chrome)
+def rows(R, f, pat=None): return [r for r in R if r[1].endswith(f) and (pat is None or re.search(pat, r[0]))]
+def need(R, lab, f, least, pats, bad):
+    g = rows(R, f)
+    if len(g) < least or not all(r[2] for r in g) or any('§' not in r[0] for r in g):
+        bad.append(f"{lab} {f} 통과 {sum(r[2] for r in g)}/{len(g)}(최소 {least}), § 없음 {sum('§' not in r[0] for r in g)}")
+    for pat, name in pats:
+        if not [r for r in rows(R, f, pat) if r[2]]: bad.append(f"{lab} {name} 없음")
+bad = []
+SR = 'data/sync/stuck_request_test.dart'
+need(V, 'VM', SR, 10, [
+    (r'복구 신호가 오면 걸린 요청을 끊고 연결 묶음을 새로 만든 뒤 대기열을 순서대로 다시 보낸다', '(a) 복구 때 다시 보냄'),
+    (r'넣은 순서\(X 값1 → Y 넣기 → X 값2\)', '(a) 순서 유지'),
+    (r'\(대조\) 첫 요청이 걸려 끝나지 않으면 복구 신호 없이는', '(a) 대조'),
+    (r'remoteRequestTimeoutMs 에 끊겨 일시 오류가 되고 syncRetryIntervalMs 뒤', '(b) 시간 제한 → 재시도'),
+    (r'VERSION_CONFLICT 여도 서버 값 = 보낸 값이면 성공, 안내 없음', '(c) 복구 갈래'),
+    (r'시간 제한으로 끊은 수정이 서버에 닿아 있었다', '(c) 시간 제한 갈래'),
+    (r'\(대조\) 끊은 수정이 닿지 않았고', '(c) 대조'),
+    (r'넣기가 서버에 닿았지만 응답이 없다', '넣기 같은 ID'),
+], bad)
+need(V, 'VM', 'data/sync/guarded_remote_test.dart', 6, [(r'1ms 전에는 기다린다', '시간 제한 경계')], bad)
+need(C, 'Chrome', 'data/sync/guarded_remote_test.dart', 6, [], bad)
+need(V, 'VM', 'data/remote/remote_reset_test.dart', 5, [(r'새 연결 묶음으로만 나간다', '새 연결 묶음')], bad)
+line(not bad, 'FIX3-UNIT', "stuck_request 10+·guarded_remote VM·Chrome 6+·remote_reset 5+ 모두 통과·이름에 §, (a) 복구 재전송·순서·대조 (b) 시간 제한 1ms 전·재시도 (c) 닿았지만 응답 없음 → 충돌이어도 성공·안내 없음(복구·시간 제한 갈래, 대조)" if not bad else '; '.join(bad))
+
+bad = []
+NE = 'platform/connectivity/network_events_test.dart'
+pats = [(r'첫 값\(이전 없음\)은 이벤트가 아니다', '첫 값'), (r'같은 연결 종류 목록이 또 오면 무시', '같은 집합 무시'),
+        (r'mobile → wifi 는 네트워크 바뀜\(changed\)', 'mobile → wifi'), (r'연결 없음 → 연결됨은 여전히 복구', '없음 → 연결됨 복구'),
+        (r'연결됨 → 연결 없음은 .*이벤트가 아니다', '연결됨 → 없음'), (r'순서가 달라도 같은 집합이라 무시', '여러 종류 순서'),
+        (r'none → \[mobile\] → \[wifi\] 는 복구 1번 뒤 changed 1번', 'none → mobile → wifi'),
+        (r'연결된 채 켠 앱.*이벤트 0', '첫 값(스트림)')]
+need(V, 'VM', NE, 12, pats, bad)
+need(C, 'Chrome', NE, 12, pats, bad)
+need(V, 'VM', 'platform/connectivity/connectivity_android_test.dart', 3, [(r'다른 순서·중복으로 줄 세워도 같은 집합', '어댑터 집합')], bad)
+src = open(f'{root}/app/lib/platform/connectivity/android/connectivity_android.dart', encoding='utf-8').read()
+marker_only_recovered = re.search(r'if \(event == NetworkEvent\.recovered\)\s*\{\s*debugPrint\(recoveryMarker\);\s*\}', src) is not None and src.count('debugPrint(recoveryMarker)') == 1
+if not marker_only_recovered: bad.append('표지가 recovered 일 때만이 아님')
+line(not bad, 'Q75-UNIT', "network_events VM·Chrome 각 12+ 통과·이름에 §, 첫 값·같은 집합·mobile → wifi·없음 → 연결됨·연결됨 → 없음·여러 종류 순서·none → mobile → wifi(복구 1 + 바뀜 1), 어댑터 집합 테스트, 표지는 recovered 일 때만(원문)" if not bad else '; '.join(bad))
+print('\n'.join(out))
+PY3
+cat "$ART/sprint-3B-fix3.txt"
+grep -q '^FAIL' "$ART/sprint-3B-fix3.txt" && failed=1
 
 # --- B20: 기록 -------------------------------------------------------------------------------------
 cd "$ROOT" || exit 1
