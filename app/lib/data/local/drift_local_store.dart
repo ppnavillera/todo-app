@@ -334,6 +334,11 @@ class DriftLocalStore implements LocalStore {
   }
 
   @override
+  Future<void> notifyExternalChanges() async {
+    _db.markTablesUpdated(_db.allTables);
+  }
+
+  @override
   Future<void> close() async {
     // 열리는 중에 닫으면 열기를 기다리던 요청이 `Channel was closed before receiving a response` 로 실패한다
     // (웹: 작업자에게 보낸 열기 요청이 연결이 닫히며 끊김). 열기가 끝난 뒤에 닫는다.

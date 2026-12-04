@@ -3,6 +3,7 @@ import 'dart:async';
 import '../data/local/local_store.dart';
 import '../data/sync/sync_engine.dart';
 import '../data/sync/sync_lifecycle.dart';
+import '../platform/background_sync/background_sync_api.dart';
 
 /// 로그인한 사용자 한 명의 로컬 DB·동기화 엔진 묶음. 로그아웃되거나 다른 사용자로 바뀌면 닫는다 (Q32).
 class SyncSession {
@@ -11,6 +12,7 @@ class SyncSession {
     required this.store,
     required this.engine,
     this.networkRecovery,
+    this.backgroundSync,
   });
 
   final String userId;
@@ -20,7 +22,14 @@ class SyncSession {
   /// 네트워크 복구 알림 (웹 `online` 이벤트, 안드로이드 연결 상태의 「연결 없음 → 연결됨」과 연결된 채 연결 종류가 바뀜(`lib/platform/connectivity/`), Q68·Q75). 없으면 재시도 타이머만 쓴다.
   final Stream<void>? networkRecovery;
 
-  late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(engine);
+  /// 안드로이드 주기 동기화(백그라운드) 등록·본체 세션 응답 (00 §8.1 「주기 작업」, Q65). 웹·테스트는 없다.
+  final BackgroundSync? backgroundSync;
+
+  late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(
+    engine,
+    // 백그라운드 작업이 같은 DB 파일에 쓴 행을 앞으로 올 때 다시 읽는다 (Q71 (2)).
+    onResumed: () => unawaited(store.notifyExternalChanges()),
+  );
   StreamSubscription<void>? _recovery;
   bool _started = false;
 
@@ -33,6 +42,7 @@ class SyncSession {
     _lifecycle.attach();
     _recovery = networkRecovery?.listen((_) => engine.networkRecovered());
     engine.start();
+    unawaited(backgroundSync?.start());
   }
 
   Future<void> dispose() async {
@@ -40,6 +50,7 @@ class SyncSession {
       _lifecycle.detach();
     }
     await _recovery?.cancel();
+    unawaited(backgroundSync?.stop());
     engine.dispose();
     await store.close();
   }

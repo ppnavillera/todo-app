@@ -15,9 +15,13 @@ bool? foregroundForLifecycle(AppLifecycleState state) => switch (state) {
 
 /// 앱 생명주기를 엔진에 전달하는 관찰자.
 class SyncLifecycleObserver with WidgetsBindingObserver {
-  SyncLifecycleObserver(this._engine);
+  SyncLifecycleObserver(this._engine, {this.onResumed});
 
   final SyncEngine _engine;
+
+  /// 앱이 앞으로 올 때(`resumed`) 부른다. 안드로이드 백그라운드 주기 작업이 같은 DB 파일에 쓴 행을 관찰 스트림이 다시 읽게 한다
+  /// (다른 엔진의 쓰기는 이 연결의 `watch` 에 알림이 오지 않는다, Q71 (2)). `inactive`·`paused` 에서는 부르지 않는다.
+  final void Function()? onResumed;
 
   void attach() => WidgetsBinding.instance.addObserver(this);
 
@@ -28,6 +32,9 @@ class SyncLifecycleObserver with WidgetsBindingObserver {
     final foreground = foregroundForLifecycle(state);
     if (foreground != null) {
       _engine.setForeground(foreground);
+    }
+    if (state == AppLifecycleState.resumed) {
+      onResumed?.call();
     }
   }
 }

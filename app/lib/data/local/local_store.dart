@@ -156,5 +156,9 @@ abstract interface class LocalStore {
 
   Future<void> setCursor(String table, String value);
 
+  /// 같은 DB 파일을 연 **다른 엔진**(안드로이드 백그라운드 주기 작업)이 행을 바꿨을 수 있으니 관찰 스트림(`watch*`)이 다시 읽게 한다.
+  /// 다른 엔진의 쓰기는 이 연결의 `watch` 에 알림이 오지 않는다 — 앱이 앞으로 올 때 부른다 (Q71 (2)).
+  Future<void> notifyExternalChanges();
+
   Future<void> close();
 }
