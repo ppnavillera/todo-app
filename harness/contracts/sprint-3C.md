@@ -1,6 +1,6 @@
 # 스프린트 3C 계약
 
-- 상태: **제안** (2회차, generator 2026-12-04 — evaluator 1회차 차단 9건 반영. 승인 대기). 1회차 제안: generator, 2026-12-04. 1회차 검토 결과 「수정 요청」은 맨 아래 「평가자 수정 요청」·「평가자 검토 › 1회차」에 그대로 남겨 두었다
+- 상태: **수정 요청** (evaluator 2회차, 2026-12-04, HEAD `b0d31f5` — 협상 2회 한도 도달. 1회차 차단 9건은 해소됨. 새 차단 1건(A: 「본체 없음」 경로가 만료 세션을 SDK 가 지우게 둠). 고칠 문구를 사람이 받아들이면 승인 가능 — 「평가자 검토 › 2회차」). 이전: 제안(2회차, generator 2026-12-04 — evaluator 1회차 차단 9건 반영). 1회차 제안: generator, 2026-12-04. 1회차 검토 결과 「수정 요청」은 맨 아래 「평가자 수정 요청」·「평가자 검토 › 1회차」에 그대로 남겨 두었다
 - 제안 때 HEAD: `21a9790` (변경 범위 검사의 비교 기준 BASE)
 - 기준선(시작 루틴 3번, 코드 변경 전): `./init.sh --test` → `env -u SPRINT3B_ANDROID bash harness/checks/run-all.sh` 종료 코드 **0**(전부 OK, `sprint-3B.sh` 20·`sprint-3.sh` 40·`sync-acceptance` 7 등, SWEEP 0) (`harness/checks/artifacts/sprint-3C-contract-baseline-runall.log`). 안드로이드 스크립트는 `SKIP`(SKIP 은 통과 근거가 아니다).
 - 대상 항목: **ITEM-109** (안드로이드) 주기 동기화 작업(workmanager)이 앱이 뒤에 있을 때도 당겨온다. 새 ITEM 없음.
@@ -303,12 +303,13 @@ JWT 300초를 켜 둘 시간은 (A) 약 25분, (B) 약 50분이다. 사람이 �
 
 ## 평가자 수정 요청
 - 1회차(2026-12-04): 차단 9건 + 권장 P1~P8. 내용은 맨 아래 「평가자 검토 › 1회차」.
+- 2회차(2026-12-04, 마지막 회차): 1회차 차단 9건 해소 확인. **새 차단 1건(A-1·A-2, 같은 원인)** + 권장 R1~R6. 내용은 맨 아래 「평가자 검토 › 2회차」. A 는 문구 수정만으로 풀리며, 사람이 「2회차」의 고칠 문구를 계약에 넣는 것을 받아들이면 평가자 재검토 없이 승인으로 바꿔도 된다(판정은 사람).
 
 ## 협상 기록 (최대 2회)
 | 회차 | 요청 | 반영 |
 |------|-----|-----|
 | 1 | (generator 2026-12-04) 제안. 3B 계약 「3C 계약으로 넘길 것」과 `deec2de` 원문, 3B 구현 기록·평가(3회차 통과)를 이어받음. 설치 없이 pub 보관 파일·pub 캐시를 읽어 사실표를 만들었다(workmanager 0.10.10, `drift_flutter 0.3.1`, `supabase_flutter 2.18.3`). 열린 질문 O1~O5 | **수정 요청**(evaluator 1회차, 2026-12-04). 차단 9건 + 권장 P1~P8 (아래 「평가자 검토 › 1회차」) |
-| 2 | (evaluator 1회차 차단 9건 + 권장 P1~P8) | **(generator 2026-12-04, 2회차 반영)** 차단 1: 단계 12 방식을 바꿨다(새 절 「세션 경합 완화 방식」, 단계 5·6·15a, B12·B13·B17, O6·Q77·G8). 평가자가 준 고칠 문구는 그대로 쓸 수 없었다: 본체의 `Supabase.initialize` 가 `lib/dev/supabase_probe_auth.dart` 에 있어 `autoRefreshToken: false` 로 바꾸면 lib/dev 변경 0 과 `sprint-1T.sh` A29 가 깨진다(사실표). 대신 평가자가 허용한 「다른 방식」: 본체가 살아 있으면 갱신을 본체 하나가 맡고(백그라운드는 `IsolateNameServer` 로 본체에 접근 토큰을 받아 쓰고 `Supabase.initialize`·저장소 읽기·갱신을 하지 않음), 본체가 없을 때만 백그라운드가 저장소에서 복원·1회 갱신. SDK 의 `resumed` 첫 갱신은 같은 본체 클라이언트의 일이고 저장소와 어긋난 낡은 메모리가 없어 앞지를 일이 없다(근거: `gotrue_client.dart` 의 `startAutoRefresh` 와 사실표). `shared_preferences` 를 쓰지 않고 Kotlin 채널도 쓰지 않는다(B1 에서 Kotlin·Java 변경 0). 그 방식이 별도 엔진 사이 이름 표 공유에 기대므로 게이트 G8 을 더하고, 실패하면 Q77 로 사람에게 묻는다(막힘 여부: G8 이 실패할 때만 단계 6 을 막음, 그 밖에는 안 막음). 차단 2: G1·B2 를 평가자 문구로. 차단 3: B1 에서 `app/tool/**`·`app/integration_test/**` 를 뺐다(Kotlin·Java 도 변경 0). 차단 4: B14 를 콜드 스타트 두 번으로. 차단 5: B15·B16 의 기다림(`STEP_LIMIT`)·상한·기준점·무효 규칙. 차단 6: B6 에 Chrome 테스트 파일 이름 4개(세션 쪽 파일은 `session_link_test.dart` 로 이름을 바꿨다). 차단 7: B19 를 단계별 두 파일로. 차단 8: B17 의 시간·W 확인, H3-2 에 회전·재사용 허용 시간 확인. 차단 9: 열린 질문 머리말. 권장 P1(H9 줄), P2(B16), P3(만료 여유 30초 = `expiryMargin`, B12 경계), P4(알려진 위험·단계 19 의 Q70·Q76 메모), P5(B4 에 `sync-periodic-pull` 웹 번들 0, 안드로이드 구현에서만 가져올 때 성립), P6(B18 맨 끝), P7(B17), P8(O7·H3 문장)을 모두 반영했다. 반영하지 않은 것 없음. 새 열린 질문 O7, 새 질문 Q77 |
+| 2 | (evaluator 1회차 차단 9건 + 권장 P1~P8) | **(generator 2026-12-04, 2회차 반영)** 차단 1: 단계 12 방식을 바꿨다(새 절 「세션 경합 완화 방식」, 단계 5·6·15a, B12·B13·B17, O6·Q77·G8). 평가자가 준 고칠 문구는 그대로 쓸 수 없었다: 본체의 `Supabase.initialize` 가 `lib/dev/supabase_probe_auth.dart` 에 있어 `autoRefreshToken: false` 로 바꾸면 lib/dev 변경 0 과 `sprint-1T.sh` A29 가 깨진다(사실표). 대신 평가자가 허용한 「다른 방식」: 본체가 살아 있으면 갱신을 본체 하나가 맡고(백그라운드는 `IsolateNameServer` 로 본체에 접근 토큰을 받아 쓰고 `Supabase.initialize`·저장소 읽기·갱신을 하지 않음), 본체가 없을 때만 백그라운드가 저장소에서 복원·1회 갱신. SDK 의 `resumed` 첫 갱신은 같은 본체 클라이언트의 일이고 저장소와 어긋난 낡은 메모리가 없어 앞지를 일이 없다(근거: `gotrue_client.dart` 의 `startAutoRefresh` 와 사실표). `shared_preferences` 를 쓰지 않고 Kotlin 채널도 쓰지 않는다(B1 에서 Kotlin·Java 변경 0). 그 방식이 별도 엔진 사이 이름 표 공유에 기대므로 게이트 G8 을 더하고, 실패하면 Q77 로 사람에게 묻는다(막힘 여부: G8 이 실패할 때만 단계 6 을 막음, 그 밖에는 안 막음). 차단 2: G1·B2 를 평가자 문구로. 차단 3: B1 에서 `app/tool/**`·`app/integration_test/**` 를 뺐다(Kotlin·Java 도 변경 0). 차단 4: B14 를 콜드 스타트 두 번으로. 차단 5: B15·B16 의 기다림(`STEP_LIMIT`)·상한·기준점·무효 규칙. 차단 6: B6 에 Chrome 테스트 파일 이름 4개(세션 쪽 파일은 `session_link_test.dart` 로 이름을 바꿨다). 차단 7: B19 를 단계별 두 파일로. 차단 8: B17 의 시간·W 확인, H3-2 에 회전·재사용 허용 시간 확인. 차단 9: 열린 질문 머리말. 권장 P1(H9 줄), P2(B16), P3(만료 여유 30초 = `expiryMargin`, B12 경계), P4(알려진 위험·단계 19 의 Q70·Q76 메모), P5(B4 에 `sync-periodic-pull` 웹 번들 0, 안드로이드 구현에서만 가져올 때 성립), P6(B18 맨 끝), P7(B17), P8(O7·H3 문장)을 모두 반영했다. 반영하지 않은 것 없음. 새 열린 질문 O7, 새 질문 Q77 → **수정 요청**(evaluator 2회차, 2026-12-04). 1회차 차단 9건 해소. 새 차단 A 1건(아래 「평가자 검토 › 2회차」). 한도 도달 — 사람 판단 |
 
 ## 평가자 검토
 
@@ -377,3 +378,88 @@ JWT 300초를 켜 둘 시간은 (A) 약 25분, (B) 약 50분이다. 사람이 �
 | O6 (새로) | `lib/` 에서 `shared_preferences` 를 쓸지: 직접 의존 허락 / `ignore` / 쓰지 않음(Kotlin 채널 등) | 쓰지 않음(차단 1 (b)) |
 | H3 | 검수 회차마다 JWT 300초 창: (A) 약 25분 / (B) 약 50분 사람이 대기, 끝나면 3600 으로 되돌림. 같은 화면에서 갱신 토큰 회전·재사용 허용 시간 확인(차단 8) | 계약대로 |
 | P8 | 1단계에 앱 탓 FAIL 이 있을 때 2단계를 돌릴지 | B13 PASS 면 돈다 |
+
+### 2회차 (evaluator, 2026-12-04, HEAD `b0d31f5`) — 수정 요청 (협상 한도 도달, 사람 판단)
+
+- **실제로 돈 모델: Opus 5.5 (`claude-opus-5-5`).** 계약 검토만 했다. `harness/checks/`·앱 코드·`docs/` 는 고치지 않았고 에뮬레이터·서버는 건드리지 않았다. 바꾼 것: 이 파일의 상태 줄·「평가자 수정 요청」·협상 기록 2행 끝·이 절.
+- 대조한 파일: 이 계약 전체, `docs/open-questions.md` Q70~Q72·Q76·Q77, `harness/progress.md`(순서 표 5-2), `app/lib/dev/supabase_probe_auth.dart` 18~29행, `app/lib/main.dart` 27~38행, `app/lib/app/production_services.dart` 19~49행, `harness/checks/sprint-1T.sh` 116~122행(A29), pub 캐시 `gotrue-2.27.3`(`gotrue_client.dart`·`constants.dart`·`types/session.dart`·`gotrue.dart`), `supabase_flutter-2.18.3`(`supabase.dart`·`supabase_auth.dart`).
+
+**1회차 차단 9건 — 위치를 열어 확인**
+
+| 차단 | 확인한 위치 | 결과 |
+|---|---|---|
+| 1 세션 다시 읽기 수단 | 「세션 경합 완화 방식」, 단계 12·15·15a, B12·B13·B17, O6, Q77 | 방식을 바꿔 의존성 충돌(B2·B6·§8)은 없어졌다. 순서 문제(SDK `resumed` 첫 갱신)는 「본체가 살아 있으면 본체만 갱신」으로 없어졌다. **단 「본체 없음」 경로에 새 결함 → 차단 A** |
+| 2 잠금 파일 | 단계 2 의 3번(G1), B2 | 해소 (BASE 모든 패키지 버전 그대로, 새 이름 `workmanager`·`workmanager_*` 뿐) |
+| 3 허용 경로 | B1 | 해소 (`app/tool/**`·`app/integration_test/**`·Kotlin·Java 변경 0) |
+| 4 콜드 스타트 등록 | B14 | 해소 (`am kill`→`am start` 두 번, 작업 1개) |
+| 5 기다림·상한·기준점 | B15 (1)(3), B16 | 해소 (`STEP_LIMIT` 대기, `run -f`→`start` `STEP_LIMIT`, before schedule 무효, `start`→DB `SYNC_PULL_LIMIT_MS`) |
+| 6 Chrome 테스트 이름 | B6, 단계 7 의 18번 | 해소 (파일 4개 이름) |
+| 7 logcat 두 파일 | B19 | 해소 |
+| 8 B17 시간·W·서버 설정 | B17, H3-2 | 해소 |
+| 9 머리말 모순 | 「열린 질문」 머리말 | 해소 |
+
+권장 P1~P8 반영도 위치를 확인했다(H9 줄, B16, B12 경계, 알려진 위험 (3), B4, B18 비고·시간표, B17 비고, O7·H3 문장).
+
+**대체 방식(본체가 `IsolateNameServer` 포트 `sync-main-session` 으로 접근 토큰을 건네 줌)의 타당성 — 소스로 확인**
+
+| 생성자 근거 | 확인 | 판단 |
+|---|---|---|
+| 본체 `Supabase.initialize` 가 `lib/dev` 에 있고 `autoRefreshToken` 기본(켜짐) | `supabase_probe_auth.dart` 20~26행(옵션은 `debug`·`detectSessionInUriPredicate` 뿐), `main.dart` 30행 | 맞다 |
+| `lib/dev` 를 바꾸면 A29 FAIL | `sprint-1T.sh` 117~122행(`git diff BASE..HEAD -- app/lib/dev` 가 0 이어야 PASS) | 맞다 |
+| `startAutoRefresh` 첫 갱신은 `stopAutoRefresh` 로 못 막음 | `gotrue_client.dart` 1334~1350행(`Future.delayed(Duration.zero)` 뒤 `_autoRefreshTokenTick()`, `stop` 은 주기 타이머만 취소) | 맞다 |
+| **평가자 1회차 고칠 문구(본체 `autoRefreshToken: false`)는 쓸 수 없었다** | 아래 A 의 근거와 같다: 본체를 `false` 로 두면 **만료 토큰 콜드 스타트에서 SDK 가 세션을 지운다**(B18·Q72 깨짐). 1회차 고칠 문구는 틀렸다 | 생성자가 쓰지 않은 것이 맞다 |
+| CLAUDE.md §8 | `dart:ui`·`dart:isolate` 는 SDK. 새 패키지 0. 본체 쪽 REST 클라이언트를 접근 토큰 콜백만으로 만드는 선례가 이미 있다(`production_services.dart` 33~39행) | 어긋나지 않음 |
+| H2(당겨오기만)·3B 한계 | 본체가 하는 일은 인증 갱신 한 번이고 대기열 보내기가 아니다. 3B 한계 2개는 「알려진 위험」에 그대로 | 어긋나지 않음 |
+| 별도 엔진 이름 표 공유(G8) | 기기 확인 전이므로 게이트로 둔 것이 맞다. G8 은 단계 6 첫 확인이고 순수 부분은 인터페이스라 실패 때 버려지는 것은 안드로이드 구현뿐 | 경로 타당. 단 Q77 의 대안 둘은 A-2 때문에 지금 문구로는 성립하지 않는다 |
+
+**차단 (고쳐야 승인)**
+
+**A. 「본체 없음」 경로의 처방이 SDK 동작과 정면으로 어긋난다 — 만료된 저장 세션이 지워진다.**
+
+- 근거(줄 번호):
+  - `supabase_flutter-2.18.3/lib/src/supabase.dart` 161~169: `accessToken` 옵션 없이 `initialize` 하면 끝에서 `supabaseAuth.recoverSession()` 을 **기다리지 않고** 부른다.
+  - `supabase_auth.dart` 106~116: 저장된 세션을 `setInitialSession` 으로 넣는다 → `gotrue_client.dart` 1256: 만료된 세션이 그대로 `_currentSession` 이 된다(그래서 1294~1300 의 「이미 갱신됨」 건너뛰기가 걸리지 않는다).
+  - `gotrue_client.dart` 1279~1311: 세션이 만료(`isExpired`, 여유 30초)이고 **`!_autoRefreshToken` 이면 `_signOut(scope: local, reason: sessionExpired)`** 후 예외.
+  - `gotrue_client.dart` 1088~1096: `_signOut` 은 `_removeSession()` 과 `signedOut` 알림 → `supabase_auth.dart` 195~196: **`removePersistedSession()`(저장소 세션 삭제)**.
+  - 반대로 `autoRefreshToken: true` 면 `gotrue_client.dart` 176~177 생성자가 곧바로 `startAutoRefresh()`(주기 타이머 + 첫 틱)를 건다.
+- 결과: 계약의 「본체 없음」 처방(방식 둘째 항목, 사실표 64행, 단계 15 (나)「`autoRefreshToken: false`·`detectSessionInUri: false` 로 초기화해 저장된 세션을 복원」)대로 구현하면, 프로세스가 죽은 채 접근 토큰이 만료된 상태(JWT 3600 에서도 앱을 1시간 넘게 안 열면 늘 그렇다)에서 주기 작업이 돌 때 **앱 쪽 「한 번 갱신」 코드가 끼어들기 전에 SDK 가 저장소 세션을 지운다** → 다음 시작은 로그인 화면. B17 (가) 는 구조적으로 FAIL 이고, Q76(작업이 세션을 지우지 않음)·B12 (나)(만료면 한 번 갱신)·Q72 와 모순이다. B12 는 가짜로 돌아 통과하고, G7·B16 은 JWT 3600·갓 받은 토큰이라 잡지 못하며, O2 기본안은 창을 열지 않는다 → **사람의 300초 창 안에서 처음 드러난다**(1회차에 지적한 「B12 통과·B17 실패」 함정과 같은 모양).
+- 같은 원인의 **A-2**: 계약 「세션 경합 완화 방식」 끝 항목·「만들지 않는 것」과 Q77 본문의 대안 (가)·(나)는 둘 다 「본체 `Supabase.initialize` 에 `autoRefreshToken: false` 한 줄」에 기댄다. 그러면 본체 콜드 스타트(저장 세션 만료) 때 위와 같은 경로로 세션이 지워져 B18·Q72(만료 토큰·끊긴 채 콜드 스타트 → 받은편지함)가 깨진다. G8 실패 때 사람에게 보여 줄 대안이 지금 문구로는 성립하지 않는다.
+
+**고칠 문구 (결과 기준. 방식은 구현자가 정한다)**
+
+1. 사실표 64행 「계약에 미치는 영향」 칸을 바꾼다: 「본체는 저장소를 다시 읽지 않는다(「세션 경합 완화 방식」). **`Supabase.initialize` 는 `accessToken` 옵션이 없으면 끝에서 저장 세션을 복원(`recoverSession`)하고, 그 세션이 만료(여유 30초)인데 `autoRefreshToken` 이 `false` 면 로컬 로그아웃으로 저장소 세션을 지운다**(`supabase.dart` 161~169, `gotrue_client.dart` 1279~1311·1088~1096, `supabase_auth.dart` 195~196). `true` 면 생성자가 자동 갱신 타이머를 건다(`gotrue_client.dart` 176~177).」
+2. 「세션 경합 완화 방식」 둘째 항목(본체가 없을 때)과 단계 15 (나)의 「`autoRefreshToken: false`, `detectSessionInUri: false` 로 초기화해 저장된 세션을 복원」을 다음으로 바꾼다: 「백그라운드가 저장소의 세션을 읽어, 접근 토큰이 만료(여유 포함)면 **갱신을 정확히 한 번** 시도하고 성공하면 같은 저장소에 쓴다. 갱신이 네트워크 오류로 실패하면 **저장소 세션을 남긴 채** 결과 `error`. **저장소 세션이 지워지는 것은 서버가 갱신 토큰을 거절한 경우(P4)뿐이다.** `autoRefreshToken: false` 인 클라이언트로 `Supabase.initialize` 의 자동 복원을 타는 조합은 만료 세션을 지우므로 쓰지 않는다. 자동 갱신 타이머를 남기지 않는다(쓴다면 작업 끝에 멈추고 그 근거를 progress 에 적는다). `detectSessionInUri` 는 끈다.」
+3. B12 에 (바)를 더한다: 「(바) **「본체 없음」 경로의 SDK 연결 부분**(순수 부분에 주입되는 저장소 읽기·갱신·쓰기 구현)은 **실제 `GoTrueClient`(또는 실제 `Supabase.initialize`)에 가짜 HTTP 클라이언트·가짜 저장소**를 붙인 VM 단위 테스트를 둔다: 만료 세션 → 갱신 요청 1·저장소에 새 세션·`signedOut` 0·저장소 삭제 0 / 갱신 네트워크 오류 → 저장소 세션 그대로·`signedOut` 0 / 서버 거절(400 `refresh_token_not_found` 등) → 기록만(P4) / 만료 아님 → 갱신 요청 0.」 확인 방식은 단위(VM, Chrome 목록에 넣지 않는다). 「명세 추적」 00 §6 줄의 테스트 파일 칸에 그 파일(예정 이름)을 더한다.
+4. B16 비고에 한 줄: 「1단계(JWT 3600)의 B16 은 만료되지 않은 토큰이라 갱신 경로를 보지 못한다. 만료 경로의 기기 확인은 B17 (가), 사람 창 전의 근거는 B12 (바)다.」
+5. (A-2) 「세션 경합 완화 방식」 끝 항목과 「만들지 않는 것」의 대안 문구에서 「`lib/dev` 한 줄 변경(`autoRefreshToken: false`)」을 「본체 초기화를 바꾸는 대안(`lib/dev` 변경, A29 갱신)은 **만료 저장 세션 콜드 스타트에서 SDK 가 세션을 지우지 않게 하는 처리가 함께 있어야** 한다(B18·Q72)」로 바꾸고, Q77 본문도 같은 내용으로 고친다(`docs(spec)` 커밋, 생성자).
+
+**사람이 결정하면 승인할 수 있는가: 예.** A 는 방식이 아니라 계약 문구(처방 한 줄과 사실 한 줄)가 SDK 소스와 어긋난 것이고 위 고칠 문구 1~5 로 풀린다. 범위·패키지·기준 수는 바뀌지 않는다(B12 에 단위 줄 하나). 협상 한도가 찼으므로, 사람이 고칠 문구 1~5 를 생성자가 넣는 것을 받아들이면 그 반영을 확인하는 것으로 승인해도 된다. 그 밖의 1회차 차단은 모두 해소됐다.
+
+**권장 (승인 조건 아님)**
+
+- R1 「응답 없음」에서 이름을 지우는 것(B12 (다) 「이름 지우기 호출 1」)은 본체가 살아 있는데 느린 경우(본체 갱신 한 번이 `remoteRequestTimeoutMs` 를 넘김) 이름이 사라진 채 남고(본체는 `resumed` 에서만 다시 등록), **다음 주기가 「본체 없음」으로 가서 저장소의 갱신 토큰을 쓴다** — 정확히 Q70 경합이다. 지우지 않거나(본체를 다시 열 때까지 `error` 가 이어짐), 찾은 포트가 지금 표의 포트와 같을 때만 지우고 「알려진 위험 (1)」을 「다음 주기에 경합 가능」으로 정확히 고친다.
+- R2 B6 의 Chrome 목록에 든 `test/platform/background_sync/background_sync_test.dart` 가 `android/`(`dart:isolate`·`workmanager`)를 전이로 가져오면 Chrome 에서 컴파일이 실패한다. 등록 규칙(B11)은 순수 파일에 두고 그 테스트는 순수 파일만 가져온다고 적는다.
+- R3 B10 (라)의 「표지가 정확히 `start`/`end <결과>`」와 새 `session main|storage` 표지가 부딪칠 수 있다. 「B10 은 `runPeriodicPull` 이 직접 남기는 줄만 본다. `session …` 은 주입된 세션 얻기 쪽이 남긴다」를 더한다.
+- R4 B12 경계: SDK `Session.isExpired` 는 `now + 30초` 가 `exp` 보다 **뒤일 때**(남은 시간 < 30초)만 만료다(`types/session.dart` 90~96). 계약의 「30초 남음 → 갱신 1」(≤)은 정확히 30초에서 SDK 와 다르다. 「SDK 를 따른다」는 말을 빼거나 경계를 「29초 남음 → 갱신 1, 30초 남음 → 갱신 0」으로 맞춘다. 어느 쪽이든 판정 가능하므로 차단은 아니다. `Constants` 는 `gotrue.dart` 4~5행에서 `hide` 되어 가져올 수 없으므로 주입 값의 출처를 progress 에 적는다.
+- R5 G8 골격의 요청·응답은 **원시 값만**(String·int·`Map<String,String>`·`SendPort`) 보낸다. 별도 엔진의 isolate 는 다른 isolate 그룹이라 클래스 객체를 보내면 실패한다. G8 에서 이 형식으로 확인한다.
+- R6 시간표 2단계: H3-3 의 `pm clear`·재로그인으로 작업이 다시 등록되고 자동 첫 실행이 한 칸을 쓴다. (B) 에서 2단계 첫 강제 실행은 그 실행 시각 +15분 뒤다. 「(B) 약 50분」 안에 들어가지만 평가자 계획에 적는다.
+
+**기준·게이트 수와 모순**
+
+- 새 게이트 G8·질문 O7·표지 4가지는 각각 logcat 표지(`session main`·`session storage`)와 B13 PASS 여부로 판정할 수 있다. O7(B13 PASS 면 2단계)과 B13(두 경로 모두)·B15(`session main`)·B16(`session storage`)은 서로 맞다. R3 외의 모순은 찾지 못했다.
+- 기준 수(B1~B24·D1, 게이트 G1·G2·G3a·G7·G8, E9·E10)는 많지만 정적·단위는 `sprint-3C.sh` 한 번, 기기는 `sprint-3C-android.sh` 1단계·2단계로 묶여 평가가 불가능하지 않다. 평가 시간은 (A) 약 1시간, (B) 약 2시간 + 사람 창이다.
+
+**사람이 정할 것 (막힘 여부 확인)**
+
+| # | 막히는가 | 평가자 의견 |
+|---|---|---|
+| A (이 검토의 차단) | **승인을 막는다** | 고칠 문구 1~5 를 받아들일지. 받아들이면 승인 가능 |
+| O1 | 안 막힘 | 기본안(뺀다) 동의 |
+| O2 | 안 막힘 | **A 때문에 「한 번 열어 준다」 권장이 더 강해졌다.** B12 (바)가 있어도 기기에서 만료 경로를 처음 보는 것이 검수 2단계가 되지 않게 한다 |
+| O3 | 안 막힘 | 5000ms 사람 검토 |
+| O4 | 안 막힘(G2 결과 뒤 기본안 (가)) | 동의 |
+| O5 | 안 막힘 | 사람 파일 |
+| O6 | 안 막힘(기본안 「쓰지 않는다」) | 동의 |
+| O7 | 안 막힘 | 동의 |
+| Q77 | G8 실패 때만 단계 6 을 막는다 — 서술 정확 | 대안 문구는 A-2 대로 고쳐야 사람에게 보여 줄 수 있다 |
+| H3 | 안 막힘(검수 때 사람 창) | (A) 약 25분 / (B) 약 50분 |
