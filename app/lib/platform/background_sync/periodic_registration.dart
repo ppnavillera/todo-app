@@ -24,6 +24,7 @@ abstract interface class PeriodicWorkPlugin {
     required String taskName,
     required Duration frequency,
     required PeriodicExistingPolicy existing,
+    required bool requiresNetwork,
   });
 }
 
@@ -39,5 +40,8 @@ Future<void> registerPeriodicPull(PeriodicWorkPlugin plugin, {required bool hasS
     taskName: periodicPullTaskName,
     frequency: const Duration(milliseconds: periodicPullIntervalMs),
     existing: PeriodicExistingPolicy.keep,
+    // 네트워크 제약을 선언해야 시스템이 백그라운드 실행에 네트워크를 열어 준다. 선언하지 않으면 앱이 뒤에 있을 때
+    // 이름 해석이 「network access blocked」 로 막혀 당겨오기가 항상 실패한다 (3C 기기 확인에서 확인, Q65 구현 메모).
+    requiresNetwork: true,
   );
 }

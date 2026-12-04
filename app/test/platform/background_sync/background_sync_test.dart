@@ -7,7 +7,7 @@ import 'package:todo_app/platform/background_sync/periodic_registration.dart';
 /// B-flutter §1 workmanager, 00 §8.1 「주기 작업」, Q65 (1) (3C 계약 B11): 플러그인 자리에 가짜.
 class _FakePlugin implements PeriodicWorkPlugin {
   int initializeCalls = 0;
-  final List<({String uniqueName, String taskName, Duration frequency, PeriodicExistingPolicy existing})> registered = [];
+  final List<({String uniqueName, String taskName, Duration frequency, PeriodicExistingPolicy existing, bool requiresNetwork})> registered = [];
 
   @override
   Future<void> initialize() async {
@@ -20,8 +20,15 @@ class _FakePlugin implements PeriodicWorkPlugin {
     required String taskName,
     required Duration frequency,
     required PeriodicExistingPolicy existing,
+    required bool requiresNetwork,
   }) async {
-    registered.add((uniqueName: uniqueName, taskName: taskName, frequency: frequency, existing: existing));
+    registered.add((
+      uniqueName: uniqueName,
+      taskName: taskName,
+      frequency: frequency,
+      existing: existing,
+      requiresNetwork: requiresNetwork,
+    ));
   }
 }
 
@@ -43,6 +50,7 @@ void main() {
     expect(call.frequency, const Duration(milliseconds: periodicPullIntervalMs));
     expect(call.frequency, const Duration(minutes: 15));
     expect(call.existing, PeriodicExistingPolicy.keep);
+    expect(call.requiresNetwork, isTrue, reason: '네트워크 제약이 없으면 앱이 뒤에 있을 때 시스템이 네트워크를 막는다');
   });
 
   test('§B-flutter §1 workmanager 두 번(앱을 열 때마다) 불러도 같은 인자라 작업은 하나다', () async {

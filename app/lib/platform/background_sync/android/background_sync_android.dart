@@ -160,11 +160,13 @@ class _WorkmanagerPlugin implements PeriodicWorkPlugin {
     required String taskName,
     required Duration frequency,
     required PeriodicExistingPolicy existing,
+    required bool requiresNetwork,
   }) =>
       Workmanager().registerPeriodicTask(
         uniqueName,
         taskName,
         frequency: frequency,
+        constraints: requiresNetwork ? Constraints(networkType: NetworkType.connected) : null,
         existingWorkPolicy:
             existing == PeriodicExistingPolicy.keep ? ExistingPeriodicWorkPolicy.keep : ExistingPeriodicWorkPolicy.update,
       );
