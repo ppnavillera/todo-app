@@ -248,7 +248,8 @@ class BackgroundSessionSource {
       }
       return SessionOutcome.error;
     }
-    log('$periodicPullTag session main');
+    final marker = '$periodicPullTag session main';
+    log(marker);
     switch (answer['status']) {
       case sessionStatusOk:
         final userId = answer[_userIdKey];
@@ -272,7 +273,8 @@ class BackgroundSessionSource {
   }
 
   Future<SessionOutcome> _fromStorage() async {
-    log('$periodicPullTag session storage');
+    final marker = '$periodicPullTag session storage';
+    log(marker);
     final stored = await storage.read();
     if (stored == null) {
       return SessionOutcome.noSession;
