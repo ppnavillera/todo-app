@@ -1018,6 +1018,11 @@ class SyncEngine {
     return future;
   }
 
+  /// 백그라운드 주기 작업용 「당겨오기만」 (00 §8.1 당겨오는 때 「주기 작업」, Q65 (2)·Q69·Q76): 변경분을 **한 번만** 당겨온다.
+  /// 구독·대기열 보내기·재시도 타이머를 쓰지 않는다 — 실패하면 로컬도 커서도 그대로이고 예외가 호출한 쪽으로 나간다
+  /// (다음 주기가 다시 한다). 읽는 일은 [pull] 과 같은 [_pullOnce] 한 곳이다.
+  Future<void> pullOnce() => _pullOnce();
+
   Future<void> _runPull() async {
     do {
       _pullAgain = false;
