@@ -1,8 +1,13 @@
-# 스프린트 3B 검수 (2회차)
+# 스프린트 3B 검수 (3회차)
 
-## 판정: 실패 — **앱 실패(B13), 3회 한도 중 2회차 실패**
+## 최종 판정: **통과 (3회차, 2026-12-04)** — 맨 아래 「3회차」 절을 본다
+- 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**.
+- ITEM-107·ITEM-108 `passes: true`.
+- 아래 「2회차」 기록은 그때의 판정(실패, B13)을 그대로 둔 역사 기록이다.
 
-**최종 판정은 맨 아래 「2회차 이어서 (2)」 를 본다.**
+## (역사) 2회차 판정: 실패 — **앱 실패(B13), 3회 한도 중 2회차 실패**
+
+**2회차 최종 판정은 「2회차 이어서 (2)」 를 본다.**
 - 깨끗한 환경에서 다시 돌렸다(Mac 재시작, 새 AVD 콜드 부팅, 호스트 load 1분 5~9).
 - B13 (가)가 FAIL 이다: 복구 뒤 보류 수정 2건이 서버로 올라가지 않았다.
 - 원인은 진단으로 앱 쪽에 있다(끊기기 전 연결에 걸린 요청이 끝나지 않음). 그래서 앱 실패로 친다.
@@ -402,5 +407,192 @@
 - 서버의 검사 행(`S3BA-*`)은 0개다(스크립트 정리 뒤 사용자 토큰 REST 로 확인).
 - `adb root` 는 진단 때 `/proc/net` 을 읽으려고 한 번 썼다. 판정 절차(E6·시각 규칙)에는 쓰지 않았다.
 
-## features.json 변경
+## features.json 변경 (2회차)
 - passes → true: 없음. ITEM-107·108 은 `false` 그대로다(2회차 이어서 (2): B13 FAIL, B14 판정 못함).
+
+## 3회차 — 안드로이드 실행 전에 정한 판정 규칙 (2026-12-04 14:05, 결과를 보기 전에 적음)
+- B12~B14 의 시간 한계(3000·5000·5000ms)를 넘었을 때
+  - 그 구간에 호스트 1분 load ≤ 10, 기기 load 가 낮음(1분 ≤ 10), 그 구간 logcat 에 시스템 ANR·watchdog 없음 → **앱 실패**. 다시 돌리지 않는다.
+  - 셋 중 하나라도 어긋나면 → H5 「확인 불가」(환경). 통과로도 실패로도 세지 않는다.
+- E7 로그인 실패: 낮은 load 에서 한 번만 다시 한다. 두 번째도 실패하면 같은 환경 문제 2회 연속으로 보고 멈춘다.
+- 시간 초과는 다시 돌리지 않는다(계약 「시각과 로그 수집 규칙」).
+
+## 3회차 (2026-12-04 13:56~14:25) — 판정: **통과**
+
+- 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**.
+- 대상: ITEM-107·108. 계약 `harness/contracts/sprint-3B.md`, 예외 줄 `31f671a`(재구독)·`1f2da38`(대기열 보내기 경로, B13). Q74(`6fab3b9`)·Q75(`18edc76`) 사람 결정.
+- 비교 범위: BASE `5d1629d` ~ END `3817a7e`(생성자의 마지막 커밋). 이 회차에 앱 코드가 바뀌었으므로 웹·정적·회귀·안드로이드를 모두 다시 돌렸다.
+- 생성자의 자체 점검(에뮬레이터 2회)은 통과 근거로 쓰지 않았다. 아래 수치는 모두 평가자가 이 회차에 직접 돌린 결과다.
+
+### 환경 측정 (사람 결정 1)
+기록: `artifacts/sprint-3B-r3-watch.log`(15초 간격, 호스트 load·E1·기기 load).
+
+| 시점 | 호스트 load 1/5/15분 | 기기 load 1분 | E1(호스트 여유) |
+|---|---|---|---|
+| 시작 13:56 | 2.05 / 6.53 / 16.76 (`uptime`) | 0.58 | 24Gi (`df`) |
+| apk 빌드 14:03~14:04 | 3.9 안팎 | 0.05 | 23.87Gi |
+| 안드로이드 직전 14:05:49 | **3.21** / 3.72 / 10.05 | 0.30 | 23.85Gi |
+| 안드로이드 도는 동안 14:05~14:07 | 최대 8.15 | 최대 3.26 | 23.81~23.93Gi |
+| 안드로이드 끝 14:07:53 | 7.50 | — | — |
+| `run-all` 직전 | 3.73 | — | — |
+| 전 구간 | 최대 18.27(`run-all` 의 빌드·테스트 중, 시간을 재는 안드로이드 구간 밖) | | 최소 23.12Gi |
+
+- 시간을 재는 안드로이드 단계 직전과 도는 동안 호스트 1분 load 는 10 아래였다. 기다릴 필요가 없었다.
+- E1 은 내내 10Gi 이상이었다.
+- 에뮬레이터: `Pixel_6a`(`emu avd name`), API 35, 가동 10분, 비행기 모드 0, 앞 창은 이 앱의 `MainActivity`.
+
+### apk (사람 결정 7)
+- HEAD(`3817a7e`, 앱 코드 기준 `66b5a35`)로 `flutter build apk --debug --dart-define-from-file=.env.test` 를 했다. 성공(14:03:45~14:04:01, `artifacts/sprint-3B-r3-apk.log`). 빌드 동안 E1 감시를 계속했다(23.87Gi).
+- 만든 apk 확인(`artifacts/sprint-3B-r3-apk-check.log`)
+  - 항목 570개 중 계정 값 4개·검사용 DB 비밀번호와 일치하는 항목 0. 양성 대조로 `SUPABASE_URL` 은 1개 항목에서 나온다.
+  - 커널에 새 코드가 들었다: `GuardedRemote` 5, `classifyNetworkChange` 4, `networkEvents` 4, `resetConnections` 12, `_pullForceAgain` 6, `isPostgresChangesReady` 3, `_onReady` 3, 표지 2. 임시 표지 `B13-TEMP`·`G4-TEMP` 0.
+- 스크립트는 `SPRINT3B_APK` 없이 기본 경로(이 apk)를 `install -r` 했다. 그래서 기기에서 시험한 것은 수정된 코드다. 2회차의 「`container: true` 를 옛 빌드에서 보일 수 없음」 한계는 이번에 없어졌다.
+
+### 안드로이드 B12~B15 (사람 결정 6) — **모두 PASS**
+`SPRINT3B_ANDROID=1 bash harness/checks/sprint-3B-android.sh` 를 따로 돌렸다(P6). 종료 코드 0. 기록: `artifacts/sprint-3B-r3-android.log`, 단계 `artifacts/sprint-3B-android-steps.log`, logcat `artifacts/sprint-3B-android-logcat.log`.
+
+- 환경 확인 PASS
+  - E0 health 200, E1 23.8Gi, E2, E3 `/data` 4.34GB, E4 영어 자판.
+  - **E7 `android-login.sh` 「PASS LOGIN」**(첫 시도).
+  - E5 덤프 2159·2232·2246ms, E6 비행기 모드 양성·음성 대조.
+  - E8 기록: 시계 차 163ms, DB 복사 왕복 67ms.
+- **B12 PASS**: 비행기 모드에서 대화상자로 두 번 고침. (가) 로컬 DB 값2 **189ms**(≤3000), (나) 화면에 값2, (다) 5000ms 뒤 서버 제목·version 1 그대로.
+- **B13 PASS**: 끈 뒤 T0 = 1267ms.
+  - (가) 서버 X = 값2·version +2 **T0+283ms**(≤5000), 값2 뒤 값1 없음. 서버 제목 순서 v1 → v2.
+  - (나) W 의 웹 수정이 로컬 DB 에 T0+670ms·화면에 보임.
+  - (다) 복구 표지 1번(T0−104ms, 기록만).
+- **B13(보류 없음) PASS**: 대기열 0 으로 시작(2회차에 깨졌던 시작 조건이 이번에는 섰다). T0 = 끈 뒤 1153ms, W 로컬 T0+649ms, 표지 1번.
+- **B14 PASS**: X 두 번 고침·Y 삭제 → 토큰 유효 → force-stop → 끊긴 채 `am start`.
+  - (가) 받은편지함, X 값2, Y 없음(`artifacts/sprint-3B-android-b14-coldstart.png` 를 직접 봄 — 로그인 화면 아님, 비행기 표시, X `-v4`, Y 없음).
+  - (나) 5000ms 동안 서버 X·Y 그대로.
+  - (다) `write_queue` = `update_row` X·`update_row` X·`trash_tasks` Y 순서, `pending`.
+  - (라) 끈 뒤 T0 = 1173ms, **T0+340ms** 에 서버 X 값2·version +2·Y `deleted_at`.
+  - (마) 복구 표지 1번(T0−45ms).
+- **B15 PASS**: logcat 4405줄에 금지 패턴 8종 0건. 평가자가 더 본 것: `flutter`·`AndroidRuntime` 태그의 exception·error 줄 0, `ANR in`·watchdog 0. `flutter` 줄은 표지 4개(E6·B13·보류 없음·B14)뿐이다.
+- 시간 여유: B12 189/3000, B13 283/5000, B14 340/5000. 미리 정한 규칙(위 「판정 규칙」)을 쓸 일이 없었다.
+
+### 필수 수정 확인 (사람 결정 5)
+1. **재구독 사이 변경 누락: 통과**
+   - FIX1-SCOPE·FIX1-UNIT PASS(구독 확인 단위 테스트 13개, `realtime_system` 은 Chrome 에서도).
+   - 웹 SUB-READY PASS: 처음 구독·재구독 6회 모두 5000ms 안에 보이고, 구독 확인 뒤 tasks 읽기가 나감. 틈에 걸린 회차 5.
+   - `sprint-3.mjs` DEL·A31·A36 PASS.
+2. **SAVE-A11Y: 통과(웹·안드로이드)**
+   - 웹: `sprint-3B.mjs` SAVE-A11Y 「3번 모두」. FIX2-UNIT(android·iOS·macOS 변형, `container: true`) PASS.
+   - 안드로이드(수정 apk, 이 회차 B12, 14:06:51 파일 `artifacts/sprint-3B-android-save-node.txt`): `class="android.widget.Button" content-desc="저장" clickable="true" enabled="true"`, 경계 `[661,856][855,982]`. 칸 `제목 수정` `[225,646][855,793]` 과 겹치지 않는다. B12 가 이 노드를 눌러 저장했다.
+3. **B13 (Q74): 통과**
+   - 계약 예외 줄: 계약 168행 「검수 2회차 뒤: 대기열 보내기 경로 수정(B13) 예외」(`1f2da38`). FIX3-SCOPE PASS: `21020c3..3817a7e` 의 `app/lib` 변경 10개 파일이 예외 경로(`lib/data/remote`·`lib/data/sync`·`policies.dart` 한 줄·`lib/app`·`lib/main.dart`)와 Q75(`lib/platform/connectivity`) 안에 있다. 로컬 DB·대기열 저장·충돌 파일 변경 0.
+   - 단위 테스트(FIX3-UNIT PASS, 이름 모두 §)
+     - (a) 끝나지 않는 요청 → 복구 신호에 끊고 연결 묶음을 새로 만든 뒤 처음부터 순서대로 다시 보냄. 보낸 순서 (값1,v1)·(값1,v1)·(값2,v2), 서버 값2·version 3, 늦게 끝난 버린 요청은 반영 안 됨. X 값1 → Y 넣기 → X 값2 순서 유지. 대조: 복구 신호가 없으면 시간 제한 1ms 전까지 대기열 그대로.
+     - (b) 시간 제한: `remoteRequestTimeoutMs` 1ms 전에는 기다리고, 그때 일시 오류(attempts 1, `pending`), `syncRetryIntervalMs` 뒤 순서대로 다시 보냄.
+     - (c) 닿았지만 응답 없음: 다시 보낸 수정이 `VERSION_CONFLICT` 여도 서버 값 = 보낸 값이면 성공, 안내 없음(복구 갈래·시간 제한 갈래). 대조: 닿지 않았고 다른 기기가 다른 값으로 고쳤으면 「다른 기기에서 바뀜」. 넣기는 같은 ID 무시로 한 행.
+     - `guarded_remote_test` 6개 VM·Chrome, `remote_reset_test` 5개(가짜 HTTP 의 끊기 신호, 새 연결 묶음으로만 나감).
+   - **평가자 대조(독립 재현)**: 앱 소스를 스크래치 폴더에 복사해 `sync_engine.dart` 만 `21020c3` 판으로 되돌리고 `stuck_request_test` 를 돌렸다. **10개 중 8개 실패, 2개 통과**(대조 2개). 실패한 것은 모두 30초 시간 초과(걸림)다. `artifacts/sprint-3B-r3-control-engine-before.log`. 생성자의 「8/10」 주장과 같다. 작업 폴더의 앱 코드는 건드리지 않았다.
+4. **Q75: 통과**
+   - Q75-UNIT PASS(`network_events_test` 12개 VM·Chrome, 이름 모두 §): 첫 값(이전 없음) 이벤트 아님 / 같은 집합 무시 / mobile → wifi = changed(반대 방향도) / 없음 → 연결됨 = recovered / 연결됨 → 없음 = 이벤트 없음 / 여러 종류 목록의 순서만 다르면 무시, 하나 더하거나 빠지면 changed / 상태열 none → [mobile] → [wifi] = recovered 1 + changed 1 / 연결된 채 켠 앱 이벤트 0. 어댑터 `connectionTypes` 집합 테스트 3개.
+   - 표지는 `recovered` 일 때만 남는다: `connectivity_android.dart` 원문에 `if (event == NetworkEvent.recovered) { debugPrint(recoveryMarker); }`, `debugPrint(recoveryMarker)` 는 1곳뿐.
+   - **평가자 변이 대조**: 스크래치 복사본에서 `classifyNetworkChange` 의 `return NetworkEvent.changed;` 를 `return null;` 로 바꾸면 `network_events_test`+`recovery_events_test` 35개 중 **5개 실패**(changed 갈래), 복구 테스트 30개는 통과. 테스트가 바뀜 갈래를 실제로 잡는다. `artifacts/sprint-3B-r3-control-q75-mutant.log`.
+   - B8 이 보는 `recovery_events_test.dart` 는 `1cfdde0` 에서 도우미만 `networkEvents(...).where(recovered)` 로 바뀌었고 상태열·기대 횟수는 그대로다(`git diff 21020c3 HEAD` 로 확인). B8 의 이름 패턴은 바꾸지 않았다.
+
+### 한계 (사람 결정 2·3 — 실패가 아니다)
+1. **원래의 「끊기기 전 연결에 걸림」은 기기에서 재현되지 않았다.**
+   - 2회차 이어서 (2) 의 걸림(옛 주소 소켓에 보내지 못한 본문 1439바이트)은 생성자의 기기 확인에서 다시 나오지 않았다. 이 회차 B13 도 T0+283ms 에 올라가 걸림이 없었다. 이 회차에 평가자는 소켓 표본을 따로 뜨지 않았다.
+   - 그래서 이 수정이 그 걸림을 기기에서 푼다는 직접 증거는 없다. 근거는 단위 테스트와 대조(엔진 수정만 되돌리면 `stuck_request_test` 10개 중 8개 실패 — 평가자가 독립으로 재현)다.
+   - 기기 확인이 보여 주는 것은 「새 경로(시간 제한·끊기·새 연결 묶음·종류 바뀜)가 정상 흐름에서 B12~B14 를 깨지 않는다」는 것이다.
+2. **종류 바뀜 경로(`changed`)는 단위 테스트로만 덮인다.**
+   - `changed` 는 로그를 남기지 않으므로 logcat·소켓 기록으로는 기기에서 그 경로가 돌았는지 말할 수 없다.
+   - 이 회차 B13·B14 의 빠른 반영(T0+283·340ms)이 `changed` 덕인지, 와이파이로 바뀌기 전에 끝났기 때문인지 가릴 수 없다.
+   - 덮는 것: 위 Q75 단위 테스트 12개 + 변이 대조 5개 실패.
+
+### 웹·정적·회귀 (사람 결정 8)
+`./init.sh --stop` → `./init.sh --test`(guard 통과, HEAD 코드 웹 앱) 뒤 `env -u SPRINT3B_ANDROID bash harness/checks/run-all.sh` → **종료 코드 0** (`artifacts/sprint-3B-r3-runall.log`).
+- OK: `0-android`(SKIP), `0-web` 6, `0` 13, `1.mjs` 30, `1.sh` 4, `1T.mjs` 6, `1T.sh` 11, `2.sh` 21, `3.mjs` 10(DEL 포함), `3.sh` 40, `3B-android`(SKIP), `3B-b18`(SKIP), `3B.mjs` 6, `3B.sh` 20, `sync-acceptance` 7(S1~S5·S9). SWEEP 0. SKIP 은 통과 근거로 세지 않았다(안드로이드는 위에서 따로 돌림).
+- 페이지 예외 0 (모든 mjs 의 `PE` PASS).
+- `sprint-3B.sh` 20 PASS(`run-all-sprint-3B.sh.log`)
+  - B6: `flutter analyze` 이슈 0, VM **1476/1476**(건너뜀 0), Chrome **1031/1031**(이번에 `network_events_test`·`guarded_remote_test` 를 더함), `test/core` 서울 936 = 뉴욕 936, apk·web 빌드 0.
+  - B19: 새 테스트 파일 13개 85개 이름 모두 §, VM 전체 § 없는 이름 0.
+  - B1·B3·B4·B7·B8~B11·B20·B21·FIX1·FIX2·FIX3·Q75 모두 PASS.
+- `sprint-3B.mjs` 6 PASS: EDIT 201ms, B16(같은 값), B16(2877ms, 「다른 기기에서 바뀜」), SUB-READY, SAVE-A11Y, PE.
+- 정책 값(`policy-literals.sh`): 후보 82, `lib/core/rules` 밖 0. 2회차와 같은 후보라 판단도 같다(위반 0).
+  - `policies.dart` 추가는 `remoteRequestTimeoutMs = 15000` 한 줄이다. 주석에 「00 §8.1 … (새로 정함) 〔바뀔 수 있음〕. Q74」.
+  - `lib/data`·`lib/features`·`lib/platform`·`lib/app`·`main.dart` 에 15000·`seconds: 15` 리터럴 0. 엔진은 상수를 가져다 쓴다(`Duration(milliseconds: remoteRequestTimeoutMs)`).
+  - `lib/data/sync` 에 시계·타이머·`.timeout(` 직접 호출 0. `GuardedRemote` 는 주입된 `Scheduler` 로만 잰다.
+  - [추정]·[미확인] 새 값 없음.
+
+### 평가자 스크립트 수정 (사람 결정 4) — `harness/checks/sprint-3B.sh`
+- **범위**: END `21020c3` → `3817a7e`. 평가자 커밋 `d075901`·`2b52750`·`e5f6ac5`·`b07c90e`·`dab1015`·`cf215b4` 를 B1 제외 목록에 더했다. Chrome 대상에 `network_events_test`·`guarded_remote_test` 를 더했다.
+- **B2 오탐 고침 (강도 유지)**
+  - 원인: 2회차 평가 기록(`2b52750`)의 예시 문구 3개가 키 모양 정규식에 걸렸다. 평가자가 다시 셌다: 3건 모두 그 파일의 예시 문구이고 값이 없다(가린 출력으로 확인).
+  - 고친 것: 서비스 역할 키 이름·DB 비밀번호 변수 이름 뒤에 **실제 값 모양**(키 글자 20자 이상 / 비밀번호 8자 이상, 따옴표 허용)이 이어질 때만 센다. 2회차에 비밀 키 접두어에 한 것과 같은 원칙이다. 말줄임표·`<…>`·한 글자 값은 값으로 치지 않는다.
+  - 더한 것: 검사용 DB 비밀번호의 **실제 값**(`.env.test`)도 계정 값과 같은 방식(일치 수만, 출력 없음)으로 커밋된 파일·커밋 메시지·패치에서 찾는다. 키 모양이 아니어도 진짜 값이면 걸린다.
+  - 빼지 않은 것: 파일·커밋 제외는 여전히 없다. JWT 의 역할 검사는 그대로다.
+  - **대조(매 실행, 메모리 안 가짜 값만)**: 실행 때 문자열을 조립하는 가짜 양성 7개(접두어 키, JSON 안 접두어 키, 서비스 역할 이름 + 긴 값 두 모양, 비밀번호 변수 + 값 두 모양, 역할이 서비스 역할인 가짜 JWT)는 모두 1건, 음성 7개(값 없는 접두어, 2회차 기록의 예시 문구 3가지, 정규식 원문 모양, 역할이 anon 인 가짜 JWT 등)는 모두 0건이어야 B2 가 통과한다. 실제 값 일치도 가짜 값으로 1/0 대조. 이번 실행: 대조 통과, `5d1629d..HEAD` 키 모양 0, 값 일치 0.
+- **B5**: `policies.dart` 의 추가 줄 중 주석이 아닌 줄이 정확히 `const int remoteRequestTimeoutMs = 15000;` 하나이고 지운 줄 0, 주석에 Q74·(새로 정함)이 있을 때만 통과한다. 그 밖의 상수 추가·값 변경·지운 줄은 FAIL.
+  - 음성 대조(가짜 diff): 상수 하나 더 → 0, 값 20000 → 0, 지운 줄 → 0. 양성(실제 diff) → 1.
+  - 리터럴 검사에 15000·`seconds: 15` 를 더했고, 시계 검사에 `.timeout(` 을 더했다.
+- **새 검사**: FIX3-SCOPE·FIX3-UNIT·Q75-UNIT(위 「필수 수정 확인」 3·4).
+- 커밋 뒤에 B2 를 새 HEAD 로 다시 돌린다(평가자 커밋이 검사 범위에 들어오므로). 결과는 아래 「커밋 뒤 B2」.
+
+### 동기화 (`harness/sync-contract.md`, 3B 까지 해당하는 줄)
+| 수단 | 시나리오 | 결과 | 근거 |
+|---|---|---|---|
+| E2E | S1~S5 | PASS | `sync-acceptance.mjs` 7 pass (S1 1837ms, S2 1877ms) |
+| E2E | 처음 구독·재구독 직후의 변경 | PASS | SUB-READY 6/6(틈 5회), DEL PASS |
+| 에뮬레이터 | A1 (B12) | PASS | 로컬 값2 189ms, 서버 그대로 |
+| 에뮬레이터 | A2 (B13, 보류 없음 포함) | PASS | 서버 X 값2·+2 T0+283ms, W T0+670ms / 보류 없음 W T0+649ms |
+| 에뮬레이터 | A3 (B14) | PASS | 끊긴 채 콜드 스타트 받은편지함, 대기열 순서 유지, T0+340ms 반영 |
+| 단위 테스트 | U1~U7 | PASS | VM 1476 통과 |
+| 웹 E2E | U1 (B16) | PASS | 2877ms, 같은 값이면 안내 없음 |
+| SQL | D1~D4 | 서버 변경 없음 | `supabase/` 변경 0 (B3) |
+
+- 명세 일치: 모델·마이그레이션·RLS 는 바뀌지 않았다(`supabase/` 0, `lib/data/local` 0). REST 요청은 같은 사용자 접근 토큰을 쓰는 REST 전용 클라이언트로 나간다(`production_services.dart`). 그래서 RLS 경계는 그대로다. `sync-acceptance` S4(다른 계정 C 의 화면·REST·프레임에 A 의 데이터 0)가 이 회차에도 PASS 다.
+
+### 원본 화면 비교
+- 확인 불가: `harness/reference/` 에 원본 스크린샷이 없다(README 만). 임시 대화상자(Q61)는 원본 화면이 아니다.
+
+### 계약 기준 (3회차)
+| # | 결과 | 근거 |
+|---|---|---|
+| B1~B7 | 통과 | 위 「웹·정적·회귀」 |
+| B8~B11 | 통과 | 단위·위젯 |
+| B12 | **통과** | 189ms |
+| B13 | **통과** | T0+283ms, 보류 없음 T0+649ms |
+| B14 | **통과** | T0+340ms |
+| B15 | **통과** | 금지 패턴 0 |
+| B16 | 통과 | 2877ms |
+| B17 | 통과 | `run-all` 0, 페이지 예외 0 |
+| B18 | 통과 (1회차 이어 씀) | `c5c09a4..HEAD` 에서 `app/tool`·`app/integration_test` 변경 0. 계약에서 통과 근거가 아니다 |
+| B19~B21 | 통과 | |
+| D1 | 통과 | 웹 세 폭(2회차 스크린샷), 에뮬레이터: B12·B14 화면을 직접 봄 — 겹침·잘림 없음, 「저장」·「제목 수정」 경계 겹치지 않음 |
+| D2 | 통과 | 시간 제한·끊기는 `GuardedRemote` 한 곳, 종류 판정은 `classifyNetworkChange` 한 곳, 엔진 진입은 `networkRecovered` 한 곳 |
+| SAVE-A11Y·SUB-READY·FIX1~3·Q75-UNIT | 통과 | |
+
+### 품질 점수 (3회차)
+| 기준 | 점수 | 합격선 | 근거 |
+|---|---|---|---|
+| 명세 충실도 | 8 | 8 | 00 §8.1 「대기열 순서대로, 연결이 오면 올린다」를 기기에서 지킨다. 임시 화면(Q61)은 채점에서 뺐다 |
+| 명세 추적 | 9 | 8 | 빠진 줄 없음. Q74 (1)(2)(3)·Q75 의 갈래마다 § 이름 테스트, 대조·변이로 테스트가 실제로 잡는 것을 확인 |
+| 동기화 | 8 | 8 | 3B 까지의 표 줄 모두 PASS(E2E·에뮬레이터 A1~A3·단위·웹 U1) |
+| 기능성 | 8 | 7 | 끊긴 동안 고치기·지우기 → 복구·콜드 스타트 뒤 서버 반영이 기기에서 끝까지 된다 |
+| 제품 완성도 | 7 | 6 | 스텁 없음 |
+| 디자인 품질 | 7 | 6 | 기존 테마 그대로, SWEEP 0 |
+| 완성도(craft) | 7 | 6 | 웹 세 폭·에뮬레이터 화면 문제 없음 |
+| 코드 상태 | 8 | 6 | analyze 0. 감싸개 한 곳, 순수 판정 함수 분리. 아래 권장 수정 참고 |
+
+### 필수 수정
+- 없음.
+
+### 권장 수정 (통과에 영향 없음)
+- `GuardedRemote` 가 `deleteAccount` 도 15초 시간 제한으로 감싼다. 탈퇴(스프린트 9)는 대기열 요청이 아니다. 그때 계약에서 이 시간 제한을 받아들일지 정한다.
+- 시간 제한 하나가 `resetConnections` 로 그때 진행 중인 다른 요청(당겨오기 등)도 끊는다. 생성자가 알려진 한계로 적었다(progress 「알아 둘 것」 (3)). 그 요청은 일시 오류로 다시 하므로 데이터 손실은 없다.
+
+### 확인 필요
+1. **한계 2개** (사람 결정 2·3, 위 「한계」): 원래의 걸림은 기기에서 재현되지 않았다. `changed` 경로는 단위 테스트로만 덮인다.
+2. B18(통합 테스트)은 이번에도 다시 돌리지 않았다. 계약에서 통과 근거가 아니고, 해당 경로 변경이 0이다.
+3. 임시 처리(Q61·Q68·Q72·Q73) 부분은 통과 근거로 세지 않았다. 계약 「임시 처리 표시」 대로 계약 구현만 판정했다.
+
+### 기기 끝 상태
+- 스크립트 정리 뒤 비행기 모드 0, 앞 창은 이 앱의 `MainActivity`, 로그인된 채 받은편지함(접근성 이름 `받은편지함 화면`·`repro 수정` 확인), 이번에 만든 일반 디버그 apk(계정 값 0).
+- 검사 행: 스크립트가 끝에 `purge_tasks` 로 지웠다. 기기 받은편지함에는 `repro` 하나만 보인다(`S3BA-*` 0).
+
+### features.json 변경 (3회차)
+- ITEM-107 `passes: false → true`, ITEM-108 `passes: false → true`. 스크립트(`sprint-3B.sh` 20 PASS, `sprint-3B.mjs` 6 PASS, `sprint-3B-android.sh` E0~E8·B12~B15 PASS, `run-all` 0)와 직접 확인(B14 화면, 「저장」 노드, 대조) 모두에서 통과했다.
