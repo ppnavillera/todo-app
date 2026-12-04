@@ -1,6 +1,6 @@
 # 스프린트 3C 계약
 
-- 상태: **제안** (generator, 2026-12-04, 1회차)
+- 상태: **제안** (2회차, generator 2026-12-04 — evaluator 1회차 차단 9건 반영. 승인 대기). 1회차 제안: generator, 2026-12-04. 1회차 검토 결과 「수정 요청」은 맨 아래 「평가자 수정 요청」·「평가자 검토 › 1회차」에 그대로 남겨 두었다
 - 제안 때 HEAD: `21a9790` (변경 범위 검사의 비교 기준 BASE)
 - 기준선(시작 루틴 3번, 코드 변경 전): `./init.sh --test` → `env -u SPRINT3B_ANDROID bash harness/checks/run-all.sh` 종료 코드 **0**(전부 OK, `sprint-3B.sh` 20·`sprint-3.sh` 40·`sync-acceptance` 7 등, SWEEP 0) (`harness/checks/artifacts/sprint-3C-contract-baseline-runall.log`). 안드로이드 스크립트는 `SKIP`(SKIP 은 통과 근거가 아니다).
 - 대상 항목: **ITEM-109** (안드로이드) 주기 동기화 작업(workmanager)이 앱이 뒤에 있을 때도 당겨온다. 새 ITEM 없음.
@@ -18,18 +18,20 @@
 | H5 | 환경 탓 「확인 불가」는 실패 횟수에 세지 않고 통과로도 치지 않는다. 같은 환경 문제가 2회 연속이면 멈춘다 | 결정됨 | 「환경 확인과 중단 조건」 |
 | H7 | 주기 작업 간격 15분 | 기본안(사람 답 없음) | `policies.dart` 상수 (B5) |
 | H8 | 디버그 전용 일회성 작업 시작 수단 | **G2 결과가 (B)일 때만 다시 묻는다** | O4 |
-| H9 | 계정 값은 `harness/checks/android-login.sh` 로만 앱에 넣는다. 이번 스프린트에서는 **계정 값이 든 apk·테스트 정의 파일을 만들지 않는다**. apk·로그·커밋에 값이 없다 | 사람 지시(2026-12-04) | 「만들지 않는 것」, B2, O1 |
+| H9 | 계정 값은 `harness/checks/android-login.sh` 로만 앱에 넣는다. 이번 스프린트에서는 **계정 값이 든 apk·테스트 정의 파일을 만들지 않는다**. apk·로그·커밋에 값이 없다. **`shared_prefs/FlutterSharedPreferences.xml` 에는 접근·갱신 토큰과 이메일이 함께 있다. 구현자·평가자 모두 이 파일은 파이프로만 읽고(해시·`exp` 비교만) `harness/checks/artifacts/` 등에 복사·저장하지 않는다**(평가자 권장 P1) | 사람 지시(2026-12-04) | 「만들지 않는 것」, B2, O1 |
 | — | 새 AVD `Pixel_6a`(RAM 4GB, API 35) | 환경 | 「환경 확인과 중단 조건」 |
 
-**열린 질문 (사람이 정한다. 계약은 기본안으로 진행하고 막지 않는다. 막히는 것은 O1 뿐이며 O1 의 기본안은 「뺀다」다)**
+**열린 질문 (사람이 정한다.) 막히는 열린 질문은 없다. 각 질문은 기본안으로 진행한다(O1 기본안은 「뺀다」, O6 기본안은 「`lib/` 에서 `shared_preferences` 를 쓰지 않는다」). 단 O6 의 기본안은 아래 「세션 경합 완화 방식」과 **게이트 G8**(별도 엔진에서 같은 프로세스의 이름 표를 볼 수 있는가)에 기댄다. G8 이 실패하면 구현을 멈추고 `docs/open-questions.md` Q77(이 제안 때 적음)로 사람에게 묻는다 — Q77 은 **G8 이 실패할 때만 단계 6 을 막는다**(G8 이 통과하면 막지 않는다).**
 
 | # | 질문 | 기본안 / 대안 |
 |---|---|---|
 | O1 | 3B 계약 「3C 계약으로 넘길 것」 10번(백그라운드 쪽 `integration_test`)은 **계정 값이 든 테스트 apk**(3B 의 H9 허락 절차)를 전제로 하고, 끝나면 앱이 지워져(G3b) 평가자의 로그인이 사라진다. 이번 H9(계정 값은 `android-login.sh` 로만)와 부딪친다 | **기본안(나)**: 3C 에서 뺀다(3B 에서도 통과 근거가 아니었다). 대안(가): 계정 값·네트워크 없이, 기기의 실제 SQLite 파일 위에서 **가짜 원격**으로 백그라운드 순수 진입점과 본체 쪽 연결이 WAL 로 동시에 열려도 `SQLITE_BUSY` 가 없는지만 보는 `integration_test`(값 없음, 끝나면 앱이 지워지므로 평가자가 맨 처음에 한 번만 돌리고 다시 로그인). 사람이 (가)를 고르면 계약에 단계 8 을 더한다 |
-| O2 | 생성자가 **접근 토큰 만료 상태의 기기 자체 확인**(B17·B18 과 같은 시나리오)을 하려면 사람이 JWT 300초 창을 평가 전에 한 번 더 열어 줘야 한다 | 기본안: 정하지 않음. 정할 때까지 구현자는 단위 테스트(B12)와 G7 의 「만료 상태에서 별도 엔진이 세션을 복원·갱신하는지」 확인(JWT 가 3600 이어도 `exp` 가 지난 세션 파일을 `run-as` 로 만들어 보는 방법은 쓰지 않는다 — 계정 값·토큰을 다루게 됨)만 한다. 이 경우 B17·B18 은 평가자가 처음 기기에서 보므로 1회차 실패 가능성이 높다는 것을 알린다 |
+| O2 | 생성자가 **접근 토큰 만료 상태의 기기 자체 확인**(B17·B18 과 같은 시나리오)을 하려면 사람이 JWT 300초 창을 평가 전에 한 번 더 열어 줘야 한다 | 기본안: 정하지 않음. 정할 때까지 구현자는 단위 테스트(B12)와 G7 의 「만료 상태에서 별도 엔진이 세션을 복원·갱신하는지」 확인(JWT 가 3600 이어도 `exp` 가 지난 세션 파일을 `run-as` 로 만들어 보는 방법은 쓰지 않는다 — 계정 값·토큰을 다루게 됨)만 한다. 이 경우 B17·B18 은 평가자가 처음 기기에서 보므로 1회차 실패 가능성이 높다는 것을 알린다. **평가자 권장: 한 번 열어 준다**(안 열면 실패 회차마다 사람의 창이 또 든다) |
 | O3 | `sqliteBusyTimeoutMs` 의 값(명세에 없음, Q71) | 제안 5000ms, (새로 정함)·〔바뀔 수 있음〕. 사람 검토 요청 |
 | O4 | G2 가 (B)(강제 실행이 직전 실행에서 15분 안이면 건너뛰어짐)일 때: (가) 실행마다 15분 이상 띄워 평가(시간표 (B), 약 75분) (나) 디버그 빌드에만 있는 일회성 작업 시작 수단(H8)을 허락 | 기본안 (가). **(B) 일 가능성이 높다**: WorkManager 는 주기 작업이 예정보다 일찍 실행되면 「before schedule」 로 미룬다고 알려져 있다. 확인은 G2 |
 | O5 | `harness/sync-contract.md` 1.2 에 ITEM-109 줄(예: A4)을 더할지 | 사람 파일이라 이 계약은 고치지 않는다. 더하면 평가자가 그 줄을 기준으로 삼는다 |
+| O6 | `lib/` 에서 `package:shared_preferences` 를 쓸지(직접 의존 허락 / `// ignore` / 쓰지 않음) | **기본안: 쓰지 않는다.** 세션을 다시 읽는 일 자체를 없앤다 — 아래 「세션 경합 완화 방식」(앱 본체가 살아 있으면 본체만 갱신하고 백그라운드는 본체에서 접근 토큰을 받는다. 본체가 없으면 백그라운드가 저장소에서 복원·1회 갱신). Kotlin 채널·`lib/dev` 변경도 쓰지 않는다(이유는 아래). 대안은 G8 이 실패할 때만 Q77 로 묻는다 |
+| O7 | 3C 검수에서 앱 탓 FAIL 이 나온 회차에 2단계(사람의 JWT 300초 창)를 돌릴지(평가자 권장 P8) | 기본안: 1단계의 B13(작업이 표지 쌍으로 끝남)이 PASS 면 2단계도 같은 회차에 돈다(B17·B18 정보를 같은 회차에 얻어 회차를 줄인다), B13 이 FAIL 이면 2단계를 건너뛰고 사람 창을 쓰지 않는다 |
 
 ## 이어받음 표 (3B 계약 「3C 계약으로 넘길 것」 → 이 계약)
 
@@ -39,7 +41,7 @@
 | 2 SQLite WAL·busy timeout, G3a | 단계 3, B8 |
 | 3 앞으로 올 때 로컬 관찰 다시 읽기 | 단계 5, B9 |
 | 4 백그라운드 진입점·등록·B24 | 단계 4·6, B10·B11·B14 |
-| 5 갱신 토큰 경합(Q70) | 단계 5·G7, B12·B17 |
+| 5 갱신 토큰 경합(Q70) | 「세션 경합 완화 방식」, 단계 5·6, G7·G8, B12·B17 |
 | 6 만료 토큰의 끊긴 채 콜드 스타트(Q72) | B18 |
 | 7 G2 강제 실행 | 단계 6, G2, 평가 시간표 |
 | 8 ITEM-109 판정(무효 검사·프로세스 죽음) | B15·B16 |
@@ -63,6 +65,22 @@
 | 기존 `SyncEngine.pull()`: 실패하면 `_scheduleRetry()` 가 `syncRetryIntervalMs` 뒤 **`flush(force: true)` 와 `pull()`** 을 부르는 타이머를 건다. `start()` 는 구독·`flush` 도 한다 | `app/lib/data/sync/sync_engine.dart` 751~759·1007~1038행 | 그대로 백그라운드에서 `pull()` 을 부르면 실패 때 **대기열 보내기**가 일어나 H2 를 깬다. **엔진에 「당겨오기만」 경로가 필요하다**(단계 4). `lib/data/sync` 는 허용 경로다 |
 | `SyncLifecycleObserver`: `paused`·`hidden`·`detached` 에서 `setForeground(false)` 로 실시간 구독을 내린다 | `app/lib/data/sync/sync_lifecycle.dart` | 앱을 홈으로 보내면 구독이 내려가므로 「실시간 신호 없이」 조건이 선다. 단 내려가는 데 시간이 든다 → B15 의 대기 |
 | 3B 평가자 스크립트는 DB 를 복사할 때 `-wal`·`-shm` 을 함께 복사한다 | `harness/checks/sprint-3B-android.sh` 9·150행 | WAL 전환 뒤에도 같은 방식으로 판정할 수 있다 |
+| (2회차에 확인) `shared_preferences` 는 `app/pubspec.yaml` 의 직접 의존성이 **아니다**(전이: `2.5.6`, `_android 2.5.4`). `lib/` 에서 가져오려면 직접 의존을 더하거나 `ignore` 가 필요하다 | `app/pubspec.yaml`, 평가자 1회차 검토 | O6 기본안은 「쓰지 않는다」 |
+| (2회차에 확인) 앱 본체의 `Supabase.initialize` 는 `app/lib/dev/supabase_probe_auth.dart` 안에 있고(`main.dart` 가 부른다) `autoRefreshToken` 을 따로 두지 않아 기본값(켜짐)이다. 이 파일을 바꾸면 `sprint-1T.sh` A29(`lib/dev` 가 `8bdef9f` 이후 바뀌면 FAIL)가 깨지고 이 계약의 「`lib/dev` 변경 0」과 부딪친다 | `app/lib/dev/supabase_probe_auth.dart` 20~25행, `app/lib/main.dart` 30행, `harness/checks/sprint-1T.sh` 116~122행 | 평가자 1회차 차단 1 이 권한 「본체를 `autoRefreshToken: false` 로 둔다」는 이 계약에서 **쓸 수 없다**. 다른 방식 근거는 아래 「세션 경합 완화 방식」 |
+| (2회차에 확인) `gotrue 2.27.3` 의 `startAutoRefresh()` 는 `Future.delayed(Duration.zero)` 뒤 곧바로 `_autoRefreshTokenTick()` 을 한 번 돌리고 `stopAutoRefresh()` 는 주기 타이머만 취소한다(이미 걸린 첫 한 번은 못 막는다). `Constants.expiryMargin` 은 30초, `autoRefreshTickThreshold` 는 3(×10초) | `gotrue-2.27.3/lib/src/gotrue_client.dart` 1332~1344·`constants.dart` 15~21행 | 본체의 `resumed` 에서 SDK 가 하는 첫 갱신을 앱 쪽이 비동기로 저장소를 다시 읽어 앞지를 수 없다. 그래서 **저장소를 다시 읽어 맞추는 방식이 아니라, 본체가 살아 있는 동안 갱신하는 쪽을 본체 하나로 두는 방식**을 쓴다. 「만료」의 정의는 SDK 의 만료 여유(`expiryMargin`, 30초)를 따른다(P3) |
+| (2회차에 확인) `dart:ui` `IsolateNameServer` 문서: 「**All isolates share a global mapping of names to ports**」, `registerPortWithName` 은 이미 이름이 있으면 false, `removePortNameMapping` 으로 지운다 | Flutter SDK `bin/cache/pkg/sky_engine/lib/ui/isolate_name_server.dart` | 새 패키지 없이 별도 엔진(WorkManager)에서 본체 isolate 에 말을 걸 수 있을 가능성. **문서가 엔진 사이에서도 되는지는 이 계약 시점에 기기로 확인하지 못했다 → 게이트 G8** |
+
+## 세션 경합 완화 방식 (Q70, 이 계약이 정한다. 평가자 1회차 차단 1·O6)
+
+**왜 이 방식인가.** 1회차 검토가 고칠 문구로 준 「`SharedPreferences.reload()` 로 저장소를 다시 읽고 본체를 `autoRefreshToken: false` 로 둔다」는 (가) `shared_preferences` 직접 의존(O6 기본안은 쓰지 않음)과 (나) 본체 초기화 변경이 필요한데, 본체의 `Supabase.initialize` 는 `lib/dev` 안에 있어 바꿀 수 없다(위 사실표, A29). 또 앱 쪽이 비동기로 저장소를 읽어서는 SDK 의 `resumed` 첫 갱신을 앞지를 수 없다(위 사실표). 그래서 **다시 읽어 맞추지 않고, 같은 갱신 토큰을 갱신하는 쪽을 처음부터 하나로 둔다.**
+
+**방식 (결과 조건은 B12·B17).**
+- **본체가 살아 있을 때**(앱 프로세스가 있고 본체 엔진이 살아 있음 — 홈으로 보낸 상태 포함): 본체가 세션이 있을 때 `dart:ui` `IsolateNameServer` 에 받는 포트를 이름 `sync-main-session` 으로 등록한다(이미 있으면 먼저 지운 뒤 등록, `resumed` 마다 다시 등록해 멱등, `detached` 에서 지움). 백그라운드는 이름을 찾아 요청(`replyPort`)을 보내고 `remoteRequestTimeoutMs` 까지 기다린다(새 상수를 만들지 않는다. 본체의 응답에는 네트워크 갱신 한 번이 들어갈 수 있고 그 한 번이 이 상수로 끊기므로 같은 상한을 쓴다). 본체는 접근 토큰이 만료(SDK 의 만료 여유 30초 안 포함, P3)면 **본체 클라이언트로 한 번 갱신**(저장은 SDK 가 한다)하고 `{사용자 ID, 접근 토큰}` 을 돌려준다. 백그라운드는 **`Supabase.initialize`·저장소 읽기·갱신을 하지 않고** 받은 접근 토큰으로만 당겨온다 → 갱신 토큰을 쓰는 쪽은 본체 하나뿐이라 SDK 의 `resumed` 갱신과 겹쳐도 같은 클라이언트 안의 일이다.
+- **본체가 없을 때**(이름 없음: 프로세스가 죽어 WorkManager 가 새로 띄움): 백그라운드가 저장소에서 세션을 복원(`autoRefreshToken: false`, `detectSessionInUri: false`)하고 접근 토큰이 만료(여유 포함)면 **한 번만** 갱신해 같은 저장소에 쓴다. 본체 메모리가 없으므로 어긋날 낡은 복사본이 없다.
+- **응답이 안 올 때**(이름은 있는데 시간 초과: 활동이 사라져 죽은 포트가 남은 경우 등): 이 실행은 **갱신도 당겨오기도 하지 않고** 결과 `error`, 이름 표시를 지운다(다음 주기가 「본체 없음」 경로로 이어진다). 본체가 살아 있는데 느린 것일 수 있으므로 백그라운드가 직접 갱신하지 않는다.
+- 로그에 어느 경로인지 남긴다: `[sync-periodic-pull] session main` / `[sync-periodic-pull] session storage`(값 없음).
+- 알려진 남는 틈: 「본체 없음」으로 판단한 직후 사용자가 앱을 열면 두 쪽이 짧게 겹칠 수 있다(서버의 갱신 토큰 재사용 허용 시간이 덮는 범위, Q70 메모에 적는다).
+- **게이트 G8 에 의존한다**(단계 6 `15a`). 이름 표가 별도 엔진 사이에서 공유되지 않으면 이 방식은 성립하지 않으므로 구현을 멈추고 Q77 로 사람에게 묻는다(대안: `lib/dev` 한 줄 변경 + Kotlin 채널로 저장소 읽기 / O6(가) 직접 의존 허락). 순수 부분(단계 5)은 포트를 **인터페이스**로만 알아 G8 이 실패해도 버려지는 것은 안드로이드 구현뿐이다.
 
 ## 이번 스프린트에서 만드는 것
 
@@ -73,16 +91,16 @@
 - 정책 값은 `lib/data`·`lib/platform`·`lib/app`·`lib/features`·`main.dart` 에 숫자로 적지 않는다. 새 값은 `policies.dart` 에 (새로 정함)·질문 번호·spec § 주석과 함께 상수로 둔다. **새 상수는 정확히 둘**이다:
   - `/// 00 §8.1 당겨오는 때 「주기 작업(백그라운드)」 (새로 정함) 〔바뀔 수 있음〕 — 명세에 간격이 없다. 안드로이드 WorkManager 의 최소 주기 15분. Q65 (1), H7.` → `const int periodicPullIntervalMs = 900000;`
   - `/// B-flutter §4.3 로컬 DB, 00 §8.1 (새로 정함) 〔바뀔 수 있음〕 — 본체와 백그라운드가 같은 SQLite 파일을 열 때 잠금을 기다리는 시간. 사람 검토 요청(O3). Q71.` → `const int sqliteBusyTimeoutMs = 5000;`
-- **플랫폼 분리**: `package:workmanager`·`dart:io` 는 `lib/platform/background_sync/android/` 안에서만 가져온다. 웹·VM 테스트는 조건부 내보내기의 스텁을 쓴다(조건 키는 3B 의 `connectivity` 와 같은 방식, VM 테스트가 안드로이드 구현을 고르지 않도록 플러그인 쪽은 인터페이스로 주입).
-- **소스 매니페스트는 건드리지 않는다.** `lib/features/**`·`lib/dev/**`·`lib/core/rules/**`(policies 제외)·`supabase/`·`app/web/` 도 변경 0.
-- 로그에 제목·이메일·토큰을 쓰지 않는다. 새로 남기는 로그는 아래 표지 세 가지뿐이다: `[sync-periodic-pull] start`, `[sync-periodic-pull] end pulled|noSession|error`, 그리고 복구 표지(3B 것, 그대로).
+- **플랫폼 분리**: `package:workmanager`·`dart:io`·`dart:ui` `IsolateNameServer`·`dart:isolate` 포트는 `lib/platform/background_sync/android/` 안에서만 가져온다. 웹·VM 테스트는 조건부 내보내기의 스텁을 쓴다(조건 키는 3B 의 `connectivity` 와 같은 방식, VM 테스트가 안드로이드 구현을 고르지 않도록 플러그인 쪽은 인터페이스로 주입).
+- **소스 매니페스트는 건드리지 않는다.** `lib/features/**`·`lib/dev/**`·`lib/core/rules/**`(policies 제외)·`supabase/`·`app/web/` 도 변경 0. `app/android/**` 의 Kotlin·Java 소스도 변경 0(gradle 설정만 필요하면 바꾼다).
+- 로그에 제목·이메일·토큰을 쓰지 않는다. 새로 남기는 로그는 아래 표지 네 가지뿐이다: `[sync-periodic-pull] start`, `[sync-periodic-pull] session main|storage`(어느 경로로 세션을 얻었는지), `[sync-periodic-pull] end pulled|noSession|error`, 그리고 복구 표지(3B 것, 그대로).
 
 ### 단계 1 — 읽기 확인 (코드 없음)
 1. 위 「제안 때 읽어서 확인한 사실」 중 설치 뒤에야 확인되는 것(`existingWorkPolicy` 값 이름, 매니페스트 병합 결과)을 `progress.md` 에 적는다.
 
 ### 단계 2 — 패키지 (`build(3C)`)
 2. `pubspec.yaml` 의 `dependencies` 에 `workmanager` 하나만 더한다(dev 의존성 추가 0, 다른 패키지 추가 0). 사용자 허락은 CLAUDE.md §8 의 「B-flutter.md 에 적힌 것은 바로 써도 된다」다. `app/android/` 에서 gradle 설정만 필요하면 바꾼다(소스 매니페스트 제외).
-3. **게이트 G1**: `flutter analyze` 0, `flutter build apk --debug --dart-define-from-file=.env.test` 성공, `flutter build web --dart-define-from-file=.env.test` 성공, `pubspec.lock` 에서 **`drift`·`drift_flutter`·`sqlite3`·`sqlite3_flutter_libs` 버전이 그대로**(바뀌면 `app/tool/build_web_db_assets.sh` 를 다시 돌려야 하므로 멈추고 알린다). 새로 잠금에 들어온 패키지 이름·버전, 병합 매니페스트에 새로 붙은 권한·서비스를 progress 에 적는다. 실패하면 중단한다.
+3. **게이트 G1**: `flutter analyze` 0, `flutter build apk --debug --dart-define-from-file=.env.test` 성공, `flutter build web --dart-define-from-file=.env.test` 성공, **BASE(`21a9790`) `pubspec.lock` 에 있던 모든 패키지의 버전이 그대로**이다(하나라도 바뀌면 `drift`·`sqlite3` 계열이면 `app/tool/build_web_db_assets.sh` 를 다시 돌려야 하므로 멈추고 알린다). 새로 들어온 이름은 `workmanager` 와 그 플랫폼 패키지(`workmanager_*`)뿐이고(그 밖의 새 이름이 있으면 멈추고 알린다) 이름·버전·병합 매니페스트에 새로 붙은 권한·서비스를 progress 에 적는다. `shared_preferences` 는 직접 의존성이 아닌 채로 둔다. 실패하면 중단한다.
 4. 커밋: `build(3C): 주기 동기화용 workmanager 패키지 추가`. 관련: ITEM-109.
 
 ### 단계 3 — 안드로이드 SQLite 동시 접근 (Q71 (1), `feat(3C)` + `test(3C)`)
@@ -95,20 +113,21 @@
 9. **순수 진입 함수** `lib/data/sync/background_pull.dart`(순수 Dart, `dart:io`·플러그인 없음): `Future<BackgroundPullResult> runPeriodicPull({…주입…})`. 주입: 저장된 세션 확인·복원 함수, 사용자 DB 열기 함수, 원격, `Clock`, `Scheduler`, 로그 함수. 동작은 3B 계약 단계 7 의 21번(원문 `deec2de`)을 따른다: (가) 복원된 세션이 없으면 DB 를 열지 않고 원격을 부르지 않으며 결과 `noSession`; (나) 있으면 사용자 DB 를 열고 위 8번 경로로 **한 번 당겨오고** DB 를 닫으며 결과 `pulled`(구독 0·쓰기 보내기 0·알림 재예약 0); (다) 어디서든 오류(네트워크·원격·DB·세션 갱신)가 나면 예외를 밖으로 내지 않고 결과 `error`, DB 는 닫힘; (라) 시작·끝 표지를 `debugPrint` 로 남긴다. 어떤 결과에서도 이 함수의 호출자는 WorkManager 에 「성공」을 돌려준다(Q76, 다음 주기가 재시도, 당겨오기는 같은 행을 두 번 받아도 `version` 큰 쪽만 남아 멱등이다).
 10. 커밋: `feat(3C): 주기 당겨오기 순수 부분`, `test(3C): …`. 관련: ITEM-109, Q65, Q69, Q76.
 
-### 단계 5 — 앞으로 올 때 다시 읽기와 세션 경합 완화 (Q71 (2), Q70, `feat(3C)` + `test(3C)`)
+### 단계 5 — 앞으로 올 때 다시 읽기와 세션 경합 완화의 순수 부분 (Q71 (2), Q70, `feat(3C)` + `test(3C)`)
 11. **앞으로 올 때 로컬 관찰 다시 읽기**: 다른 엔진(백그라운드)이 쓴 행은 본체의 `watch` 에 알림이 가지 않으므로, 앱이 `resumed` 가 될 때 drift `markTablesUpdated` 로 관찰 스트림을 다시 읽게 한다. 위치는 `lib/app` 또는 `lib/data/local`(`lib/features` 는 바꾸지 않는다).
-12. **갱신 토큰 경합 완화(Q70, 방식은 구현자가 정해 Q65 메모·progress 에 적는다)**: 위 사실표대로 SDK 는 `resumed` 때 저장소를 다시 읽지 않는다. 결과 조건은 B12·B17 이다. 가능한 방식(구속 아님): 백그라운드는 자동 갱신 타이머 없이(`autoRefreshToken: false`) 접근 토큰이 만료일 때만 한 번 갱신해 **같은 저장소에 쓰고**, 본체는 `resumed` 에서 저장된 세션을 다시 읽어(`SharedPreferences.reload()` 뒤 `recoverSession`) SDK 의 `startAutoRefresh()` **보다 먼저** 메모리 세션을 맞춘다. 저장소에 세션이 없으면(로그아웃) 본체는 건드리지 않는다.
-13. **게이트 G7 (별도 엔진 초기화, 에뮬레이터)**: 단계 6 의 apk 로 `Supabase.initialize`·세션 복원·DB 열기가 헤드리스 엔진(`DartPluginRegistrant.ensureInitialized()` 뒤)에서 되는지, `app_links` 같은 플러그인이 예외를 내지 않는지 logcat 의 `[sync-periodic-pull] start`→`end pulled` 로 본다. 안 되면 원인을 progress 에 적고 초기화 옵션(`detectSessionInUri: false` 등)으로 고친다. 고칠 수 없으면 멈추고 알린다.
-14. 커밋: `feat(3C): 앞으로 올 때 로컬 관찰을 다시 읽는다`, `feat(3C): 백그라운드와 본체 사이 세션 경합 완화`, 각 `test(3C)`. 관련: ITEM-109, Q70, Q71.
+12. **세션 경합 완화의 순수 부분(Q70, 위 「세션 경합 완화 방식」)**: 순수 Dart 로 `lib/data/sync/` 에 둔다(`dart:io`·`dart:ui`·플러그인·drift 를 가져오지 않는다. 시계는 `Clock` 주입). (가) **본체 쪽 응답**: 현재 세션을 받아 접근 토큰이 만료(`exp` 가 지금+30초 이내 — SDK 의 만료 여유를 상수로 다시 적지 않고 주입 값으로 받는다, P3)면 주입된 갱신 함수를 **한 번** 부르고 `{사용자 ID, 접근 토큰}` 을 돌려주며, 세션이 없으면 「세션 없음」, 갱신이 네트워크 오류로 실패하면 세션을 지우지 않고 「오류」를 돌려준다. (나) **백그라운드 쪽 세션 얻기**: 주입된 「본체 연결」(이름 찾기·요청·응답 기다림·이름 지우기를 인터페이스로)이 있으면 요청해 응답을 쓰고(저장소 읽기·갱신 호출 0), 응답이 시간 초과이면 갱신 0·당겨오기 0·「오류」와 이름 지우기, 연결이 없으면(이름 없음) 저장소 세션을 복원해 만료일 때만 **한 번** 갱신하고 저장소에 쓴다(자동 갱신 타이머를 만들지 않는다). 방식의 세부는 구현자가 정해 Q65 메모·progress 에 적는다. 결과 조건만 B12·B17 로 판정한다. 갱신이 서버의 갱신 토큰 거절이라 SDK 가 로그아웃하며 저장소 세션을 지우는 갈래(P4)는 Q70·Q76 구현 메모에 적는다.
+13. **게이트 G7 (별도 엔진 초기화, 에뮬레이터)**: 단계 6 의 apk 로 헤드리스 엔진(`DartPluginRegistrant.ensureInitialized()` 뒤)에서 **두 경로 모두**(본체 있음: 이름 찾기·요청·DB 열기, 본체 없음: `Supabase.initialize`·세션 복원·DB 열기)가 되는지, `app_links` 같은 플러그인이 예외를 내지 않는지 logcat 의 `[sync-periodic-pull] start`→`session main|storage`→`end pulled` 로 본다. 안 되면 원인을 progress 에 적고 초기화 옵션(`detectSessionInUri: false` 등)으로 고친다. 고칠 수 없으면 멈추고 알린다.
+14. 커밋: `feat(3C): 앞으로 올 때 로컬 관찰을 다시 읽는다`, `feat(3C): 백그라운드와 본체 사이 세션 경합 완화의 순수 부분`, 각 `test(3C)`. 관련: ITEM-109, Q70, Q71.
 
-### 단계 6 — 플랫폼 부분: 진입점·등록 (`feat(3C)` + `test(3C)`)
-15. `lib/platform/background_sync/{background_sync.dart(조건부 내보내기: 웹·테스트 = 아무것도 안 하는 스텁), android/…}`: (가) **세션이 있는 앱이 열린 뒤**(로그인된 사용자 ID 가 정해진 때, `SyncSession` 시작 부근에서 주입된 인터페이스로) 한 번 `Workmanager().initialize(callbackDispatcher)` 와 `registerPeriodicTask`(고유 이름 `sync-periodic-pull`, 간격 = `periodicPullIntervalMs` 를 `Duration` 으로, 기존 것이 있으면 **유지**)를 부른다. 세션이 없으면 부르지 않는다. 앱을 몇 번 열어도 작업이 하나다. 로그아웃 때의 취소는 4단계(Q17)라 이번에 만들지 않는다. (나) 백그라운드 진입점은 `@pragma('vm:entry-point')` 최상위 함수: `DartPluginRegistrant.ensureInitialized()` 뒤 **같은 환경 값**(`String.fromEnvironment`)으로 Supabase 를 `autoRefreshToken: false` 로 초기화하고 저장된 세션을 복원해 단계 4 의 `runPeriodicPull` 을 부른 뒤 항상 성공을 돌려준다. 위젯·단위 테스트는 실제 플러그인을 부르지 않고 인터페이스 가짜를 쓴다.
+### 단계 6 — 플랫폼 부분: 진입점·등록·본체 응답 (`feat(3C)` + `test(3C)`)
+15. `lib/platform/background_sync/{background_sync.dart(조건부 내보내기: 웹·테스트 = 아무것도 안 하는 스텁), android/…}`: (가) **세션이 있는 앱이 열린 뒤**(로그인된 사용자 ID 가 정해진 때, `SyncSession` 시작 부근에서 주입된 인터페이스로) `Workmanager().initialize(callbackDispatcher)` 와 `registerPeriodicTask`(고유 이름 `sync-periodic-pull`, 간격 = `periodicPullIntervalMs` 를 `Duration` 으로, 기존 것이 있으면 **유지**)를 부르고, **본체의 응답 포트를 `IsolateNameServer` 에 등록**한다(`resumed` 마다 다시 등록·`detached` 에서 지움, 응답은 단계 5 의 순수 부분이 하고 갱신 함수는 본체 SDK 클라이언트의 갱신). 세션이 없으면 부르지 않는다. 앱 프로세스가 새로 시작될 때마다(콜드 스타트) 이 등록 코드가 다시 불리지만 작업은 하나다(유지 정책). 로그아웃 때의 취소는 4단계(Q17)라 이번에 만들지 않는다. (나) 백그라운드 진입점은 `@pragma('vm:entry-point')` 최상위 함수: `DartPluginRegistrant.ensureInitialized()` 뒤 본체 응답 포트를 찾아 단계 5 의 규칙대로 세션을 얻고(본체 있음: 본체가 준 접근 토큰, 본체 없음: **같은 환경 값**(`String.fromEnvironment`)으로 Supabase 를 `autoRefreshToken: false`·`detectSessionInUri: false` 로 초기화해 저장된 세션을 복원), 단계 4 의 `runPeriodicPull` 을 부른 뒤 항상 성공을 돌려준다. 위젯·단위 테스트는 실제 플러그인을 부르지 않고 인터페이스 가짜를 쓴다.
+15a. **게이트 G8 (별도 엔진에서 이름 표가 보이는가 — 단계 6 의 첫 확인, 에뮬레이터)**: 위 15 의 등록·진입점의 골격(실제 당겨오기 없이 「이름 찾기 → 있으면 요청·응답 → 표지」까지)을 올린 디버그 apk 로, 사람이 `android-login.sh` 로 로그인한 뒤 **앱을 홈으로 보낸 상태에서** `cmd jobscheduler run -f` 로 작업을 돌려 logcat 에 `[sync-periodic-pull] session main` 이 나오는지 본다(이름이 보였고 본체가 응답했다는 뜻). 이어서 `am kill` 로 프로세스를 죽인 뒤 같은 방법으로 돌려 `session storage` 가 나오는지 본다. 통과 기준은 두 표지가 모두 나오는 것이다. **안 나오면 단계 6 을 멈추고** `docs/open-questions.md` Q77(제안 때 적어 둠)로 사람에게 보고한다. 이 확인의 결과(표지 줄·시각)를 progress 에 적는다.
 16. **게이트 G2 (강제 실행이 어떻게 동작하는지 — 평가 시간표를 정하는 확인, 에뮬레이터)**: 디버그 apk 를 올리고 사람이 `android-login.sh` 로 로그인한 뒤 logcat 표지와 기기 시각으로 본다. (가) 등록 직후 **자동 첫 실행**이 있는지(`start` 표지의 시각). (나) `dumpsys jobscheduler` 에서 이 앱의 WorkManager 작업 번호를 **매번 다시 읽어** `adb shell cmd jobscheduler run -f io.github.ppnavillera.halilapp <번호>` 를 ① 마지막 실행(자동 포함)으로부터 15분 이상 지난 뒤 ② 15분 안에서 돌린다. ①은 표지 쌍이 나와야 한다. ②는 (A) 표지가 나온다 → 연달아 돌 수 있다, (B) 표지가 없고 logcat 의 `WM-…` 로그에 「일정보다 일찍 실행」(before schedule) 건너뜀이 남는다 → 평가자가 실행마다 직전 실행으로부터 15분 이상 띄워야 한다. 결과 (A)/(B), 건너뜀 로그 줄, 작업 번호를 찾는 명령, 실행이 **어느 엔진·프로세스**(앱이 앞/뒤/죽음 각각)에서 돌았는지를 progress 에 적는다. 어느 때도 표지가 안 나오면(①도 실패) 그때만 중단하고 보고한다. **기준은 「디스패치됐는가」가 아니라 「표지가 나왔는가」다.**
 17. 커밋: `feat(3C): 주기 당겨오기 작업 등록과 백그라운드 진입점`, `test(3C): …`. 관련: ITEM-109, Q65, Q69, Q76.
 
 ### 단계 7 — 마무리 (평가 가능 상태)
-18. **자체 점검(통과 선언 아님)**: `flutter analyze` 0, `flutter test`(VM), `flutter test --platform chrome test/core` 와 drift 를 가져오지 않는 새 순수 Dart 테스트(`background_pull` 등, 파일 머리에 `@TestOn('vm')` 없음), `TZ=America/New_York flutter test test/core`, apk·web 빌드, `bash harness/checks/policy-literals.sh`, `./init.sh --test` 후 `env -u SPRINT3B_ANDROID bash harness/checks/run-all.sh`(**`SPRINT3B_ANDROID=1` 로 돌리지 않는다**, P6). 에뮬레이터: G2·G7 결과 정리.
-19. `docs/open-questions.md` 의 Q65·Q69~Q72 에 구현 메모, Q76 갱신은 계약과 별도의 `docs(spec)` 커밋. `harness/progress.md` 에 기록: 스프린트 id, 한 일, G1·G2·G3a·G7 결과, DB 경로와 저널 모드(`wal`), 갱신 토큰 경합 완화 방식, 새 정책 상수 둘, 임시 처리 목록, 남은 문제, 사람이 할 일.
+18. **자체 점검(통과 선언 아님)**: `flutter analyze` 0, `flutter test`(VM), `flutter test --platform chrome test/core test/data/sync/background_pull_test.dart test/data/sync/pull_only_test.dart test/data/sync/session_link_test.dart test/platform/background_sync/background_sync_test.dart`(drift·`dart:io`·플러그인을 가져오지 않는 파일이고 머리에 `@TestOn('vm')` 없음. 다른 파일을 더하면 progress 에 목록을 적는다), `TZ=America/New_York flutter test test/core`, apk·web 빌드, `bash harness/checks/policy-literals.sh`, `./init.sh --test` 후 `env -u SPRINT3B_ANDROID bash harness/checks/run-all.sh`(**`SPRINT3B_ANDROID=1` 로 돌리지 않는다**, P6). 에뮬레이터: G2·G7 결과 정리.
+19. `docs/open-questions.md` 의 Q65·Q69~Q72 에 구현 메모, Q76 갱신(주기 작업이 서버의 갱신 토큰 거절을 만나 SDK 가 저장소 세션을 지우는 갈래 P4 포함), Q77 상태 정리는 계약과 별도의 `docs(spec)` 커밋. `harness/progress.md` 에 기록: 스프린트 id, 한 일, G1·G2·G3a·G7·G8 결과, DB 경로와 저널 모드(`wal`), 갱신 토큰 경합 완화 방식(구현 세부), 새 정책 상수 둘, 임시 처리 목록, 남은 문제, 사람이 할 일.
 
 ## 만들지 않는 것
 
@@ -116,6 +135,7 @@
 - **서버 변경**: `supabase/` 전부. `db-push-test.sh`·`db-test-remote.sh` 를 쓰지 않는다.
 - **정식 화면·설정·로그아웃**(Q17): 로그아웃 때 주기 작업 취소, 설정에서 동기화 끄기·간격 바꾸기는 4단계 이후다. 화면 변경 0.
 - **계정 값이 든 apk·테스트 정의 파일·`integration_test` 계정 로그인**(H9, O1). 3B 의 `app/tool/run_integration_test.sh`·`integration_test/edit_title_test.dart` 는 그대로 둔다.
+- **`lib/dev/**` 변경**(앱 본체의 `Supabase.initialize` 가 거기 있다 — 본체를 `autoRefreshToken: false` 로 바꾸지 않는다, A29)와 **Kotlin·Java 소스 변경**(메서드 채널 없음), `lib/` 에서 `package:shared_preferences` 가져오기(O6 기본안). 이 둘은 G8 이 실패해 사람이 Q77 에서 고를 때만 연다.
 - **그 밖의 새 패키지**, `app/web/` 의 drift 자산 재생성, 소스 매니페스트 변경, 새 `.env.*`, service role 키를 클라이언트·`app/.env*` 에 넣는 것, `docs/` 명세 파일 수정(`open-questions.md` 추가는 한다), `features.json` 의 `passes`·`steps`·`sprint` 수정, `lib/dev`·`lib/features/**` 변경.
 - **`GuardedRemote` 의 `deleteAccount` 15초 제한**(3B 평가자 권장 1): 스프린트 9 계약에서 정한다. 건드리지 않는다.
 - 배터리 최적화·제조사 정책에 맞춘 지연 대응(검사는 `adb` 강제 실행).
@@ -123,7 +143,7 @@
 
 ## 알려진 위험 (평가자가 알아 둘 것)
 
-- **갱신 토큰 경합**(Q70): 본체(메모리 세션)와 별도 엔진(저장소 세션)이 같은 갱신 토큰을 따로 쓰면 서버가 앞 것을 폐기해 세션이 깨진다. 접근 토큰이 실제로 만료돼야 재현되므로 JWT 300초가 필요하다(H3).
+- **갱신 토큰 경합**(Q70): 본체(메모리 세션)와 별도 엔진(저장소 세션)이 같은 갱신 토큰을 따로 쓰면 서버가 앞 것을 폐기해 세션이 깨진다. 접근 토큰이 실제로 만료돼야 재현되므로 JWT 300초가 필요하다(H3). 이 계약은 「본체가 살아 있으면 본체만 갱신한다」로 푼다(위 「세션 경합 완화 방식」). 남는 갈래: (1) 이름은 있는데 응답이 없으면 그 실행을 `error` 로 버린다(죽은 포트 정리 뒤 다음 주기가 이어받음). (2) 「본체 없음」 판단 직후 사용자가 앱을 열면 짧게 겹칠 수 있다. (3) **백그라운드가 직접 갱신했는데 서버가 갱신 토큰을 거절하면(P4)** SDK 가 로그아웃하며 저장소 세션을 지운다 — 다음 시작은 로그인 화면이다(본체가 없었으므로 메모리와 어긋나지 않음, Q70·Q76 메모에 적는다). (4) 이름 표 공유가 안 되면 G8 에서 멈춘다.
 - **SQLite 동시 접근**: WAL·busy timeout 은 파일 잠금만 막는다. 다른 엔진의 쓰기는 본체 `watch` 에 안 닿는다 → 앞으로 올 때 다시 읽기. **앱이 이미 앞에 있을 때 주기 작업이 돌면 화면이 낡아 보일 수 있다**(알려진 한계, 주기 작업은 앱이 뒤에 있을 때를 가정). 기존 설치의 DB 파일은 처음 열릴 때 `delete` → `wal` 로 바뀐다(되돌릴 수 없는 파일 형식 변경이 아니라 같은 SQLite 가 읽는 모드 변경).
 - **강제 실행이 간격 안에서 건너뛰어질 수 있다**(G2 (B)): 그러면 실행마다 15분 이상 띄워야 한다(평가 시간표). 등록 직후 자동 첫 실행이 한 칸을 쓴다.
 - **`am force-stop` 은 예약된 작업도 지운다**: ITEM-109 의 「프로세스가 죽은 상태」는 `am kill` 로 한다. 3B 의 ITEM-108(`force-stop`)과 섞지 않는다.
@@ -158,15 +178,15 @@
 
 | # | 시점 | 누가 | 할 일 |
 |---|---|---|---|
-| H3-0 | 계약 승인 뒤, 구현 전 | 사람 | O1(백그라운드 `integration_test`), O2(생성자 만료 토큰 확인 창), O3(busy timeout 5000ms), O4(G2 가 (B)일 때)를 정한다. 정하지 않으면 기본안으로 진행 |
+| H3-0 | 계약 승인 뒤, 구현 전 | 사람 | O1(백그라운드 `integration_test`), O2(생성자 만료 토큰 확인 창), O3(busy timeout 5000ms), O4(G2 가 (B)일 때), O6(`shared_preferences`), O7(2단계를 돌릴 조건)을 정한다. **Q77 은 G8 이 실패했을 때만** 사람이 답한다. 정하지 않으면 기본안으로 진행 |
 | H3-1 | 구현이 끝나고 평가자를 부르기 전 | 오케스트레이터 | 사람에게 「3C 검수 2단계에서 JWT 만료를 300초로 바꿔야 한다. 평가 시간표의 2단계 길이(아래)만큼 켜 둔다」고 알린다 |
-| H3-2 | **1단계(JWT 3600) 검수가 끝난 뒤** | 평가자 → 오케스트레이터 → 사람 | 평가자는 1단계 결과를 평가 파일에 쓰고 「대기: 사람 작업 H3-2」 로 멈춘다. 사람이 **검사용 프로젝트**의 JWT expiry 를 **300초**로 바꾼다 |
+| H3-2 | **1단계(JWT 3600) 검수가 끝난 뒤** | 평가자 → 오케스트레이터 → 사람 | 평가자는 1단계 결과를 평가 파일에 쓰고 「대기: 사람 작업 H3-2」 로 멈춘다. 사람이 **검사용 프로젝트**의 JWT expiry 를 **300초**로 바꾼다. **같은 화면에서 갱신 토큰 회전(재사용 감지)이 켜져 있는지와 재사용 허용 시간 값을 확인해 알린다.** 꺼져 있으면 B17 (나) 는 「확인 불가」(통과 아님)다 |
 | H3-3 | 사람이 바꾼 뒤 | 평가자 | 이미 받은 토큰은 3600초가 남아 있으므로 **`pm clear` → `android-login.sh` 로 다시 로그인**한다. 새 세션의 `expires_in` 이 300 인지 **값 출력 없이** 확인하고 아니면 2단계를 시작하지 않는다(환경 불확인, H5) |
 | H3-4 | 2단계 동안 | 평가자 | **웹 `run-all.sh`·REST 를 직접 쓰는 긴 E2E 는 2단계 안에서 돌리지 않는다**(사용자 토큰이 5분에 만료된다). 정적·단위·웹 회귀·3B 안드로이드 회귀는 모두 1단계에 한다 |
 | H3-5 | 2단계가 끝난 직후(통과·실패·H5 중단 모두) | 오케스트레이터 → 사람 | 사람이 JWT expiry 를 **3600초**로 되돌린다 |
 | H3-6 | 되돌린 뒤 | 평가자 또는 사람 | 새 로그인의 `expires_in` 이 3600 인지 확인한다(못 하면 평가 결과 「확인 필요」에 적고 사람이 되돌렸다고 알린 것을 기록) |
 
-검수가 여러 회차이면(수정 후 재검수) H3-1~H3-6 을 회차마다 다시 한다. 3600 으로 되돌리기 전에 다음 회차를 시작하지 않는다.
+검수가 여러 회차이면(수정 후 재검수) H3-1~H3-6 을 회차마다 다시 한다. 3600 으로 되돌리기 전에 다음 회차를 시작하지 않는다. **1단계에서 B13(작업이 표지 쌍으로 끝남)이 FAIL 이면 2단계(사람의 300초 창)를 건너뛴다**(O7 기본안, 사람 창을 헛되이 쓰지 않는다). B13 이 PASS 이면 다른 1단계 항목에 FAIL 이 있어도 2단계는 돈다.
 
 ## 평가 시간표 (G2 결과별, 평가자 계획용)
 
@@ -176,7 +196,7 @@
 |---|---|---|---|
 | 1단계 (JWT 3600) | 정적·단위(VM·Chrome·뉴욕)·웹 `run-all` → 3B 안드로이드 회귀(B20, 따로) → `pm clear`·로그인·B14 등록 확인 → 자동 첫 실행 R0 시각 기록 → B15(무효 검사 + 실행 R1, 한 번 더 R2) → B16(프로세스 죽음 R3) → B19 | 약 40 | 약 70 (R1 ≥ R0+15, R2 ≥ R1+15, R3 ≥ R2+15) |
 | H3-2~3 | 사람 작업(JWT 300초), 다시 로그인 | 5~10 | 5~10 |
-| 2단계 (JWT 300) | 로그인 5분 이상 뒤 접근 토큰 만료 확인(`exp`) → B17 (가)(나), B18 | 약 20 | 약 45 (R4·R5 도 15분 띄움, 앞의 대기와 겹쳐 쓴다) |
+| 2단계 (JWT 300) | 로그인 5분 이상 뒤 접근 토큰 만료 확인(`exp`) → B17 (가)(나) → **B18 은 맨 끝**(`am force-stop` 이 예약된 작업을 지우므로, P6) | 약 20 | 약 45 (R4·R5 도 15분 띄움. 앞의 대기와 겹쳐 쓰는 것은 B17 만이고 B18 에는 쓰지 않는다) |
 
 JWT 300초를 켜 둘 시간은 (A) 약 25분, (B) 약 50분이다. 사람이 이 시간만큼 기다려 줘야 한다.
 
@@ -187,33 +207,33 @@ JWT 300초를 켜 둘 시간은 (A) 약 25분, (B) 약 50분이다. 사람이 �
 | # | 기준 (확인 가능한 문장) | 근거 § | 확인 방식 | 유형 | 비고 |
 |---|---|---|---|---|---|
 | **범위·정적** | | | | | |
-| B1 | `21a9790..<마지막 구현 커밋>` 의 바뀐 파일이 모두 허용 경로이다: `app/lib/{app,data,platform}/**`, `app/lib/main.dart`, `app/lib/core/rules/policies/policies.dart`, `app/android/**`(소스 매니페스트 제외), `app/test/**`, `app/tool/**`, `app/integration_test/**`, `app/pubspec.yaml`, `app/pubspec.lock`, `docs/open-questions.md`, `harness/progress.md`, 이 계약 파일. `supabase/`·`app/web/`·`app/lib/dev/`·`app/lib/features/**`·`app/lib/core/rules/`(policies 제외)·소스 AndroidManifest·`harness/features.json`·`harness/criteria.md`·`harness/sync-contract.md`·`CLAUDE.md` 변경 0 | 계약 | 자동 | 정상 | 평가자 커밋(`harness/checks/sprint-3C*`, `harness/evaluations/sprint-3C.md`, 갱신한 기존 스크립트)은 평가자가 제외 범위를 고정해 적는다. 비교 범위의 끝은 구현 마지막 커밋으로 고정 |
-| B2 | `pubspec.yaml` 에 새로 생긴 의존성 이름이 `workmanager`(dependencies)뿐이고 dev 추가 0, 금지 목록(`go_router`·`uuid`·`web`·`freezed`·`json_serializable`·`riverpod_generator`·`intl` 직접)은 그대로 없다. `pubspec.lock` 에서 `drift`·`drift_flutter`·`sqlite3`·`sqlite3_flutter_libs` 버전이 BASE 와 같다. 새 `.env.*` 0, service role 키 모양 0, **커밋된 파일·커밋 메시지·패치에 검사용 계정 이메일·비밀번호 값 0**(일치 수만 센다), `app/build`·`app/.dart_tool` 이 git 에 하나도 없다 | CLAUDE.md §7·§8, H9 | 자동 | 정상 | 계정 값 apk 를 만들지 않았으므로 `app/build` 의 apk 에도 값이 없어야 한다(평가자가 만든 apk 항목 대조) |
+| B1 | `21a9790..<마지막 구현 커밋>` 의 바뀐 파일이 모두 허용 경로이다: `app/lib/{app,data,platform}/**`, `app/lib/main.dart`, `app/lib/core/rules/policies/policies.dart`, `app/android/**`(소스 매니페스트·Kotlin·Java 소스 제외, gradle 설정만), `app/test/**`, `app/pubspec.yaml`, `app/pubspec.lock`, `docs/open-questions.md`, `harness/progress.md`, 이 계약 파일. **`app/tool/**`·`app/integration_test/**`·`app/android` 의 Kotlin·Java 소스는 변경 0**(통합 테스트를 만들지 않고 drift·sqlite3 버전이 그대로면 웹 drift 자산도 다시 만들지 않는다. 사람이 O1 (가)를 고르면 그때 `app/integration_test/` 를 다시 연다. 사람이 Q77 에서 Kotlin 채널을 고르면 그때 그 파일을 허용 목록에 적는다). `supabase/`·`app/web/`·`app/lib/dev/`·`app/lib/features/**`·`app/lib/core/rules/`(policies 제외)·소스 AndroidManifest·`harness/features.json`·`harness/criteria.md`·`harness/sync-contract.md`·`CLAUDE.md` 변경 0 | 계약 | 자동 | 정상 | 평가자 커밋(`harness/checks/sprint-3C*`, `harness/evaluations/sprint-3C.md`, 갱신한 기존 스크립트)은 평가자가 제외 범위를 고정해 적는다. 비교 범위의 끝은 구현 마지막 커밋으로 고정 |
+| B2 | `pubspec.yaml` 에 새로 생긴 의존성 이름이 `workmanager`(dependencies)뿐이고 dev 추가 0, 금지 목록(`go_router`·`uuid`·`web`·`freezed`·`json_serializable`·`riverpod_generator`·`intl` 직접)은 그대로 없다. **`shared_preferences` 는 직접 의존성이 아니고 `app/lib/` 에서 `package:shared_preferences` 를 가져오는 줄이 0 이다**(O6 기본안). **BASE(`21a9790`) `pubspec.lock` 에 있던 모든 패키지의 버전이 그대로**이고(하나라도 바뀌면 FAIL), 새로 들어온 이름은 `workmanager` 와 `workmanager_*` 뿐이다(progress 에 이름·버전 기록과 대조). 새 `.env.*` 0, service role 키 모양 0, **커밋된 파일·커밋 메시지·패치에 검사용 계정 이메일·비밀번호 값 0**(일치 수만 센다), `app/build`·`app/.dart_tool` 이 git 에 하나도 없다 | CLAUDE.md §7·§8, H9 | 자동 | 정상 | 계정 값 apk 를 만들지 않았으므로 `app/build` 의 apk 에도 값이 없어야 한다(평가자가 만든 apk 항목 대조) |
 | B3 | 서버 불변: `supabase/` 변경 0, `db-push-test.sh`·`db-test-remote.sh` 를 구현자가 부르지 않았다 | 계약 | 자동 | 정상 | |
-| B4 | 플랫폼 분리: `package:workmanager` 를 가져오는 파일이 `lib/platform/background_sync/android/` 안에만 있다. `lib/data`·`lib/features`·`lib/app` 에 `dart:io`·`kIsWeb`·`defaultTargetPlatform`·`workmanager` 0. `lib/platform/background_sync/background_sync.dart` 는 조건부 내보내기이고 스텁이 있다. `flutter build web` 이 성공한다. `lib/core/rules/` 는 여전히 순수(`rules_purity_test`) | B-flutter §2·§3 | 자동 | 정상 | `workmanager_web` 이 웹 플러그인 등록 코드에 들어갈 수 있어 웹 번들 문자열 0 은 요구하지 않는다 |
+| B4 | 플랫폼 분리: `package:workmanager`·`dart:ui` `IsolateNameServer`·`dart:isolate` 를 가져오는 파일이 `lib/platform/background_sync/android/` 안에만 있다. `lib/data`·`lib/features`·`lib/app` 에 `dart:io`·`kIsWeb`·`defaultTargetPlatform`·`workmanager`·`IsolateNameServer` 0. `lib/platform/background_sync/background_sync.dart` 는 조건부 내보내기이고 스텁이 있다. `flutter build web` 이 성공한다. `lib/core/rules/` 는 여전히 순수(`rules_purity_test`). **웹 릴리스 산출물(`flutter build web` 의 `main.dart.js`)에 `sync-periodic-pull` 문자열 0** — `background_pull.dart`·`session_link.dart` 가 안드로이드 구현에서만 가져와질 때 성립한다(웹 스텁이 가져오지 않는다) | B-flutter §2·§3 | 자동 | 정상 | `workmanager_web` 이 웹 플러그인 등록 코드에 들어갈 수 있어 `workmanager` 문자열 0 은 요구하지 않는다. 앞의 `sync-periodic-pull` 0 이 깨지면 웹 번들에 백그라운드 코드가 들어갔다는 뜻이다(P5) |
 | B5 | 정책 값: `policies.dart` 의 추가 줄 중 주석이 아닌 줄이 **정확히** `const int periodicPullIntervalMs = 900000;` 와 `const int sqliteBusyTimeoutMs = 5000;` 두 줄이고 지운 줄 0, 각 상수 바로 위 주석에 (새로 정함)·Q65 (1)/Q71·§ 가 있다. `lib/data`·`lib/platform`·`lib/app`·`lib/features`·`main.dart` 에 900000·5000·`minutes: 15` 리터럴 0, 간격은 상수를 가져다 쓴다. `lib/data/sync` 에 `DateTime.now`·`Timer`·`Future.delayed`·`sleep`·`.timeout(` 직접 호출 0 | CLAUDE.md §2 | 자동 | 정상 | 후보 판단은 평가자(`policy-literals.sh`) |
-| B6 | `flutter analyze` 이슈 0, `flutter test` 전부 통과·건너뜀 0·이름에 § 없는 테스트 0, `flutter test --platform chrome test/core`(+ 새 순수 Dart 테스트) 통과, `TZ=America/New_York flutter test test/core` 통과 수가 서울과 같다, `flutter build apk --debug`·`flutter build web`(`--dart-define-from-file=.env.test`) 성공 | CLAUDE.md §5 | 자동 | 정상 | |
+| B6 | `flutter analyze` 이슈 0, `flutter test` 전부 통과·건너뜀 0·이름에 § 없는 테스트 0, **`flutter test --platform chrome test/core test/data/sync/background_pull_test.dart test/data/sync/pull_only_test.dart test/data/sync/session_link_test.dart test/platform/background_sync/background_sync_test.dart` 가 통과한다**(drift·`dart:io`·플러그인을 가져오지 않는 파일. 다른 파일을 더하면 progress 에 목록을 적는다), `TZ=America/New_York flutter test test/core` 통과 수가 서울과 같다, `flutter build apk --debug`·`flutter build web`(`--dart-define-from-file=.env.test`) 성공 | CLAUDE.md §5 | 자동 | 정상 | drift 를 가져오는 `wal_concurrency_test.dart`·`resume_refresh_test.dart` 는 VM 만이다(B8·B9 비고) |
 | B7 | 소스 매니페스트의 권한·receiver·service·activity 속성이 BASE 와 같다(`sprint-0.sh` A10 통과). 병합 결과에 새로 붙은 항목은 progress 에 기록돼 있다 | 스프린트 0 | 자동 | 정상 | 소스를 바꿔야 했다면 멈추고 알린 기록이 있어야 한다 |
 | **단위** | | | | | |
 | B8 | **WAL·busy timeout(G3a)**: 임시 폴더의 파일 DB 를 프로덕션과 같은 옵션으로 열면 `journal_mode=wal`, `busy_timeout`==`sqliteBusyTimeoutMs`. 같은 파일을 연 두 연결에서 한쪽이 쓰기 트랜잭션을 쥔 동안 다른 쪽 쓰기가 busy timeout 안에서 기다렸다 성공하고 `SQLITE_BUSY`·`database is locked` 예외가 없다(경계: 쥔 시간이 timeout 보다 짧으면 성공, 길면 실패 — 값은 시험용으로 짧게 넘길 수 있다). 한 연결이 쓴 행을 다른 연결이 읽는다. `delete` 모드로 만들어 둔 기존 파일이 새 옵션으로 열리면 `wal` 이 된다. 웹 쪽 옵션은 바뀌지 않았다 | Q65·Q71 | 단위 | 정상·경계 | VM 전용(파일 DB). 값은 정책 상수로 읽는다 |
 | B9 | **앞으로 올 때 다시 읽기**: 같은 파일을 연 다른 연결이 쓴 행은 이 연결의 `watch` 에 자동으로 오지 않고(기록용 단정), `resumed` 처리 뒤에는 그 행이 `watch` 에 나온다. `inactive`·`paused` 에서는 다시 읽지 않는다 | Q71 (2) | 단위 | 정상 | |
 | B10 | **백그라운드 순수 진입**(가짜 원격·가짜 시계·가짜 세션): (가) 세션 없음 → DB 열기 0·원격 호출 0·결과 `noSession`. (나) 세션 있음 → 당겨오기(읽기) 호출이 있고 **구독(채널 join) 0·쓰기 원격 호출(`updateRow`·`insertRow`·`rpc` 등) 0·알림 재예약 0**, 끝에 DB 닫힘, 결과 `pulled`. 대기열에 보류 쓰기가 있어도 보내지 않는다. (다) 원격 오류·세션 갱신 실패·DB 열기 오류 각각 → 예외가 밖으로 나오지 않고 `error`, DB 닫힘, **가짜 시계를 `syncRetryIntervalMs` 이상 앞으로 돌려도 추가 원격 호출 0·재시도 타이머 0**(`flush`·`pull` 재시도 없음). (라) 표지가 정확히 `[sync-periodic-pull] start` / `[sync-periodic-pull] end <결과>`, 로그에 제목·토큰 없음. (마) 기존 앞쪽 경로(`start`·`pull`·`flush`)는 실패 때 여전히 재시도 타이머를 건다(회귀 대조) | 00 §8.1 주기 작업, Q65·Q69·Q76 | 단위 | 정상·예외 | 순수 Dart(Chrome 에서도). 호출자는 어떤 결과든 WorkManager 에 성공을 돌려주는지도 가짜로 본다 |
 | B11 | **등록 규칙**(플러그인 자리에 가짜): 세션이 있을 때만 `initialize`·`registerPeriodicTask` 를 부른다(세션 없음 → 0회). 고유 이름 `sync-periodic-pull`, 간격 = `periodicPullIntervalMs`, 기존 작업 유지 정책, 두 번 불러도 같은 인자(작업 하나). 웹·테스트 스텁은 아무것도 하지 않는다 | Q65 (1), H7 | 단위 | 정상 | 로그아웃 때 취소는 4단계(Q17)라 보지 않는다 |
-| B12 | **세션 경합 완화**(가짜 세션 저장소·가짜 시계): (가) 백그라운드는 접근 토큰이 만료일 때만 한 번 갱신하고 같은 저장소에 쓰며 자동 갱신 타이머를 만들지 않는다, 만료가 아니면 갱신하지 않는다. (나) `resumed` 에서 저장소의 세션이 메모리 세션보다 새로우면(갱신 토큰이 다르면) 메모리를 저장소 값으로 맞춘 **뒤에** 자동 갱신을 시작한다. 저장소에 세션이 없으면 건드리지 않는다. (다) 갱신이 네트워크 오류로 실패하면 세션을 지우지 않는다 | 00 §6, Q70 | 단위 | 정상·예외 | 방식은 구현자가 정한다(progress·Q65 메모). 결과 조건만 판정 |
+| B12 | **세션 경합 완화(가짜 포트·가짜 저장소·가짜 시계, 위 「세션 경합 완화 방식」)**: (가) **본체 있음**: 응답이 오면 백그라운드의 **갱신 호출 0·저장소 읽기 0·저장소 쓰기 0** 이고 응답의 접근 토큰·사용자 ID 로만 당겨온다. 본체 쪽 응답은 접근 토큰이 만료(`exp` ≤ 지금+30초, SDK 만료 여유. 경계: 31초 남음 → 갱신 0, 30초 남음 → 갱신 1)일 때만 본체 갱신을 **한 번** 부르고, 세션이 없으면 「세션 없음」, 갱신이 네트워크 오류로 실패하면 세션을 지우지 않고 「오류」. (나) **본체 없음**(이름 없음): 저장소 세션을 복원해 만료일 때만 **한 번** 갱신하고 같은 저장소에 쓴다, 만료가 아니면 갱신 0, 자동 갱신 타이머 0. (다) **응답 없음**: `remoteRequestTimeoutMs` 가 지나면(가짜 시계) 갱신 0·당겨오기 0·결과 `error`·이름 지우기 호출 1. (라) **본체의 등록**: 세션이 생기면 등록, `resumed` 마다 다시 등록해도 이름이 하나(먼저 지우고 등록), `detached` 에서 지움, 세션이 없으면 등록 0. (마) 백그라운드 한 번 뒤 **본체 메모리의 갱신 토큰이 저장소의 것과 같다**(가짜 두 쪽으로 단정: 본체 있음 경로에서 백그라운드가 저장소를 건드리지 않았으므로 어긋날 수 없음) | 00 §6, Q70 | 단위 | 정상·예외·경계 | 순수 Dart(Chrome 에서도). 방식이 아니라 결과를 판정한다. 방식 근거는 `lib/dev` 변경 0·A29·`shared_preferences` 직접 의존 없음이다(위 사실표) |
 | **안드로이드 직접 (`sprint-3C-android.sh`, `SPRINT3C_ANDROID=1`)** | | | | | |
-| B13 | **별도 엔진 초기화(G7)**: 강제 실행한 작업이 `[sync-periodic-pull] start` → `end pulled` 로 끝나고 그 사이 logcat 에 `FATAL EXCEPTION`·`MissingPluginException`·`Unhandled Exception` 이 없다 | Q65 (2) | 자동 | 정상 | B15 의 부분 결과이기도 하다 |
-| B14 | **등록**: `pm clear` 직후 로그인 화면에서 `dumpsys jobscheduler` 에 이 앱의 WorkManager 작업이 **0개**, `android-login.sh` 로 로그인한 뒤 **1개**, 앱을 두 번 껐다 켜도(`am force-stop` 아님: 홈으로 보냈다 다시 열기) **1개**. 읽을 수 있으면 주기가 `periodicPullIntervalMs` 와 같다(못 읽으면 기록만) | Q65 (1), H7 | 자동 | 정상 | 같은 로그인 직후 자동 첫 실행 R0 의 시각을 기록(G2) |
-| B15 | **[ITEM-109 steps · 프로세스가 살아 있는 경로]** (1) 앱을 홈으로(`KEYCODE_HOME`), 앞 창이 런처인지 확인, 구독이 내려갈 시간을 두고 그 시각을 기록. (2) **무효 검사**: 평가자가 사용자 토큰 REST 로 할 일 X 를 넣고 서버에 있는 것을 확인한 뒤, **작업을 돌리지 않은 채** `SYNC_SIGNAL_LIMIT_MS` 끝까지 기다려 로컬 DB 복사본(본 파일+`-wal`+`-shm`)에 X 가 **없다**. X 넣기부터 이 확인까지 사이에 `[sync-periodic-pull] start` 가 하나라도 있으면 **그 회차는 무효**(FAIL 아님, 다시 한다. 단 같은 이유로 2회 연속이면 환경 불확인). 이 확인에서 X 가 보이면 FAIL(신호 없이 아니다). (3) **본 검사**: 웹 쪽(REST)에서 할 일 Y 를 넣고 서버 확인 → 작업 번호를 다시 읽어 `cmd jobscheduler run -f` → 강제 실행 시각 이후에 `start`·`end pulled` 표지 확인 → **앱을 앞으로 가져오기 전에** 로컬 DB 복사본에서 Y 를 찾는다(**있다**). (4) 비행기 모드를 켜고 기기 안에서 서버에 못 닿는 것을 확인한 뒤 앱을 앞으로 가져온다 → 화면에 Y 가 **있다**(존재만, 앞으로 올 때 다시 읽기 B9 가 필요하다. 오프라인이므로 앞으로 올 때 당겨오기로는 올 수 없다). (5) G2 가 정한 간격을 띄워 작업을 한 번 더 돌려 표지 쌍이 한 번 더 나온다(기록, 통과 근거는 (3)(4)) | 00 §8.1 주기 작업, B-flutter §1 workmanager, ITEM-109 | 자동 | 정상 | 시간 제한: (3) 표지부터 DB 에 Y 가 보이기까지 `SYNC_PULL_LIMIT_MS`. 화면은 시간으로 재지 않는다 |
-| B16 | **[ITEM-109 · 프로세스가 죽은 경로]** 앱을 홈으로 보낸 뒤 `am kill` 로 죽이고 `pidof` 가 비었음을 확인(`force-stop` 은 쓰지 않는다) → 웹 쪽에서 할 일 Z 를 넣고 서버 확인 → 강제 실행 → `start`·`end pulled` 표지(본체 엔진 없이 세션 복원과 DB 열기가 됐다는 뜻) → **앱을 시작하기 전에** 로컬 DB 복사본에 Z 가 있다 → 비행기 모드 → `am start` → 화면에 Z 가 있다 | 00 §8.1 주기 작업, Q65 (2) | 자동 | 정상 | 본체가 없으므로 가장 강한 「신호 없이」 증거이며 통과 기준이다 |
-| B17 | **[갱신 토큰 경합 · 세션 유지, JWT 300초]** 접근 토큰이 **만료된** 상태(같은 `shared_prefs/FlutterSharedPreferences.xml` 의 세션 `exp` 가 기기 시각보다 과거인 것을 값 출력 없이 비교)에서: (가) **프로세스가 죽은 채** 작업이 갱신 → 앱을 열면 로그인 화면이 **아니고** 받은편지함이며, 제목을 고치면 서버에 올라간다. (나) **프로세스가 살아 있는 채**(앱 뒤, `pidof` 같음) 작업이 갱신 → **서버의 갱신 토큰 재사용 허용 시간(기본 10초)보다 길게 60초 이상 기다린 뒤** 앱을 앞으로 → 로그인 화면이 **아니고**, 제목을 고치면 서버에 올라간다. 두 경우 모두 이후 앞으로 올 때 당겨오기가 인증 오류 없이 돈다. **작업 전후로 저장된 갱신 토큰의 sha256 만 비교**해 바뀌지 않았으면 그 실행은 **무효**(값은 출력·저장하지 않음). 60초를 기다리지 않은 (나)는 무효 | 00 §6, Q70 | 자동 | 경계 | JWT 300초 창(H3). 무효는 다시 한다(접근 토큰이 다시 만료될 때까지의 기다림은 환경 준비) |
-| B18 | **[만료 토큰의 끊긴 채 콜드 스타트, JWT 300초]** 로그인 → 비행기 모드 → 접근 토큰 만료까지 기다림(만료 시각은 세션 `exp`, 값 출력 없음) → 제목 수정 → `am force-stop` → `am start` → 끊긴 채로 받은편지함이 열리고(로그인 화면 아님) 고친 제목이 보인다 → 비행기 모드를 끄면 T0(호스트 이름 `nc -z` 첫 성공)부터 `SYNC_PULL_LIMIT_MS` 안에 세션이 갱신되어 서버에 올라가고 여전히 받은편지함이다 | B-flutter §4.3, Q72 | 자동 | 경계 | B17 의 기다림과 같이 만든다. 3B 가 위젯 테스트로만 둔 갈래를 기기에서 처음 본다 |
-| B19 | **logcat 청결**: B13~B18 전 구간의 logcat(앱 패키지·`flutter` 태그·`AndroidRuntime`)에 `FATAL EXCEPTION`, `Unhandled Exception`, `SQLITE_BUSY`, `database is locked`, `SQLiteDatabaseLockedException`, `ANR in io.github.ppnavillera.halilapp`, `refresh_token_already_used`, `Invalid Refresh Token` 이 **0건**이다. 잡혀서 재시도·`error` 결과로 이어진 네트워크 오류(`ClientException`·`AuthRetryableFetchException`)는 세지 않는다 | 계약 | 자동+직접 | 예외 | 처음부터 백그라운드로 계속 받은 파일로 판정. 걸린 줄의 앞뒤를 읽어 판단 |
+| B13 | **별도 엔진 초기화(G7·G8)**: 강제 실행한 작업이 `[sync-periodic-pull] start` → `session main` 또는 `session storage` → `end pulled` 로 끝나고 그 사이 logcat 에 `FATAL EXCEPTION`·`MissingPluginException`·`Unhandled Exception` 이 없다. **앱을 홈으로 보낸 상태에서는 `session main`, `am kill` 뒤에는 `session storage` 가 나온다**(두 경로 모두) | Q65 (2), Q70 | 자동 | 정상 | B15·B16 의 부분 결과이기도 하다. 2단계를 돌릴지의 판정 기준(O7) |
+| B14 | **등록**: `pm clear` 직후 로그인 화면에서 `dumpsys jobscheduler` 에 이 앱의 WorkManager 작업이 **0개**, `android-login.sh` 로 로그인한 뒤 **1개**. 그 뒤 **홈 → `am kill`(`pidof` 가 빈 것 확인, `force-stop` 아님) → `am start` 콜드 스타트 → 받은편지함 확인 → `dumpsys jobscheduler` 작업 1개**를 **두 번** 한다(콜드 스타트마다 등록 코드가 다시 불리므로 유지 정책·중복 등록이 여기서 가려진다). 매번 작업 번호를 기록한다(같으면 유지 정책의 기록, 판정은 개수). 읽을 수 있으면 주기가 `periodicPullIntervalMs` 와 같다(못 읽으면 기록만) | Q65 (1), H7 | 자동 | 정상 | 같은 로그인 직후 자동 첫 실행 R0 의 시각을 기록(G2) |
+| B15 | **[ITEM-109 steps · 프로세스가 살아 있는 경로]** (1) 앱을 홈으로(`KEYCODE_HOME`), 앞 창이 런처인지 확인하고 **그 시각부터 `STEP_LIMIT`(20000ms)을 기다린 뒤** X 를 넣는다(00 §8.1 「앱이 앞에 있는 동안만」 — 그 뒤에도 X 가 들어오면 FAIL). (2) **무효 검사**: 평가자가 사용자 토큰 REST 로 할 일 X 를 넣고 서버에 있는 것을 확인한 뒤, **작업을 돌리지 않은 채** `SYNC_SIGNAL_LIMIT_MS` 끝까지 기다려 로컬 DB 복사본(본 파일+`-wal`+`-shm`)에 X 가 **없다**. X 넣기부터 이 확인까지 사이에 `[sync-periodic-pull] start` 가 하나라도 있으면 **그 회차는 무효**(FAIL 아님, 다시 한다. 단 같은 이유로 2회 연속이면 환경 불확인). 이 확인에서 X 가 보이면 FAIL(신호 없이 아니다). (3) **본 검사**: 웹 쪽(REST)에서 할 일 Y 를 넣고 서버 확인 → 작업 번호를 다시 읽어 `cmd jobscheduler run -f` → **`run -f` 부터 `start` 표지까지 `STEP_LIMIT` 안**(안 나오면 FAIL. 단 같은 구간 logcat 에 WorkManager 의 일정보다 이른 실행(before schedule) 건너뜀 줄이 있으면 그 실행은 **무효**: 평가자 간격 실수이므로 직전 실행에서 15분 이상 띄워 다시 한다) → `session main` 표지 → **앱을 앞으로 가져오기 전에** 로컬 DB 복사본에서 Y 를 찾는다(**있다**). **`start` 표지의 기기 시각부터 Y 가 처음 보인 DB 복사 폴링의 시작 시각까지 `SYNC_PULL_LIMIT_MS`.** (4) 비행기 모드를 켜고 기기 안에서 서버에 못 닿는 것을 확인한 뒤 앱을 앞으로 가져온다 → 화면에 Y 가 **있다**(존재만, 앞으로 올 때 다시 읽기 B9 가 필요하다. 오프라인이므로 앞으로 올 때 당겨오기로는 올 수 없다). (5) G2 가 정한 간격을 띄워 작업을 한 번 더 돌려 표지 쌍이 한 번 더 나온다(기록, 통과 근거는 (3)(4)) | 00 §8.1 주기 작업, B-flutter §1 workmanager, ITEM-109 | 자동 | 정상 | 화면은 시간으로 재지 않는다 |
+| B16 | **[ITEM-109 · 프로세스가 죽은 경로]** 앱을 홈으로 보낸 뒤 `am kill` 로 죽이고 `pidof` 가 비었음을 확인(`force-stop` 은 쓰지 않는다. `am kill` 이 프로세스를 지우지 못하면 3B 원문의 대안 `run-as <패키지> kill <pid>` 를 쓴다, P2) → 웹 쪽에서 할 일 Z 를 넣고 서버 확인 → 강제 실행 → **`run -f` 부터 `start` 표지까지 `STEP_LIMIT` 안**(프로세스를 새로 띄우는 시간이 여기 든다. 안 나오면 FAIL, before schedule 건너뜀 줄이 있으면 무효 — B15 (3)과 같다) → `session storage`·`end pulled` 표지(본체 엔진 없이 세션 복원과 DB 열기가 됐다는 뜻) → **앱을 시작하기 전에** 로컬 DB 복사본에 Z 가 있다(**`start` 표지의 기기 시각부터 Z 가 처음 보인 DB 복사 폴링의 시작 시각까지 `SYNC_PULL_LIMIT_MS`**) → 비행기 모드 → `am start` → 화면에 Z 가 있다 | 00 §8.1 주기 작업, Q65 (2) | 자동 | 정상 | 본체가 없으므로 가장 강한 「신호 없이」 증거이며 통과 기준이다 |
+| B17 | **[갱신 토큰 경합 · 세션 유지, JWT 300초]** 접근 토큰이 **만료된** 상태(같은 `shared_prefs/FlutterSharedPreferences.xml` 의 세션 `exp` 가 기기 시각보다 과거인 것을 값 출력 없이 비교, H9 P1)에서: (가) **프로세스가 죽은 채** 작업이 갱신(`session storage`) → 앱을 열면 로그인 화면이 **아니고** 받은편지함이며, 제목을 고치면 `저장` 을 누른 기기 시각부터 `STEP_LIMIT` 안에 사용자 토큰 REST 로 본 서버 제목이 새 값이다(REST 토큰은 확인 직전마다 새로 받는다, P7). (나) **프로세스가 살아 있는 채**(앱 뒤, `pidof` 같음) 작업이 돌고 **본체가 갱신**(`session main`) → **서버의 갱신 토큰 재사용 허용 시간(기본 10초)보다 길게 60초 이상 기다린 뒤** 앱을 앞으로 → 로그인 화면이 **아니고**, 제목을 고치면 위와 같이 서버 제목이 새 값이다. 두 경우 모두 이후 앞으로 올 때 당겨오기가 인증 오류 없이 돈다: **앱을 앞으로 가져오기 전에 REST 로 할 일 W 를 넣고, 앞으로 온 시각부터 `SYNC_PULL_LIMIT_MS` 안에 로컬 DB 복사본에 W 가 있다.** 작업 전후로 저장된 갱신 토큰의 sha256 만 비교해 바뀌지 않았으면 그 실행은 **무효**(값은 출력·저장하지 않음). 60초를 기다리지 않은 (나)는 무효 | 00 §6, Q70 | 자동 | 경계 | JWT 300초 창(H3). 무효는 다시 한다(접근 토큰이 다시 만료될 때까지의 기다림은 환경 준비). 갱신 토큰 회전·재사용 감지가 꺼져 있으면 (나)는 확인 불가(H3-2). **누가 갱신하는가**: (가) 백그라운드, (나) 본체(백그라운드는 갱신하지 않는다) |
+| B18 | **[만료 토큰의 끊긴 채 콜드 스타트, JWT 300초]** 로그인 → 비행기 모드 → 접근 토큰 만료까지 기다림(만료 시각은 세션 `exp`, 값 출력 없음) → 제목 수정 → `am force-stop` → `am start` → 끊긴 채로 받은편지함이 열리고(로그인 화면 아님) 고친 제목이 보인다 → 비행기 모드를 끄면 T0(호스트 이름 `nc -z` 첫 성공)부터 `SYNC_PULL_LIMIT_MS` 안에 세션이 갱신되어 서버에 올라가고 여전히 받은편지함이다 | B-flutter §4.3, Q72 | 자동 | 경계 | **2단계의 맨 끝에 둔다**(`force-stop` 이 예약된 작업을 지우므로 B17 뒤, P6). 3B 가 위젯 테스트로만 둔 갈래를 기기에서 처음 본다 |
+| B19 | **logcat 청결**: logcat 은 **단계마다**(1단계 B13~B16, 2단계 B17·B18) 시작에 `-c` 뒤 끝까지 연속으로 받은 **파일 두 개**로 판정하고, 두 파일 모두에서 앱 패키지·`flutter` 태그·`AndroidRuntime` 의 `FATAL EXCEPTION`, `Unhandled Exception`, `SQLITE_BUSY`, `database is locked`, `SQLiteDatabaseLockedException`, `ANR in io.github.ppnavillera.halilapp`, `refresh_token_already_used`, `Invalid Refresh Token` 이 **0건**이다. 두 단계 사이(사람 작업 중)는 판정 구간이 아니다(B20 의 3B 회귀는 3B 스크립트가 따로 판정). 잡혀서 재시도·`error` 결과로 이어진 네트워크 오류(`ClientException`·`AuthRetryableFetchException`)는 세지 않는다 | 계약 | 자동+직접 | 예외 | 처음부터 백그라운드로 계속 받은 파일로 판정. 걸린 줄의 앞뒤를 읽어 판단 |
 | **웹·회귀** | | | | | |
 | B20 | **3B 안드로이드 회귀**: `SPRINT3B_ANDROID=1 bash harness/checks/sprint-3B-android.sh` 를 **따로**(웹 E2E 와 겹치지 않게, P6) 돌려 E0~E8·B12~B15 가 모두 PASS 이다(WAL 전환·로그인 직후 자동 첫 실행이 같은 DB 와 시간에 닿으므로). 시간 한계(B12 3000·B13/B14 5000ms)는 3B 와 같다 | 3B B12~B15 | 자동 | 정상 | JWT 3600 인 1단계에서 돌린다. 환경 탓 한계 초과는 3B 3회차 규칙(load·logcat 확인)으로 H5 를 가린다 |
 | B21 | **회귀**: `bash harness/checks/run-all.sh` 종료 코드 0(안드로이드 스크립트는 환경 변수가 없으면 `SKIP` 이고 **SKIP 은 통과 근거가 아니다**), 모든 브라우저 검사에서 **페이지 예외 0**, 대기 제한 유지. 아래 「회귀 확인」의 갱신 대상은 평가자가 갱신한다 | criteria.md §1 | 자동 | 정상 | 기준선 종료 코드: 위 머리말 |
 | **기록·추적** | | | | | |
 | B22 | 명세 추적: 아래 「명세 추적」 표의 모든 줄에 단위 테스트가 있고 새 테스트 이름에 §(임시면 질문 번호)가 있다 | CLAUDE.md §4 | 자동+직접 | 정상 | |
-| B23 | 기록: 커밋 제목이 Conventional Commits(`타입(3C): …`, 숫자 없음), `progress.md` 에 G1·G2·G3a·G7 결과, DB 경로와 저널 모드 `wal`, 갱신 토큰 경합 완화 방식, 새 정책 상수 둘, 임시 처리 목록, 사람이 할 일이 있다. Q65·Q69~Q72·Q76 이 `open-questions.md` 에 있고 구현 메모가 붙었다 | CLAUDE.md §5·§9 | 자동+직접 | 정상 | 「고치기 전 실패를 확인했다」 주장은 실제로 한 것만 |
+| B23 | 기록: 커밋 제목이 Conventional Commits(`타입(3C): …`, 숫자 없음), `progress.md` 에 G1·G2·G3a·G7·G8 결과, DB 경로와 저널 모드 `wal`, 갱신 토큰 경합 완화 방식, 새 정책 상수 둘, 임시 처리 목록, 사람이 할 일이 있다. Q65·Q69~Q72·Q76·Q77 이 `open-questions.md` 에 있고 구현 메모가 붙었다 | CLAUDE.md §5·§9 | 자동+직접 | 정상 | 「고치기 전 실패를 확인했다」 주장은 실제로 한 것만 |
 | B24 | 임시 처리 구현 확인: 「임시 처리 표시」 표의 임시 갈래마다 코드와 테스트가 있고 질문 번호 주석이 달려 있다 | CLAUDE.md §2 | 자동+직접 | 정상 | |
 | D1 | 코드를 읽어 판정이 한 곳이다: 세션 만료 판정·당겨오기 한 번 호출·등록 인자가 복사돼 있지 않다. `lib/platform/background_sync/android/` 가 순수 부분을 부를 뿐 규칙을 다시 쓰지 않는다 | 00 §8.1 | 직접 | 코드 | 화면 변경이 없어 디자인 기준은 해당 없음 |
 
@@ -227,7 +247,7 @@ JWT 300초를 켜 둘 시간은 (A) 약 25분, (B) 약 50분이다. 사람이 �
 | B11 | Q65 (1) | B-flutter §1 workmanager | 간격 15분 상수(`periodicPullIntervalMs`) |
 | B8 | Q71 (1) | (명세 없음) | WAL·busy timeout 값 5000ms(O3) |
 | B9 | Q71 (2) | B-flutter §4.3 「로컬 DB 우선」 | 앞으로 올 때 다시 읽기 방식 |
-| B12·B17 | Q70 | 00 §6 세션·갱신 토큰 | 완화 방식 전부(구현자가 정함), 재사용 허용 시간 10초 가정 |
+| B12·B17 | Q70 | 00 §6 세션·갱신 토큰 | 완화 방식 전부(본체가 살아 있으면 본체만 갱신, 응답 대기는 `remoteRequestTimeoutMs`, 이름 `sync-main-session`), 재사용 허용 시간 10초 가정 |
 | B18 | Q72 | B-flutter §4.3 | 갱신이 네트워크 때문에 실패하면 받은편지함 |
 
 ## 명세 추적
@@ -241,13 +261,13 @@ JWT 300초를 켜 둘 시간은 (A) 약 25분, (B) 약 50분이다. 사람이 �
 | 00 §8.2 변경분 당겨오기 | 백그라운드 당겨오기도 같은 커서·겹침 읽기, 같은 행을 두 번 받으면 `version` 큰 쪽(U5·U6 회귀) | 기존 `test/data/sync/*` 그대로 통과 + `background_pull_test.dart` 의 두 번 연속 실행 | `pullOverlapMs`(기존) |
 | B-flutter §1 workmanager | 등록 한 번·세션 있을 때만·유지 정책 | `test/platform/background_sync/background_sync_test.dart` | `periodicPullIntervalMs` |
 | B-flutter §4.3 로컬 DB | 같은 파일 두 연결의 동시 쓰기, `wal`, 앞으로 올 때 다시 읽기 | `test/data/local/wal_concurrency_test.dart`(VM), `test/app/resume_refresh_test.dart` | `sqliteBusyTimeoutMs` |
-| 00 §6 세션 | 만료일 때만 갱신, 저장소에 쓰기, 앞으로 올 때 저장소와 메모리 맞추기, 네트워크 오류로 세션을 지우지 않음 | `test/app/session_sync_test.dart` | — |
+| 00 §6 세션 | 본체 있음: 백그라운드 갱신 0·저장소 접근 0, 본체가 만료(여유 30초, 경계 31초/30초)일 때만 한 번 갱신. 본체 없음: 저장소 복원·만료일 때만 한 번 갱신·저장소에 쓰기. 응답 없음: 갱신 0·`error`. 네트워크 오류로 세션을 지우지 않음. 등록은 `resumed` 마다 멱등·`detached` 에서 지움 | `test/data/sync/session_link_test.dart`(순수 Dart, Chrome 에서도), `test/platform/background_sync/background_sync_test.dart` | — (만료 여유는 SDK 값을 주입, 응답 대기는 기존 `remoteRequestTimeoutMs`) |
 
 ## 동기화 영향
 
 - 이번 스프린트에서 쓰는 테이블/열(00 §2 와 같은가): **같다.** 로컬 DB 구조(테이블·열)는 바뀌지 않고 저널 모드만 `wal` 로 바뀐다. 서버 스키마는 바뀌지 않는다. 명세에 없는 필드·테이블을 더하지 않는다. 서버(`supabase/`)는 바꾸지 않는다 — 구현 중 필요해지면 멈추고 알린다(새 파일로만, `db-push-test.sh` 로만).
 - 이번 스프린트에 시작하는 `harness/sync-contract.md` 시나리오: **없다**(O5). 이미 통과한 S1~S5·A1~A3·U1~U7 은 회귀(B20·B21).
-- 명세에 없거나 모순인 것(`docs/open-questions.md`): **Q65**(주기 작업 간격·세션·DB 동시 접근, 3B 메모와 이번 구현 메모), **Q69**(보내기 없음), **Q70**(갱신 토큰 경합), **Q71**(WAL·busy timeout·앞으로 올 때 다시 읽기), **Q72**(만료 토큰 갈래의 기기 확인), **Q76**(새로 적음: 주기 작업 결과 반환·로그아웃 정리 범위). Q17(로그아웃 때 작업 취소)은 4단계 몫.
+- 명세에 없거나 모순인 것(`docs/open-questions.md`): **Q65**(주기 작업 간격·세션·DB 동시 접근, 3B 메모와 이번 구현 메모), **Q69**(보내기 없음), **Q70**(갱신 토큰 경합 — 이 계약의 방식), **Q71**(WAL·busy timeout·앞으로 올 때 다시 읽기), **Q72**(만료 토큰 갈래의 기기 확인), **Q76**(주기 작업 결과 반환·로그아웃 정리 범위), **Q77**(새로 적음: G8 이 실패할 때의 세션 공유 대안 — G8 이 실패할 때만 막힘). Q17(로그아웃 때 작업 취소)은 4단계 몫.
 
 ## 회귀 확인
 
@@ -264,7 +284,7 @@ JWT 300초를 켜 둘 시간은 (A) 약 25분, (B) 약 50분이다. 사람이 �
 | `sprint-3B.sh` B6·B19 | 전체 테스트 수·이름 § | 새 테스트가 늘어도 통과해야 한다 | 그대로 |
 | `sprint-0.sh` A10 | 소스 매니페스트 대 `031a3b7` | 소스를 바꾸지 않으면 안 걸린다 | 병합 매니페스트 변화는 기록만 |
 | `sprint-3.sh` A1·A4·A10w·A21·A33 | 고정 범위(`BASE..END`) 또는 테스트 이름 | 안 걸린다 | 그대로 |
-| `sprint-1T.sh` A29 | `lib/dev` 변경 0 | 안 걸린다(`lib/dev` 변경 0) | 그대로 |
+| `sprint-1T.sh` A29 | `lib/dev` 변경 0 | 안 걸린다(`lib/dev` 변경 0 — 그래서 본체 초기화를 바꾸지 않는 방식을 골랐다) | 그대로 |
 | `sprint-1T.sh` A11·A24 | 정책 리터럴·`lib/data/sync` 시계 | 새 파일이 대상. 상수만 쓰면 안 걸린다 | 그대로 |
 | `sprint-1T.mjs`·`sync-acceptance.mjs`·`sprint-3.mjs`·`sprint-3B.mjs` | 웹 E2E | 웹은 바뀌지 않는다(WAL 은 안드로이드 옵션만) | 그대로 |
 
@@ -277,14 +297,83 @@ JWT 300초를 켜 둘 시간은 (A) 약 25분, (B) 약 50분이다. 사람이 �
 ## 평가자 확인 절차 (스크립트 이름)
 
 - `harness/checks/sprint-3C.sh`(정적·단위·범위): B1~B12·B20 의 집계·B22~B24. 허용 경로·패키지·락 파일 비교, 정책 상수 두 줄 검사, 계정 값·`app/build` 커밋 여부.
-- `harness/checks/sprint-3C-android.sh`(에뮬레이터 `adb`, `SPRINT3C_ANDROID=1` 일 때만, 아니면 `SKIP` 한 줄 + exit 0): 맨 앞에서 3B 의 E0~E8 과 E9·E10, 값 없는 일반 디버그 apk 를 `adb install -r`, `pm clear`, `android-login.sh`(사람이 만든 스크립트, 값 출력 없음) → B14 → B13·B15·B16 → (H3-3 뒤) B17·B18 → B19. 서버는 사용자 토큰 REST 로 확인하고 검사 데이터는 끝에 R6 으로 지운다. 판정은 평가자의 `adb`·`run-as`(`-wal`·`-shm` 포함)·`logcat`(`-v epoch`, 백그라운드 연속 수집)·`cmd jobscheduler run -f`·`dumpsys jobscheduler`·`pidof`·`am kill`·`cmd connectivity airplane-mode` 다. 작업 번호는 실행마다 다시 읽는다.
+- `harness/checks/sprint-3C-android.sh`(에뮬레이터 `adb`, `SPRINT3C_ANDROID=1` 일 때만, 아니면 `SKIP` 한 줄 + exit 0): logcat 은 1단계·2단계 각각 시작에 `-c` 뒤 끝까지 받는다(B19). 맨 앞에서 3B 의 E0~E8 과 E9·E10, 값 없는 일반 디버그 apk 를 `adb install -r`, `pm clear`, `android-login.sh`(사람이 만든 스크립트, 값 출력 없음) → B14 → B13·B15·B16 → (H3-3 뒤) B17·B18 → B19. 서버는 사용자 토큰 REST 로 확인하고 검사 데이터는 끝에 R6 으로 지운다. 판정은 평가자의 `adb`·`run-as`(`-wal`·`-shm` 포함)·`logcat`(`-v epoch`, 백그라운드 연속 수집)·`cmd jobscheduler run -f`·`dumpsys jobscheduler`·`pidof`·`am kill`·`cmd connectivity airplane-mode` 다. 작업 번호는 실행마다 다시 읽는다.
 - 3B 회귀(B20)는 기존 `sprint-3B-android.sh` 를 따로 돌린다.
 - 직접: D1(코드 읽기), B19 걸린 줄의 앞뒤 판단. 화면 변경이 없어 웹 폭·스크린샷 기준은 없다.
 
 ## 평가자 수정 요청
-- (evaluator가 작성)
+- 1회차(2026-12-04): 차단 9건 + 권장 P1~P8. 내용은 맨 아래 「평가자 검토 › 1회차」.
 
 ## 협상 기록 (최대 2회)
 | 회차 | 요청 | 반영 |
 |------|-----|-----|
-| 1 | (generator 2026-12-04) 제안. 3B 계약 「3C 계약으로 넘길 것」과 `deec2de` 원문, 3B 구현 기록·평가(3회차 통과)를 이어받음. 설치 없이 pub 보관 파일·pub 캐시를 읽어 사실표를 만들었다(workmanager 0.10.10, `drift_flutter 0.3.1`, `supabase_flutter 2.18.3`). 열린 질문 O1~O5 | 평가자 검토 전 |
+| 1 | (generator 2026-12-04) 제안. 3B 계약 「3C 계약으로 넘길 것」과 `deec2de` 원문, 3B 구현 기록·평가(3회차 통과)를 이어받음. 설치 없이 pub 보관 파일·pub 캐시를 읽어 사실표를 만들었다(workmanager 0.10.10, `drift_flutter 0.3.1`, `supabase_flutter 2.18.3`). 열린 질문 O1~O5 | **수정 요청**(evaluator 1회차, 2026-12-04). 차단 9건 + 권장 P1~P8 (아래 「평가자 검토 › 1회차」) |
+| 2 | (evaluator 1회차 차단 9건 + 권장 P1~P8) | **(generator 2026-12-04, 2회차 반영)** 차단 1: 단계 12 방식을 바꿨다(새 절 「세션 경합 완화 방식」, 단계 5·6·15a, B12·B13·B17, O6·Q77·G8). 평가자가 준 고칠 문구는 그대로 쓸 수 없었다: 본체의 `Supabase.initialize` 가 `lib/dev/supabase_probe_auth.dart` 에 있어 `autoRefreshToken: false` 로 바꾸면 lib/dev 변경 0 과 `sprint-1T.sh` A29 가 깨진다(사실표). 대신 평가자가 허용한 「다른 방식」: 본체가 살아 있으면 갱신을 본체 하나가 맡고(백그라운드는 `IsolateNameServer` 로 본체에 접근 토큰을 받아 쓰고 `Supabase.initialize`·저장소 읽기·갱신을 하지 않음), 본체가 없을 때만 백그라운드가 저장소에서 복원·1회 갱신. SDK 의 `resumed` 첫 갱신은 같은 본체 클라이언트의 일이고 저장소와 어긋난 낡은 메모리가 없어 앞지를 일이 없다(근거: `gotrue_client.dart` 의 `startAutoRefresh` 와 사실표). `shared_preferences` 를 쓰지 않고 Kotlin 채널도 쓰지 않는다(B1 에서 Kotlin·Java 변경 0). 그 방식이 별도 엔진 사이 이름 표 공유에 기대므로 게이트 G8 을 더하고, 실패하면 Q77 로 사람에게 묻는다(막힘 여부: G8 이 실패할 때만 단계 6 을 막음, 그 밖에는 안 막음). 차단 2: G1·B2 를 평가자 문구로. 차단 3: B1 에서 `app/tool/**`·`app/integration_test/**` 를 뺐다(Kotlin·Java 도 변경 0). 차단 4: B14 를 콜드 스타트 두 번으로. 차단 5: B15·B16 의 기다림(`STEP_LIMIT`)·상한·기준점·무효 규칙. 차단 6: B6 에 Chrome 테스트 파일 이름 4개(세션 쪽 파일은 `session_link_test.dart` 로 이름을 바꿨다). 차단 7: B19 를 단계별 두 파일로. 차단 8: B17 의 시간·W 확인, H3-2 에 회전·재사용 허용 시간 확인. 차단 9: 열린 질문 머리말. 권장 P1(H9 줄), P2(B16), P3(만료 여유 30초 = `expiryMargin`, B12 경계), P4(알려진 위험·단계 19 의 Q70·Q76 메모), P5(B4 에 `sync-periodic-pull` 웹 번들 0, 안드로이드 구현에서만 가져올 때 성립), P6(B18 맨 끝), P7(B17), P8(O7·H3 문장)을 모두 반영했다. 반영하지 않은 것 없음. 새 열린 질문 O7, 새 질문 Q77 |
+
+## 평가자 검토
+
+### 1회차 (evaluator, 2026-12-04, HEAD `f7f4d40`) — 수정 요청
+
+- **실제로 돈 모델: Opus 5.5 (`claude-opus-5-5`).** 계약 검토만 했다. `harness/checks/` 파일·앱 코드는 만들거나 고치지 않았고, 에뮬레이터·서버는 건드리지 않았다.
+- 대조한 파일: `features.json` ITEM-109(refs `00 §8.1 당겨오는 때 주기 작업`, `B §1 workmanager`, steps 3개, sprint `3C`), `progress.md`(순서 표 5-2 `3C`), 3B 계약 「3C 계약으로 넘길 것」 1~12, 3B 평가 3회차, `criteria.md`, `sync-contract.md` §1.2·§2, `open-questions.md` Q65·Q69~Q72·Q76, 00 §8.1 표, B-flutter §1 표.
+- steps 대응: ① 앱을 뒤로 → B15 (1)·B16 / ② 웹에서 추가 → B15 (3)·B16(사용자 토큰 REST, 3B 와 같은 해석) / ③ `adb` 강제 실행 뒤 로컬 DB 에 있음 → B15 (3)(앞으로 오기 **전** DB 복사본)·B16(앱 시작 **전**). steps 보다 강하게 본다 — 맞다. 무효 검사 B15 (2) 가 「실시간 신호 없이」를 가린다 — 맞다.
+- 범위: 서버 변경 0, 화면(`lib/features`) 변경 0, 새 패키지는 문장상 `workmanager` 하나 — 맞다. **단 단계 12 가 제안한 방식은 패키지를 하나 더 요구한다(차단 1).**
+- 정책 상수 두 개: `(새로 정함) 〔바뀔 수 있음〕`·§·질문 번호 주석으로 `policies.dart` 에 두는 것은 `remoteRequestTimeoutMs`·`localStoreCloseWaitMs` 선례와 같고 CLAUDE.md §2 에 맞다. 지금 `lib/` 에 `900000`·`5000`(policies 밖)·`minutes: 15` 은 0 이다. O3(5000ms)는 막지 않는 사람 검토로 두면 된다.
+- Q76 처리(모든 결과에서 성공 반환, 세션 삭제 안 함, 로그아웃 취소는 Q17)는 임시 처리 표와 맞다. O1 기본안(통합 테스트 뺌)은 받아들인다 — 동시 접근은 B8(단위)·B15 프로세스 살아 있는 경로·B19 가 덮는다.
+
+**확인한 사실 (이 검토에서 직접 읽음)**
+
+| 사실 | 근거 | 영향 |
+|---|---|---|
+| `shared_preferences` 는 `app/pubspec.yaml` 직접 의존성이 **아니다**(전이: `shared_preferences 2.5.6`, `_android 2.5.4`). `// ignore: depend_on_referenced_packages` 는 `app/test` 에만 있고 `lib/` 에는 없다 | `app/pubspec.yaml`, `grep` | 차단 1 |
+| `supabase_flutter 2.18.3` `SharedPreferencesLocalStorage` 는 옛 `SharedPreferences.getInstance()` 를 붙잡아 Dart 쪽 캐시를 쓴다 | `lib/src/local_storage.dart` 67~98 | 본체가 다른 엔진의 쓰기를 보려면 `reload()` 같은 수단이 필요 |
+| SDK 는 `initialize` 때 자기 생명주기 관찰자를 먼저 붙이고(131행), `resumed` 에서 **`_autoRefreshToken` 이 참일 때만** `startAutoRefresh()`(174행)를 부른다. `gotrue 2.27.3` `startAutoRefresh` 는 `Future.delayed(Duration.zero)` 뒤 바로 한 번 갱신을 시도한다(1334~1344행) | `supabase_auth.dart`, `gotrue_client.dart` | 앱 관찰자가 비동기로 저장소를 다시 읽으면 SDK 의 첫 갱신보다 늦다 → B17 (나) 가 그 경합을 정확히 맞는다. 본체를 `autoRefreshToken: false` 로 두면 SDK 의 `resumed` 갱신이 꺼진다 |
+| `workmanager 0.10.10` 의 플러그인 플랫폼에 `web: workmanager_web` 이 있고 의존성에 `workmanager_web ^0.2.0`·`workmanager_apple`·`workmanager_linux`·`workmanager_android`·`workmanager_platform_interface` 가 있다 | pub.dev API | B4 가 웹 번들의 `workmanager` 문자열 0 을 요구하지 않는 것은 타당. 잠금 파일에 새로 들어올 이름이 다섯 개 이상이다(차단 2) |
+| BASE `21a9790` 잠금 파일: `drift 2.35.3`, `drift_flutter 0.3.1`, `sqlite3 3.8.0`, `sqlite3_flutter_libs 0.6.0+eol`, `supabase_flutter 2.18.3`, `gotrue 2.27.3`, `shared_preferences 2.5.6`, `shared_preferences_android 2.5.4`, `connectivity_plus 7.3.2`, 패키지 156개 | `git show 21a9790:app/pubspec.lock` | 차단 2 |
+| `lib/data/sync/*.dart` 는 `package:drift` 를 가져오지 않는다(drift 는 `lib/data/local` 의 4개 파일) | `grep` | 차단 6 |
+| `lib/data/sync` 에 `DateTime.now`·`Timer`·`Future.delayed`·`.timeout(` 호출 0(주석 1줄만) | `grep` | B5 는 지금 상태에서 성립 |
+
+**차단 (고쳐야 승인)**
+
+1. **단계 12·B12·B17 — 세션 다시 읽기 수단이 B2·B6 과 부딪치고, 제안한 순서는 기기에서 성립하지 않는다.**
+   - (의존성) `SharedPreferences.reload()` 를 `lib/` 에서 부르려면 `package:shared_preferences` 를 가져와야 하는데, 직접 의존성이 아니라 `depend_on_referenced_packages` 로 `flutter analyze` 0(B6)이 깨지거나, 의존성에 더하면 B2(`workmanager` 뿐)가 깨지고 CLAUDE.md §8(그 밖의 패키지는 먼저 묻는다)에 걸린다. 계약이 경로를 하나로 정한다: (a) 사람이 `shared_preferences` 직접 의존을 허락(새 O6) → B2 허용 집합을 `{workmanager, shared_preferences}` 로, 버전은 BASE 잠금 값 `2.5.6` 그대로 / (b) 허락이 없으면 `package:shared_preferences` 를 `lib/` 에서 가져오지 않는 다른 수단(예: `app/android/**` 의 Kotlin 메서드 채널로 `FlutterSharedPreferences` 를 읽는 것)을 쓰고 그 파일을 B1·B4 에 적는다. `lib/` 에 `ignore` 를 두는 길은 선례가 없으므로 고르려면 사람 결정 O6 에 넣는다.
+   - (순서) 단계 12 의 「`startAutoRefresh()` 보다 먼저」는 앱 관찰자를 더하는 것만으로는 안 된다(위 사실표). 고칠 문구(단계 12 끝에 더함): 「본체의 `Supabase.initialize` 는 `autoRefreshToken: false` 로 둔다(SDK 의 `resumed` 갱신이 꺼진다). 자동 갱신의 시작·멈춤(앱 시작·`resumed` 에서 시작, `paused`·`detached` 에서 멈춤)은 앱이 한 곳에서 하고, `resumed` 에서는 저장소 다시 읽기·메모리 맞추기가 끝난 **뒤에** `startAutoRefresh()` 를 부른다. 다른 방식을 쓰면 SDK 의 `resumed` 갱신이 맞추기보다 먼저 돌 수 없다는 근거를 progress 에 적는다.」
+   - (B12 (나) 문구) 「…메모리를 저장소 값으로 맞춘 **뒤에** 자동 갱신을 시작한다. **SDK 쪽 `resumed` 경로가 맞추기 전에 갱신을 시도할 수 없음**을 단정한다(예: 본체 초기화 옵션이 `autoRefreshToken: false` 임을 검사하거나, 갱신 호출 기록에서 맞추기 완료 전 갱신 0).」 — 가짜끼리의 순서만 보면 B12 는 통과하고 B17 은 실패할 수 있다.
+2. **B2·G1 — 잠금 파일 고정 범위가 좁다.** 사실표·단계 12·B17 이 `supabase_flutter 2.18.3`·`gotrue 2.27.3`·`shared_preferences*` 의 동작에 기댄다. 고칠 문구(G1·B2): 「BASE(`21a9790`) `pubspec.lock` 에 있던 **모든** 패키지의 버전이 그대로다(하나라도 바뀌면 멈추고 알린다). 새로 들어온 이름은 `workmanager` 와 그 플랫폼 패키지(`workmanager_*`)뿐이고 이름·버전을 progress 에 적는다.」 (차단 1 에서 (a) 면 `shared_preferences` 는 이미 잠금에 있으므로 버전 그대로가 조건이다.)
+3. **B1 — 허용 경로가 계약보다 넓다.** O1 기본안이면 통합 테스트를 만들지 않고, drift·sqlite3 버전이 그대로면 `app/tool/build_web_db_assets.sh` 도 다시 돌릴 일이 없다. 고칠 문구: 허용 목록에서 `app/tool/**`·`app/integration_test/**` 를 빼고 금지 목록에 넣는다(「변경 0. 사람이 O1 (가)를 고르면 그때 `app/integration_test/` 를 다시 연다」).
+4. **B14 — 「앱을 두 번 껐다 켜도」가 등록 코드를 다시 돌리지 않는다.** 홈으로 보냈다 다시 여는 것은 `resumed` 일 뿐이고 단계 15 (가) 의 등록(세션 시작 때 한 번)은 다시 불리지 않으므로 「유지」 정책·중복 등록을 보지 못한다. 고칠 문구: 「홈 → `am kill`(`pidof` 가 빈 것 확인, `force-stop` 아님) → `am start` 콜드 스타트 → 받은편지함 확인 → `dumpsys jobscheduler` 작업 **1개**. 이것을 두 번 한다. 매번 작업 번호를 기록한다(같으면 유지 정책의 기록, 판정은 개수).」
+5. **B15·B16 — 기다림과 시간 제한의 기준점이 정해지지 않았다.**
+   - B15 (1) 「구독이 내려갈 시간을 두고」의 값이 없다. 값이 없으면 (2) 무효 검사가 구독이 아직 살아 있을 때 FAIL 을 낼 수 있다. 고칠 문구: 「앞 창이 런처인 것을 확인한 시각부터 `STEP_LIMIT`(20000ms)을 기다린 뒤 X 를 넣는다(00 §8.1 「앱이 앞에 있는 동안만」 — 그 뒤에도 X 가 들어오면 FAIL).」
+   - 강제 실행 뒤 `start` 가 안 나올 때의 상한이 없다. 고칠 문구(B15 (3)·B16): 「`cmd jobscheduler run -f` 부터 `start` 표지까지 `STEP_LIMIT` 안. 안 나오면 FAIL. 단 같은 구간 logcat 에 WorkManager 의 일정보다 이른 실행(before schedule) 건너뜀 줄이 있으면 그 실행은 **무효**(평가자 간격 실수, 직전 실행에서 15분 이상 띄워 다시 한다).」
+   - 「표지부터 DB 에 Y 가 보이기까지」의 시작점이 없다(`end pulled` 부터라면 늘 0 이다). 고칠 문구: 「`start` 표지의 기기 시각부터 Y 가 처음 보인 DB 복사 폴링의 시작 시각까지 `SYNC_PULL_LIMIT_MS`.」 B16 도 같은 두 상한을 적는다(프로세스를 새로 띄우는 시간은 `run -f`→`start` 의 `STEP_LIMIT` 에 든다). 다른 값을 원하면 근거와 함께 명시한다.
+6. **B6 — Chrome 에서 돌릴 새 테스트가 이름으로 정해지지 않았다.** 「새 순수 Dart 테스트(`background_pull` 등)」로는 스크립트로 판정할 수 없다. 고칠 문구: 「`flutter test --platform chrome test/core test/data/sync/background_pull_test.dart test/data/sync/pull_only_test.dart test/platform/background_sync/background_sync_test.dart` 가 통과한다(drift·`dart:io`·플러그인을 가져오지 않는 파일. 다른 파일을 더하면 progress 에 목록을 적는다).」 drift 를 가져오는 `wal_concurrency_test.dart` 는 VM 만이다(이미 B8 비고).
+7. **B19 — 「B13~B18 전 구간을 처음부터 계속 받은 logcat 한 파일」은 이 계약의 절차와 맞지 않는다.** 평가자는 H3-2 에서 멈추고(사람 작업), 2단계는 새 호출로 시작하므로 수집 프로세스가 끊긴다. 고칠 문구: 「logcat 은 **단계마다**(1단계 B13~B16·B20 제외, 2단계 B17·B18) 시작에 `-c` 뒤 끝까지 연속으로 받은 파일 두 개로 판정하고, 두 파일 모두 금지 패턴 0 이다. 두 단계 사이(사람 작업 중)는 판정 구간이 아니다.」
+8. **B17 — 확인 수단이 빠진 문장이 둘 있고, 판별력을 서버 설정에 기댄다.**
+   - 「제목을 고치면 서버에 올라간다」에 시간이 없다 → 「`저장` 을 누른 기기 시각부터 `STEP_LIMIT` 안에 사용자 토큰 REST 로 본 서버 제목이 새 값이다」.
+   - 「이후 앞으로 올 때 당겨오기가 인증 오류 없이 돈다」를 볼 방법이 없다 → 「앱을 앞으로 가져오기 **전에** REST 로 할 일 W 를 넣고, 앞으로 온 시각부터 `SYNC_PULL_LIMIT_MS` 안에 로컬 DB 복사본에 W 가 있다」.
+   - (나) 의 판별력은 검사용 프로젝트가 쓰인 갱신 토큰을 재사용 허용 시간 뒤 거절하는 설정(갱신 토큰 회전·재사용 감지, 재사용 허용 시간 10초)에 달렸다. 고칠 문구(H3-2 에 더함): 「사람은 JWT 를 바꿀 때 같은 화면에서 갱신 토큰 회전(재사용 감지)이 켜져 있는지와 재사용 허용 시간 값을 확인해 알린다. 꺼져 있으면 B17 (나) 는 확인 불가(통과 아님)다.」
+9. **머리말의 모순.** 「막히는 것은 O1 뿐이며」와 「계약은 기본안으로 진행하고 막지 않는다」가 부딪친다. 고칠 문구: 「막히는 열린 질문은 없다. 각 질문은 기본안으로 진행한다(O1 기본안은 「뺀다」). 단 차단 1 의 O6 은 구현 단계 5 전에 답이 필요하다(답이 없으면 (b) 경로).」
+
+**권장 (승인 조건 아님)**
+
+- P1 `shared_prefs/FlutterSharedPreferences.xml` 에는 접근·갱신 토큰과 이메일이 함께 있다. 평가자·구현자 모두 이 파일은 파이프로만 읽고(해시·`exp` 비교만), artifacts 에 복사·저장하지 않는다 — H9 줄에 한 줄 더한다.
+- P2 `am kill` 이 프로세스를 지우지 못하면 3B 원문의 대안 `run-as <패키지> kill <pid>` 를 쓴다(B16, 차단 4).
+- P3 B12 (가) 「만료」의 정의를 정한다(`exp <= 지금` 또는 SDK 의 만료 여유 값 포함). 단위 테스트 경계값으로 쓴다.
+- P4 백그라운드에서 서버가 갱신 토큰을 거절하면 SDK 가 로그아웃하며 저장된 세션을 지운다. 그때 본체는 「저장소에 세션 없음 → 건드리지 않음」으로 남는다. Q70·Q76 구현 메모에 이 갈래를 적는다.
+- P5 B4: 3B 원문(넘길 것 4번)은 웹 산출물에 `workmanager`·`sync-periodic-pull` 문자열 0 이었다. `workmanager_web` 이 실제로 있어 앞쪽은 빼는 것이 맞지만, `sync-periodic-pull`(고유 이름·표지)은 안드로이드 진입점에서만 닿으므로 릴리스 웹 빌드(`main.dart.js`)에 0 으로 남길 수 있다. 되살리기를 권한다.
+- P6 2단계 순서: `am force-stop` 은 예약된 작업을 지우므로 B18 은 B17 (나) 뒤 맨 끝에 둔다(시간표 (B) 의 「앞의 대기와 겹쳐 쓴다」를 B18 에는 쓰지 않는다).
+- P7 2단계의 REST 확인은 접근 토큰이 300초라 확인 직전마다 새로 받는다.
+- P8 1단계에서 앱 탓 FAIL 이 나온 회차에 2단계(사람의 JWT 300초 창)를 돌릴지 정한다. 기본안 제안: B13(작업이 표지 쌍으로 끝남)이 PASS 면 2단계도 돈다(B17·B18 정보를 같은 회차에 얻어 회차를 줄인다), B13 이 FAIL 이면 2단계를 건너뛰고 사람 창을 쓰지 않는다.
+
+**사람이 정할 것 (계약은 기본안으로 진행)**
+
+| # | 내용 | 기본안 |
+|---|---|---|
+| O1 | 백그라운드 `integration_test`(계정 값 apk) | 뺀다 |
+| O2 | 생성자의 만료 토큰 기기 확인용 JWT 300초 창 | 정하지 않음. **평가자 권장: 한 번 열어 준다** — 아니면 B17·B18 이 검수에서 처음 돌고, 실패 회차마다 사람의 창이 또 든다 |
+| O3 | `sqliteBusyTimeoutMs` 5000ms | 5000 |
+| O4 | G2 가 (B)일 때 15분 띄우기(1단계 약 70분) 또는 H8 디버그 전용 시작 수단 | 15분 띄우기 |
+| O5 | `sync-contract.md` §1.2 에 ITEM-109 줄 | 더하지 않음 |
+| O6 (새로) | `lib/` 에서 `shared_preferences` 를 쓸지: 직접 의존 허락 / `ignore` / 쓰지 않음(Kotlin 채널 등) | 쓰지 않음(차단 1 (b)) |
+| H3 | 검수 회차마다 JWT 300초 창: (A) 약 25분 / (B) 약 50분 사람이 대기, 끝나면 3600 으로 되돌림. 같은 화면에서 갱신 토큰 회전·재사용 허용 시간 확인(차단 8) | 계약대로 |
+| P8 | 1단계에 앱 탓 FAIL 이 있을 때 2단계를 돌릴지 | B13 PASS 면 돈다 |
