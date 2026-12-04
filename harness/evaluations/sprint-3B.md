@@ -532,6 +532,9 @@
 - **새 검사**: FIX3-SCOPE·FIX3-UNIT·Q75-UNIT(위 「필수 수정 확인」 3·4).
 - 커밋 뒤에 B2 를 새 HEAD 로 다시 돌린다(평가자 커밋이 검사 범위에 들어오므로). 결과는 아래 「커밋 뒤 B2」.
 
+### 커밋 뒤 B2
+- 평가자 커밋 `d6213b6`(검사)·`314c67e`(이 기록)·`b4d4036`(passes) 뒤 새 HEAD 로 `sprint-3B.sh` 의 정적 부분(B1~B5·B7)을 다시 돌렸다: 모두 PASS. B2 키 모양 0, 값 일치 0, 대조 통과(`artifacts/sprint-3B-r3-b2-after-commit.log`).
+
 ### 동기화 (`harness/sync-contract.md`, 3B 까지 해당하는 줄)
 | 수단 | 시나리오 | 결과 | 근거 |
 |---|---|---|---|
