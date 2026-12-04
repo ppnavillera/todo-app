@@ -26,7 +26,7 @@ const String _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
 const String _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
 
 /// 본체가 세션 응답 포트를 올리는 이름 (`dart:ui` `IsolateNameServer`: 모든 isolate 가 공유하는 이름 표).
-const String _mainSessionPortName = 'sync-main-session';
+const String mainSessionPortName = 'sync-main-session';
 
 BackgroundSync createBackgroundSync() => AndroidBackgroundSync();
 
@@ -34,7 +34,7 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
   AndroidBackgroundSync();
 
   final ReceivePort _port = ReceivePort();
-  late final MainSessionRegistrar _registrar = MainSessionRegistrar(registry: const _NameServerRegistry(), port: _port.sendPort);
+  late final MainSessionRegistrar _registrar = MainSessionRegistrar(registry: const NameServerSessionRegistry(), port: _port.sendPort);
   bool _started = false;
 
   GoTrueClient get _auth => Supabase.instance.client.auth;
@@ -66,8 +66,8 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
     _started = false;
     WidgetsBinding.instance.removeObserver(this);
     // 다음 세션이 이미 다른 포트를 올렸을 수 있다: 이름이 아직 내 포트일 때만 지우고 내 포트를 닫는다.
-    if (IsolateNameServer.lookupPortByName(_mainSessionPortName) == _port.sendPort) {
-      IsolateNameServer.removePortNameMapping(_mainSessionPortName);
+    if (IsolateNameServer.lookupPortByName(mainSessionPortName) == _port.sendPort) {
+      IsolateNameServer.removePortNameMapping(mainSessionPortName);
     }
     _port.close();
   }
@@ -112,25 +112,25 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
 }
 
 /// `IsolateNameServer` 를 본체의 등록 표로 쓴다.
-class _NameServerRegistry implements SessionPortRegistry {
-  const _NameServerRegistry();
+class NameServerSessionRegistry implements SessionPortRegistry {
+  const NameServerSessionRegistry();
 
   @override
-  bool register(Object port) => IsolateNameServer.registerPortWithName(port as SendPort, _mainSessionPortName);
+  bool register(Object port) => IsolateNameServer.registerPortWithName(port as SendPort, mainSessionPortName);
 
   @override
   void remove() {
-    IsolateNameServer.removePortNameMapping(_mainSessionPortName);
+    IsolateNameServer.removePortNameMapping(mainSessionPortName);
   }
 }
 
 /// 백그라운드 쪽: 이름 표에서 본체 포트를 찾고 요청·응답은 원시 값(`SendPort`·`Map<String, String>`)만 주고받는다.
 /// `lookup` 이 돌려주는 `SendPort` 끼리의 `==` 는 「같은 `ReceivePort` 를 가리키는가」다 (순수 부분이 이 비교로 이름 지우기를 가른다).
-class _NameServerChannel implements MainSessionChannel {
-  const _NameServerChannel();
+class NameServerSessionChannel implements MainSessionChannel {
+  const NameServerSessionChannel();
 
   @override
-  Object? lookup() => IsolateNameServer.lookupPortByName(_mainSessionPortName);
+  Object? lookup() => IsolateNameServer.lookupPortByName(mainSessionPortName);
 
   @override
   Future<Map<String, String>> request(Object port, {required Future<void> abandoned}) async {
@@ -144,7 +144,7 @@ class _NameServerChannel implements MainSessionChannel {
 
   @override
   void remove() {
-    IsolateNameServer.removePortNameMapping(_mainSessionPortName);
+    IsolateNameServer.removePortNameMapping(mainSessionPortName);
   }
 }
 
@@ -189,7 +189,7 @@ Future<BackgroundPullResult> _runPeriodicPull() async {
   const clock = SystemClock();
   const scheduler = SystemScheduler();
   final source = BackgroundSessionSource(
-    channel: const _NameServerChannel(),
+    channel: const NameServerSessionChannel(),
     storage: SdkSessionStorage(
       storage: SharedPreferencesLocalStorage(persistSessionKey: sdkSessionStorageKey(_supabaseUrl)),
       newAuth: () => newRefreshOnlyAuth(supabaseUrl: _supabaseUrl, anonKey: _supabaseAnonKey),
