@@ -64,6 +64,13 @@
 - (2026-11-30, 3B 수정 1회차) `sprint-3B.sh` B2 「키 모양」 검사가 평가자 커밋 `ee07b6a` 의 자기 줄(비밀 키 접두어 글자가 든 정규식)을 세어 FAIL 한다. 근거: `git rev-list 5d1629d..HEAD` 의 커밋마다 같은 정규식으로 추가 줄을 세면 `ee07b6a` 만 1건이고 그 줄은 `harness/checks/sprint-3B.sh` 의 `keys = len(re.findall(...))` 이다. 검사 범위에서 평가자 커밋을 빼거나 검사 파일 자신을 빼는 것을 제안한다(평가자 파일이라 고치지 않음).
 
 ## 기록
+### 2026-12-04 스프린트 3C 계약 제안 (generator, 1회차) — ITEM-109
+- `harness/contracts/sprint-3C.md` 제안(상태 「제안」, BASE `21a9790`). 코드·패키지 변경 없음. 시작 루틴: `guard.sh` 통과, `./init.sh --test` 뒤 `env -u SPRINT3B_ANDROID bash harness/checks/run-all.sh` **종료 코드 0**(`artifacts/sprint-3C-contract-baseline-runall.log`).
+- 읽기로 확인한 사실(설치 없음): `workmanager` 0.10.10(Flutter ≥ 3.38, 지금 3.47.9)·`workmanager_android` 0.10.9(작업마다 `FlutterEngine` 을 새로 만든다, 라이브러리 매니페스트가 권한 3개·`SystemForegroundService` 를 병합), `drift_flutter 0.3.1` 의 `DriftNativeOptions(setup)`, `supabase_flutter 2.18.3`(세션은 SharedPreferences, `resumed` 에서 저장소를 다시 읽지 않음), 기존 `SyncEngine.pull()` 은 실패 때 `flush` 까지 하는 재시도 타이머를 건다 → 백그라운드용 「당겨오기만」 경로가 엔진에 필요(계약 단계 4).
+- 열린 질문(계약 표): O1 백그라운드 `integration_test`(계정 값 apk 와 H9 충돌, 기본안 「뺀다」), O2 생성자의 만료 토큰 기기 확인 창, O3 busy timeout 5000ms 검토, O4 G2 가 (B)(15분 안 강제 실행이 건너뛰어짐)일 때 H8, O5 `sync-contract.md` 에 ITEM-109 줄. 새 질문 Q76(`open-questions.md`).
+- 새 정책 상수 둘(계약): `periodicPullIntervalMs = 900000`, `sqliteBusyTimeoutMs = 5000`.
+- 사람 작업(계약 「사람이 할 일」 H3-0~H3-6): 평가 1단계(JWT 3600) 뒤 사람이 검사용 프로젝트 JWT 만료를 300초로 → 평가 2단계 → 3600초로 되돌림. 켜 둘 시간은 G2 결과에 따라 약 25분(A) / 약 50분(B).
+- 회귀 스크립트 영향(평가자 갱신 대상, 계약 「회귀 확인」): `sprint-1T.sh` A31·`sprint-2.sh` A42·`sprint-3B.sh` B2 가 `workmanager` 로 걸린다.
 ### 2026-12-04 스프린트 3B Q75 에뮬레이터 자체 확인 이어서 (generator, 수정 2회차) — ITEM-107·108
 - 환경: 사람이 무거운 앱을 닫고 `caffeinate` 를 켬, Mac 재시작(가동 약 45분). 에뮬레이터 `Pixel_6a`(`adb emu avd name` 으로 확인)는 내가 시작한 것이 아니라 내가 보았을 때 이미 켜져 있었다(기기 가동 1분, 콜드 부팅 여부는 내가 확인하지 못함). 일반 디버그 apk 는 다시 빌드하지 않았다: `app/build/.../app-debug.apk`(2026-12-04 00:37, `.env.test` 빌드)가 Q75 구현 커밋 `66b5a35`(2026-12-03 23:40)보다 뒤이고 `git diff --stat 66b5a35 HEAD -- app/lib` 가 비어 있다(그 뒤 커밋은 테스트·문서뿐). 스크립트가 `adb install -r`·`pm clear`·`android-login.sh` 로그인을 함(E7).
 - 방법: `SPRINT3B_ANDROID=1 bash harness/checks/sprint-3B-android.sh` 를 그대로, 앱 uid 의 :443 소켓(`/proc/net/tcp`·`tcp6`, 상태·tx_queue)을 1~1.5초마다, 호스트·기기 load 를 5초마다 기록(`artifacts/sprint-3B-fix4-<회차>-{tcp,load,start,end,android,steps,logcat}.log`). 평가자 산출물은 `sprint-3B-r4-eval-backup/` 에 두었다가 끝에 되돌림. 유효 규칙: 호스트 1분 load 가 시작·끝 모두 10 이하.
