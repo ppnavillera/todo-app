@@ -9,6 +9,7 @@ import '../data/remote/supabase_auth_service.dart';
 import '../data/remote/supabase_remote.dart';
 import '../data/sync/id_generator.dart';
 import '../data/sync/sync_engine.dart';
+import '../platform/background_sync/background_sync.dart';
 import '../platform/connectivity/connectivity.dart';
 import '../platform/send_lock/send_lock.dart';
 import 'app_services.dart';
@@ -45,7 +46,13 @@ AppServices createProductionServices({required String url, required String anonK
         newId: secureUuidGenerator(),
         sendLock: createSendLock(userId), // 웹: 탭 둘 중 한 탭만 대기열을 보낸다 (Q33)
       );
-      return SyncSession(userId: userId, store: store, engine: engine, networkRecovery: networkRecoveryEvents());
+      return SyncSession(
+        userId: userId,
+        store: store,
+        engine: engine,
+        networkRecovery: networkRecoveryEvents(),
+        backgroundSync: createBackgroundSync(), // 안드로이드: 주기 당겨오기 작업 등록 + 본체 세션 응답 (Q65·Q70), 웹: 아무것도 안 함
+      );
     },
   );
 }
