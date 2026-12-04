@@ -6,7 +6,7 @@
 ///   백그라운드는 [BackgroundSessionSource] 로 그 토큰만 받아 쓰고 저장소를 읽거나 갱신하지 않는다.
 /// - 본체가 없으면(프로세스가 죽어 새로 뜸): 백그라운드가 저장소 세션을 읽어 만료일 때만 정확히 한 번 갱신하고 같은 저장소에 쓴다.
 ///
-/// 이 파일은 `dart:io`·`dart:ui`·`dart:isolate`·플러그인·drift·Supabase 를 가져오지 않는다. 이름 표·포트·저장소·갱신은
+/// 이 파일은 파일·UI·isolate 라이브러리와 플러그인·drift·Supabase 를 가져오지 않는다. 이름 표·포트·저장소·갱신은
 /// 인터페이스로 받고(안드로이드 구현은 `lib/platform/background_sync/android/`), 시각은 주입한 [Clock]·[Scheduler] 로만 잰다.
 /// 별도 엔진은 다른 isolate 그룹이라 본체와 주고받는 값은 원시 값(`String`·`int`·`Map<String, String>`·`SendPort`)뿐이다.
 library;
@@ -152,7 +152,7 @@ Future<T> boundedWait<T>(
   return done.future;
 }
 
-/// 백그라운드 쪽에서 본체에 말을 거는 길 (이름 표 + 포트). 안드로이드 구현은 `IsolateNameServer` 와 `SendPort` 를 쓴다.
+/// 백그라운드 쪽에서 본체에 말을 거는 길 (이름 표 + 포트). 안드로이드 구현은 isolate 이름 표와 `SendPort` 를 쓴다.
 abstract interface class MainSessionChannel {
   /// 이름 표에서 본체의 포트를 찾는다. 없으면 null. **이 값끼리 `==` 로 같은 포트인지 비교한다**
   /// (`SendPort` 의 `==` 는 「같은 `ReceivePort` 를 가리키는가」다).
@@ -290,7 +290,7 @@ class BackgroundSessionSource {
   }
 }
 
-/// 본체의 응답 포트를 이름 표에 올리고 내리는 쪽의 표 (안드로이드: `IsolateNameServer`).
+/// 본체의 응답 포트를 이름 표에 올리고 내리는 쪽의 표 (안드로이드: isolate 이름 표).
 abstract interface class SessionPortRegistry {
   /// 이름이 이미 있으면 false.
   bool register(Object port);
