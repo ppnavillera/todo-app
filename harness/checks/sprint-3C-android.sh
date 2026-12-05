@@ -1,0 +1,648 @@
+#!/usr/bin/env bash
+# 스프린트 3C 안드로이드 검사 (평가자 작성). 계약 harness/contracts/sprint-3C.md B13~B16·B19 (ITEM-109) 와
+# 「환경 확인과 중단 조건」(3B 의 E0~E8 중 이 검사에 쓰는 것 + E9·E10), 「시각과 로그 수집 규칙」.
+# - 에뮬레이터가 필요하므로 SPRINT3C_ANDROID=1 일 때만 돈다(그 밖에는 SKIP 한 줄 + exit 0 — SKIP 은 통과 근거가 아니다).
+#   run-all.sh·sprint-3B-android.sh 와 겹쳐 돌리지 않는다(같은 계정·같은 패키지, 계약 P6).
+# - SPRINT3C_PHASE=1(기본): JWT 3600 상태의 1단계 — pm clear → B14 → R0 → B15(R1·R2) → B16(R3) → B19(1단계 logcat 파일).
+#   SPRINT3C_PHASE=2: JWT 300초 창의 2단계(B17·B18) — 사람 작업 H3-2 뒤에만. 이 파일에는 아직 없다(SKIP).
+# - 설치는 계정 값 없는 일반 디버그 apk(app/build/…/app-debug.apk)를 `adb install -r`. 로그인은 사람이 쓴 android-login.sh 로만.
+# - G2 = (B)(15분 안의 강제 실행은 「before schedule」 로 건너뜀). 그래서 강제 실행은 dumpsys 의 「Run time: earliest」(= WorkManager 의
+#   다음 실행 시각) 바로 뒤에 기기 안에서 쏜다. 그 시각은 자연 주기 실행이 디스패치되는 시각과 거의 같다 — 어느 쪽이 디스패치했는지는
+#   cmd 출력을 기록한다(같은 작업 경로). run -f 앞에 `start` 표지가 이미 나오면 그 회차는 무효(자연 실행이 먼저)로 보고 다시 한다.
+# - 판정: adb(uiautomator content-desc, input), cmd jobscheduler run -f, dumpsys jobscheduler <패키지>, pidof, am kill, cmd connectivity
+#   airplane-mode, 기기 안 nc(호스트 이름은 표준 입력), run-as 로 DB 본 파일·-wal·-shm 함께 복사, logcat(-v epoch, 처음부터 백그라운드).
+#   서버 확인·검사 데이터 넣기는 사용자 토큰 REST(service role 키 없음). 시각은 모두 기기 시계(date +%s%3N).
+# - FlutterSharedPreferences.xml 은 파이프로만 읽어 exp-iat 만 비교한다(H9 P1). 값(토큰·계정·호스트 이름)을 출력·저장하지 않는다.
+# - 검사 데이터는 제목에 실행 시각을 붙이고 끝에 R6(purge_tasks p_skip_trash)로 지운다.
+# 출력: 기준 하나당 `PASS|FAIL|INFO <기준#> <사유>`. 환경 확인이 어긋나면 `FAIL E# … (확인 불가)` 를 찍고 종료 코드 2.
+set -uo pipefail
+
+if [ "${SPRINT3C_ANDROID:-0}" != 1 ]; then
+  echo "SKIP B13~B19 안드로이드 기준 — SPRINT3C_ANDROID=1 과 에뮬레이터가 있을 때만 돈다(통과 근거 아님)"
+  exit 0
+fi
+PHASE="${SPRINT3C_PHASE:-1}"
+if [ "$PHASE" != 1 ]; then
+  echo "SKIP B17·B18 — 2단계(JWT 300초 창)는 사람 작업 H3-2 뒤에 평가자가 이 파일에 더해 돈다(통과 근거 아님)"
+  exit 0
+fi
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+ART="$HERE/artifacts"
+mkdir -p "$ART"
+# shellcheck source=env.sh
+. "$HERE/env.sh"
+"$HERE/guard.sh" >/dev/null || { echo "FAIL E0 guard.sh 가 중단시킴 (확인 불가)"; exit 2; }
+
+APK="${SPRINT3C_APK:-$ROOT/app/build/app/outputs/flutter-apk/app-debug.apk}"
+[ -f "$APK" ] || { echo "FAIL E2 일반 디버그 apk 가 없음 — flutter build apk --debug --dart-define-from-file=.env.test 먼저 (확인 불가)"; exit 2; }
+
+SUPA_URL="$(env_value "$ROOT/app/.env.test" SUPABASE_URL)" \
+SUPA_ANON="$(env_value "$ROOT/app/.env.test" SUPABASE_ANON_KEY)" \
+U_EMAIL="$(env_value "$ROOT/.env.test" TEST_EMAIL)" \
+U_PASSWORD="$(env_value "$ROOT/.env.test" TEST_PASSWORD)" \
+python3 -I - "$ROOT" "$ART" "$APK" "${ANDROID_SERIAL:-emulator-5554}" <<'PY'
+import html, io, json, os, re, shutil, signal, sqlite3, subprocess, sys, tarfile, tempfile, time, urllib.request, urllib.error, uuid, base64
+
+ROOT, ART, APK, SERIAL = sys.argv[1:5]
+PKG = 'io.github.ppnavillera.halilapp'
+A = ['adb', '-s', SERIAL]
+URL, ANON = os.environ['SUPA_URL'].rstrip('/'), os.environ['SUPA_ANON']
+HOST = re.sub(r'^https://([^/]+).*$', r'\1', URL)
+EMAIL, PASSWORD = os.environ['U_EMAIL'], os.environ['U_PASSWORD']
+for k in ('SUPA_URL', 'SUPA_ANON', 'U_EMAIL', 'U_PASSWORD'):
+    os.environ.pop(k, None)  # 자식 프로세스(adb 등)에 넘기지 않는다
+SIGNAL_LIMIT = int(os.environ.get('SYNC_SIGNAL_LIMIT_MS', 5000))
+PULL_LIMIT = int(os.environ.get('SYNC_PULL_LIMIT_MS', 5000))
+STEP_LIMIT = int(os.environ.get('STEP_LIMIT', 20000))
+INTERVAL_MS = 900000          # policies.dart periodicPullIntervalMs (검사 쪽 기다림 계산용 — 앱 값은 dumpsys 로 읽는다)
+FIRE_AFTER_EARLIEST_MS = 30   # dumpsys 「earliest」 뒤 이만큼 지나 강제 실행(기기 안 바쁜 대기)
+STAMP = str(int(time.time() * 1000))
+STEPS = open(os.path.join(ART, 'sprint-3C-android-steps.log'), 'w', encoding='utf-8')
+LOGCAT_FILE = os.path.join(ART, 'sprint-3C-android-phase1-logcat.log')
+TMP = tempfile.mkdtemp(prefix='s3c-android-')
+failed = False
+TAG = '[sync-periodic-pull]'
+
+def out(line):
+    print(line, flush=True)
+    STEPS.write(line + '\n'); STEPS.flush()
+def step(msg):
+    STEPS.write(f'[{dev_ms_safe()}] {msg}\n'); STEPS.flush()
+def PASS(cid, msg): out(f'PASS {cid} {msg}')
+def INFO(cid, msg): out(f'INFO {cid} {msg}')
+def FAIL(cid, msg):
+    global failed
+    failed = True
+    out(f'FAIL {cid} {msg}')
+class EnvStop(Exception):
+    pass
+
+def run(args, inp=None, timeout=120, binary=False):
+    r = subprocess.run(args, input=inp, capture_output=True, timeout=timeout)
+    return r.returncode, (r.stdout if binary else r.stdout.decode('utf-8', 'replace')), r.stderr.decode('utf-8', 'replace')
+def adb(*args, inp=None, timeout=120, binary=False):
+    return run(A + list(args), inp=inp, timeout=timeout, binary=binary)
+def dev_ms():
+    rc, o, _ = adb('shell', 'date', '+%s%3N', timeout=20)
+    return int(o.strip())
+def dev_ms_safe():
+    try: return dev_ms()
+    except Exception: return -1
+def load1():
+    return float(re.search(r'averages?:\s*([\d.]+)', subprocess.run(['uptime'], capture_output=True, text=True).stdout).group(1))
+
+# ── 사용자 토큰 REST ──────────────────────────────────────────────────────────────────────────────
+def http(method, path, body=None, token=None, headers=None):
+    h = {'apikey': ANON, 'Content-Type': 'application/json'}
+    if token: h['Authorization'] = f'Bearer {token}'
+    h.update(headers or {})
+    req = urllib.request.Request(f'{URL}{path}', data=None if body is None else json.dumps(body).encode(), method=method, headers=h)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            t = r.read().decode(); return r.status, (json.loads(t) if t else None)
+    except urllib.error.HTTPError as e:
+        return e.code, None
+TOKEN = None
+def login_rest():
+    global TOKEN
+    st, j = http('POST', '/auth/v1/token?grant_type=password', {'email': EMAIL, 'password': PASSWORD})
+    if st != 200: raise EnvStop(f'사용자 토큰 HTTP {st}')
+    TOKEN = j['access_token']
+    return j
+def rest(method, path, body=None, prefer=None):
+    return http(method, f'/rest/v1/{path}', body, TOKEN, {'Prefer': prefer} if prefer else None)
+def server_task(tid):
+    st, j = rest('GET', f'tasks?select=id,title,version,deleted_at&id=eq.{tid}')
+    return j[0] if st == 200 and j else None
+def purge(ids):
+    if ids: rest('POST', 'rpc/purge_tasks', {'p_task_ids': list(ids), 'p_skip_trash': True})
+created = []
+INBOX = None
+def insert(title):
+    tid = str(uuid.uuid4()); created.append(tid)
+    st, j = rest('POST', 'tasks', {'id': tid, 'list_id': INBOX, 'title': title}, prefer='return=representation')
+    if st not in (200, 201): raise AssertionError(f'REST 넣기 HTTP {st}')
+    t = dev_ms()
+    s = server_task(tid)
+    if not s or s['title'] != title: raise AssertionError('REST 로 넣은 행이 서버에서 안 읽힘')
+    return tid, t
+
+# ── 기기 화면 (uiautomator) ─────────────────────────────────────────────────────────────────────
+NODE_RE = re.compile(r'<node [^>]*>')
+def dump(limit_s=30):
+    t0 = time.time()
+    while True:
+        rc, o, e = adb('shell', 'uiautomator', 'dump', '/sdcard/s3c-ui.xml', timeout=60)
+        if rc == 0 and 'dumped to' in o:
+            rc2, xml, _ = adb('exec-out', 'cat', '/sdcard/s3c-ui.xml', timeout=30)
+            nodes = []
+            for m in NODE_RE.finditer(xml):
+                n = m.group(0)
+                g = lambda k: html.unescape((re.search(k + r'="([^"]*)"', n) or [None, ''])[1])
+                b = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', g('bounds'))
+                if not b: continue
+                x1, y1, x2, y2 = map(int, b.groups())
+                nodes.append((g('class').split('.')[-1], g('content-desc'), g('text'), (x1 + x2) // 2, (y1 + y2) // 2, g('package')))
+            return nodes, int((time.time() - t0) * 1000)
+        if time.time() - t0 > limit_s:
+            return None, int((time.time() - t0) * 1000)
+        time.sleep(0.5)
+def has(nodes, desc): return any(n[1] == desc for n in nodes or [])
+def wait_screen(cond, limit_s):
+    end = time.time() + limit_s
+    while True:
+        nodes, _ = dump()
+        if nodes is not None and cond(nodes): return nodes
+        if time.time() > end: return nodes
+        time.sleep(0.3)
+def screencap(name):
+    try:
+        rc, png, _ = adb('exec-out', 'screencap', '-p', binary=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return f'(화면 없음: screencap {name} 30초 넘김)'
+    p = os.path.join(ART, f'sprint-3C-android-{name}.png')
+    open(p, 'wb').write(png)
+    return f'harness/checks/artifacts/sprint-3C-android-{name}.png'
+def focus():
+    rc, o, _ = adb('shell', 'dumpsys', 'window', 'displays', timeout=30)
+    m = re.search(r'mCurrentFocus=Window\{[^ ]+ [^ ]+ ([^}]+)\}', o) or re.search(r'mFocusedApp=.*? ([\w.]+)/', o)
+    return m.group(1) if m else ''
+def go_home():
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+    for _ in range(40):
+        f = focus()
+        if f and PKG not in f and ('launcher' in f.lower() or 'nexuslauncher' in f.lower()): return dev_ms(), f
+        time.sleep(0.25)
+    return None, focus()
+def pidof():
+    rc, o, _ = adb('shell', 'pidof', PKG, timeout=20)
+    return o.strip()
+def kill_process():
+    """홈으로 보낸 뒤 am kill. 남으면 run-as kill (P2). force-stop 은 쓰지 않는다(예약 작업을 지움)."""
+    adb('shell', 'am', 'kill', PKG)
+    for _ in range(20):
+        if not pidof(): return 'am kill'
+        time.sleep(0.25)
+    p = pidof()
+    if p: adb('shell', 'run-as', PKG, 'kill', p.split()[0])
+    for _ in range(20):
+        if not pidof(): return 'run-as kill'
+        time.sleep(0.25)
+    return None
+
+# ── 로컬 DB 복사본 (run-as, 본 파일·-wal·-shm 함께) ─────────────────────────────────────────────────
+DBNAME = None
+def db_copy():
+    t = dev_ms()
+    rc, data, _ = adb('exec-out', 'run-as', PKG, 'sh', '-c', f'cd app_flutter && tar cf - {DBNAME}*', binary=True, timeout=60)
+    d = tempfile.mkdtemp(dir=TMP)
+    with tarfile.open(fileobj=io.BytesIO(data)) as tf:
+        names = tf.getnames()
+        tf.extractall(d, filter='data')
+    con = sqlite3.connect(os.path.join(d, DBNAME))
+    return t, con, names
+def local_has(con, tid):
+    return con.execute('SELECT 1 FROM tasks WHERE id = ?', (tid,)).fetchone() is not None
+def journal_mode(con):
+    return con.execute('PRAGMA journal_mode').fetchone()[0]
+
+# ── 세션 파일(파이프로만, exp-iat 비교만) ───────────────────────────────────────────────────────────
+def session_exp_iat():
+    rc, xml, _ = adb('exec-out', 'run-as', PKG, 'cat', 'shared_prefs/FlutterSharedPreferences.xml')
+    m = re.search(r'<string name="flutter\.sb-[^"]*-auth-token">([^<]*)</string>', xml)
+    if not m: return None
+    tok = json.loads(html.unescape(m.group(1))).get('access_token', '')
+    try:
+        p = json.loads(base64.urlsafe_b64decode(tok.split('.')[1] + '=='))
+        return p['exp'] - p['iat']
+    except Exception:
+        return None
+
+# ── 네트워크 ──────────────────────────────────────────────────────────────────────────────────────
+def airplane(on):
+    adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable' if on else 'disable')
+    t = dev_ms(); step(f'비행기 모드 {"켬" if on else "끔"} {t}'); return t
+def reach_once():
+    rc, o, _ = adb('shell', 'read -r h; t=$(date +%s%3N); nc -z -w 2 "$h" 443 </dev/null >/dev/null 2>&1; echo "$? $t"', inp=HOST.encode(), timeout=30)
+    code, t = o.split()
+    return int(t), code == '0'
+def wait_reach(want, limit_s=90):
+    end = time.time() + limit_s
+    while time.time() < end:
+        t, ok = reach_once()
+        if ok == want: return t
+        time.sleep(0.2)
+    return None
+
+# ── 작업 (jobscheduler) ─────────────────────────────────────────────────────────────────────────────
+JOB_RE = re.compile(r'^\s*JOB androidx\.work\.systemjobscheduler:u0a\d+/(\d+): \S+ @androidx\.work\.systemjobscheduler@' + re.escape(PKG) + '/', re.M)
+def rel_ms(s):
+    m = re.match(r'([+-])((?:\d+)d)?((?:\d+)h)?((?:\d+)m)?((?:\d+)s)?((?:\d+)ms)?$', s)
+    sign = -1 if m.group(1) == '-' else 1
+    d = lambda g, u: int(g[:-len(u)]) if g else 0
+    return sign * (d(m.group(2), 'd') * 86400000 + d(m.group(3), 'h') * 3600000 + d(m.group(4), 'm') * 60000 + d(m.group(5), 's') * 1000 + d(m.group(6), 'ms'))
+def jobs():
+    """[(번호, earliest 기기 epoch ms 또는 None, 블록)] — 이 패키지의 WorkManager 작업만. 덤프 앞뒤 기기 시각의 가운데를 기준으로 쓴다."""
+    rc, o, _ = adb('shell', 'date +%s%3N; dumpsys jobscheduler ' + PKG + '; date +%s%3N', timeout=60)
+    lines = o.strip().splitlines()
+    t0, t1 = int(lines[0]), int(lines[-1])
+    body = '\n'.join(lines[1:-1])
+    out_ = []
+    starts = [m for m in JOB_RE.finditer(body)]
+    for i, m in enumerate(starts):
+        blk = body[m.start(): starts[i + 1].start() if i + 1 < len(starts) else len(body)]
+        e = re.search(r'Run time: earliest=([+-][\dhdms]+|none)', blk)
+        earliest = (t0 + t1) // 2 + rel_ms(e.group(1)) if e and e.group(1) != 'none' else None
+        lat = re.search(r'Minimum latency: (\S+)', blk)
+        out_.append((int(m.group(1)), earliest, lat.group(1) if lat else None))
+    return out_, t1 - t0
+
+# ── logcat ───────────────────────────────────────────────────────────────────────────────────────
+def lc_lines():
+    return open(LOGCAT_FILE, encoding='utf-8', errors='replace').read().splitlines()
+def lc_time(l):
+    m = re.match(r'\s*(\d+)\.(\d+)', l)
+    return int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, '0')) if m else None
+def markers(a_ms, b_ms=None):
+    """[(시각, 'start'|'session main'|'session storage'|'end pulled'|…)]"""
+    res = []
+    for l in lc_lines():
+        if TAG in l:
+            t = lc_time(l)
+            if t is not None and t >= a_ms and (b_ms is None or t <= b_ms):
+                res.append((t, l.split(TAG, 1)[1].strip()))
+    return res
+def skip_lines(a_ms, b_ms):
+    return [l for l in lc_lines() if 'before schedule' in l and (lambda t: t is not None and a_ms <= t <= b_ms)(lc_time(l))]
+def wait_marker(kind, a_ms, limit_ms):
+    end = time.time() + limit_ms / 1000 + 2
+    while time.time() < end:
+        for t, k in markers(a_ms):
+            if k.startswith(kind): return t
+        time.sleep(0.1)
+    return None
+BAD = ['FATAL EXCEPTION', 'Unhandled Exception', 'SQLITE_BUSY', 'database is locked', 'SQLiteDatabaseLockedException',
+       f'ANR in {PKG}', 'refresh_token_already_used', 'Invalid Refresh Token', 'MissingPluginException']
+
+logcat = None
+def cleanup():
+    try: adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable', timeout=30)
+    except Exception: pass
+    if logcat and logcat.poll() is None:
+        logcat.send_signal(signal.SIGTERM)
+        try: logcat.wait(5)
+        except Exception: logcat.kill()
+    try:
+        if TOKEN: login_rest(); purge(created)
+    except Exception: pass
+    shutil.rmtree(TMP, ignore_errors=True)
+    try: adb('shell', 'rm', '-f', '/sdcard/s3c-ui.xml', timeout=20)
+    except Exception: pass
+
+def wait_until_dev(target_ms, label):
+    """기기 시각이 target_ms - 3초가 될 때까지 호스트에서 기다린다(긴 기다림). 기다리는 동안 1분마다 load 를 기록."""
+    last = 0
+    while True:
+        now = dev_ms()
+        left = target_ms - 3000 - now
+        if left <= 0: return
+        if time.time() - last > 60:
+            step(f'{label}: 강제 실행까지 {left // 1000}초 남음, load {load1()}'); last = time.time()
+        time.sleep(min(left / 1000, 20))
+
+def fire(label, since_ms):
+    """작업 번호와 earliest 를 다시 읽고 earliest+FIRE_AFTER 에 기기 안에서 run -f. (발사 시각, cmd 출력, 번호, earliest)"""
+    js, dur = jobs()
+    if len(js) != 1: raise AssertionError(f'{label}: 이 앱의 WorkManager 작업 {len(js)}개(1 이어야)')
+    jid, earliest, lat = js[0]
+    if earliest is None: raise AssertionError(f'{label}: earliest 를 못 읽음')
+    wait_until_dev(earliest, label)
+    js2, _ = jobs()
+    if not js2 or js2[0][0] != jid: raise AssertionError(f'{label}: 기다리는 사이 작업 번호가 바뀜 {jid}→{js2[0][0] if js2 else None} (자연 실행 가능성)')
+    target = js2[0][1] + FIRE_AFTER_EARLIEST_MS
+    cmd =(f't={target}; while [ $(date +%s%3N) -lt $t ]; do :; done; a=$(date +%s%3N); '
+           f'cmd jobscheduler run -f -n androidx.work.systemjobscheduler {PKG} {jid} 2>&1; echo "@@ $a $(date +%s%3N)"')
+    rc, o, _ = adb('shell', cmd, timeout=60)
+    m = re.search(r'@@ (\d+) (\d+)', o)
+    t_fire, t_after = int(m.group(1)), int(m.group(2))
+    msg = o.split('@@')[0].strip().replace('\n', ' | ')
+    time.sleep(0.5)
+    pre = [mk for mk in markers(since_ms) if mk[0] < t_fire]   # run -f 앞에 이미 나온 표지(자연 실행이 먼저) → 무효
+    step(f'{label}: 작업 {jid}, earliest {js2[0][1]}, 최소 지연 {lat}, run -f 시작 {t_fire}(earliest{t_fire - js2[0][1]:+d}ms) 끝 {t_after}, cmd 「{msg}」, 덤프 {dur}ms, load {load1()}')
+    return t_fire, msg, jid, js2[0][1], pre
+
+def run_and_judge(cid, label, since_ms, expect_session):
+    """강제 실행 → start ≤ STEP_LIMIT → session → end. (결과 dict). 무효면 dict['invalid'] 에 이유."""
+    r = {'invalid': None}
+    t_fire, msg, jid, earliest, pre = fire(label, since_ms)
+    r.update(t_fire=t_fire, cmd=msg, jid=jid, earliest=earliest)
+    if pre:
+        r['invalid'] = f'run -f 앞({since_ms}~{t_fire})에 이미 표지 {pre[:3]}'
+        return r
+    t_start = wait_marker('start', t_fire, STEP_LIMIT)
+    skips = skip_lines(t_fire, t_fire + STEP_LIMIT + 2000)
+    if skips and t_start is None:
+        r['invalid'] = f'before schedule 건너뜀 {len(skips)}줄'
+        return r
+    r['t_start'] = t_start
+    if t_start is None: return r
+    t_end = wait_marker('end', t_start, 60000)
+    seq = markers(t_start, t_end + 1 if t_end else None)
+    r.update(t_end=t_end, seq=[k for _, k in seq], skips=len(skips))
+    if t_end:
+        bad = [l for l in lc_lines() if (lambda t: t is not None and t_start <= t <= t_end)(lc_time(l)) and any(p in l for p in ('FATAL EXCEPTION', 'MissingPluginException', 'Unhandled Exception'))]
+        r['bad'] = len(bad)
+    return r
+
+try:
+    # ═════ E0~E3, E9 ═════════════════════════════════════════════════════════════════════════════
+    st, _ = http('GET', '/auth/v1/health')
+    if st != 200: FAIL('E0', f'검사용 프로젝트 health HTTP {st} (확인 불가)'); raise EnvStop
+    PASS('E0', 'health 200')
+    free_gi = shutil.disk_usage(ROOT).free / 2**30
+    if free_gi < 10: FAIL('E1', f'호스트 여유 {free_gi:.1f}Gi < 10Gi (확인 불가)'); raise EnvStop
+    PASS('E1', f'호스트 여유 {free_gi:.1f}Gi')
+    rc, o, _ = adb('get-state', timeout=20)
+    rc2, boot, _ = adb('shell', 'getprop', 'sys.boot_completed', timeout=20)
+    if o.strip() != 'device' or boot.strip() != '1': FAIL('E2', f'에뮬레이터 상태 {o.strip()} boot {boot.strip()} (확인 불가)'); raise EnvStop
+    PASS('E2', f'{SERIAL} device, boot_completed 1')
+    rc, o, _ = adb('shell', 'df', '/data', timeout=20)
+    avail_kb = int(o.strip().splitlines()[-1].split()[3])
+    if avail_kb < 1.5 * 1024 * 1024: FAIL('E3', f'/data 여유 {avail_kb/1024/1024:.2f}GB < 1.5GB (확인 불가)'); raise EnvStop
+    PASS('E3', f'/data 여유 {avail_kb/1024/1024:.2f}GB')
+    INFO('E9', f'시작 load {load1()}')
+
+    # ═════ 설치 → logcat 시작 → pm clear → B14 (0개) ═════════════════════════════════════════════════
+    rc, o, e = adb('install', '-r', APK, timeout=300)
+    step(f'install -r rc {rc} {o.strip()[-40:]}')
+    if rc != 0 or 'Success' not in o: FAIL('E2', 'adb install -r 실패 (확인 불가)'); raise EnvStop
+    adb('logcat', '-c'); adb('logcat', '-G', '8M')
+    logcat = subprocess.Popen(A + ['logcat', '-v', 'epoch', 'flutter:V', 'AndroidRuntime:V', 'WM-WorkerWrapper:V', 'WM-SystemJobService:V',
+                                   'WM-Processor:V', 'JobScheduler:V', '*:W'], stdout=open(LOGCAT_FILE, 'w'), stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    t_clear = dev_ms()
+    adb('shell', 'pm', 'clear', PKG)
+    step(f'pm clear {t_clear}')
+    adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)
+    nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 90)
+    if not has(nodes, '로그인 버튼'): FAIL('E4', '데이터를 지운 뒤 로그인 화면이 90초 안에 안 뜸 (확인 불가)'); raise EnvStop
+    js0, _ = jobs()
+    b14 = {'after_clear': len(js0)}
+    step(f'B14 pm clear 뒤 로그인 화면에서 작업 {js0}')
+
+    # ═════ E4 자판 → 로그인 (android-login.sh) ═══════════════════════════════════════════════════════
+    edits = [n for n in nodes if n[0] == 'EditText']
+    adb('shell', 'input', 'tap', str(edits[0][3]), str(edits[0][4])); time.sleep(0.7)
+    adb('shell', 'input', 'text', 'abc')
+    nodes, _ = dump()
+    e_text = [n[2] for n in nodes or [] if n[0] == 'EditText'][:1]
+    if e_text != ['abc']: FAIL('E4', '이메일 칸에 input text abc → abc 가 아님 — 자판 확인 (확인 불가)'); raise EnvStop
+    PASS('E4', '로그인 이메일 칸에 input text abc → uiautomator 로 abc 그대로(영어 자판)')
+    adb('shell', 'am', 'force-stop', PKG)   # 로그인 전(세션 없음 → 작업 0개)이라 예약 작업에 닿지 않는다
+    for _ in range(30):
+        rc, ime, _ = adb('shell', 'dumpsys', 'input_method', timeout=30)
+        if 'mInputShown=true' not in ime: break
+        time.sleep(1)
+    time.sleep(1)
+    js_pre, _ = jobs()
+    t_login0 = dev_ms()
+    lr = subprocess.run(['bash', os.path.join(ROOT, 'harness/checks/android-login.sh')], capture_output=True, text=True, timeout=400)
+    login_line = (lr.stdout.strip().splitlines() or [''])[-1]
+    step(f'android-login.sh 종료 {lr.returncode}: {login_line}')
+    if lr.returncode != 0: FAIL('E7', f'android-login.sh 종료 {lr.returncode} 「{login_line}」 (확인 불가)'); raise EnvStop
+    nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 90)
+    if not has(nodes, '받은편지함 화면'): FAIL('E7', '로그인 뒤 받은편지함 화면이 안 보임 (확인 불가)'); raise EnvStop
+    PASS('E7', f'android-login.sh 「{login_line}」, 받은편지함 화면 (로그인 전 작업 {len(js_pre)}개)')
+    ei = session_exp_iat()
+    INFO('W5', f'기기 세션 접근 토큰 exp-iat == 3600: {ei == 3600}')
+
+    # ═════ R0: 로그인 직후 자동 첫 실행 ═══════════════════════════════════════════════════════════════
+    r0_start = wait_marker('start', t_login0, 120000)
+    r0_end = wait_marker('end', r0_start, 120000) if r0_start else None
+    r0_seq = [k for _, k in markers(t_login0, (r0_end or dev_ms()) + 1)]
+    js1, _ = jobs()
+    b14['after_login'] = len(js1); b14['ids'] = [j[0] for j in js1]
+    INFO('R0', f'로그인 뒤 자동 첫 실행: start {"로그인 시작+" + str(r0_start - t_login0) + "ms" if r0_start else "없음(120초)"}, 표지 {r0_seq}, '
+               f'start→end {r0_end - r0_start if r0_end and r0_start else "-"}ms')
+    if not js1 or js1[0][1] is None: FAIL('E10', f'로그인 뒤 dumpsys 에서 이 앱의 WorkManager 작업 번호를 못 읽음 {js1}')
+    else: PASS('E10', f'로그인 뒤 작업 번호 {js1[0][0]} 읽음')
+    last_end = r0_end or dev_ms()
+
+    # ═════ 사용자 토큰·DB 이름·받은편지함 ════════════════════════════════════════════════════════════
+    j = login_rest()
+    UID = j['user']['id']
+    DBNAME = f'todo_{UID}.sqlite'
+    st, stale = rest('GET', 'tasks?select=id&title=like.S3CA-*')
+    purge([r['id'] for r in stale or []])
+    st, inbox = rest('GET', 'lists?select=id&is_inbox=eq.true')
+    INBOX = inbox[0]['id']
+    tc, con, names = db_copy()
+    INFO('G3a', f'기기 DB 복사 파일 {[n.replace(UID, "<uid>") for n in names]}, journal_mode {journal_mode(con)}')
+
+    # ═════ B14: 콜드 스타트 두 번 ═════════════════════════════════════════════════════════════════
+    try:
+        for k in (1, 2):
+            th, f = go_home()
+            if th is None: raise AssertionError(f'{k}회: 홈으로 보낸 뒤 앞 창이 런처가 아님({f})')
+            time.sleep(1)
+            how = kill_process()
+            if not how: raise AssertionError(f'{k}회: am kill·run-as kill 뒤에도 프로세스가 남음')
+            adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
+            nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 90)
+            if not has(nodes, '받은편지함 화면'): raise AssertionError(f'{k}회: 콜드 스타트 뒤 받은편지함이 안 보임 → {screencap(f"b14-cold{k}")}')
+            time.sleep(3)
+            jsk, _ = jobs()
+            b14[f'cold{k}'] = (len(jsk), [j[0] for j in jsk], how)
+            step(f'B14 콜드 스타트 {k}: {how}, 작업 {jsk}')
+        lat = js1[0][2] if js1 else None
+        ok = b14['after_clear'] == 0 and b14['after_login'] == 1 and b14['cold1'][0] == 1 and b14['cold2'][0] == 1
+        msg = (f"pm clear 직후 로그인 화면 작업 {b14['after_clear']}개 → 로그인 뒤 {b14['after_login']}개(번호 {b14['ids']}) → 홈·{b14['cold1'][2]}(pidof 빈 것)·am start·받은편지함 "
+               f"→ {b14['cold1'][0]}개(번호 {b14['cold1'][1]}) → 다시 → {b14['cold2'][0]}개(번호 {b14['cold2'][1]}); 최소 지연 {lat}(기록, 간격 {INTERVAL_MS}ms 와 대조)")
+        (PASS if ok else FAIL)('B14', msg)
+    except Exception as ex:
+        FAIL('B14', f'{str(ex).splitlines()[0]}')
+
+    # ═════ B15 (1)(2): 홈 → STEP_LIMIT → X 넣기 → SIGNAL_LIMIT → 로컬에 X 없음 (무효 검사) ══════════════════════
+    b15 = {}
+    X0, Y0, Y20, Z0 = f'S3CA-x-{STAMP}', f'S3CA-y-{STAMP}', f'S3CA-y2-{STAMP}', f'S3CA-z-{STAMP}'
+    for attempt in (1, 2):
+        try:
+            t_home, f = go_home()
+            if t_home is None: raise AssertionError(f'홈으로 보낸 뒤 앞 창이 런처가 아님({f})')
+            pid_bg = pidof()
+            while dev_ms() - t_home < STEP_LIMIT: time.sleep(0.5)
+            xt = f'{X0}-{attempt}'
+            X, t_x = insert(xt)
+            while dev_ms() - t_x < SIGNAL_LIMIT: time.sleep(0.2)
+            tc, con, _ = db_copy()
+            x_local = local_has(con, X)
+            mk = markers(t_x, tc + 1000)
+            if mk:
+                b15['x_invalid'] = f'{attempt}회 X 넣기~확인 사이 표지 {mk[:2]}'
+                step(f'B15 (2) 무효: {b15["x_invalid"]}')
+                continue
+            b15.update(x_local=x_local, t_home=t_home, pid_bg=pid_bg, x_attempt=attempt, x_wait=tc - t_x)
+            break
+        except Exception as ex:
+            b15['x_error'] = str(ex).splitlines()[0]; break
+    INFO('E9', f'B15 (3) 앞 load {load1()}')
+
+    # ═════ B15 (3): R1 — Y 넣기 → 강제 실행 → session main → 앱을 앞으로 가져오기 전 로컬에 Y ═════════════════════
+    try:
+        if 'x_local' not in b15: raise AssertionError(f'(2) 를 끝내지 못함: {b15.get("x_error") or b15.get("x_invalid")}')
+        r1 = None
+        for attempt in (1, 2):
+            js_, _ = jobs()
+            earliest = js_[0][1] if js_ and js_[0][1] else last_end + INTERVAL_MS
+            wait_until_dev(earliest - 30000, 'B15 R1 Y 넣기 전')
+            yt = Y0 if attempt == 1 else Y20
+            Y, t_y = insert(yt)
+            tc, con, _ = db_copy()
+            y_pre = local_has(con, Y)
+            if pidof() != b15['pid_bg']: raise AssertionError('앱 프로세스가 바뀜(뒤에서 살아 있어야 함)')
+            r1 = run_and_judge('B15', f'R1-{attempt}', t_y, 'session main')
+            r1.update(Y=Y, t_y=t_y, y_pre=y_pre, title=yt)
+            if r1['invalid']:
+                step(f'B15 (3) 무효 {attempt}회: {r1["invalid"]}')
+                last_end = (wait_marker('end', r1['t_fire'] - 5000, 60000) or dev_ms())
+                continue
+            break
+        if r1['invalid']: raise AssertionError(f'두 번 연속 무효(환경 불확인): {r1["invalid"]}')
+        if r1.get('t_start') is None: raise AssertionError(f'run -f 부터 {STEP_LIMIT}ms 안에 start 표지 없음 (작업 {r1["jid"]}, cmd 「{r1["cmd"]}」)')
+        # Y 가 처음 보인 폴링 시작 시각
+        y_seen = None
+        while True:
+            tp, con, _ = db_copy()
+            if local_has(con, r1['Y']): y_seen = tp; break
+            if tp > r1['t_start'] + PULL_LIMIT + 3000: break
+        r1['y_seen'] = y_seen
+        last_end = r1.get('t_end') or dev_ms()
+        b15['r1'] = r1
+        # (4) 비행기 모드 → 기기 안 도달 불가 → 앱을 앞으로 → 화면에 Y
+        airplane(True)
+        tu = wait_reach(False, 20)
+        adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
+        nodes = wait_screen(lambda n: has(n, r1['title']), 30)
+        on_screen = has(nodes, r1['title'])
+        shot = screencap('b15-offline-front')
+        airplane(False); wait_reach(True, 90)
+        seq_ok = r1.get('seq') == ['start', 'session main', 'end pulled']
+        lim = None if y_seen is None else y_seen - r1['t_start']
+        detail = (f"(1) 홈(앞 창 런처) 뒤 {STEP_LIMIT}ms 기다림, (2) X 넣기 → {b15['x_wait']}ms 뒤 로컬 DB 에 X {'있음' if b15['x_local'] else '없음'}(무효 검사, 그 사이 표지 0, {b15['x_attempt']}회째), "
+                  f"(3) Y 넣기(서버 확인, 직전 로컬에 Y {'있음' if r1['y_pre'] else '없음'}) → 작업 {r1['jid']} run -f(earliest{r1['t_fire'] - r1['earliest']:+d}ms, cmd 「{r1['cmd']}」) → start +{r1['t_start'] - r1['t_fire']}ms "
+                  f"→ 표지 {r1.get('seq')} → start 부터 Y 처음 보인 폴링 {lim}ms(한계 {PULL_LIMIT}), pid 그대로, (4) 비행기 모드(기기 안 도달 불가 {tu is not None}) → 앞으로 → 화면에 Y {on_screen} [{shot}]")
+        if b15['x_local']: FAIL('B15', '(2) 작업을 돌리지 않았는데 X 가 로컬 DB 에 있음(신호 없이가 아님) — ' + detail)
+        elif not seq_ok: FAIL('B15', '(3) 표지 순서가 start → session main → end pulled 가 아님 — ' + detail)
+        elif lim is None or lim > PULL_LIMIT: FAIL('B15', f'(3) start 부터 {PULL_LIMIT}ms 안에 Y 가 로컬 DB 에 없음 — ' + detail)
+        elif tu is None: FAIL('B15', '(4) 비행기 모드인데 기기 안에서 서버에 닿음 — ' + detail)
+        elif not on_screen: FAIL('B15', '(4) 앞으로 온 화면에 Y 가 없음 — ' + detail)
+        else: PASS('B15', detail)
+    except Exception as ex:
+        FAIL('B15', f'{str(ex).splitlines()[0]}')
+        try: airplane(False)
+        except Exception: pass
+
+    # ═════ B15 (5): R2 — 간격을 띄워 한 번 더 (기록) ═══════════════════════════════════════════════════
+    try:
+        t_home, f = go_home()
+        r2 = run_and_judge('B15(5)', 'R2', dev_ms(), 'session main')
+        if r2['invalid'] is None and r2.get('t_end'): last_end = r2['t_end']
+        else: last_end = wait_marker('end', last_end + 1, 120000) or dev_ms()
+        INFO('B15(5)', f"R2 작업 {r2['jid']} run -f(earliest{r2['t_fire'] - r2['earliest']:+d}ms, cmd 「{r2['cmd']}」) → "
+                       + (f"무효: {r2['invalid']}" if r2['invalid'] else f"start +{(r2['t_start'] or 0) - r2['t_fire']}ms, 표지 {r2.get('seq')}"))
+        b15['r2'] = r2
+    except Exception as ex:
+        INFO('B15(5)', f'R2 기록 못 함: {str(ex).splitlines()[0]}')
+
+    # ═════ B16: R3 — 홈 → am kill → Z 넣기 → 강제 실행 → session storage → 앱 시작 전 로컬에 Z → 비행기 모드 → am start → 화면에 Z ═══
+    try:
+        r3 = None
+        for attempt in (1, 2):
+            js_, _ = jobs()
+            earliest = js_[0][1] if js_ and js_[0][1] else last_end + INTERVAL_MS
+            wait_until_dev(earliest - 45000, 'B16 R3 죽이기 전')
+            t_home, f = go_home()
+            if t_home is None: raise AssertionError(f'홈으로 보낸 뒤 앞 창이 런처가 아님({f})')
+            time.sleep(1)
+            how = kill_process()
+            if not how: raise AssertionError('am kill·run-as kill 뒤에도 프로세스가 남음')
+            zt = f'{Z0}-{attempt}'
+            Z, t_z = insert(zt)
+            tc, con, _ = db_copy()
+            z_pre = local_has(con, Z)
+            if pidof(): raise AssertionError('Z 를 넣는 사이 프로세스가 다시 떴음')
+            r3 = run_and_judge('B16', f'R3-{attempt}', t_z, 'session storage')
+            r3.update(Z=Z, z_pre=z_pre, title=zt, how=how)
+            if r3['invalid']:
+                step(f'B16 무효 {attempt}회: {r3["invalid"]}')
+                last_end = (wait_marker('end', r3['t_fire'] - 5000, 60000) or dev_ms())
+                continue
+            break
+        if r3['invalid']: raise AssertionError(f'두 번 연속 무효(환경 불확인): {r3["invalid"]}')
+        if r3.get('t_start') is None: raise AssertionError(f'run -f 부터 {STEP_LIMIT}ms 안에 start 표지 없음 (작업 {r3["jid"]}, cmd 「{r3["cmd"]}」)')
+        z_seen = None
+        while True:
+            tp, con, _ = db_copy()
+            if local_has(con, r3['Z']): z_seen = tp; break
+            if tp > r3['t_start'] + PULL_LIMIT + 3000: break
+        b16_pid_after = pidof()
+        airplane(True)
+        tu = wait_reach(False, 20)
+        adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
+        nodes = wait_screen(lambda n: has(n, r3['title']), 60)
+        on_screen = has(nodes, r3['title'])
+        shot = screencap('b16-offline-start')
+        airplane(False); wait_reach(True, 90)
+        seq_ok = r3.get('seq') == ['start', 'session storage', 'end pulled']
+        lim = None if z_seen is None else z_seen - r3['t_start']
+        detail = (f"홈 → {r3['how']}(pidof 빈 것) → Z 넣기(서버 확인, 직전 로컬에 Z {'있음' if r3['z_pre'] else '없음'}) → 작업 {r3['jid']} run -f(earliest{r3['t_fire'] - r3['earliest']:+d}ms, cmd 「{r3['cmd']}」) "
+                  f"→ start +{r3['t_start'] - r3['t_fire']}ms(새 프로세스) → 표지 {r3.get('seq')} → 앱 시작 전 start 부터 Z 처음 보인 폴링 {lim}ms(한계 {PULL_LIMIT}) "
+                  f"→ 비행기 모드(도달 불가 {tu is not None}) → am start → 화면에 Z {on_screen} [{shot}]")
+        if not seq_ok: FAIL('B16', '표지 순서가 start → session storage → end pulled 가 아님 — ' + detail)
+        elif lim is None or lim > PULL_LIMIT: FAIL('B16', f'start 부터 {PULL_LIMIT}ms 안에 Z 가 로컬 DB 에 없음 — ' + detail)
+        elif not on_screen: FAIL('B16', '앱을 끊긴 채 시작한 화면에 Z 가 없음 — ' + detail)
+        else: PASS('B16', detail)
+        b16 = r3
+    except Exception as ex:
+        FAIL('B16', f'{str(ex).splitlines()[0]}')
+        b16 = None
+        try: airplane(False)
+        except Exception: pass
+    INFO('E9', f'B16 뒤 load {load1()}')
+
+    # ═════ B13: 별도 엔진 초기화 (R1 session main, R3 session storage, 사이 FATAL 등 0) ═════════════════════
+    r1 = b15.get('r1') or {}
+    okm = r1.get('seq') == ['start', 'session main', 'end pulled'] and r1.get('bad') == 0
+    oks = (b16 or {}).get('seq') == ['start', 'session storage', 'end pulled'] and (b16 or {}).get('bad') == 0
+    msg = f"앱 뒤(살아 있음) R1 표지 {r1.get('seq')} 사이 FATAL·MissingPlugin·Unhandled {r1.get('bad')}, am kill 뒤 R3 표지 {(b16 or {}).get('seq')} 사이 {(b16 or {}).get('bad')}"
+    (PASS if okm and oks else FAIL)('B13', msg)
+
+    # B10 비고(호출자는 어느 결과든 WorkManager 에 성공을 돌려준다)의 기기 쪽 기록: WM-WorkerWrapper 의 Worker result 줄
+    wr = [re.search(r'Worker result (\w+)', l).group(1) for l in lc_lines() if 'Worker result' in l and re.search(r'Worker result (\w+)', l)]
+    ends = [k for _, k in markers(0) if k.startswith('end')]
+    INFO('B10-기기', f'WorkManager 결과 줄 {wr}, 끝 표지 {ends}')
+
+    # ═════ B19: 1단계 logcat 청결 ═══════════════════════════════════════════════════════════════════
+    time.sleep(2)
+    logcat.send_signal(signal.SIGTERM); logcat.wait(5)
+    lines = lc_lines()
+    hits = [(i, l) for i, l in enumerate(lines) if any(p in l for p in BAD)]
+    if hits:
+        with open(os.path.join(ART, 'sprint-3C-android-phase1-b19-hits.log'), 'w') as fh:
+            for i, l in hits:
+                fh.write('\n'.join(lines[max(0, i - 6): i + 8]) + '\n----\n')
+        FAIL('B19', f'1단계 logcat 금지 패턴 {len(hits)}건 → harness/checks/artifacts/sprint-3C-android-phase1-b19-hits.log (앞뒤를 읽어 판단)')
+    else:
+        all_mk = [k for _, k in markers(0)]
+        PASS('B19', f'1단계(B14~B16) logcat {len(lines)}줄(-v epoch, flutter·AndroidRuntime·WM-*·JobScheduler + *:W, pm clear 전부터 백그라운드)에 금지 패턴 {len(BAD)}종 0건, 표지 {len(all_mk)}줄')
+except EnvStop as ex:
+    if str(ex): FAIL('E7', f'{ex} (확인 불가)')
+    cleanup(); sys.exit(2)
+except Exception as ex:
+    FAIL('ENV', f'예상하지 못한 오류: {type(ex).__name__} {str(ex).splitlines()[0] if str(ex) else ""} (확인 불가)')
+    cleanup(); sys.exit(2)
+cleanup()
+sys.exit(1 if failed else 0)
+PY

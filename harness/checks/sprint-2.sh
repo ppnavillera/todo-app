@@ -445,8 +445,9 @@ secrets = len(re.findall(r'eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|sb_secret_|
 msg_secrets = len(re.findall(r'eyJ[A-Za-z0-9_-]{20,}|sb_secret_', sh('git', 'log', '--format=%B', f'{BASE}..{END}')))
 new_env = [l for l in sh('git', 'diff', '--name-only', '--diff-filter=A', f'{BASE}..{END}').split('\n') if re.search(r'(^|/)\.env', l)]
 # 스프린트 3B 검수에서 갱신: dependencies 에 connectivity_plus, dev_dependencies 에 integration_test 허용(3B 계약 「회귀 확인」 2).
-if dep_added <= {'connectivity_plus'} and dev_added <= {'rrule', 'integration_test'} and not forbidden and not intl_direct and secrets == 0 and msg_secrets == 0 and not new_env:
-    P('A42', f"dependencies 추가 {sorted(dep_added)}(허용: connectivity_plus), dev_dependencies 추가 {sorted(dev_added)}, go_router·uuid·intl(직접)·freezed 없음, 추가된 줄·커밋 메시지에 키 모양 0건, 새 .env 파일 0")
+# 스프린트 3C 검수에서 갱신: dependencies 에 workmanager 하나만 더 허용(3C 계약 단계 2·「회귀 확인」). dev 는 그대로.
+if dep_added <= {'connectivity_plus', 'workmanager'} and dev_added <= {'rrule', 'integration_test'} and not forbidden and not intl_direct and secrets == 0 and msg_secrets == 0 and not new_env:
+    P('A42', f"dependencies 추가 {sorted(dep_added)}(허용: connectivity_plus·workmanager), dev_dependencies 추가 {sorted(dev_added)}, go_router·uuid·intl(직접)·freezed 없음, 추가된 줄·커밋 메시지에 키 모양 0건, 새 .env 파일 0")
 else:
     F('A42', f"dependencies 추가 {sorted(dep_added)}, dev 추가 {sorted(dev_added)}, 금지 {sorted(forbidden)}, intl 직접 {intl_direct}, 비밀값 모양 {secrets}/{msg_secrets}, 새 env {new_env}")
 

@@ -81,7 +81,9 @@ sh = lambda *a: subprocess.run(a, cwd=root, capture_output=True, text=True).stdo
 def deps(s, key):
     m = re.search(rf'^{key}:\n((?:[ \t]+.*\n|\n)*)', s, re.M)
     return set(re.findall(r'^  (\w+):', m.group(1), re.M)) if m else set()
-old, new = sh('git', 'show', f'{base}:app/pubspec.yaml'), open(f'{root}/app/pubspec.yaml').read()
+# 스프린트 3C 검수에서 갱신: 패키지·락 비교는 3B 범위(BASE..END)로 고정한다. 작업 폴더를 읽으면 뒤 스프린트(3C 의 workmanager)가
+# 3B 의 금지 목록에 걸린다. 3B 범위 안에서는 workmanager 가 여전히 금지다(3C 계약 「회귀 확인」, 평가 파일 기록).
+old, new = sh('git', 'show', f'{base}:app/pubspec.yaml'), sh('git', 'show', f'{end}:app/pubspec.yaml')
 da = deps(new, 'dependencies') - deps(old, 'dependencies')
 dd = deps(new, 'dev_dependencies') - deps(old, 'dev_dependencies')
 allp = deps(new, 'dependencies') | deps(new, 'dev_dependencies')
@@ -94,7 +96,7 @@ def lockv(s):
         m = re.match(r'^    version: "(.*)"$', l)
         if m and cur: out[cur] = m.group(1)
     return out
-lo, ln = lockv(sh('git', 'show', f'{base}:app/pubspec.lock')), lockv(open(f'{root}/app/pubspec.lock').read())
+lo, ln = lockv(sh('git', 'show', f'{base}:app/pubspec.lock')), lockv(sh('git', 'show', f'{end}:app/pubspec.lock'))
 fam = [k for k in lo if re.match(r'^(drift|sqlite3|sqlparser)', k)]
 changed = [k for k in fam if lo.get(k) != ln.get(k)]
 removed_or_changed = [k for k in lo if ln.get(k) != lo[k]]

@@ -128,13 +128,14 @@ pub_added="$(git diff "$BASE"..HEAD -- app/pubspec.yaml | grep -E '^\+[[:space:]
 # 스프린트 2 검수에서 갱신: rrule 은 표준 RRULE 비교 패키지(CLAUDE.md §8 「표준 RRULE 패키지(테스트 비교용)」, 스프린트 2 계약 판단 2·H1).
 # dev_dependencies 에만 있어야 한다(아래 rrule_dep).
 # 스프린트 3B 검수에서 갱신: connectivity_plus(CLAUDE.md §8 2026-11-17 허락)·integration_test(CLAUDE.md §8 목록, 3B 계약 판단 1).
-pub_bad="$(printf '%s' "$pub_added" | tr ' ' '\n' | grep -vE '^(flutter_riverpod|drift_dev|build_runner|rrule|connectivity_plus|integration_test)$' | grep -c . || true)"
+# 스프린트 3C 검수에서 갱신: workmanager(B-flutter §1 표, CLAUDE.md §8 「B-flutter.md 에 적힌 것」, 3C 계약 단계 2·「회귀 확인」). 그 하나만 더한다.
+pub_bad="$(printf '%s' "$pub_added" | tr ' ' '\n' | grep -vE '^(flutter_riverpod|drift_dev|build_runner|rrule|connectivity_plus|integration_test|workmanager)$' | grep -c . || true)"
 rrule_dep="$(awk '/^dependencies:/{d=1;next} /^[a-z_]+:/{d=0} d && /^[[:space:]]+rrule:/' "$APP/pubspec.yaml" | wc -l | tr -d ' ')"
 forbidden="$(grep -cE '^\s+(go_router|uuid|web|freezed|json_serializable|riverpod_generator):' "$APP/pubspec.yaml" || true)"
 feat_plat="$(grep -rnE 'dart:io|dart:html|dart:js_interop|kIsWeb|defaultTargetPlatform' "$APP/lib/features" | wc -l | tr -d ' ')"
 outside_plat="$(grep -rlE 'kIsWeb|defaultTargetPlatform|dart:js_interop|dart:io|dart:html' "$APP/lib" | grep -vE 'lib/platform/|lib/dev/' | wc -l | tr -d ' ')"
 if [ "$pub_bad" = 0 ] && [ "$rrule_dep" = 0 ] && [ "$forbidden" = 0 ] && [ "$feat_plat" = 0 ] && [ "$outside_plat" = 0 ]; then
-  pass A31 "추가 패키지: ${pub_added}(flutter_riverpod + 사람이 승인한 drift_dev·build_runner + 스프린트 2 의 rrule 개발 의존성 + 3B 의 connectivity_plus·integration_test), 금지 패키지 0, lib/features 플랫폼 분기 0, lib/platform·lib/dev 밖 플랫폼 분기 0"
+  pass A31 "추가 패키지: ${pub_added}(flutter_riverpod + 사람이 승인한 drift_dev·build_runner + 스프린트 2 의 rrule 개발 의존성 + 3B 의 connectivity_plus·integration_test + 3C 의 workmanager), 금지 패키지 0, lib/features 플랫폼 분기 0, lib/platform·lib/dev 밖 플랫폼 분기 0"
 else
   fail A31 "허용 밖 추가 $pub_bad ($pub_added), dependencies 의 rrule $rrule_dep, 금지 $forbidden, features 분기 $feat_plat, platform 밖 분기 $outside_plat"
 fi

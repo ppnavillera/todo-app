@@ -166,10 +166,18 @@ def queue(con):
     return [(k, json.loads(ids), s) for k, ids, s in con.execute('SELECT kind, row_ids, status FROM write_queue ORDER BY seq')]
 
 # ── 네트워크 ──────────────────────────────────────────────────────────────────────────────────────
+def loads():
+    # 3C 검수에서 더함: 시간 한계 구간의 시작·끝 load 를 남긴다(3B 3회차 규칙·3C 계약 E9 로 환경 탓을 가리려고). 판정 기준은 그대로다.
+    try:
+        h = re.search(r'averages?:\s*([\d.]+)', subprocess.run(['uptime'], capture_output=True, text=True).stdout).group(1)
+        rc, d, _ = adb('shell', 'cat', '/proc/loadavg', timeout=20)
+        return f'load 호스트 {h} 기기 {d.split()[0]}'
+    except Exception:
+        return 'load ?'
 def airplane(on):
     adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable' if on else 'disable')
     t = dev_ms()
-    step(f'비행기 모드 {"켬" if on else "끔"} {t}')
+    step(f'비행기 모드 {"켬" if on else "끔"} {t} {loads()}')
     return t
 def reach_once():
     """(시도 시작 기기 시각, 성공 여부). 호스트 이름은 표준 입력으로 넘긴다(출력·인자에 남기지 않음)."""
@@ -409,7 +417,7 @@ try:
         nodes = wait_screen(lambda n: has(n, W1), 20)
         marks = markers_between(t_off, T0 + PULL_LIMIT)
         order = '기록: 표지 ' + (f'{marks[0] - T0:+d}ms' if marks else '없음') + (f', W 행 처음 보인 폴링 {w_ok - T0:+d}ms' if w_ok else '')
-        step(f'B13 T0 {T0} (끈 뒤 {T0 - t_off}ms), X 서버 {srv_ok}, W 로컬 {w_ok}, 표지 {marks}, 서버 제목 순서 {seen}')
+        step(f'B13 {loads()} T0 {T0} (끈 뒤 {T0 - t_off}ms), X 서버 {srv_ok}, W 로컬 {w_ok}, 표지 {marks}, 서버 제목 순서 {seen}')
         if srv_ok is None or srv_ok > deadline:
             FAIL('B13', f'(가) T0 부터 {PULL_LIMIT}ms 안에 서버 X 가 값2·version+2 가 아님 (본 순서 {["값1" if t == X1 else "값2" if t == b12["X2"] else "처음" for t in seen]}, 마지막 version {s["version"]})')
         elif regress:
@@ -505,7 +513,7 @@ try:
             if xs2['title'] == X4 and xs2['version'] == xv0['version'] + 2 and ys2['deleted_at'] is not None: ok_t = tp; break
             if tp > T0 + PULL_LIMIT: break
         marks = markers_between(t_off, T0 + PULL_LIMIT)
-        step(f'B14 대기열 {[(k, s) for k, _, s in q]}, 파일 {names}, T0 {T0}, 서버 반영 {ok_t}, 표지 {marks}')
+        step(f'B14 {loads()} 대기열 {[(k, s) for k, _, s in q]}, 파일 {names}, T0 {T0}, 서버 반영 {ok_t}, 표지 {marks}')
         qdesc = [(k, 'X' if ids == [X['id']] else 'Y' if ids == [Y['id']] else '?', s) for k, ids, s in q]
         if not ga: FAIL('B14', f'(가) 끊긴 채 콜드 스타트 화면: 받은편지함 {has(nodes, "받은편지함 화면")}, 로그인 화면 {has(nodes, "로그인 버튼")}, X 값2 {has(nodes, X4)}, Y 없음 {not has(nodes, Y0)} → {b14_shot}')
         elif not gn: FAIL('B14', f'(나) {SIGNAL_LIMIT}ms 동안 서버 X·Y 가 바뀜')
