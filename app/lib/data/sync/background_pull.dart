@@ -38,12 +38,53 @@ Future<BackgroundPullResult> runPeriodicPull({
   required void Function(String line) log,
 }) async {
   log('$periodicPullTag start');
-  final result = await _run(obtainSession, openStore, createRemote, clock, scheduler);
-  log('$periodicPullTag end ${result.name}');
-  return result;
+  final run = await _run(
+    obtainSession,
+    openStore,
+    createRemote,
+    clock,
+    scheduler,
+  );
+  final detail = run.errorDetail;
+  log(
+    detail == null
+        ? '$periodicPullTag end ${run.result.name}'
+        : '$periodicPullTag end ${run.result.name} $detail',
+  );
+  return run.result;
 }
 
-Future<BackgroundPullResult> _run(
+/// 오류 표지에 붙일 값 없는 원인 (3C 계약 「공통 약속」 예외, 사람 허락 2026-12-05): **예외 클래스 이름**과, SQLite 예외면
+/// **결과 코드 숫자**만 쓴다. 예외 메시지·SQL·값·스택은 쓰지 않는다. 모양: `<클래스>` 또는 `<클래스> <코드>`.
+///
+/// SQLite 예외는 `toString()` 이 `SqliteException(<확장 결과 코드>): …` 로 시작한다(다른 isolate 에서 온 예외는 문자열로만 전해져
+/// 클래스 이름이 아니라 이 문자열에서 읽는다). 코드는 숫자 하나만 꺼내고 나머지 문자열은 버린다. 결과 코드는 확장 코드의 아래 8비트다
+/// (예: 5 = `SQLITE_BUSY`, 6 = `SQLITE_LOCKED`).
+String describePullError(Object error) {
+  final name = error.runtimeType.toString().replaceAll(
+    RegExp(r'[^A-Za-z0-9_]'),
+    '',
+  );
+  final match = RegExp(
+    r'SqliteException\((\d{1,9})\)',
+  ).firstMatch(error.toString());
+  final cleanName = name.isEmpty
+      ? 'Unknown'
+      : (name.length > 64 ? name.substring(0, 64) : name);
+  if (match == null) {
+    return cleanName;
+  }
+  return '$cleanName ${int.parse(match.group(1)!) & 0xFF}';
+}
+
+class _Run {
+  const _Run(this.result, [this.errorDetail]);
+
+  final BackgroundPullResult result;
+  final String? errorDetail;
+}
+
+Future<_Run> _run(
   Future<SessionOutcome> Function() obtainSession,
   Future<LocalStore> Function(String userId) openStore,
   Remote Function(SessionTokens tokens) createRemote,
@@ -56,9 +97,9 @@ Future<BackgroundPullResult> _run(
     final session = await obtainSession();
     switch (session.kind) {
       case SessionOutcomeKind.noSession:
-        return BackgroundPullResult.noSession;
+        return const _Run(BackgroundPullResult.noSession);
       case SessionOutcomeKind.error:
-        return BackgroundPullResult.error;
+        return const _Run(BackgroundPullResult.error);
       case SessionOutcomeKind.granted:
         break;
     }
@@ -74,9 +115,9 @@ Future<BackgroundPullResult> _run(
       newId: _neverNewId,
     );
     await engine.pullOnce();
-    return BackgroundPullResult.pulled;
-  } on Object {
-    return BackgroundPullResult.error;
+    return const _Run(BackgroundPullResult.pulled);
+  } on Object catch (e) {
+    return _Run(BackgroundPullResult.error, describePullError(e));
   } finally {
     engine?.dispose();
     try {
