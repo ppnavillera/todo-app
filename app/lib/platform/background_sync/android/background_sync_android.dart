@@ -52,9 +52,8 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
       _registrar.sync(hasSession: _hasSession);
       WidgetsBinding.instance.addObserver(this);
       await registerPeriodicPull(const _WorkmanagerPlugin(), hasSession: _hasSession);
-    } on Object catch (e) {
-      // 등록이 안 돼도 앱은 계속 쓴다. 다음 시작에 다시 시도한다. 값은 남기지 않는다.
-      debugPrint('주기 동기화 등록 실패: ${e.runtimeType}');
+    } on Object {
+      // 등록이 안 돼도 앱은 계속 쓴다. 다음 시작에 다시 시도한다. 새 로그를 남기지 않는다(3C 계약 「공통 약속」: 표지 넷뿐).
     }
   }
 
