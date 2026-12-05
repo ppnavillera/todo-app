@@ -278,11 +278,15 @@ void main() {
       );
 
       test(
-        '§8.1 확장 결과 코드는 아래 8비트(결과 코드)로 줄인다: 261(= SQLITE_BUSY_RECOVERY) → 5, 6 → 6',
+        '§8.1 확장 결과 코드는 그대로 쓴다(5 와 517 = SQLITE_BUSY_SNAPSHOT 을 가린다): 5 → 5, 517 → 517, 6 → 6',
         () {
           expect(
-            describePullError(SqliteException(261, 'x')),
+            describePullError(SqliteException(5, 'x')),
             'SqliteException 5',
+          );
+          expect(
+            describePullError(SqliteException(517, 'x')),
+            'SqliteException 517',
           );
           expect(
             describePullError(SqliteException(6, 'x')),
