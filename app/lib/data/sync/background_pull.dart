@@ -55,11 +55,11 @@ Future<BackgroundPullResult> runPeriodicPull({
 }
 
 /// 오류 표지에 붙일 값 없는 원인 (3C 계약 「공통 약속」 예외, 사람 허락 2026-12-05): **예외 클래스 이름**과, SQLite 예외면
-/// **결과 코드 숫자**만 쓴다. 예외 메시지·SQL·값·스택은 쓰지 않는다. 모양: `<클래스>` 또는 `<클래스> <코드>`.
+/// **결과 코드 숫자**(확장 코드 그대로: 5 = `SQLITE_BUSY`, 261·517·773 = 그 갈래, 6 = `SQLITE_LOCKED`)만 쓴다. 예외 메시지·SQL·값·스택은 쓰지 않는다. 모양: `<클래스>` 또는 `<클래스> <코드>`.
 ///
 /// SQLite 예외는 `toString()` 이 `SqliteException(<확장 결과 코드>): …` 로 시작한다(다른 isolate 에서 온 예외는 문자열로만 전해져
-/// 클래스 이름이 아니라 이 문자열에서 읽는다). 코드는 숫자 하나만 꺼내고 나머지 문자열은 버린다. 결과 코드는 확장 코드의 아래 8비트다
-/// (예: 5 = `SQLITE_BUSY`, 6 = `SQLITE_LOCKED`).
+/// 클래스 이름이 아니라 이 문자열에서 읽는다). 코드는 숫자 하나만 꺼내고 나머지 문자열은 버린다. 확장 코드를 그대로 쓰는 이유: 5 와 517(`SQLITE_BUSY_SNAPSHOT`,
+/// 읽던 스냅샷이 낡아 쓰기로 올리지 못함, busy timeout 이 기다려 주지 않는다)을 가려야 원인을 알 수 있다.
 String describePullError(Object error) {
   final name = error.runtimeType.toString().replaceAll(
     RegExp(r'[^A-Za-z0-9_]'),
@@ -74,7 +74,7 @@ String describePullError(Object error) {
   if (match == null) {
     return cleanName;
   }
-  return '$cleanName ${int.parse(match.group(1)!) & 0xFF}';
+  return '$cleanName ${int.parse(match.group(1)!)}';
 }
 
 class _Run {
