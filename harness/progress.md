@@ -64,6 +64,35 @@
 - (2026-11-30, 3B 수정 1회차) `sprint-3B.sh` B2 「키 모양」 검사가 평가자 커밋 `ee07b6a` 의 자기 줄(비밀 키 접두어 글자가 든 정규식)을 세어 FAIL 한다. 근거: `git rev-list 5d1629d..HEAD` 의 커밋마다 같은 정규식으로 추가 줄을 세면 `ee07b6a` 만 1건이고 그 줄은 `harness/checks/sprint-3B.sh` 의 `keys = len(re.findall(...))` 이다. 검사 범위에서 평가자 커밋을 빼거나 검사 파일 자신을 빼는 것을 제안한다(평가자 파일이라 고치지 않음).
 
 ## 기록
+### 2026-12-05 스프린트 3C 검수 1회차 필수 수정 (generator, 수정 1회차) — ITEM-109
+- 평가 `harness/evaluations/sprint-3C.md`(평가자 `1baf1ce`·`a58c41e`) 필수 수정 1~5 처리. 통과 선언 아님, `passes` 안 바꿈. JWT 는 3600 그대로(이번 수정에서 300초 창을 열지 않음).
+- **수정 1 (B2·G1) 새 락 항목 6개**(`pubspec.lock` 값): `workmanager` 0.10.10(직접), `workmanager_android` 0.10.9, `workmanager_apple` 0.9.11, `workmanager_linux` 0.1.1+1, `workmanager_platform_interface` 0.10.5, `workmanager_web` 0.2.0. 기존 락 항목의 버전 변경 0(BASE `21a9790` 과 비교, 6개 추가·삭제 0).
+- **수정 1 (B7) 설치 뒤(최종 apk 의 `packaged_manifests/debug/…/AndroidManifest.xml`) 새로 붙은 것**, BASE(`21a9790`) 빌드의 같은 파일과 비교: 권한 `android.permission.FOREGROUND_SERVICE_SHORT_SERVICE` 1개 / 서비스 `androidx.work.impl.background.systemjob.SystemJobService`, `androidx.work.impl.foreground.SystemForegroundService`, `androidx.room.MultiInstanceInvalidationService` / 리시버 `androidx.work.impl.background.systemalarm.RescheduleReceiver`, `androidx.work.impl.diagnostics.DiagnosticsReceiver`, `androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver`. 액티비티·프로바이더 추가 0, 사라진 것 0. 소스 매니페스트(`app/android/**`)는 바뀌지 않았다.
+- **수정 2 (B23) G3a DB 경로**: `/data/data/io.github.ppnavillera.halilapp/app_flutter/todo_<사용자 ID>.sqlite`(+`-wal`·`-shm`)로 고쳤다(위 「JWT 300초 창」 이전 항목의 G3a 줄과 open-questions Q71 메모 둘 다). 확인: `adb shell run-as io.github.ppnavillera.halilapp ls app_flutter files` → `app_flutter/todo_….sqlite`, `files/` 에는 DB 없음. (내 자체 확인 도우미 `snap.sh` 는 `app_flutter/todo_*.sqlite` 를 읽었으므로 그 때의 커서·행 수 값은 맞는 파일의 것이다. 이름만 잘못 옮겨 적었다.)
+- **수정 3 (B11)** 스텁 단위 테스트: `app/test/platform/background_sync/background_sync_stub_test.dart` 3개(`§8.1 B11 …`). `background_sync_stub.dart`·`background_sync_api.dart` 만 가져온다(`android/` 가져오기 0, R2). VM·Chrome 모두 통과.
+- **수정 4 (LOG)**: `background_sync_android.dart` 의 `주기 동기화 등록 실패` 로그 줄 삭제(`900c5f9`). 사람 허락(2026-12-05)에 따라 계약 「공통 약속」에 한 문장 예외를 적었다(`b2a397e`): `end error` 줄에만 예외 클래스 이름과 SQLite 결과 코드 숫자를 붙일 수 있다. 모양 `[sync-periodic-pull] end error <클래스>[ <코드>]`, 순수 `background_pull.dart` 의 `describePullError` 가 만든다(클래스 이름은 영문·숫자·밑줄만, 코드는 `SqliteException(<숫자>)` 로 시작하는 문자열에서 숫자 하나만 읽고 확장 결과 코드 그대로 — 5 와 517(`SQLITE_BUSY_SNAPSHOT`)을 가리려고). 단위 테스트(`background_pull_test.dart` 「B19 오류 표지」 묶음)가 메시지·SQL·이메일·스택이 줄에 새지 않음, 코드 5·517·6, 다른 isolate 에서 온 예외(문자열)에서도 숫자만 읽음을 확인한다. **평가자에게 알림**: `sprint-3C.sh` LOG 의 허용 정규식 `^log\('\$periodicPullTag end \$\{result\.name\}'\);$` 는 이제 맞지 않는다(`background_pull.dart` 의 끝 표지 호출이 `detail == null ? … : …` 모양으로 바뀜). 허용 표지에 `end error <클래스> <코드>` 를 알리도록 평가자 몫으로 갱신해야 한다.
+- **수정 5 (B20) 3B 복구 시나리오 측정(전/후)**: 같은 기기(`Pixel_6a` 에뮬레이터, 콜드 부트 뒤)·같은 스크립트(`SPRINT3B_ANDROID=1 SPRINT3B_APK=<apk> bash harness/checks/sprint-3B-android.sh`, `run-all.sh` 는 쓰지 않음)로 **3C 변경 전**(BASE `21a9790`, 별도 worktree 에서 빌드 뒤 worktree 삭제)과 **3C 변경 뒤**(HEAD)를 번갈아 돌렸다. 회차마다 시작 전 호스트 1분 load < 4 · 기기 < 2 를 기다린 뒤 시작한다. 판정 구간 load 는 3B 스크립트의 `load 호스트 X 기기 Y` 줄(B13·B14 요약)이다. 시간은 T0(비행기 모드를 끈 뒤 호스트 이름 `nc` 첫 성공)부터 ms. 원본 로그: `harness/checks/artifacts/sprint-3C-fix-b20-<조건>-<n>.{out,summary}`, `-steps.log`, `-logcat.log`.
+
+  | 회차 | apk | 시작 전 호스트/기기 load | B13 구간 호스트/기기 | B14 구간 호스트/기기 | B13 (가) 서버 X | B13 (나) W 로컬 | B13(보류 없음) (나) | B14 (라) | 결과 |
+  |---|---|---|---|---|---|---|---|---|---|
+  | base-1 | 3C 전 | 6.10/0.31 | **11.89/14.62** | 8.63/10.69 | FAIL(값1 그대로) | — | 574 | 473 | **load 10 초과 → 버림**(3C 전 apk 인데도 FAIL, 3B 판정이 부하에 민감하다는 증거) |
+  | base-2 | 3C 전 | 2.55/1.91 | 5.72/3.29 | 6.53/3.31 | 282 | **718** | 489 | **331** | PASS |
+  | base-3 | 3C 전 | 3.75/(<2) | 5.83/4.55 | 5.25/3.95 | 231 | **665** | 570 | **462** | PASS |
+  | base-4 | 3C 전 | 3.76/(<2) | 6.53/2.08 | 6.47/1.97 | 249 | **642** | 488 | **315** | PASS |
+  | head-1 | HEAD(WAL 재시도 수정 전) | 2.10/0.11 | 6.07/5.61 | 6.54/7.39 | 288 | **734** | 1027 | **332** | PASS |
+  | prefix-1 | HEAD(같음) | 3.25/0.84 | 5.61/3.04 | 7.31/3.83 | 303 | **795** | 470 | **337** | PASS |
+  | fix-1 | HEAD(최종) | 3.86/(<2) | 6.85/3.63 | 5.52/3.56 | 40 | **560** | 469 | **220** | PASS |
+  | fix-2 | HEAD(최종) | 3.33/(<2) | 7.96/2.44 | 6.70/2.58 | 386 | **924** | 615 | **209** | PASS |
+  | fix-3 | HEAD(최종) | 3.90/(<2) | 7.01/2.17 | 7.35/4.94 | 277 | **765** | 625 | **335** | PASS |
+
+  (base-1 은 load 기다림 루프를 넣기 전의 회차라 load 를 기다리지 않고 시작했다.)
+  - **결론: 늘어나지 않았다.** load 10 이하 회차만 보면 B13 (나) W 로컬 3C 전 642~718(평균 약 675) / 3C 뒤 560~924(평균 약 760, 한계 5000 의 18% 안), B14 (라) 3C 전 315~462(평균 약 370) / 3C 뒤 209~337(평균 약 280). 모든 회차에서 3B 기준 PASS. 평가자 1회째 FAIL(3B B13 (나) 5000ms 초과·B14 (라) 서버 X T0+2028ms)은 당시 호스트 load 8.4~8.3·기기 7.6 이었고, 3C 전 apk 도 같은 조건(base-1: 호스트 11.89·기기 14.62)에서는 FAIL 이었다. 그래서 그 FAIL 은 **3C 변경 때문이라는 근거가 없고, 부하에 민감한 3B 판정**으로 본다(Q74·Q75 의 시간 제한 문제와 같은 종류). 단 평가자가 같은 조건에서 3C 전 apk 를 돌려 본 것은 아니다.
+  - 3C 가 복구 뒤 시간을 늦출 수 있는지 점검한 세 후보: (1) WAL·busy timeout — 본체와 같은 DB 를 쓰는 두 연결은 읽기·쓰기 모두 WAL 이라 서로 막지 않는다(단위 테스트 `wal_concurrency_test.dart`); 측정에서도 늘어남 없음. (2) 로그인 직후 R0 과 본체 첫 당겨오기의 같은 파일 동시 접근 — **실제로 경합이 있다**(아래 R0). 다만 본체가 지는 쪽이 아니라 백그라운드 작업이 지는 쪽이다. (3) `resumed` 다시 읽기 — `markTablesUpdated` 한 번뿐이라 복구 시간(비행기 모드는 `resumed` 를 만들지 않음)에는 닿지 않는다.
+- **R0 첫 실행 `end error` 의 원인**: 로그인 직후 첫 자동 실행이 `[sync-periodic-pull] end error DriftRemoteException 5` 로 끝난다(이번 수정에서 `pm clear` → 로그인 뒤 본 7회 모두. 어제 JWT 창의 한 번은 `end pulled` 였다). 임시 진단 빌드(커밋하지 않고 되돌림)로 본 문장은 `BEGIN IMMEDIATE`(쓰기 시작)이고 `SQLITE_BUSY`(확장 코드 5, 517 아님): 본체가 로그인 직후 첫 전체 당겨오기로 쓰기 잠금을 쥐고 있어 백그라운드 쓰기가 busy timeout(5000ms)을 넘겨 졌다. 다음 주기가 다시 당겨오므로 데이터 손실은 없다(Q76: 어느 결과든 성공 반환). 본체의 첫 당겨오기는 이 실행 때문에 느려지지 않았다(B20 측정). 고칠지는 사람·평가자가 정한다: 후보 (가) 주기 작업 등록에 첫 실행 지연을 둔다(계약 B14·R0 가정이 바뀜), (나) 그대로 두고 B13 의 R0 을 `end error` 도 허용으로 읽는다. 지금은 계약 그대로 두었다.
+- 같은 조사에서 고친 것: **WAL 전환 경합**(`abcb0a1`, 테스트 `0805595`) — 저널 모드를 `delete` → WAL 로 처음 바꾸는 문장은 다른 연결이 잠금을 쥐면 busy timeout 을 기다리지 않고 바로 `SQLITE_BUSY` 로 실패한다는 것을 단위 테스트로 재현했다(수정 전 실패 확인). `busy_timeout` 을 WAL 전환보다 먼저 걸고, 전환만 busy timeout 동안 짧게 쉬며 다시 시도하며, 이미 WAL 이면 건너뛴다. 이것은 R0 의 `BEGIN IMMEDIATE` 와는 다른 경합이라 R0 을 없애지는 못했다(처음엔 이것이 원인이라고 잘못 가정했고, 기기 진단 뒤 정정).
+- 자동 검사(최종 HEAD): `flutter analyze` 0, VM `flutter test` 전부 통과, `flutter test --platform chrome test/core` + 3C 순수 5파일 통과, 정책 값 직접 적은 곳 0. 기기에는 최종 HEAD 의 일반 디버그 apk 가 깔려 있다(`app/build/app/outputs/flutter-apk/app-debug.apk`와 같은 바이트, 최종 lib 커밋 `d513be1` 시점, 계정 값 없음).
+- 남은 일: 평가자 `sprint-3C.sh` LOG 허용 표지 갱신, 평가자 1단계 재실행과 2단계(JWT 300초 창). 사람 파일(`.gitignore`·`harness/reference/README.md`·`harness/tools/capture-reference.sh`)은 건드리지 않았다.
+
 ### 2026-12-04 스프린트 3C JWT 300초 창 사용 (generator, 평가 전) — ITEM-109
 - **창 닫아도 됨**: 22:46 KST(기기 1796391992)에 창 안 작업이 모두 끝났다. 사람이 JWT 를 **3600초**로 되돌리고 알려 주면 된다(되돌린 뒤 `expires_in` 3600 확인은 평가자 W5). 통과 선언 아님.
 - 창: 사람이 22:07 KST 에 열었다(JWT 300, 갱신 토큰 회전·재사용 감지 켜짐, 재사용 허용 10초 → B17(나) 확인 가능). 생성자가 `pm clear` → `android-login.sh`(PASS) 로 로그인, 새 세션의 `exp-iat` 가 300 인 것을 값 출력 없이 확인한 뒤 시작했다. 호스트 load 3 이하, 디스크 여유 23Gi, H5 해당 없음(환경 중단 없음).
@@ -84,7 +113,7 @@
 - **게이트 결과**
   - **G1**(의존성): 통과 — 기존 잠금 항목 버전 변경 0, `flutter build apk --debug`·`flutter build web` 성공, 웹 번들에 `sync-periodic-pull`·`sync-main-session` 없음(B4 대응).
   - **G2** = **(B)**: 15분 안에 `cmd jobscheduler run -f` 하면 WorkManager 가 「일정보다 일찍 실행」으로 건너뛴다(`Delaying execution … before schedule`). 따라서 강제 실행은 직전 실행에서 15분 이상 띄운다(R1 ≥ R0+15, R2 ≥ R1+15). 강제 실행 명령은 `adb shell cmd jobscheduler run -f -n androidx.work.systemjobscheduler <패키지> <번호>`(`-n` 없으면 Could not find job), 번호는 매번 `dumpsys jobscheduler` 의 `@androidx.work.systemjobscheduler@<패키지>/` 줄에서 읽는다.
-  - **G3a**: 통과 — DB 파일 `files/db.sqlite`(+`-wal`·`-shm`), `PRAGMA journal_mode` = `wal`(기존 DB 는 처음 열 때 delete → wal), busy_timeout 5000.
+  - **G3a**: 통과 — DB 파일 `/data/data/io.github.ppnavillera.halilapp/app_flutter/todo_<사용자 ID>.sqlite`(+`-wal`·`-shm`, 확인: `adb shell run-as io.github.ppnavillera.halilapp ls app_flutter files` — `files/` 에는 DB 가 없다. 앞서 `files/db.sqlite` 라고 적은 것은 내 도우미가 호스트에 복사한 임시 이름을 잘못 옮긴 것이다), `PRAGMA journal_mode` = `wal`(기존 DB 는 처음 열 때 delete → wal), busy_timeout 5000.
   - **G7**: 통과 — 별도 엔진에서 `start → … → end pulled`, `FATAL EXCEPTION`·`MissingPluginException`·`Unhandled Exception` 0.
   - **G8**: 통과 — 이름 표가 별도 엔진과 본체 사이에서 공유된다. 앱 뒤·프로세스 살아 있음: `start → session main → end pulled`(R1, pid 그대로). `am kill`(pidof 빈 것 확인) 뒤: `start → session storage → end pulled`(R2, 새 프로세스 pid). Q77 은 사람에게 따로 묻지 않는다(G8 통과).
 - **자체 확인(B13~B16, 계정 값 없이)**
