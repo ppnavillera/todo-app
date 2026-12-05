@@ -97,7 +97,7 @@
   - `/// B-flutter §4.3 로컬 DB, 00 §8.1 (새로 정함) 〔바뀔 수 있음〕 — 본체와 백그라운드가 같은 SQLite 파일을 열 때 잠금을 기다리는 시간. 사람 결정(O3, 2026-12-04). Q71.` → `const int sqliteBusyTimeoutMs = 5000;`
 - **플랫폼 분리**: `package:workmanager`·`dart:io`·`dart:ui` `IsolateNameServer`·`dart:isolate` 포트는 `lib/platform/background_sync/android/` 안에서만 가져온다. 웹·VM 테스트는 조건부 내보내기의 스텁을 쓴다(조건 키는 3B 의 `connectivity` 와 같은 방식, VM 테스트가 안드로이드 구현을 고르지 않도록 플러그인 쪽은 인터페이스로 주입).
 - **소스 매니페스트는 건드리지 않는다.** `lib/features/**`·`lib/dev/**`·`lib/core/rules/**`(policies 제외)·`supabase/`·`app/web/` 도 변경 0. `app/android/**` 의 Kotlin·Java 소스도 변경 0(gradle 설정만 필요하면 바꾼다).
-- 로그에 제목·이메일·토큰을 쓰지 않는다. 새로 남기는 로그는 아래 표지 네 가지뿐이다: `[sync-periodic-pull] start`, `[sync-periodic-pull] session main|storage`(어느 경로로 세션을 얻었는지), `[sync-periodic-pull] end pulled|noSession|error`, 그리고 복구 표지(3B 것, 그대로).
+- 로그에 제목·이메일·토큰을 쓰지 않는다. 새로 남기는 로그는 아래 표지 네 가지뿐이다: `[sync-periodic-pull] start`, `[sync-periodic-pull] session main|storage`(어느 경로로 세션을 얻었는지), `[sync-periodic-pull] end pulled|noSession|error`, 그리고 복구 표지(3B 것, 그대로). **예외(사람 허락 2026-12-05, B19 원인 가리기용)**: `end error` 줄에만 **예외 클래스 이름**과, SQLite 예외면 **결과 코드 숫자**를 덧붙일 수 있다(`[sync-periodic-pull] end error <클래스>` 또는 `end error <클래스> <코드>`). 예외 메시지·SQL·값·스택은 넣지 않는다.
 
 ### 단계 1 — 읽기 확인 (코드 없음)
 1. 위 「제안 때 읽어서 확인한 사실」 중 설치 뒤에야 확인되는 것(`existingWorkPolicy` 값 이름, 매니페스트 병합 결과)을 `progress.md` 에 적는다.
