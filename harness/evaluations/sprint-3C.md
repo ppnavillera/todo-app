@@ -1,6 +1,96 @@
-# 스프린트 3C 검수 (1회차, 1단계)
+# 스프린트 3C 검수
 
-## 상태: **H5 중단 — 대기: 사람의 환경 복구** (2단계·JWT 300초 창은 시작하지 않음)
+## 2회차 1단계 (2026-12-06 14:28~15:35, JWT 3600) — 상태: **1단계 끝, 대기: 사람 작업 H3-2(JWT 300초 창)**
+
+### 판정(1단계까지): **실패 — 앱 탓 FAIL 1건(웹 빌드 깨짐), 3회 한도 중 2회째로 센다**
+- 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**.
+- 범위: BASE `21a9790` ~ END `2346965`. 평가자 커밋 `1baf1ce`·`a58c41e` 와 사람 커밋 `ee244e4`(android-login.sh)는 바뀐 경로·커밋 제목 검사에서 뺐다.
+- 시작 기록: 14:28 호스트 load 3.72, 디스크 여유 24Gi. 에뮬레이터는 사람이 콜드 부트했다. 1회차의 남은 logcat 프로세스는 없다.
+- B13 이 **PASS** 다. O7 에 따라 2단계(B17·B18)는 같은 회차에 돌 수 있다. 사람이 창을 열기 전이라 시작하지 않았다.
+- `features.json` 은 바꾸지 않았다.
+
+### 1회차 FAIL 의 해소 확인
+| 1회차 항목 | 2회차 |
+|---|---|
+| B2 progress 락 버전 2/6 | **해소** 6/6 |
+| B7 병합 매니페스트 기록 | **해소** |
+| B11 스텁 단위 테스트 | **해소** `background_sync_stub_test.dart`, VM 3·Chrome 3 통과 |
+| B23 DB 경로 | **해소** `app_flutter/todo_<사용자 ID>.sqlite` |
+| LOG 다섯 번째 로그 | **해소** 줄을 지웠다. `end error <클래스>[ <코드>]` 는 사람 허락 예외(2026-12-05)이고, 계약 「공통 약속」에 적혀 있다 |
+| B20 3B 회귀 | **PASS**(아래) |
+| B21 run-all | 새 원인으로 **FAIL**(아래 필수 수정 1) |
+
+### 기준별 결과 (2회차)
+| # | 결과 | 근거 |
+|---|---|---|
+| B1 | PASS | 바뀐 파일 33개 모두 허용 경로 |
+| B2 | PASS | 락 6/6 기록, 기존 락 버전 변경 0, 계정 값·키 0, 평가자 apk 일치 0 |
+| B3 | PASS | |
+| **B4** | **FAIL** | **`flutter build web` 실패**. `abcb0a1` 이 `lib/data/local/native_options.dart` 에서 `package:drift/native.dart`(→ `dart:ffi`)를 가져온다. 이 파일은 `open_database.dart` 를 거쳐 웹에서도 컴파일된다 → `Error: Dart library 'dart:ffi' is not available on this platform`. 증거: `artifacts/sprint-3C-web.log`, `./init.sh --test` 도 `Failed to compile application` (`artifacts/sprint-3C-r2-init.log`, `web-server.log`) |
+| B5 | PASS | |
+| **B6** | **FAIL** | analyze 0, VM 1546/1546(건너뜀 0, § 없음 0), Chrome 984/984(스텁 테스트 포함), test/core 서울 936 = 뉴욕 936, apk 성공. **web 빌드 실패**(B4 와 같은 원인) |
+| B7 | PASS | |
+| B8~B12 | PASS | 단위. B11 은 첫 지연 테스트 2개와 스텁 테스트를 더해 판정했다 |
+| B10 비고 | PASS(기기) | 이 앱 작업 3번(R1·R2·R3) 모두 WorkManager `Worker result SUCCESS`. 줄의 태그 `dev.fluttercommunity.workmanager` 로 다른 앱 줄을 걸렀다 |
+| **B13** | **PASS** | R1(앱 뒤, pid 그대로): `start → session main → end pulled`. R3(`am kill` 뒤 새 프로세스): `start → session storage → end pulled`. 사이 FATAL·MissingPlugin·Unhandled 0 |
+| B14 | PASS | `pm clear` 직후 작업 0 → 로그인 뒤 1(번호 0, 남은 첫 지연 893528ms ≈ 14분 54초, 최소 지연 +14m59s989ms) → 콜드 스타트 두 번 모두 1개·번호 0·earliest 변화 5·34ms(되돌아가지 않음). 로그인부터 첫 실행까지 922916ms 동안 `start` 표지 0. T_reg = 기기 1796536182438 |
+| B15 | PASS | (1) 홈(런처 확인) 뒤 20s → (2) X 넣기 → 5239ms 뒤 로컬 DB 에 X 없음(표지 0) → (3) Y 넣기·서버 확인 → `run -f`(earliest+33ms, 「Running job [FORCED]」) → start +277ms → `session main` → start 부터 Y 처음 보인 폴링 **1696ms**(≤5000) → (4) 비행기 모드(기기 안 도달 불가) → 앞으로 → 화면에 Y(직접 봄: `artifacts/sprint-3C-android-b15-offline-front.png`) |
+| B15(5) | 기록 | R2: `run -f`(earliest+33ms) → start +278ms, `start → session main → end pulled` |
+| B16 | PASS | 홈 → `am kill`(pidof 빈 것) → Z 넣기·서버 확인 → `run -f`(earliest+34ms) → start +991ms(새 프로세스) → `session storage → end pulled` → 앱 시작 전 start 부터 Z 처음 보인 폴링 **1758ms** → 비행기 모드 → `am start` → 화면에 Z(직접 봄: `artifacts/sprint-3C-android-b16-offline-start.png`) |
+| B19 | PASS(1단계 파일) | `artifacts/sprint-3C-android-phase1-logcat.log` 4736줄(pm clear 전부터 백그라운드 수집)에 금지 패턴 9종 0건, 표지 9줄 |
+| B20 | PASS | 3B E0~E8·B12~B15 모두 PASS. B13 X T0+270·W T0+750ms, 보류 없음 W T0+691ms, B14 PASS. 구간 load(새 `loads()`): 호스트 6.1~7.4, 기기 1.3~3.7. 증거: `artifacts/sprint-3C-r2-b20.log`, `sprint-3C-r2-b20-steps.log` |
+| **B21** | **FAIL** | `run-all.sh` 종료 코드 1. 웹 서버가 컴파일되지 않아 웹 E2E(sprint-0-web·1T.mjs·3.mjs·3B.mjs·sync-acceptance)가 모두 접속 거부로 FAIL. sprint-3.sh A2·3B.sh B4/B6·3C.sh B4/B6 은 웹 빌드 실패. 그 밖(sprint-0.sh·1·1T.sh·2.sh)은 OK. 로그: `artifacts/sprint-3C-r2-runall.log` |
+| B22·B23·B24·LOG·D1 | PASS | |
+| E7·E9 | PASS | 로그인 한 번에 성공. 실행 중 호스트 load 2~7(`artifacts/sprint-3C-r2-android-load.log`) |
+
+- 강제 실행 시각 기록: R1·R2·R3 모두 dumpsys 의 earliest(= WorkManager 다음 실행 시각) +33~34ms 에 기기 안에서 `run -f` 했다. cmd 는 「Running job [FORCED]」 를 냈다. 「before schedule」 건너뜀 0. 자연 실행도 같은 순간에 준비되므로 어느 쪽이 디스패치했는지 완전히 가를 수는 없다. 다만 FORCED 출력이 있고, start 표지는 run -f 뒤(+277·278·991ms)에 나왔다.
+
+### 평가자 스크립트 갱신 (사후 공개)
+- `sprint-3C.sh`
+  - END 를 `2346965` 로 옮기고, 범위 안의 평가자·사람 커밋을 뺐다(EXCLUDE).
+  - progress 3C 절을 「## 기록」 부터 보게 했다(새 기록이 위에 붙는다).
+  - **LOG 허용 모양을 갱신했다.** 끝 표지가 여러 줄 `log(` 하나로 바뀌었고, 그 문자열이 `'$periodicPullTag end ${run.result.name}'`·`'… $detail'`(`detail = run.errorDetail`, `describePullError`) 두 가지뿐인지 본다. 사람 허락 예외(2026-12-05)에 맞춘 것이다.
+  - B11 에 첫 지연 테스트 2개와 스텁 테스트(VM·Chrome)를 더했다. Chrome 목록에 `background_sync_stub_test.dart` 를 더했다(계약 B6 「다른 파일을 더하면」).
+  - **B23 숫자 정규식은 첫 실행 결과를 본 뒤 한 번 더 고쳤다.** 제목의 기준·실행 이름 `B20`·`G2`·`R0` 을 「바뀌기 쉬운 숫자」로 잡았다. 대문자+숫자 이름은 고정 이름이라 뺐다.
+- `sprint-3C-android.sh`
+  - 첫 지연(사람 결정 2026-12-06)에 맞춰 R0 대기를 지웠다.
+  - T_reg 기록, 콜드 스타트 동안 earliest 유지(±3s), 로그인부터 첫 실행까지 `start` 표지 0 검사(B14)를 넣었다.
+  - B10 기기 INFO 는 이 앱 작업 줄만 센다(실행 뒤 고침, 판정에는 위 직접 집계를 썼다).
+
+### 필수 수정 (생성자)
+1. **[B4·B6·B21, 앱 탓] 웹 빌드가 깨졌다.**
+   - 원인: `app/lib/data/local/native_options.dart` 1행 `import 'package:drift/native.dart' show SqliteException;`(`abcb0a1`). 이 파일을 `open_database.dart` 가 가져오므로 웹 빌드가 `dart:ffi` 에서 멈춘다.
+   - 재현: `cd app && flutter build web --dart-define-from-file=.env.test` → `Error: Dart library 'dart:ffi' is not available on this platform`. `./init.sh --test` → `Failed to compile application`.
+   - 기대: 웹 빌드 성공(계약 B4·B6), `run-all.sh` 종료 코드 0(B21).
+   - 고칠 방향(생성자가 정함): 네이티브 전용 코드를 웹 컴파일에 들어가지 않게 나눈다. 플랫폼 분기는 `lib/platform/` 의 조건부 가져오기로 하거나, `drift/native` 없이 결과 코드를 읽는다.
+   - `flutter analyze`·VM·Chrome 단위로는 잡히지 않으므로 자체 점검에 `flutter build web` 을 꼭 넣는다(생성자 기록에는 2회차 수정 뒤 웹 빌드·run-all 기록이 없다).
+   - 이 수정은 안드로이드 DB 열기 경로(`_enableWal`)를 건드릴 수 있다. 그래서 다음 회차에 B8·B20·B13~B16 을 다시 본다.
+
+### 권장·확인 필요
+- `native_options.dart` 의 `_walRetryPauseMs = 5`
+  - DB 열기 isolate 에서 바쁜 대기(빈 `while` 루프)로 5ms 쉬며 최대 `sqliteBusyTimeoutMs` 까지 CPU 를 쓴다.
+  - 명세 정책 값은 아니라 B5 위반으로 보지 않는다.
+  - 다만 바쁜 대기 대신 `sqlite3_sleep` 같은 방법이 있는지, 값의 출처 주석을 다는 것을 권한다.
+- Q78(본체의 큰 당겨오기 중 주기 작업이 깨어나면 `SQLITE_BUSY` 가능)은 계약대로 3C 에서 다루지 않는다. 이번 기기 실행에서는 일어나지 않았다(끝 표지 모두 `end pulled`).
+
+### JWT 300초 창 (2단계)
+- **O7 기준으로는 지금 열 수 있다**(B13 PASS). 다만 필수 수정 1 이 안드로이드 DB 열기 코드를 건드릴 가능성이 있다. 그렇게 되면 다음 회차에 1단계를 다시 돌고, 창도 다시 열어야 할 수 있다(H3 는 회차마다 다시 한다). 지금 열지, 수정 뒤에 열지는 오케스트레이터·사람이 정한다.
+- 순서(첫 지연 반영, G2 = (B)):
+  1. H3-2 사람: 검사용 JWT 300초, 회전·재사용 허용 값 알림.
+  2. H3-3 평가자: `pm clear` → `android-login.sh` → `expires_in` 300 확인. 이때 등록 T_reg, 첫 실행은 T_reg+15분.
+  3. 로그인 5분 뒤 접근 토큰 만료(`exp`) 확인.
+  4. B17 (가): `am kill` 뒤 T_reg+15분 첫 실행 → `session storage`(갱신) → 앱 열기 → 제목 수정 → REST 확인 → W 확인.
+  5. B17 (나): 앱 뒤·살아 있음, +15분 실행 → `session main`(본체 갱신) → 60초 뒤 앞으로 → 제목 수정·W.
+  6. B18 맨 끝: 비행기 모드 → 만료 → 제목 수정 → `am force-stop` → `am start` → 끊긴 채 받은편지함 → 해제 → T0+5s 안 반영.
+  7. H3-5 사람: 3600 으로 되돌림.
+  8. H3-6: 3600 확인.
+- 창을 켜 둘 시간: **약 50~55분**(로그인·첫 지연 15분 + (나) 15분 + 만료 대기·B18 약 10분 + 여유).
+
+---
+
+## 1회차 (2026-12-05) — 역사 기록
+
+## 상태(1회차): **H5 중단 — 대기: 사람의 환경 복구** (2단계·JWT 300초 창은 시작하지 않음)
 
 ## 판정(1단계까지): **실패 — 생성자 쪽 사유 있음(3회 한도 중 1회째로 센다)**
 
