@@ -1,5 +1,62 @@
 # 스프린트 3C 검수
 
+## 3회차 1단계 (2026-12-06, JWT 3600) — 상태: **실패, 3회 한도 도달 — 사람 판단 대기**
+
+### 판정: **실패 — 사전 규칙상 앱 탓 FAIL 2건(B15 (3), B20 의 3B B13 (나)). 앱 탓 실패 3회째로 센다**
+- 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**.
+- 범위: BASE `21a9790` ~ END `8670139`. 평가자 커밋 `1baf1ce`·`a58c41e`·`42a2056`·`5421c80` 과 사람 커밋 `ee244e4` 는 뺐다.
+- 16:17 에 시작했다가 사용 한도로 멈췄고, 18:25 에 다시 시작했다. 멈추기 전에는 상태만 봤고 기기 측정은 하지 않았다. 다시 시작할 때 HEAD 는 `8670139` 그대로였다.
+  - 다시 시작할 때 환경: 호스트 load 2.77, 디스크 여유 21Gi, 비행기 모드 꺼짐, stylus 대화상자 설정 0, 자판 LatinIME.
+- **JWT 300초 창은 요청하지 않았다**(앱 탓 FAIL 있음). 2단계는 시작하지 않았다. `features.json` 은 바꾸지 않았다.
+- 서버의 검사 행(`S3CA-*`·`S3BA-*`)은 끝난 뒤 0 이다.
+
+### 기준별 결과
+| # | 결과 | 근거 |
+|---|---|---|
+| B1·B2·B3·B5·B7·B8~B12·B22·B23·B24·LOG | PASS | `sprint-3C.sh` 18 pass(run-all 안). 로그: `artifacts/run-all-sprint-3C.sh.log` |
+| B4 | PASS | 2회차 FAIL 해소: `flutter build web` 이 성공하고 `main.dart.js` 의 `sync-periodic-pull` 은 0이다. 새 `blocking_pause*` 는 `lib/platform/local_db/` 의 조건부 내보내기다(io = `sleep`, 웹 = 아무것도 안 함). `lib/data` 에 `dart:io`·`dart:ffi` 가져오기 0 |
+| B6 | PASS | analyze 0, VM 1547/1547, Chrome 984/984, 서울 936 = 뉴욕 936, apk·web 빌드 성공. `./init.sh --test` 로 웹 기동 |
+| B21 | PASS | `run-all.sh` 종료 코드 0. 웹 E2E 를 포함한 17개 스크립트 OK, SWEEP 0(`artifacts/sprint-3C-r3c-runall.log`) |
+| D1(새 코드) | PASS | `_isBusy` 는 결과 코드를 읽는 곳 하나다. `blockingPause` 는 쉬기만 한다. `_walRetryPauseMs = 5` 에 근거 주석이 있고, 명세 정책 값이 아니다(B5 위반 아님) |
+| B13 | PASS | R1(앱이 뒤에 살아 있음): `start → session main → end pulled`. R3(`am kill` 뒤 새 프로세스): `start → session storage → end pulled`. FATAL 0 |
+| B14 | PASS | `pm clear` 뒤 작업 0 → 로그인 뒤 1(남은 첫 지연 873034ms, 로그인 입력에 189초) → 콜드 스타트 두 번 모두 번호 0·earliest −158·+180ms. 첫 실행까지 1089200ms 동안 표지 0 |
+| **B15** | **FAIL** | (3) `start` 부터 Y 가 처음 보인 폴링까지 **5854ms**(한계 5000). 아래 상세 |
+| B15(5) | 기록 | R2: `start` → `end pulled` 1997ms |
+| B16 | PASS | `am kill` → Z → `run -f` → start +977ms → `session storage` → Z 1587ms → 오프라인 시작 화면에 Z |
+| B19 | PASS | 1단계 logcat 8527줄에 금지 패턴 0 |
+| B10 비고 | PASS(기기) | 이 앱 작업 3번 모두 `Worker result SUCCESS` |
+| **B20** | **FAIL** | 3B B13 (나): T0 부터 W 가 로컬 DB 에 오기까지 **5140ms**(한계 5000). 아래 상세 |
+
+### B15 (3) 상세 (R1, 19:09)
+- `run -f`: earliest+34ms(「Running job [FORCED]」). `start` 1796551772.148, `session main` +10ms, **`end pulled` +5753ms**. Y 는 start+5854ms 폴링에서 처음 보였다.
+- 그 구간 load: 호스트 3.43~3.56, **기기 1분 0.20~0.40**(`artifacts/sprint-3C-r3c-android-load.log`). ANR·watchdog 0. 사전 규칙상 환경 탓 근거가 없다 → **앱 탓 FAIL**.
+- 같은 구간 logcat: `1796551771.856`(run -f 직후) 과 `1796551775.045`(작업 실행 중) 에 `W JobService: onNetworkChanged() not implemented in androidx.work.impl.background.systemjob.SystemJobService` 가 있다. 작업이 쓰던 네트워크가 실행 중에 바뀌었다는 시스템 신호다. 끝 표지는 그 뒤 2.86초에 나왔다. 이것이 지연의 원인인지는 가리지 못했다.
+- 비교: 같은 코드 경로의 R2 는 1997ms, R3 은 1445ms 였다. 2회차 R1 은 1696ms 였다.
+- (4) 비행기 모드에서 앞으로 가져온 화면에 Y 가 있었다(직접 봄).
+
+### B20 상세 (18:43~18:47)
+- 3B B13 (나): **W 로컬 T0+5140ms**(한계 5000). 서버 X 값2 는 T0+3963ms. T0 는 비행기 모드를 끈 뒤 **11156ms** 였다(2회차 통과 때 1361ms).
+  - 구간 load: 시작 호스트 6.12·기기 2.50, 끝 호스트 9.12·기기 8.08. 모두 10 이하이고 ANR·watchdog 0 → 사전 규칙(3B 3회차)상 **앱 탓**.
+- 3B B14 (라): 서버 반영 없음(5s). 구간 끝 load 호스트 10.73·기기 10.90 → **H5**(환경, 실패로 세지 않음).
+- 3B B13(보류 없음) (나): T0 부터 5s 안에 W 가 로컬 DB 에 없음. 이 구간 끝의 load 는 따로 재지 못했다. 바로 다음 기록(약 20초 뒤 B14 의 비행기 모드 켬)이 기기 11.07 → 앱 탓으로 가를 수 없음(H5).
+- 3C 의 책임을 가르는 사실:
+  - B20 구간 logcat 에 `[sync-periodic-pull]` 표지 0(`pm clear` 뒤 첫 지연 15분이라 주기 작업이 DB 에 닿지 않았다).
+  - SQLite 오류 0.
+  - 2회차(B20 통과) 뒤 바뀐 앱 코드는 `native_options.dart`·`blocking_pause*` 뿐이다. 둘 다 DB 를 처음 열 때의 WAL 전환 경로이고, 복구(보내기·당겨오기) 경로가 아니다.
+  - 생성자의 전·후 비교 표(progress 「수정 5」)에서 **3C 전 apk 도** 기기 load 가 높을 때 같은 시나리오를 FAIL 했다(base-1).
+  - 2회차와 3회차 비교: T0 1361 → 11156ms, 3B B12 로컬 쓰기 222 → 1603ms, 구간 기기 load 1~4 → 2.5~11.
+- 평가자는 B20 을 다시 돌려 통과로 바꾸지 않았다.
+
+### 확인 필요 (사람 판단)
+1. **B20 의 3B B13 (나) 5140ms 를 앱 탓으로 볼지.** 사전 규칙(3B 3회차)은 호스트·기기 load 와 ANR·watchdog 만 본다. 네트워크가 돌아오는 시간(T0 가 비행기 모드를 끈 뒤 11.2초, 평소 약 1.3초)은 보지 않는다. 3C 코드가 복구 경로에 닿지 않는다는 사실은 위에 적었다. 평가자는 규칙대로 앱 탓으로 적었다. 기준을 바꾸는 것은 사람이 정한다.
+2. **B15 (3) 5854ms 를 앱 탓으로 볼지.** 기기·호스트 load 가 낮았으므로 규칙상 앱 탓이다. 다만 실행 중에 시스템의 `onNetworkChanged` 신호가 있었다. 원인이 앱(당겨오기 한 번의 길이, 요청 시간 제한 처리)인지 에뮬레이터 네트워크 전환인지는 가리지 못했다.
+3. 사람이 위 두 FAIL 을 환경으로 판단하면: B13 은 PASS 이므로 O7 대로 JWT 300초 창(약 50~55분, 순서는 2회차 절)을 열어 2단계를 돌 수 있다.
+
+### 평가자 스크립트 갱신
+- `sprint-3C.sh`: END `8670139`, EXCLUDE 에 `42a2056`·`5421c80` 을 더했다. 판정 기준은 바꾸지 않았다.
+
+---
+
 ## 2회차 1단계 (2026-12-06 14:28~15:35, JWT 3600) — 상태: **1단계 끝, 대기: 사람 작업 H3-2(JWT 300초 창)**
 
 ### 판정(1단계까지): **실패 — 앱 탓 FAIL 1건(웹 빌드 깨짐), 3회 한도 중 2회째로 센다**
