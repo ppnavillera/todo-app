@@ -1,4 +1,5 @@
-import 'package:drift/native.dart' show SqliteException;
+import 'dart:io' show sleep;
+
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../../core/rules/policies/policies.dart';
@@ -32,7 +33,11 @@ DriftNativeOptions nativeDatabaseOptions({
 /// 저널 모드를 `delete` 에서 WAL 로 **처음** 바꾸는 문장은 다른 연결이 잠금을 쥐고 있으면 busy timeout 을 기다리지 않고 바로
 /// `SQLITE_BUSY`(5)로 실패한다(SQLite 의 전환은 독점 잠금을 바로 잡으려 한다). 새로 설치한 앱에서 로그인 직후 본체와 첫 주기 작업이
 /// 같은 DB 를 동시에 처음 열면 이 경합이 나서 첫 실행이 `end error 5` 로 끝났다(3C 기기 확인). 그래서 전환만 **busy timeout 동안
-/// 짧게 쉬며 다시 시도**한다. 쉬는 동안 연결을 여는 쪽(별도 isolate)만 멈추고 화면은 막지 않는다. 시계 규칙상 `Stopwatch` 로만 잰다.
+/// 짧게 쉬며 다시 시도**한다. 쉬는 동안 연결을 여는 쪽(별도 isolate)의 스레드만 멈추고 화면은 막지 않는다. 쉴 때는 CPU 를 쓰지 않는
+/// `dart:io` `sleep` 을 쓴다(`setup` 은 동기 함수라 `await` 를 못 쓴다). 시계 규칙상 경과는 `Stopwatch` 로만 잰다.
+///
+/// 이 파일은 웹 빌드에도 들어간다. 그래서 `package:drift/native.dart`(→ `dart:ffi`)를 가져오지 않고, 오류 종류는 던져진 예외의
+/// `resultCode`(SQLite 기본 결과 코드)를 동적으로 읽어 구분한다. `setup` 은 안드로이드(네이티브)에서만 불린다.
 void _enableWal(dynamic db, int busyTimeoutMs) {
   final watch = Stopwatch()..start();
   while (true) {
@@ -43,15 +48,25 @@ void _enableWal(dynamic db, int busyTimeoutMs) {
     try {
       db.execute('PRAGMA journal_mode=WAL');
       return;
-    } on SqliteException catch (e) {
-      final busy = e.resultCode == 5 || e.resultCode == 6;
-      if (!busy || watch.elapsedMilliseconds >= busyTimeoutMs) {
+    } catch (e) {
+      if (!_isBusy(e) || watch.elapsedMilliseconds >= busyTimeoutMs) {
         rethrow;
       }
-      final pause = Stopwatch()..start();
-      while (pause.elapsedMilliseconds < _walRetryPauseMs) {}
+      sleep(const Duration(milliseconds: _walRetryPauseMs));
     }
   }
 }
 
+/// SQLite `SQLITE_BUSY`(5)·`SQLITE_LOCKED`(6) 인가. 예외 종류(`SqliteException`)를 가져오지 않고 `resultCode` 만 읽는다.
+bool _isBusy(Object e) {
+  try {
+    final code = (e as dynamic).resultCode;
+    return code == 5 || code == 6;
+  } catch (_) {
+    return false; // resultCode 가 없는 예외는 SQLite 오류가 아니다
+  }
+}
+
+/// WAL 전환을 다시 시도하기 전에 쉬는 시간(밀리초). 값에 명세 근거는 없다 — 잠금을 쥔 쪽이 곧 끝날 수 있어 5초(busy timeout) 동안
+/// 한 번에 오래 자지 않고 잘게 나눠 보는 크기로 고른 구현 상수다(바뀌어도 규칙·정책에 영향 없음, 최대 대기는 busy timeout 이 정한다).
 const int _walRetryPauseMs = 5;
