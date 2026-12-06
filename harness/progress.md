@@ -64,6 +64,21 @@
 - (2026-11-30, 3B 수정 1회차) `sprint-3B.sh` B2 「키 모양」 검사가 평가자 커밋 `ee07b6a` 의 자기 줄(비밀 키 접두어 글자가 든 정규식)을 세어 FAIL 한다. 근거: `git rev-list 5d1629d..HEAD` 의 커밋마다 같은 정규식으로 추가 줄을 세면 `ee07b6a` 만 1건이고 그 줄은 `harness/checks/sprint-3B.sh` 의 `keys = len(re.findall(...))` 이다. 검사 범위에서 평가자 커밋을 빼거나 검사 파일 자신을 빼는 것을 제안한다(평가자 파일이라 고치지 않음).
 
 ## 기록
+### 2026-12-06 스프린트 3C R0 처리: 주기 작업 첫 실행 지연 (generator, 수정 이어서) — ITEM-109
+- 사람 결정(2026-12-06): R0 는 (가) — 주기 작업 등록에 첫 실행 지연을 둔다. 통과 선언 아님, `passes` 안 바꿈, JWT 3600 그대로.
+- **변경**: `app/lib/platform/background_sync/periodic_registration.dart` 의 `registerPeriodicPull` 이 `initialDelay: Duration(milliseconds: periodicPullIntervalMs)` 를 넘긴다(플러그인 인터페이스 `registerPeriodic` 에 `initialDelay` 인자 추가, 안드로이드 어댑터가 `Workmanager().registerPeriodicTask(initialDelay:)` 로 전달). 새 정책 상수 없음(`policies.dart` 상수는 그대로 둘), 규칙 코드에 숫자 0. 기존 작업 유지 정책(`keep`) 그대로 → 첫 지연은 로그인(처음 등록) 때 한 번만 걸리고 앱을 열 때마다 다시 걸리지 않는다. 커밋 `b527378`(코드), `0acac3c`(테스트).
+- **단위 테스트**(`test/platform/background_sync/background_sync_test.dart`, VM·Chrome): 첫 지연 = `periodicPullIntervalMs` = 간격이고 0 이 아님 / 세 번 불러도 같은 고유 이름·`keep`·같은 지연(update 정책이면 호출마다 지연이 되풀이되어 밀린다는 이유 명시).
+- **기기 확인**(에뮬레이터, `pm clear` → `android-login.sh`, 계정·토큰 값 없음, 로그: `harness/checks/artifacts/sprint-3C-fix2-*.log`, 호스트 load 는 사용자 쪽 Chrome 등 때문에 한동안 30 이상이라 5 아래로 내려온 뒤에 돌렸다):
+  - `pm clear` 직후 로그인 화면: 이 앱의 WorkManager 작업 0개. 로그인 약 20초 뒤: 작업 1개(번호 0), `dumpsys jobscheduler` 의 `Delay=+14m26s`(≈ 15분), `[sync-periodic-pull]` 표지 0줄 → **로그인 직후 첫 자동 실행이 즉시 일어나지 않는다**.
+  - 콜드 스타트 3회(홈 → `am kill`(pidof 빈 것) → `am start`): 작업 1개·번호 0 그대로, `Delay` 는 14m19s → 14m03s → 13m46s → 13m30s 로 **시간이 가는 만큼만 줄었다**(15분으로 되돌아가지 않음, 첫 지연이 로그인 때 한 번만 걸림).
+  - **G2(B)에 미치는 영향**: 첫 지연 중(등록 +약 1.5분)에 `cmd jobscheduler run -f -n androidx.work.systemjobscheduler <패키지> <번호>` 는 WorkManager 가 「일정보다 이른 실행」(`Delaying execution … because it is being executed before schedule`)으로 건너뛰고(표지 0), 작업은 다시 예약되지만(번호 0 → 1) **남은 지연은 이어서 줄어들고 새로 15분이 되지 않는다**. 지연이 끝나는 시각(등록 +15분)에 첫 실행이 **자연 실행으로 곧바로 돈다**: 로그인 +15분, 지연 만료 +약 2초에 `start → session main → end pulled`(R0 때의 `end error DriftRemoteException 5` 사라짐). 따라서 평가자는 첫 실행을 강제로 돌릴 필요가 없다 — 등록 시각 T_reg 를 기록하고 T_reg+15분 뒤 자연 실행의 표지를 R1 로 쓰면 된다. 그 뒤 실행은 직전 실행 +15분 이상 띄운 강제 실행(또는 자연 실행)이다. 이전 계획(R0 즉시 → R1 ≥ R0+15)과 R1 의 시각은 같다(T_reg+15). 지연이 끝나는 순간 강제 실행은 자연 실행과 겹쳐 따로 구분되지 않는다(만료 +2.0초 자연, +2.4초 강제 → 강제 쪽 표지 없음).
+  - 남은 지연 읽는 명령: `adb shell dumpsys jobscheduler` 의 `#androidx.work.systemjobscheduler:u0a<uid>/<번호> from u0a<uid>: Delay=+…` 줄(번호는 `JOB androidx.work.systemjobscheduler:u0a<uid>/<번호>:` 줄에서).
+- **계약에서 고친 문구**(`0395ce9`, 사람 결정 2026-12-06 표기, 그 문구만): 단계 15 (가)(등록 인자에 첫 지연 추가), G2 (가)·(나)①(첫 실행은 등록 +15분), 알려진 위험(G2 (B))의 「등록 직후 자동 첫 실행이 한 칸」 문장, 평가 시간표 1단계 행(R0 시각 기록 → T_reg 기록, R1 ≥ T_reg+15)·R6(2단계 첫 지연이 한 칸), B14 비고·본문(로그인 직후 `Delay≈15분`, 15분 안에 `start` 표지 없음, 콜드 스타트 동안 번호·지연 유지), B20 본문 괄호, 「영향받을 수 있는 기존 기능」 (1). B19 「잠금 오류 0」 기준·「창 사용 기록」(과거 사실)·평가자 검토 절은 그대로.
+- **3B 안드로이드 회귀(B20) 한 번 확인**(`SPRINT3B_ANDROID=1 bash harness/checks/sprint-3B-android.sh`, 호스트 load 3.5~7.3·기기 0.2~4.3, 모두 10 이하): 2회 모두 E0~E8·B12~B15 PASS. B13 (나) W 로컬 1113 / 729ms, B14 (라) 3001 / 278ms(1회째 3001ms 는 한계 5000 안이나 다른 회차(209~462)보다 크다 — 같은 조건 재측정에서 278 이라 한 번의 흔들림으로 본다, 앱 원인은 못 찾음). 로그에 `[sync-periodic-pull]` 표지 0줄(즉시 첫 실행이 없다). 증거: `sprint-3C-fix2-b20{,-2}.out`, `-steps.log`.
+- **새 질문**: Q78(본체가 큰 당겨오기를 하는 중 주기 작업이 깨어나면 같은 `SQLITE_BUSY` 가능, 본체가 살아 있으면 백그라운드가 양보·위임하는 구조는 나중 스프린트에서 정함, 임시 처리 = 다음 주기에 다시 당김, 막지 않음, `271cef8`).
+- 자동 검사: `flutter analyze` 0, VM `flutter test` 전부 통과, Chrome `test/core` + 3C 순수 5파일 통과. 기기에는 이 변경이 든 일반 디버그 apk 가 깔려 있다.
+- 남은 일: 평가자 `sprint-3C.sh` LOG 허용 표지 갱신(전 회차 알림 그대로), 평가자 1단계 재실행·2단계. 평가자의 B14·시간표는 위 계약 문구대로 `Delay=`·T_reg+15 로 읽는다.
+
 ### 2026-12-05 스프린트 3C 검수 1회차 필수 수정 (generator, 수정 1회차) — ITEM-109
 - 평가 `harness/evaluations/sprint-3C.md`(평가자 `1baf1ce`·`a58c41e`) 필수 수정 1~5 처리. 통과 선언 아님, `passes` 안 바꿈. JWT 는 3600 그대로(이번 수정에서 300초 창을 열지 않음).
 - **수정 1 (B2·G1) 새 락 항목 6개**(`pubspec.lock` 값): `workmanager` 0.10.10(직접), `workmanager_android` 0.10.9, `workmanager_apple` 0.9.11, `workmanager_linux` 0.1.1+1, `workmanager_platform_interface` 0.10.5, `workmanager_web` 0.2.0. 기존 락 항목의 버전 변경 0(BASE `21a9790` 과 비교, 6개 추가·삭제 0).
