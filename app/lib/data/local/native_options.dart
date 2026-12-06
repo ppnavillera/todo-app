@@ -1,8 +1,7 @@
-import 'dart:io' show sleep;
-
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../../core/rules/policies/policies.dart';
+import '../../platform/local_db/blocking_pause.dart';
 
 /// 안드로이드(네이티브) 로컬 DB 를 여는 옵션 한 곳 (B-flutter §4.3, 00 §8.1, Q65·Q71 (1)).
 /// 프로덕션(`open_database.dart`)과 단위 테스트가 **같은 이 함수**로 만든다.
@@ -34,9 +33,9 @@ DriftNativeOptions nativeDatabaseOptions({
 /// `SQLITE_BUSY`(5)로 실패한다(SQLite 의 전환은 독점 잠금을 바로 잡으려 한다). 새로 설치한 앱에서 로그인 직후 본체와 첫 주기 작업이
 /// 같은 DB 를 동시에 처음 열면 이 경합이 나서 첫 실행이 `end error 5` 로 끝났다(3C 기기 확인). 그래서 전환만 **busy timeout 동안
 /// 짧게 쉬며 다시 시도**한다. 쉬는 동안 연결을 여는 쪽(별도 isolate)의 스레드만 멈추고 화면은 막지 않는다. 쉴 때는 CPU 를 쓰지 않는
-/// `dart:io` `sleep` 을 쓴다(`setup` 은 동기 함수라 `await` 를 못 쓴다). 시계 규칙상 경과는 `Stopwatch` 로만 잰다.
+/// `lib/platform/local_db/blocking_pause.dart`(안드로이드는 표준 `sleep`)를 쓴다(`setup` 은 동기 함수라 `await` 를 못 쓴다). 시계 규칙상 경과는 `Stopwatch` 로만 잰다.
 ///
-/// 이 파일은 웹 빌드에도 들어간다. 그래서 `package:drift/native.dart`(→ `dart:ffi`)를 가져오지 않고, 오류 종류는 던져진 예외의
+/// 이 파일은 웹 빌드에도 들어간다. 그래서 `package:drift/native.dart`(→ `dart:ffi`)를 가져오지 않고, 플랫폼 분기도 하지 않고, 오류 종류는 던져진 예외의
 /// `resultCode`(SQLite 기본 결과 코드)를 동적으로 읽어 구분한다. `setup` 은 안드로이드(네이티브)에서만 불린다.
 void _enableWal(dynamic db, int busyTimeoutMs) {
   final watch = Stopwatch()..start();
@@ -52,7 +51,7 @@ void _enableWal(dynamic db, int busyTimeoutMs) {
       if (!_isBusy(e) || watch.elapsedMilliseconds >= busyTimeoutMs) {
         rethrow;
       }
-      sleep(const Duration(milliseconds: _walRetryPauseMs));
+      blockingPause(const Duration(milliseconds: _walRetryPauseMs));
     }
   }
 }
