@@ -23,13 +23,14 @@ abstract interface class PeriodicWorkPlugin {
     required String uniqueName,
     required String taskName,
     required Duration frequency,
+    required Duration initialDelay,
     required PeriodicExistingPolicy existing,
     required bool requiresNetwork,
   });
 }
 
 /// 세션이 있을 때만 초기화하고 주기 작업을 등록한다. 없으면 플러그인을 건드리지 않는다.
-/// 두 번 불러도 같은 인자(고유 이름·간격·유지)라 작업은 하나다.
+/// 두 번 불러도 같은 인자(고유 이름·간격·첫 지연·유지)라 작업은 하나이고 첫 지연은 처음 한 번만 걸린다.
 Future<void> registerPeriodicPull(PeriodicWorkPlugin plugin, {required bool hasSession}) async {
   if (!hasSession) {
     return;
@@ -39,6 +40,11 @@ Future<void> registerPeriodicPull(PeriodicWorkPlugin plugin, {required bool hasS
     uniqueName: periodicPullUniqueName,
     taskName: periodicPullTaskName,
     frequency: const Duration(milliseconds: periodicPullIntervalMs),
+    // 첫 실행을 한 주기 뒤로 미룬다(사람 결정 2026-12-06, R0): 등록 직후 즉시 도는 첫 실행이 본체의 첫 전체 당겨오기와 같은 쓰기
+    // 잠금을 다투다 `SQLITE_BUSY` 로 졌다(3C 기기 확인). 값은 새 상수 없이 주기 [periodicPullIntervalMs] 를 쓴다.
+    // 기존 작업을 유지([PeriodicExistingPolicy.keep])하므로 이 지연은 **로그인(처음 등록) 때 한 번만** 걸린다 — 앱을 열 때마다 다시
+    // 불러도 이미 있는 예약은 그대로라 첫 지연이 되풀이되어 주기 작업이 밀리지 않는다.
+    initialDelay: const Duration(milliseconds: periodicPullIntervalMs),
     existing: PeriodicExistingPolicy.keep,
     // 네트워크 제약을 선언해야 시스템이 백그라운드 실행에 네트워크를 열어 준다. 선언하지 않으면 앱이 뒤에 있을 때
     // 이름 해석이 「network access blocked」 로 막혀 당겨오기가 항상 실패한다 (3C 기기 확인에서 확인, Q65 구현 메모).

@@ -158,6 +158,7 @@ class _WorkmanagerPlugin implements PeriodicWorkPlugin {
     required String uniqueName,
     required String taskName,
     required Duration frequency,
+    required Duration initialDelay,
     required PeriodicExistingPolicy existing,
     required bool requiresNetwork,
   }) =>
@@ -165,6 +166,7 @@ class _WorkmanagerPlugin implements PeriodicWorkPlugin {
         uniqueName,
         taskName,
         frequency: frequency,
+        initialDelay: initialDelay,
         constraints: requiresNetwork ? Constraints(networkType: NetworkType.connected) : null,
         existingWorkPolicy:
             existing == PeriodicExistingPolicy.keep ? ExistingPeriodicWorkPolicy.keep : ExistingPeriodicWorkPolicy.update,
