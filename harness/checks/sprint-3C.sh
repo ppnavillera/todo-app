@@ -18,8 +18,9 @@ mkdir -p "$ART"
 BASE=21a9790
 # 2회차(2026-12-06): END 를 생성자의 마지막 3C 커밋으로 옮겼다. 범위 안의 평가자 커밋(1baf1ce·a58c41e)과 사람 커밋(ee244e4, android-login.sh)은
 # 바뀐 경로·커밋 제목 검사에서 뺀다(EXCLUDE). 1회차 END 는 654da79.
-END=2346965
-EXCLUDE="1baf1ce a58c41e ee244e4"
+# 3회차(2026-12-06): END 를 8670139 로, 평가자 2회차 커밋 42a2056·5421c80 도 뺀다. 2회차 END 는 2346965.
+END=8670139
+EXCLUDE="1baf1ce a58c41e ee244e4 42a2056 5421c80"
 
 cd "$APP" || exit 1
 flutter analyze >"$ART/sprint-3C-analyze.log" 2>&1; rc_an=$?
