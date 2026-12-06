@@ -16,12 +16,16 @@ mkdir -p "$ART"
 . "$HERE/env.sh"
 
 BASE=21a9790
-END=654da79
+# 2회차(2026-12-06): END 를 생성자의 마지막 3C 커밋으로 옮겼다. 범위 안의 평가자 커밋(1baf1ce·a58c41e)과 사람 커밋(ee244e4, android-login.sh)은
+# 바뀐 경로·커밋 제목 검사에서 뺀다(EXCLUDE). 1회차 END 는 654da79.
+END=2346965
+EXCLUDE="1baf1ce a58c41e ee244e4"
 
 cd "$APP" || exit 1
 flutter analyze >"$ART/sprint-3C-analyze.log" 2>&1; rc_an=$?
 flutter test --reporter json >"$ART/sprint-3C-vm.json" 2>"$ART/sprint-3C-vm.err"; rc_vm=$?
-CHROME_FILES="test/core test/data/sync/background_pull_test.dart test/data/sync/pull_only_test.dart test/data/sync/session_link_test.dart test/platform/background_sync/background_sync_test.dart"
+# 2회차: 스텁 테스트(B11)도 Chrome 에서 돈다(그 파일 머리말). 계약 B6 의 「다른 파일을 더하면」 갈래.
+CHROME_FILES="test/core test/data/sync/background_pull_test.dart test/data/sync/pull_only_test.dart test/data/sync/session_link_test.dart test/platform/background_sync/background_sync_test.dart test/platform/background_sync/background_sync_stub_test.dart"
 # shellcheck disable=SC2086
 flutter test --platform chrome --reporter json $CHROME_FILES >"$ART/sprint-3C-chrome.json" 2>"$ART/sprint-3C-chrome.err"; rc_ch=$?
 TZ=Asia/Seoul flutter test --reporter json test/core >"$ART/sprint-3C-core-seoul.json" 2>"$ART/sprint-3C-core-seoul.err"; rc_cs=$?
@@ -37,10 +41,11 @@ cd "$ROOT" || exit 1
 EMAIL="$(env_value "$ROOT/.env.test" TEST_EMAIL)" PASSWORD="$(env_value "$ROOT/.env.test" TEST_PASSWORD)" \
 EMAIL2="$(env_value "$ROOT/.env.test" TEST_EMAIL_2)" PASSWORD2="$(env_value "$ROOT/.env.test" TEST_PASSWORD_2)" \
 DBPW="$(env_value "$ROOT/.env.test" SUPABASE_DB_PASSWORD)" \
-python3 -I - "$ROOT" "$ART" "$BASE" "$END" "$rc_an" "$rc_vm" "$rc_ch" "$rc_cs" "$rc_ny" "$rc_apk" "$rc_web" <<'PY'
+python3 -I - "$ROOT" "$ART" "$BASE" "$END" "$EXCLUDE" "$rc_an" "$rc_vm" "$rc_ch" "$rc_cs" "$rc_ny" "$rc_apk" "$rc_web" <<'PY'
 import base64, json, os, re, subprocess, sys, zipfile
-ROOT, ART, BASE, END = sys.argv[1:5]
-rc_an, rc_vm, rc_ch, rc_cs, rc_ny, rc_apk, rc_web = sys.argv[5:12]
+ROOT, ART, BASE, END, EXCLUDE = sys.argv[1:6]
+EXCLUDE = EXCLUDE.split()
+rc_an, rc_vm, rc_ch, rc_cs, rc_ny, rc_apk, rc_web = sys.argv[6:13]
 vals = [v for v in (os.environ.get(k, '') for k in ('EMAIL', 'PASSWORD', 'EMAIL2', 'PASSWORD2', 'DBPW')) if len(v) >= 4]
 for k in ('EMAIL', 'PASSWORD', 'EMAIL2', 'PASSWORD2', 'DBPW'):
     os.environ.pop(k, None)
@@ -59,7 +64,8 @@ def lib_files(sub):
 rel = lambda p: os.path.relpath(p, ROOT)
 
 # ── B1: 바뀐 경로 ──────────────────────────────────────────────────────────────────────────────────
-changed = [l for l in sh('git', 'diff', '--name-only', f'{BASE}..{END}').splitlines() if l]
+own = [c for c in sh('git', 'rev-list', f'{BASE}..{END}').split() if not any(c.startswith(x) for x in EXCLUDE)]
+changed = sorted({f for c in own for f in sh('git', 'show', '--name-only', '--format=', c).splitlines() if f})
 MANIFEST = 'app/android/app/src/main/AndroidManifest.xml'
 def allowed(p):
     if p == MANIFEST or re.search(r'\.(kt|java)$', p): return False
@@ -100,7 +106,8 @@ lock_changed = [k for k in lo if ln.get(k) != lo[k]]
 lock_new = sorted(set(ln) - set(lo))
 lock_new_bad = [k for k in lock_new if not re.match(r'^workmanager(_[a-z_]+)?$', k)]
 prog = read('harness/progress.md')
-prog3c = prog[prog.find('### 2026-12-04 스프린트 3C JWT'):prog.find('### 2026-12-04 스프린트 3C 계약 제안')]
+# 2회차: 3C 기록이 위(최신)에 더해지므로 「## 기록」 부터 3C 계약 제안 절 앞까지를 3C 절로 본다.
+prog3c = prog[prog.find('## 기록'):prog.find('### 2026-12-04 스프린트 3C 계약 제안')]
 ver_recorded = [k for k in lock_new if re.search(re.escape(k) + r'[`\s]*[ (:=@]*\^?' + re.escape(ln[k]), prog)]
 # 계정 값: HEAD 의 커밋된 파일, BASE..HEAD 커밋 메시지·패치 (일치 수만)
 files = [f for f in sh('git', 'ls-files', '-z').split('\0') if f]
@@ -284,7 +291,9 @@ b10 = [(BP, ['B10 (가)', 'noSession']), (BP, ['B10 (나)', '구독 0', '쓰기 
        (BP, ['§8.2', '두 번']), (PO, ['대조', '재시도 타이머']), (PO, ['Q69'])]
 unit('B10', b10, [(p, s) for p, s in b10])
 BS = 'test/platform/background_sync/background_sync_test.dart'
-b11 = [(BS, ['세션이 없으면', 'initialize 0']), (BS, ['sync-periodic-pull', 'periodicPullIntervalMs', '유지']), (BS, ['두 번'])]
+b11 = [(BS, ['세션이 없으면', 'initialize 0']), (BS, ['sync-periodic-pull', 'periodicPullIntervalMs', '유지']), (BS, ['두 번']),
+       # 2회차: 첫 지연(사람 결정 2026-12-06, 계약 단계 15 (가)·B14)
+       (BS, ['R0 첫 실행', '미룬다']), (BS, ['첫 지연', '한 번만'])]
 unit('B11', b11, b11)
 # B11 끝 문장 「웹·테스트 스텁은 아무것도 하지 않는다」: 스텁(createBackgroundSync / background_sync_stub.dart)을 부르는 테스트가 있어야 한다.
 stub_tests = []
@@ -294,8 +303,9 @@ for r_, _, fs in os.walk(os.path.join(APP, 'test')):
             s = open(os.path.join(r_, f), encoding='utf-8').read()
             if re.search(r"background_sync_stub\.dart|createBackgroundSync\(", s): stub_tests.append(f)
 stub_pass = [i for i, (n, p) in vm.items() if any(p.endswith(t) for t in stub_tests)]
-line(bool(stub_tests) and stub_pass and all(i in set(vm_ok) for i in stub_pass), 'B11(스텁)',
-     f"스텁을 부르는 테스트 파일 {stub_tests}, 그 테스트 {len(stub_pass)}개 통과" if stub_tests else "웹·테스트 스텁이 아무것도 하지 않는다는 단위 테스트 없음(createBackgroundSync·background_sync_stub.dart 를 부르는 테스트 0)")
+stub_ch = [i for i, (n, p) in ch.items() if p.endswith('background_sync_stub_test.dart')]
+line(bool(stub_tests) and stub_pass and all(i in set(vm_ok) for i in stub_pass) and stub_ch and all(i in set(ch_ok) for i in stub_ch), 'B11(스텁)',
+     f"스텁을 부르는 테스트 파일 {stub_tests}, VM {len(stub_pass)}개·Chrome {len(stub_ch)}개 통과" if stub_tests else "웹·테스트 스텁이 아무것도 하지 않는다는 단위 테스트 없음(createBackgroundSync·background_sync_stub.dart 를 부르는 테스트 0)")
 SL, SS, NS = 'test/data/sync/session_link_test.dart', 'test/platform/background_sync/session_storage_sdk_test.dart', 'test/platform/background_sync/name_server_channel_test.dart'
 b12_pure = [(SL, ['(가)', '30초 남음', '갱신 0']), (SL, ['(가)', '29초 남음', '정확히 1']), (SL, ['(가)', '세션 없음']), (SL, ['(가)', '네트워크 오류', '지우지 않는다']),
             (SL, ['N1', 'remoteRequestTimeoutMs', 'error']), (SL, ['(가)(마)', '갱신 0·저장소 읽기 0·저장소 쓰기 0']), (SL, ['(마)', '본체 메모리의 갱신 토큰']),
@@ -311,12 +321,19 @@ line('@TestOn(\'vm\')' in ss_head and not any(SS.endswith(p) or p.endswith('sess
 # ── LOG: 「공통 약속」 새 로그는 표지 넷뿐 (sprint-0.sh A11f-src 를 줄 모양만 바꿔 피한 8a500be 의 양성 대조) ───────────
 diff = sh('git', 'diff', f'{BASE}..{END}', '--', 'app/lib').splitlines()
 calls = [l[1:].strip() for l in diff if l.startswith('+') and not l.startswith('+++') and re.search(r'\b(print|debugPrint|log|developer\.log)\(', l)]
-ALLOWED = [r"^log\('\$periodicPullTag start'\);$", r"^log\('\$periodicPullTag end \$\{result\.name\}'\);$", r"^log\(marker\);$"]
+# 2회차 갱신(사후 공개): 사람 허락(2026-12-05) 「end error <클래스>[ <코드>]」 예외에 맞춰, 끝 표지는 여러 줄 `log(` 호출 하나로 바뀌었다.
+# 허용: start 한 줄, session main|storage(log(marker)), 여러 줄 `log(` 는 background_pull.dart 의 끝 표지 하나뿐이고 그 문자열이 아래 두 모양뿐.
+ALLOWED = [r"^log\('\$periodicPullTag start'\);$", r"^log\(marker\);$", r"^log\($"]
+bp = read('app/lib/data/sync/background_pull.dart')
+end_lits = sorted(set(re.findall(r"'\$periodicPullTag end [^']*'", bp)))
+end_ok = end_lits == sorted(["'$periodicPullTag end ${run.result.name}'", "'$periodicPullTag end ${run.result.name} $detail'"]) and 'detail = run.errorDetail' in bp
+multi = [c for c in calls if c == 'log(']
 markers = re.findall(r"final marker = '\$periodicPullTag (session (?:main|storage))';", read('app/lib/data/sync/session_link.dart'))
 other = [c for c in calls if not any(re.match(a, c) for a in ALLOWED)]
-line(not other and sorted(markers) == ['session main', 'session storage'], 'LOG',
-     f"3C 에서 더한 로그 호출 {len(calls)}개가 모두 고정 표지(start·end <결과>·session main|storage)" if not other else
-     f"계약 「공통 약속」(새 로그는 표지 넷뿐) 밖의 로그 호출 {len(other)}개: {[c[:70] for c in other]}")
+line(not other and sorted(markers) == ['session main', 'session storage'] and end_ok and len(multi) <= 1, 'LOG',
+     f"3C 에서 더한 로그 호출 {len(calls)}개가 모두 고정 표지(start·session main|storage·끝 표지 {end_lits} — end <결과>[ <describePullError>], 사람 허락 예외)"
+     if not other and end_ok and len(multi) <= 1 else
+     f"계약 「공통 약속」 밖의 로그 호출 {len(other)}개: {[c[:70] for c in other]}, 끝 표지 문자열 {end_lits}(맞음 {end_ok}), 여러 줄 log( {len(multi)}")
 
 # ── B22: 명세 추적 표의 테스트 파일 ────────────────────────────────────────────────────────────────
 track = ['test/data/sync/background_pull_test.dart', 'test/data/sync/pull_only_test.dart', 'test/platform/background_sync/background_sync_test.dart',
@@ -332,11 +349,12 @@ line(not miss and not new_no_sec, 'B22', f"명세 추적 표의 테스트 파일
      if not miss and not new_no_sec else f"빠짐·실패 {miss}, § 없는 새 이름 {new_no_sec[:3]}")
 
 # ── B23: 기록 ─────────────────────────────────────────────────────────────────────────────────────
-subs = sh('git', 'log', '--format=%h %s', f'{BASE}..{END}').splitlines()
+subs = [l for l in sh('git', 'log', '--format=%h %s', f'{BASE}..{END}').splitlines() if not any(l.startswith(x) for x in EXCLUDE)]
 bad_subj = [s for s in subs if not re.match(r'^\w+ (feat|fix|docs|test|refactor|style|chore|build|ci|perf)\((3C|spec|harness)\): \S', s)]
 # 숫자: CLAUDE.md §5 「바뀌기 쉬운 숫자(항목 수, 테스트 수 등)」. 스프린트 id·질문 번호와 설정 이름 「JWT 300초」(사람 작업 창의 이름, 바뀌는 수가 아님)는 뺀다.
 # 계약 검토 회차(「3회차」)는 지난 사실의 순번이라 바뀌지 않는다 — 함께 뺀다.
-num_subj = [s for s in subs if re.search(r'\d', re.sub(r'^\w+ |\((3C|spec|harness)\)|\b3C\b|Q\d+|JWT 300초|\d+회차', '', s))]
+# 2회차(사후 공개): 기준·게이트·실행 이름(B20·G2·R0 등, 대문자+숫자)도 고정된 이름이라 뺀다.
+num_subj = [s for s in subs if re.search(r'\d', re.sub(r'^\w+ |\((3C|spec|harness)\)|\b3C\b|Q\d+|\b[A-Z]\d+[a-z]?\b|JWT 300초|\d+회차', '', s))]
 need = {'G1': r'\*\*G1\*\*', 'G2': r'\*\*G2\*\*', 'G3a': r'\*\*G3a\*\*', 'G7': r'\*\*G7\*\*', 'G8': r'\*\*G8\*\*', '창 사용 기록': r'JWT 300초 창 사용',
         'DB 경로(app_flutter/todo_<사용자 ID>.sqlite)': r'app_flutter/todo_', '저널 모드 wal': r'`wal`', '경합 완화 방식': r'세션 경합 완화 방식',
         '정책 상수 둘': r'periodicPullIntervalMs = 900000.*sqliteBusyTimeoutMs = 5000', '임시 처리 목록': r'임시 처리 목록', '사람이 할 일': r'사람이 할 일',

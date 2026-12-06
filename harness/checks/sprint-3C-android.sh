@@ -3,7 +3,8 @@
 # 「환경 확인과 중단 조건」(3B 의 E0~E8 중 이 검사에 쓰는 것 + E9·E10), 「시각과 로그 수집 규칙」.
 # - 에뮬레이터가 필요하므로 SPRINT3C_ANDROID=1 일 때만 돈다(그 밖에는 SKIP 한 줄 + exit 0 — SKIP 은 통과 근거가 아니다).
 #   run-all.sh·sprint-3B-android.sh 와 겹쳐 돌리지 않는다(같은 계정·같은 패키지, 계약 P6).
-# - SPRINT3C_PHASE=1(기본): JWT 3600 상태의 1단계 — pm clear → B14 → R0 → B15(R1·R2) → B16(R3) → B19(1단계 logcat 파일).
+# - SPRINT3C_PHASE=1(기본): JWT 3600 상태의 1단계 — pm clear → B14(첫 지연, T_reg 기록) → B15(R1 = T_reg+15분 첫 실행, R2) → B16(R3) → B19(1단계 logcat 파일).
+#   2회차(2026-12-06): 사람 결정 R0 (가) 첫 지연에 맞춰 R0 대기를 지우고 T_reg·지연 유지·15분 안 표지 없음 검사를 넣었다(계약 B14·G2 갱신).
 #   SPRINT3C_PHASE=2: JWT 300초 창의 2단계(B17·B18) — 사람 작업 H3-2 뒤에만. 이 파일에는 아직 없다(SKIP).
 # - 설치는 계정 값 없는 일반 디버그 apk(app/build/…/app-debug.apk)를 `adb install -r`. 로그인은 사람이 쓴 android-login.sh 로만.
 # - G2 = (B)(15분 안의 강제 실행은 「before schedule」 로 건너뜀). 그래서 강제 실행은 dumpsys 의 「Run time: earliest」(= WorkManager 의
@@ -418,17 +419,18 @@ try:
     ei = session_exp_iat()
     INFO('W5', f'기기 세션 접근 토큰 exp-iat == 3600: {ei == 3600}')
 
-    # ═════ R0: 로그인 직후 자동 첫 실행 ═══════════════════════════════════════════════════════════════
-    r0_start = wait_marker('start', t_login0, 120000)
-    r0_end = wait_marker('end', r0_start, 120000) if r0_start else None
-    r0_seq = [k for _, k in markers(t_login0, (r0_end or dev_ms()) + 1)]
+    # ═════ 첫 지연(2회차, 사람 결정 2026-12-06): 로그인 직후 자동 첫 실행 없음, earliest ≈ 등록 +15분 ═══════════════════
+    t_after_login = dev_ms()
     js1, _ = jobs()
     b14['after_login'] = len(js1); b14['ids'] = [j[0] for j in js1]
-    INFO('R0', f'로그인 뒤 자동 첫 실행: start {"로그인 시작+" + str(r0_start - t_login0) + "ms" if r0_start else "없음(120초)"}, 표지 {r0_seq}, '
-               f'start→end {r0_end - r0_start if r0_end and r0_start else "-"}ms')
     if not js1 or js1[0][1] is None: FAIL('E10', f'로그인 뒤 dumpsys 에서 이 앱의 WorkManager 작업 번호를 못 읽음 {js1}')
     else: PASS('E10', f'로그인 뒤 작업 번호 {js1[0][0]} 읽음')
-    last_end = r0_end or dev_ms()
+    earliest0 = js1[0][1] if js1 and js1[0][1] else None
+    T_REG = earliest0 - INTERVAL_MS if earliest0 else None
+    delay0 = earliest0 - t_after_login if earliest0 else None
+    b14['delay0'] = delay0
+    INFO('T_reg', f'등록 시각 T_reg(= earliest − 주기) {T_REG}, 로그인 시작 +{(T_REG - t_login0) if T_REG else "-"}ms, 로그인 직후 남은 지연 {delay0}ms, 최소 지연 {js1[0][2] if js1 else None}')
+    last_end = T_REG or dev_ms()
 
     # ═════ 사용자 토큰·DB 이름·받은편지함 ════════════════════════════════════════════════════════════
     j = login_rest()
@@ -454,15 +456,19 @@ try:
             if not has(nodes, '받은편지함 화면'): raise AssertionError(f'{k}회: 콜드 스타트 뒤 받은편지함이 안 보임 → {screencap(f"b14-cold{k}")}')
             time.sleep(3)
             jsk, _ = jobs()
-            b14[f'cold{k}'] = (len(jsk), [j[0] for j in jsk], how)
+            b14[f'cold{k}'] = (len(jsk), [j[0] for j in jsk], how, (jsk[0][1] - earliest0) if jsk and jsk[0][1] and earliest0 else None)
             step(f'B14 콜드 스타트 {k}: {how}, 작업 {jsk}')
         lat = js1[0][2] if js1 else None
-        ok = b14['after_clear'] == 0 and b14['after_login'] == 1 and b14['cold1'][0] == 1 and b14['cold2'][0] == 1
-        msg = (f"pm clear 직후 로그인 화면 작업 {b14['after_clear']}개 → 로그인 뒤 {b14['after_login']}개(번호 {b14['ids']}) → 홈·{b14['cold1'][2]}(pidof 빈 것)·am start·받은편지함 "
-               f"→ {b14['cold1'][0]}개(번호 {b14['cold1'][1]}) → 다시 → {b14['cold2'][0]}개(번호 {b14['cold2'][1]}); 최소 지연 {lat}(기록, 간격 {INTERVAL_MS}ms 와 대조)")
-        (PASS if ok else FAIL)('B14', msg)
+        same_id = b14['cold1'][1] == b14['ids'] and b14['cold2'][1] == b14['ids']
+        kept = all(b14[f'cold{k}'][3] is not None and abs(b14[f'cold{k}'][3]) <= 3000 for k in (1, 2))
+        delay_ok = b14['delay0'] is not None and 12 * 60000 <= b14['delay0'] <= INTERVAL_MS + 5000
+        ok = b14['after_clear'] == 0 and b14['after_login'] == 1 and b14['cold1'][0] == 1 and b14['cold2'][0] == 1 and same_id and kept and delay_ok
+        b14['ok'] = ok
+        b14['msg'] = (f"pm clear 직후 로그인 화면 작업 {b14['after_clear']}개 → 로그인 뒤 {b14['after_login']}개(번호 {b14['ids']}, 남은 첫 지연 {b14['delay0']}ms) → 홈·{b14['cold1'][2]}(pidof 빈 것)·am start·받은편지함 "
+               f"→ {b14['cold1'][0]}개(번호 {b14['cold1'][1]}, earliest 변화 {b14['cold1'][3]}ms) → 다시 → {b14['cold2'][0]}개(번호 {b14['cold2'][1]}, earliest 변화 {b14['cold2'][3]}ms); 최소 지연 {lat}")
+        step('B14 (첫 부분) ' + b14['msg'])
     except Exception as ex:
-        FAIL('B14', f'{str(ex).splitlines()[0]}')
+        b14['ok'] = False; b14['msg'] = f'{str(ex).splitlines()[0]}'
 
     # ═════ B15 (1)(2): 홈 → STEP_LIMIT → X 넣기 → SIGNAL_LIMIT → 로컬에 X 없음 (무효 검사) ══════════════════════
     b15 = {}
@@ -544,6 +550,14 @@ try:
         try: airplane(False)
         except Exception: pass
 
+    # ═════ B14 끝: 로그인 뒤 첫 실행(R1) 전까지 start 표지 없음 ════════════════════════════════════════════
+    t_r1 = (b15.get('r1') or {}).get('t_fire') or dev_ms()
+    early = markers(t_login0, t_r1 - 1)
+    if b14.get('ok') and not early:
+        PASS('B14', b14['msg'] + f"; 로그인부터 첫 실행 run -f 까지 {t_r1 - t_login0}ms 동안 start 표지 0 (즉시 자동 첫 실행 없음)")
+    else:
+        FAIL('B14', b14.get('msg', '') + f"; 로그인~첫 실행 사이 표지 {early[:3]}")
+
     # ═════ B15 (5): R2 — 간격을 띄워 한 번 더 (기록) ═══════════════════════════════════════════════════
     try:
         t_home, f = go_home()
@@ -620,7 +634,8 @@ try:
     (PASS if okm and oks else FAIL)('B13', msg)
 
     # B10 비고(호출자는 어느 결과든 WorkManager 에 성공을 돌려준다)의 기기 쪽 기록: WM-WorkerWrapper 의 Worker result 줄
-    wr = [re.search(r'Worker result (\w+)', l).group(1) for l in lc_lines() if 'Worker result' in l and re.search(r'Worker result (\w+)', l)]
+    # 2회차: 다른 앱(Google 앱)의 WorkManager 줄도 같은 태그로 나와 이 앱의 작업(dev.fluttercommunity.workmanager 태그)만 센다.
+    wr = [re.search(r'Worker result (\w+)', l).group(1) for l in lc_lines() if 'Worker result' in l and 'dev.fluttercommunity' in l]
     ends = [k for _, k in markers(0) if k.startswith('end')]
     INFO('B10-기기', f'WorkManager 결과 줄 {wr}, 끝 표지 {ends}')
 
