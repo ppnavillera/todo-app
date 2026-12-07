@@ -533,7 +533,7 @@ def b17_case(case, mode, since_ms):
         how = '앱 뒤(살아 있음)'
         pid0 = pidof()
         if not pid0: raise AssertionError('앱 프로세스가 없음(살아 있어야 함)')
-    expired_s = wait_expired(cid, 60)
+    expired_s = wait_expired(cid, 360)   # 만료까지 기다림은 환경 준비(fire 가 earliest 를 넘겨 쏘면 run_and_judge 가 무효로 거른다)
     ss0 = session_state()
     la = load1()
     r = run_and_judge(cid, f'{cid} R', dev_ms(), f'session {mode}')
@@ -651,6 +651,11 @@ if PHASE == '2':
         if not ss or not ss['exp'] or ss['exp'] - ss['iat'] != 300:
             FAIL('H3-3', '기기 세션 접근 토큰 exp-iat == 300: False — 2단계를 시작하지 않음 (확인 불가)'); raise EnvStop
         PASS('H3-3', f'android-login.sh 「{login_line}」, 받은편지함, 기기 세션 exp-iat == 300')
+        # r4-p2-3: 앱이 앞에 있으면 본체가 만료 전에 스스로 갱신해 B17 (가)의 「접근 토큰 만료 상태」가 안 만들어진다(r4-p2-2 에서 확인).
+        # 로그인 직후 홈으로 보내 둔다(뒤에서는 본체가 자동 갱신하지 않는다 — 12-04 창 기록). 판정 기준은 그대로.
+        th, f_ = go_home()
+        if th is None: FAIL('E7', f'로그인 뒤 홈으로 보냈는데 앞 창이 런처가 아님({f_}) (확인 불가)'); raise EnvStop
+        step(f'로그인 직후 홈 {th}')
         js1, _ = jobs()
         if not js1 or js1[0][1] is None: FAIL('E10', f'로그인 뒤 이 앱의 WorkManager 작업을 못 읽음 {js1}'); raise EnvStop
         T_REG = js1[0][1] - INTERVAL_MS
