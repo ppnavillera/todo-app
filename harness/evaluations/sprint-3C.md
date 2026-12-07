@@ -1,5 +1,93 @@
 # 스프린트 3C 검수
 
+## 4회차 1단계 (2026-12-07 12:31~13:50 KST, JWT 3600, 사람이 허락한 예외·마지막 회차) — 상태: **1단계 통과, 대기: 사람 작업 H3-2(JWT 300초 창)**
+
+### 판정(1단계까지): **앱 탓 FAIL 0, E11 확인 불가 0, H5 0. B13 PASS → JWT 300초 창 요청**
+- 실제로 돈 모델: **Opus 5.5 (`claude-opus-5-5`)**.
+- 2026-12-06 22:1x 에 사용 한도로 멈췄고 2026-12-07 12:31 에 다시 시작했다. 멈추기 전에는 스크립트 수정과 탐침(아래)만 했고 기기 측정은 하지 않았다. 다시 시작한 뒤 정적·단위·run-all·기기 검사를 모두 처음부터 돌렸다.
+- 앱 코드: `git diff 8670139 HEAD -- app` 0줄(HEAD `7146b9a` → 평가자 커밋 `f44d244` 뒤에도 같음). 이 회차 사이 생성자 커밋 `9d1f70a`·`7146b9a` 는 문서뿐이다.
+- 판정 규칙: `criteria.md` §1 「안드로이드 시간 기준의 환경 탓 판정」(`d4f2ff4`)과 계약 E11. 한계값·동작 기준은 그대로다.
+- `features.json` 은 바꾸지 않았다(2단계 뒤 최종 판정에서만).
+- 서버 검사 행 `S3CA-*`·`S3BA-*` 는 끝난 뒤 0이다(사용자 토큰 REST 로 확인). 비행기 모드 꺼짐, 남은 logcat 프로세스 0.
+
+### 시작 기록 (환경)
+| 항목 | 값 |
+|---|---|
+| 호스트 load | 다시 시작 12:32 에 1분 6.89·5분 13.71(지시의 최근 높은 부하). 기기 검사 시작(12:55) 5.4, 1단계 동안 10초마다 잰 최대 9.54(R1 2분 전), 그 밖 1.4~7.9. 모두 10 이하. `artifacts/sprint-3C-r4e-android-load.log` |
+| 디스크 여유 | 22Gi → 18~20Gi(빌드 뒤). 10Gi 이상 |
+| 에뮬레이터 | `emulator-5554`, boot 1, 기기 시각 = 호스트 시각(12:33:12 KST 둘 다), 비행기 모드 0, `stylus_handwriting_enabled` 0, 자판 LatinIME, 앞 창 런처, 기기 안 nc 성공. 앱은 밤새 로그인된 채 뒤에 있었고 검사 스크립트가 `pm clear` 했다 |
+| 로그인 | 두 스크립트 모두 `android-login.sh` 한 번에 성공(E7) |
+
+### 평가자 스크립트 갱신 (`f44d244`, 판정 기준·한계값은 그대로)
+- `sprint-3B-android.sh`·`sprint-3C-android.sh`
+  - 네트워크 전환 기록용 logcat 을 하나 더 받는다(`ConnectivityService`·`UpstreamNetworkMonitor`·`JobService`, 모든 등급 → `*-net.log`). B15·B19 의 금지 패턴 파일은 그대로다.
+  - 「전환」으로 세는 줄: `onNetworkChanged`, `Switching to new default network`, `NetReassign` 의 `X → Y`(X 가 null 아님), `New/Lost default Internet network`, `Setting inactive`, `going from … to CONNECTED/DISCONNECTED`, `Adding/Removing iface`.
+  - 측정 구간은 시작점~시작점+한계다(도착 시각까지가 아님): 3B B13·B14 = [T0, +5000], B12 = [두 번째 저장, +3000], 3C `run -f`→`start` = [run -f, +20000], `start`→Y/Z = [start, +5000].
+  - 한계를 넘어도 시작점+20000ms(`start` 표지는 60초)까지 지켜본다. 아예 안 오면 동작 FAIL(E11 면제 없음), 늦게 왔고 구간에 전환 기록이 있으면 `FAIL … (확인 불가 E11 …)`, 없으면 시간 FAIL.
+  - 동작 기준(순서, 값2 뒤 값1, 화면, 표지 `end error`)을 시간보다 먼저 본다.
+  - 해제→T0, 도착 시각, 복구 표지 전부, 구간 전환 기록, 구간 시작·끝 load 를 PASS·FAIL 줄 모두에 적는다.
+  - 3C: E11 이면 15분 뒤 같은 경로를 다시 잰다(R1·R3 두 번째 시도, 두 번 연속이면 H5). R2 에 Y3 을 넣어 같은 경로 재측정값(start→Y3)을 기록한다(판정 아님). B14 「첫 실행 전 표지 0」은 첫 R1 시도 기준.
+  - 종료 코드: 앱 FAIL 1, E11 만 3, 모두 PASS 0.
+  - T0 정의는 바꾸지 않았다. 3B 스크립트의 T0 는 전부터 「해제 뒤 기기 안 nc(호스트 이름)가 처음 성공한 시도의 시작 시각」이다. 이것이 criteria 의 「기기 네트워크가 실제로 연결된 시각」이다.
+- `sprint-3C.sh`: END `8670139` → `7146b9a`(생성자의 마지막 3C 커밋), EXCLUDE 에 `680a808`·`8ab6af7`(평가자)·`d4f2ff4`(사람, criteria.md)를 더했다.
+
+### 탐침: 비행기 모드 해제 뒤 기기 네트워크 (`artifacts/sprint-3C-r4-net-probe.log`)
+- 앱과 무관하게 평가자가 비행기 모드를 켰다 끄고, 공개 호스트(검사용 호스트 아님)로 nc 를 했다(2026-12-06 22:05).
+- 해제 → CELLULAR 연결·기본 네트워크 +1.2초 → nc 첫 성공(T0) +1.4초 → **WIFI 가 연결되어 기본 네트워크가 CELLULAR → WIFI 로 바뀜 T0+2.9초**(`Switching to new default network`, `NetReassign … 164 → 165`, `Setting inactive [164 CELLULAR] for 30000ms`).
+- 이번 B20 에서도 같았다. B13 과 B13(보류 없음) 구간에 T0+2.75~3.08초 CELLULAR → WIFI 전환이 있었다. B14 구간 [T0, +5000] 에는 없었다. 이 에뮬레이터에서는 복구 구간 대부분에 「연결 종류 바뀜」이 들어간다.
+- 3회차 B20(`sprint-3C-r3c-b20-logcat.log`, `*:W` 라 ConnectivityService 디버그 줄은 없음)에도 T0+1.1~3.3초에 `ConnectivityService.sendStickyBroadcast`·wifi `sendNetworkChangeBroadcast` W 줄이 있다. 같은 전환이 있었던 것으로 보인다(참고, 이번 판정에 쓰지 않음).
+
+### 정적·단위·빌드·회귀
+| 항목 | 결과 | 근거 |
+|---|---|---|
+| `sprint-3C.sh` | 종료 0, **18 PASS** | B1~B12·B22~B24·LOG. analyze 0, VM 1547/1547, Chrome 984/984, 서울 936 = 뉴욕 936, apk·web 빌드 0. `artifacts/sprint-3C-r4e-static.log` |
+| `./init.sh --test` | GUARD 통과, 웹 기동 | `artifacts/sprint-3C-r4e-init.log` |
+| `run-all.sh`(`SPRINT3B_ANDROID`·`SPRINT3C_ANDROID` 없이, P6) | **종료 0**, GUARD 통과, SWEEP 0, 17개 OK | `artifacts/sprint-3C-r4e-runall.log` |
+- 앱 코드가 3회차(analyze·VM·Chrome·빌드 모두 PASS)와 같아서 명세 추적 대조·정책 값 검사는 다시 하지 않았다.
+
+### 기준별 결과 (기기, 1단계)
+| # | 결과 | 근거 |
+|---|---|---|
+| E0~E4·E7·E10 | PASS | health 200, 여유 18.0Gi, `/data` 4.33GB, 영어 자판, `android-login.sh` 1회, 작업 번호 0 읽음. W5 `exp-iat` 3600 |
+| B14 | **PASS** | `pm clear` 뒤 작업 0 → 로그인 뒤 1(번호 0, 남은 첫 지연 893429ms, 최소 지연 +14m59s991ms) → 콜드 스타트 두 번 모두 1개·번호 0·earliest 변화 +9·−1ms. 로그인부터 첫 실행 `run -f` 까지 922870ms 동안 `start` 표지 0. T_reg 기기 1796615708213 |
+| B15 | **PASS** | (1) 홈 뒤 20000ms → (2) X 넣고 5183ms 뒤 로컬에 X 없음(그 사이 표지 0) → (3) Y → `run -f`(earliest+35ms, 「Running job [FORCED]」) → start +320ms → `start → session main → end pulled`(end start+1641ms) → **start 부터 Y 처음 보인 폴링 1685ms**(한계 5000). 구간 [start, +5000] 전환 기록 0. 구간 호스트 load 5.8 안팎 → (4) 비행기 모드(도달 불가) → 앞으로 → 화면에 Y. R1 1회째, E11 재측정 없음 |
+| B15(5) | 기록 | R2: `run -f`(earliest+32ms) → start +290ms, `start → session main → end pulled`(start+1450ms), **start→Y3 1519ms**, 구간 전환 기록 0, load 1.61→1.86 |
+| B16 | **PASS** | 홈 → `am kill`(pidof 빈 것) → Z → `run -f`(earliest+33ms) → start +996ms(새 프로세스) → `start → session storage → end pulled` → **앱 시작 전 start 부터 Z 1221ms**(한계 5000), 구간 [start, +5000] 전환 기록 0, load 3.7→3.42 → 비행기 모드 → `am start` → 화면에 Z |
+| B13 | **PASS** | R1 `start → session main → end pulled`, R3 `start → session storage → end pulled`, 사이 FATAL·MissingPlugin·Unhandled 0 |
+| B10 비고 | PASS(기기) | 이 앱 작업 3번 모두 `Worker result SUCCESS`, 끝 표지 3번 모두 `end pulled` |
+| B19 | **PASS**(1단계 파일) | `pm clear` 전부터 받은 logcat 6271줄에 금지 패턴 9종 0건, 표지 9줄 |
+| B20 | **PASS** | 3B E0~E8·B12~B15 모두 PASS(종료 0, 1회만 돌림). 아래 표 |
+- B15·B16 의 시간은 `start` 표지가 시작점이다. (4) 뒤 비행기 모드 해제 → 기기 안 연결은 1314ms·1307ms 였다(기록).
+- 증거: `artifacts/sprint-3C-r4e-android-phase1.log`(결과 줄), `-steps.log`, `-phase1-logcat.log`, `-phase1-net.log`, 화면 `sprint-3C-android-b15-offline-front.png`·`sprint-3C-android-b16-offline-start.png`.
+
+### B20 (3B 안드로이드 회귀, 13:41~13:46, 따로 실행) — `artifacts/sprint-3C-r4e-b20-1.log`, `-steps.log`, `-logcat.log`, `-net.log`
+| 3B 기준 | 해제→T0 | 결과 | 구간 [T0, +5000] 전환 기록(나중에 net 파일 전체로 다시 셈) | 구간 load 호스트/기기 |
+|---|---|---|---|---|
+| B12 | — | 두 번째 저장 → 로컬 값2 **213ms**(≤3000), 화면 값2, 5000ms 동안 서버 그대로 | 비행기 모드 중 | — |
+| B13 | 1270ms | 서버 X 값2·version+2 **T0+85ms**, 값2 뒤 값1 없음, W 로컬 **T0+615ms**·화면, 복구 표지 T0−89ms(1번) | 8줄, 첫 T0+2748ms(WIFI 연결 → 기본 네트워크 CELLULAR→WIFI T0+2984) — **도착 뒤** | 7.63/2.16 |
+| B13(보류 없음) | 1189ms | W 로컬 **T0+592ms**·화면, 복구 표지 T0−46ms | 8줄, 첫 T0+2853ms — **도착 뒤** | 7.10→7.73 / 4.81 |
+| B14 | 1348ms | 끊긴 채 콜드 스타트 받은편지함·X 값2·Y 없음, 5000ms 동안 서버 그대로, 대기열 update X·update X·trash Y 순서, **서버 반영 T0+271ms**, 복구 표지 T0−82ms | 0 | 7.06/3.27 |
+| B15(logcat) | — | 4952줄에 금지 패턴 8종 0건 | — | — |
+- 3회차 FAIL 값(B13 (나) W T0+5140ms, 해제→T0 11156ms)과 달리 이번 해제→T0 는 1.2~1.3초였다. W 는 T0+0.6초에 와서 T0+2.75초의 WIFI 전환보다 먼저 끝났다.
+
+### 확인 필요 (사람 판단)
+1. **`onNetworkChanged` 줄은 이 에뮬레이터에서 네트워크가 바뀌지 않아도 작업을 디스패치할 때마다 나온다.**
+   - `W JobServiceContext: Sending onNetworkChanged for a job that isn't started` 가 R1·R2·R3 모두 `run -f` +9~437ms 에 있었다.
+   - R2 에는 `W JobService: onNetworkChanged() not implemented … SystemJobService` 도 있었다(`run -f` +273ms, `start` 17ms 전).
+   - 세 번 모두 같은 구간에 ConnectivityService 의 전환 줄은 없었고, 시간도 한계 안이었다.
+   - `criteria.md` §1 이 예로 든 `onNetworkChanged` 를 글자 그대로 세면, 강제 실행의 `run -f`→`start` 구간이 넘을 때 늘 E11 이 된다. 이번에는 시간이 모두 한계 안이라 판정에 닿지 않았다.
+   - 전환을 `ConnectivityService` 의 기본 네트워크 바뀜 줄로만 셀지는 사람이 정한다. 3회차 B15 의 775.045 줄(작업 실행 중 +2.9초)도 같은 종류의 줄이다.
+2. **E11 은 한계를 넘은 결과에만 쓴다고 읽었다.** 한계 안에 도착한 PASS 는 구간에 전환이 있어도(이번 B20 B13·B13(보류 없음)) PASS 로 두었다. 이번 두 PASS 는 전환이 도착 뒤에 일어났다. `criteria.md` 와 E11 행은 조건 없이 「전환 기록이 있으면 그 회차의 시간 기준은 확인 불가」라고 적혀 있다. 글자 그대로 읽으면 이 에뮬레이터에서는 B20 이 통과할 수 없다(T0+3초 안팎에 거의 늘 WIFI 전환이 있음). 해석을 확인해 주기 바란다.
+3. 스크립트가 PASS 줄에 적는 「구간 전환 기록」은 판정 시점까지 본 것이다. 구간 끝 전에 도착하면 그 뒤 줄은 빠진다. 위 B20 표의 숫자는 net 파일 전체로 다시 센 값이다. FAIL 줄은 구간이 끝난 뒤 세므로 빠짐이 없다. 다음 회차에 고친다(평가자 몫).
+4. 에뮬레이터의 CELLULAR→WIFI 전환을 없애는 설정 변경(예: 모바일 데이터 끄기)은 평가자가 하지 않았다. 필요하면 사람이 정한다.
+
+### JWT 300초 창 (2단계) — 요청
+- O7: B13 PASS, 앱 동작 FAIL 0 → 2단계를 돌릴 수 있다. 순서는 2회차 절의 「JWT 300초 창」과 같다(H3-2 사람 300초·회전·재사용 허용 값 알림 → H3-3 평가자 `pm clear`·`android-login.sh`·`expires_in` 300 확인 → B17 (가) → B17 (나) → B18 맨 끝 → H3-5 사람 3600 되돌림 → H3-6 확인).
+- 창을 켜 둘 시간: **약 50~55분**.
+- 2단계 스크립트(`SPRINT3C_PHASE=2`)는 아직 SKIP 이다. 창을 열기 전에 평가자가 B17·B18 을 이 파일에 더한다. B18 의 T0·E11 은 1단계와 같은 규칙을 쓴다.
+
+---
+
 ## 3회차 1단계 (2026-12-06, JWT 3600) — 상태: **실패, 3회 한도 도달 — 사람 판단 대기**
 
 ### 판정: **실패 — 사전 규칙상 앱 탓 FAIL 2건(B15 (3), B20 의 3B B13 (나)). 앱 탓 실패 3회째로 센다**
