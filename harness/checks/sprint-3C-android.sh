@@ -620,6 +620,15 @@ if PHASE == '2':
         adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)
         nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 90)
         if not has(nodes, '로그인 버튼'): FAIL('E4', '데이터를 지운 뒤 로그인 화면이 90초 안에 안 뜸 (확인 불가)'); raise EnvStop
+        # 4회차 r4-p2-2: 설치·첫 실행으로 오른 기기 부하가 가라앉은 뒤 입력한다(r4-p2-1 은 기기 load 8.5→11 에서 입력 누락). 판정 기준은 그대로.
+        t_w = time.time()
+        while time.time() - t_w < 120:
+            try: dl = float(adb('shell', 'cat', '/proc/loadavg', timeout=20)[1].split()[0])
+            except Exception: dl = 99.0
+            if dl <= 6.0: break
+            time.sleep(3)
+        step(f'E4 앞 기기 부하 기다림 {int(time.time() - t_w)}초, 기기 load {dl}, 호스트 {load1()}')
+        nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 30)
         edits = [n for n in nodes if n[0] == 'EditText']
         adb('shell', 'input', 'tap', str(edits[0][3]), str(edits[0][4])); time.sleep(0.7)
         adb('shell', 'input', 'text', 'abc')
