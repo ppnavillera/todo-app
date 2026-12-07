@@ -557,7 +557,8 @@ def b17_case(case, mode, since_ms):
         while dev_ms() - (r.get('t_end') or dev_ms()) < 62000: time.sleep(1)
     # 앞으로 가져오기 전에 REST 로 W 를 넣는다(작업 뒤라 작업이 가져갈 수 없다)
     login_rest()
-    wt = f'S3CB-w{case}-{STAMP}'
+    tag = {'가': 'a', '나': 'b'}[case]   # r4-p2-4: adb input text 는 한글을 칠 수 없다(r4-p2-3 에서 「수정 칸 값이 친 글과 다름」) → 제목은 ASCII 만
+    wt = f'S3CB-w{tag}-{STAMP}'
     W, t_w = insert(wt)
     tc, con, _ = db_copy()
     w_pre = local_has(con, W)
@@ -567,7 +568,7 @@ def b17_case(case, mode, since_ms):
     inbox = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼')
     w_seen = poll_local(W, t_front)
     vw, chw = time_verdict(w_seen, t_front, PULL_LIMIT, f'{cid} 앞으로→W')
-    shot = screencap(f'b17{case}-front')
+    shot = screencap(f'b17{tag}-front')
     if not inbox:
         FAIL(cid, f'앱을 열었더니 로그인 화면(또는 받은편지함 아님)(동작) [{shot}] — {rec}'); return 'done', r
     if w_pre:
