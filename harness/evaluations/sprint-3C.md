@@ -103,6 +103,15 @@
   - 점검(기기 측정 없음): `bash -n`·파이썬 컴파일, 단계 값 0·3 은 SKIP, 지금(JWT 3600) `SPRINT3C_PHASE=2` 를 돌리면 REST `expires_in` 확인에서 `FAIL H3-3 … (확인 불가)` 종료 2 로 기기를 건드리지 않고 멈춤(`artifacts/sprint-3C-android-r4-p2-gatecheck-p2-steps.log`). 전환 판정 함수는 1단계 r4e 로그로 따로 확인했다.
   - 창 안 실행 명령: `SPRINT3C_ANDROID=1 SPRINT3C_PHASE=2 SPRINT3C_RUN=r4-p2-1 bash harness/checks/sprint-3C-android.sh`.
 
+### JWT 300초 창 사용 기록 (4회차 2단계)
+- 창 열림: 2026-12-07 19:15 KST(사람이 알림). Access token expiry 300초를 저장한 뒤 새로고침해 확인했다. 갱신 토큰 회전 켜짐, 재사용 허용 10초.
+- 사람 결정: onNetworkChanged 를 전환 기록으로 센다. 한계를 넘은 결과만 E11 로 본다. 환경 변수는 기본값.
+- 19:18 시작 전 확인: 호스트 load 8.00→4.99, 기기 8.86→4.25 가 될 때까지 약 1분 기다렸다. 디스크 여유 21Gi, 비행기 모드 0, stylus 0, 기기 안 nc 성공, 기기 시각 = 호스트 시각.
+- 19:19~19:20:38 `r4-p2-1`: E0~E2 PASS, **H3-3(REST) PASS**(사용자 토큰 `expires_in` == 300) → 설치 → `pm clear` → **E4 FAIL(확인 불가)**. 이메일 칸에 `abc` 를 넣었는데 읽힌 값이 abc 가 아니었다(입력 누락). 그 구간 load 는 호스트 8.6→11.4, 기기 8.5→11.1 로 올랐다(`artifacts/sprint-3C-r4-p2-1-load.log`). 종료 2. 앱 측정 전이라 B17·B18 결과는 없다. 계정 값은 입력되지 않았다.
+  - 환경 문제(부하 속 입력 누락, 3B 3회차·3C 1회차와 같은 종류)로 보고 실패 횟수에 세지 않는다(H5 1회째). 스크립트 오류는 아니다.
+  - 오케스트레이터(main)에 알렸다. 다시 돌릴지(`r4-p2-2`, 약 50분), 창을 닫을지는 사람 결정 대기다.
+  - 기록: `artifacts/sprint-3C-r4-p2-1.log`, `sprint-3C-android-r4-p2-1-p2-steps.log`, `-p2-logcat.log`, `-p2-net.log`.
+
 ---
 
 ## 3회차 1단계 (2026-12-06, JWT 3600) — 상태: **실패, 3회 한도 도달 — 사람 판단 대기**
