@@ -119,6 +119,11 @@
   - 고침(`20a62a8`): 로그인 직후 앱을 홈으로 보낸다(뒤에서는 본체가 자동 갱신하지 않는다, 12-04 창 기록). 만료 기다림 한도를 360초로 늘렸다.
   - 오케스트레이터에 알렸다. `r4-p2-3`(약 40분) 실행 여부는 사람 결정 대기다.
   - 기록: `artifacts/sprint-3C-r4-p2-2.log`, `sprint-3C-android-r4-p2-2-p2-*.log`, `sprint-3C-r4-p2-2-load.log`.
+- 19:54~20:18 `r4-p2-3`(사용자 「계속해」): E0~E2·H3-3(REST)·E4·로그인·H3-3 PASS. 로그인 직후 홈으로 보냈다(19:55:30). T_reg 20:01:27.
+  - B17 (가): `am kill` 뒤 접근 토큰 만료를 확인했고, `run -f`(earliest+56ms, FORCED) → start +7.3초 → `session storage` → `end pulled` 까지 **start+39.4초** 가 걸렸다(1단계는 1~2초). 이 구간에 ConnectivityService 전환 줄은 0, `JobService: onNetworkChanged` 줄은 5번 있었다. 호스트 load 6.4→9.4, 기기 2.8~3.8. 계약 B17 은 이 구간에 시간 한계를 두지 않는다(기록). 앱을 열었을 때 로그인 화면은 나오지 않았다(`sprint-3C-android-r4-p2-3-p2-b17가-front.png`).
+  - 그다음 **평가자 스크립트 오류**가 났다. 검사 할 일 제목에 한글 「가」가 있어 `adb input text` 로 칠 수 없었고, 제목 수정이 「수정 칸 값이 친 글과 다름」으로 멈췄다. W·서버 제목 확인 전이라 **B17 (가) 판정은 없다**. 20:18 에 실행을 멈췄다.
+  - 고침(`4ce8782`): 제목을 ASCII(a/b)로만 만든다. 오케스트레이터에 알렸다. `r4-p2-4` 실행 여부는 사람 결정 대기다.
+  - 기록: `artifacts/sprint-3C-r4-p2-3.log`, `sprint-3C-android-r4-p2-3-p2-*.log`, `sprint-3C-r4-p2-3-load.log`.
 
 ---
 
