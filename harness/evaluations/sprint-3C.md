@@ -93,6 +93,15 @@
   4. H3-5 사람: 3600 으로 되돌림.
   5. H3-6 평가자: 3600 확인.
 - 창을 켜 둘 시간: **약 50~55분**(0번은 창 밖).
+- **0번 완료(2026-12-07, 평가자, 창 밖, 기기 측정 없음)**: `sprint-3C-android.sh` 에 `SPRINT3C_PHASE=2` 를 넣었다.
+  - 흐름: E0~E2 → REST `expires_in` == 300 확인(아니면 기기를 건드리기 전에 멈춤) → 설치·logcat·`pm clear`·`android-login.sh` → 기기 세션 `exp-iat` == 300(H3-3) → B17 (가)(R4, `am kill`, `session storage`) → B17 (나)(R5, 앱 뒤, `session main`, 끝 표지 뒤 62초 기다림) → B18(맨 끝, 비행기 모드 → `exp` 지남 → 제목 수정 → `force-stop` → `am start` → 해제 → T0 부터 서버 제목) → B19(2단계 파일). 검사 데이터는 `S3CB-*`.
+  - B17: 작업 전 접근 토큰 만료 확인, 갱신 토큰 sha256 이 바뀌지 않으면 무효(값 출력·저장 없음), 작업 뒤 REST 로 W 를 넣고 앞으로 온 시각부터 W 가 로컬에 오기까지 `SYNC_PULL_LIMIT_MS`, 제목 저장부터 REST 로 본 서버 제목까지 `STEP_LIMIT`(REST 토큰은 확인 직전마다 새로 받음, P7). 무효·E11 이면 15분 뒤 한 번 더.
+  - E11·동작/시간 가르기는 1단계와 같다. 한계 뒤에도 20초까지 지켜본다.
+  - 확인 필요 3 고침(두 스크립트): 끝에서 모든 측정 구간을 구간이 끝난 뒤 다시 세어 `INFO E11-구간` 으로 낸다. 평가자 자신의 비행기 모드 조작 뒤는 잘라서 센다.
+  - 확인 필요 1·2 는 지금 해석이 기본값이고 환경 변수로 바꿀 수 있다: `E11_COUNT_ONNETWORKCHANGED=0`(onNetworkChanged 를 세지 않음), `E11_VOID_PASS=1`(한계 안이라도 구간에 전환이 있으면 E11). `sprint-3B-android.sh` 도 같다.
+  - 확인 필요 5 재발 막기: 파일 이름을 `sprint-3C-android-<RUN>-p<단계>-*`·`sprint-3B-android-<RUN>-*` 로 바꿨다(`SPRINT3C_RUN`·`SPRINT3B_RUN`, 없으면 시작 시각). 같은 이름이 이미 있으면 쓰지 않고 멈춘다.
+  - 점검(기기 측정 없음): `bash -n`·파이썬 컴파일, 단계 값 0·3 은 SKIP, 지금(JWT 3600) `SPRINT3C_PHASE=2` 를 돌리면 REST `expires_in` 확인에서 `FAIL H3-3 … (확인 불가)` 종료 2 로 기기를 건드리지 않고 멈춤(`artifacts/sprint-3C-android-r4-p2-gatecheck-p2-steps.log`). 전환 판정 함수는 1단계 r4e 로그로 따로 확인했다.
+  - 창 안 실행 명령: `SPRINT3C_ANDROID=1 SPRINT3C_PHASE=2 SPRINT3C_RUN=r4-p2-1 bash harness/checks/sprint-3C-android.sh`.
 
 ---
 
