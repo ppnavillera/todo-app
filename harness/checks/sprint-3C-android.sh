@@ -5,7 +5,9 @@
 #   run-all.sh·sprint-3B-android.sh 와 겹쳐 돌리지 않는다(같은 계정·같은 패키지, 계약 P6).
 # - SPRINT3C_PHASE=1(기본): JWT 3600 상태의 1단계 — pm clear → B14(첫 지연, T_reg 기록) → B15(R1 = T_reg+15분 첫 실행, R2) → B16(R3) → B19(1단계 logcat 파일).
 #   2회차(2026-12-06): 사람 결정 R0 (가) 첫 지연에 맞춰 R0 대기를 지우고 T_reg·지연 유지·15분 안 표지 없음 검사를 넣었다(계약 B14·G2 갱신).
-#   SPRINT3C_PHASE=2: JWT 300초 창의 2단계(B17·B18) — 사람 작업 H3-2 뒤에만. 이 파일에는 아직 없다(SKIP).
+#   SPRINT3C_PHASE=2: JWT 300초 창의 2단계 — 사람 작업 H3-2 뒤에만. pm clear → android-login.sh → H3-3(세션 exp-iat 300, 아니면 시작하지 않음)
+#   → B17 (가)(R4 = T_reg+15분, am kill 뒤 session storage) → B17 (나)(R5 = R4+15분, 앱 뒤 session main, 60초 뒤 앞으로) → B18(맨 끝, force-stop)
+#   → B19(2단계 logcat 파일). 4회차(2026-12-07)에 더함. 검사 데이터 제목은 S3CB-*.
 # - 설치는 계정 값 없는 일반 디버그 apk(app/build/…/app-debug.apk)를 `adb install -r`. 로그인은 사람이 쓴 android-login.sh 로만.
 # - G2 = (B)(15분 안의 강제 실행은 「before schedule」 로 건너뜀). 그래서 강제 실행은 dumpsys 의 「Run time: earliest」(= WorkManager 의
 #   다음 실행 시각) 바로 뒤에 기기 안에서 쏜다. 그 시각은 자연 주기 실행이 디스패치되는 시각과 거의 같다 — 어느 쪽이 디스패치했는지는
@@ -18,7 +20,7 @@
 # 출력: 기준 하나당 `PASS|FAIL|INFO <기준#> <사유>`. 환경 확인이 어긋나면 `FAIL E# … (확인 불가)` 를 찍고 종료 코드 2.
 # 4회차(2026-12-06, criteria.md §1 「안드로이드 시간 기준의 환경 탓 판정」, 계약 E11) — 판정 기준·한계값은 그대로다:
 # - 네트워크 전환 기록: logcat 을 하나 더 받는다(ConnectivityService·UpstreamNetworkMonitor·JobService, 모든 등급 →
-#   artifacts/sprint-3C-android-phase1-net.log). B19 의 파일은 그대로다. 「전환」으로 세는 줄은 sprint-3B-android.sh 머리말과 같다
+#   artifacts/sprint-3C-android-<RUN>-p<단계>-net.log). B19 의 파일은 그대로다. 「전환」으로 세는 줄은 sprint-3B-android.sh 머리말과 같다
 #   (onNetworkChanged, Switching to new default network, NetReassign 의 X → Y(X 가 null 아님), New/Lost default Internet network,
 #   Setting inactive, going from … to CONNECTED/DISCONNECTED, Adding/Removing iface).
 # - 측정 구간은 시작점 ~ 시작점+한계: run -f → start 는 [run -f, +STEP_LIMIT], B15 (3)·B16 의 start → Y/Z 는 [start, +SYNC_PULL_LIMIT_MS].
@@ -27,7 +29,14 @@
 #   동작 실패(E11 면제 없음). 늦게 왔고 구간에 전환 기록이 있으면 `FAIL … (확인 불가 E11 …)` 이고 15분 뒤 같은 경로를 한 번 더 잰다
 #   (R1·R3 의 두 번째 시도). 두 번 연속 E11 이면 H5(멈춤). 전환 기록 없이 넘으면 시간 실패이고 다시 재서 통과로 바꾸지 않는다.
 # - R2(B15(5), 기록)에도 할 일 Y3 을 넣고 start → Y3 시간을 기록한다(같은 경로 재측정값, 판정 아님).
-# - 종료 코드: 앱 쪽 FAIL 이 있으면 1, E11 확인 불가만 있으면 3, 모두 PASS 면 0.
+# - 종료 코드: 앱 쪽 FAIL 이 있으면 1, E11·무효 등 확인 불가만 있으면 3, 모두 PASS 면 0.
+# 4회차 2단계 준비(2026-12-07):
+# - 파일 이름: artifacts/sprint-3C-android-<RUN>-p<단계>-{steps,logcat,net}.log·-<이름>.png·-b19-hits.log. RUN 은 SPRINT3C_RUN(예: r4-p2-1),
+#   없으면 시작 시각(YYYYmmdd-HHMMSS). 이전 회차·단계의 파일을 덮어쓰지 않는다(3회차 1단계 logcat 원본이 덮어써진 일, 평가 4회차 확인 필요 5).
+# - 「구간 전환 기록」은 판정 시점까지만 보이므로, 끝에서 모든 측정 구간을 다시 세어 `INFO E11-구간 …` 줄로 낸다(평가 4회차 확인 필요 3).
+# - 사람 답을 기다리는 해석(평가 4회차 확인 필요 1·2)은 환경 변수로 바꿀 수 있다. 기본값은 지금 해석이다:
+#   E11_COUNT_ONNETWORKCHANGED=1(기본, onNetworkChanged 줄을 전환으로 센다) / 0(ConnectivityService·UpstreamNetworkMonitor 줄만).
+#   E11_VOID_PASS=0(기본, 한계를 넘은 결과만 E11) / 1(한계 안이라도 구간에 전환 기록이 있으면 E11 확인 불가).
 set -uo pipefail
 
 if [ "${SPRINT3C_ANDROID:-0}" != 1 ]; then
@@ -35,10 +44,11 @@ if [ "${SPRINT3C_ANDROID:-0}" != 1 ]; then
   exit 0
 fi
 PHASE="${SPRINT3C_PHASE:-1}"
-if [ "$PHASE" != 1 ]; then
-  echo "SKIP B17·B18 — 2단계(JWT 300초 창)는 사람 작업 H3-2 뒤에 평가자가 이 파일에 더해 돈다(통과 근거 아님)"
+if [ "$PHASE" != 1 ] && [ "$PHASE" != 2 ]; then
+  echo "SKIP — SPRINT3C_PHASE 는 1 또는 2 (통과 근거 아님)"
   exit 0
 fi
+export SPRINT3C_PHASE="$PHASE"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -74,9 +84,18 @@ FIRE_AFTER_EARLIEST_MS = 30   # dumpsys 「earliest」 뒤 이만큼 지나 강�
 OBS_CAP = STEP_LIMIT          # 4회차: 한계를 넘긴 뒤에도 시작점 기준 이만큼까지 지켜본다
 START_OBS_MS = 60000          # 4회차: run -f 뒤 start 표지를 이만큼까지 지켜본다(판정 한계는 STEP_LIMIT 그대로)
 STAMP = str(int(time.time() * 1000))
-STEPS = open(os.path.join(ART, 'sprint-3C-android-steps.log'), 'w', encoding='utf-8')
-LOGCAT_FILE = os.path.join(ART, 'sprint-3C-android-phase1-logcat.log')
-NET_FILE = os.path.join(ART, 'sprint-3C-android-phase1-net.log')
+PHASE = os.environ.get('SPRINT3C_PHASE', '1')
+RUN = re.sub(r'[^\w.-]', '_', os.environ.get('SPRINT3C_RUN') or time.strftime('%Y%m%d-%H%M%S'))
+PFX = f'sprint-3C-android-{RUN}-p{PHASE}'   # 4회차: 회차·실행·단계마다 다른 이름(덮어쓰기 막기)
+for _suf in ('-steps.log', '-logcat.log', '-net.log'):
+    if os.path.exists(os.path.join(ART, PFX + _suf)):
+        print(f'FAIL E0 {PFX}{_suf} 가 이미 있음 — SPRINT3C_RUN 을 바꿔서 다시 (덮어쓰지 않음, 확인 불가)'); sys.exit(2)
+STEPS = open(os.path.join(ART, f'{PFX}-steps.log'), 'w', encoding='utf-8')
+LOGCAT_FILE = os.path.join(ART, f'{PFX}-logcat.log')
+NET_FILE = os.path.join(ART, f'{PFX}-net.log')
+COUNT_ONC = os.environ.get('E11_COUNT_ONNETWORKCHANGED', '1') == '1'
+VOID_PASS = os.environ.get('E11_VOID_PASS', '0') == '1'
+WINDOWS = []   # (기준, 이름, 시작점, 한계) — 끝에서 다시 센다
 TMP = tempfile.mkdtemp(prefix='s3c-android-')
 failed = False
 e11 = False
@@ -184,9 +203,9 @@ def screencap(name):
         rc, png, _ = adb('exec-out', 'screencap', '-p', binary=True, timeout=30)
     except subprocess.TimeoutExpired:
         return f'(화면 없음: screencap {name} 30초 넘김)'
-    p = os.path.join(ART, f'sprint-3C-android-{name}.png')
+    p = os.path.join(ART, f'{PFX}-{name}.png')
     open(p, 'wb').write(png)
-    return f'harness/checks/artifacts/sprint-3C-android-{name}.png'
+    return f'harness/checks/artifacts/{PFX}-{name}.png'
 def focus():
     rc, o, _ = adb('shell', 'dumpsys', 'window', 'displays', timeout=30)
     m = re.search(r'mCurrentFocus=Window\{[^ ]+ [^ ]+ ([^}]+)\}', o) or re.search(r'mFocusedApp=.*? ([\w.]+)/', o)
@@ -243,7 +262,9 @@ def session_exp_iat():
         return None
 
 # ── 네트워크 ──────────────────────────────────────────────────────────────────────────────────────
+TOGGLES = []   # 평가자가 비행기 모드를 바꾼 기기 시각(명령 직전) — report_windows 가 구간을 그 앞에서 자른다
 def airplane(on):
+    TOGGLES.append(dev_ms())
     adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable' if on else 'disable')
     t = dev_ms(); step(f'비행기 모드 {"켬" if on else "끔"} {t}'); return t
 def reach_once():
@@ -310,14 +331,13 @@ BAD = ['FATAL EXCEPTION', 'Unhandled Exception', 'SQLITE_BUSY', 'database is loc
 
 # ── 4회차: 기기 네트워크 전환 기록 (E11) ──────────────────────────────────────────────────────────────────
 NET_PATS = [re.compile(p) for p in (
-    r'onNetworkChanged',
     r'Switching to new default network',
     r'NetReassign \[[^\]]*\b\d+ : \d+ → \d+',
     r'(New|Lost) default Internet network',
     r'Setting inactive \[',
     r'going from \w+ to (CONNECTED|DISCONNECTED)',
     r'(Adding|Removing) iface',
-)]
+)] + ([re.compile(r'onNetworkChanged')] if COUNT_ONC else [])   # 확인 필요 1: E11_COUNT_ONNETWORKCHANGED
 def net_changes(a_ms, b_ms):
     res = []
     for f in (NET_FILE, LOGCAT_FILE):   # onNetworkChanged(W)는 B19 파일에도 있다 — 두 파일을 합쳐 시각으로 거른다
@@ -333,12 +353,24 @@ def net_changes(a_ms, b_ms):
 def net_desc(ch, base):
     if not ch: return '전환 기록 0'
     return f'전환 기록 {len(ch)}줄(첫 {ch[0][0] - base:+d}ms 「{ch[0][1]}」, 시각 {[c[0] - base for c in ch][:8]})'
-def time_verdict(arrived_at, base, limit):
-    """('ok'|'never'|'e11'|'late', 구간 전환 기록). 구간 = [base, base+limit]."""
+def time_verdict(arrived_at, base, limit, label=''):
+    """('ok'|'never'|'e11'|'late', 구간 전환 기록). 구간 = [base, base+limit].
+    판정 시점에 구간이 덜 끝났을 수 있어 여기서 센 전환 기록은 그때까지의 것이다 — 끝에서 report_windows() 가 다시 센다."""
+    WINDOWS.append((label, base, limit))
+    if arrived_at is not None and arrived_at - base <= limit and VOID_PASS:
+        while dev_ms() < base + limit + 500: time.sleep(0.2)   # 확인 필요 2 의 다른 해석: 구간 끝까지 본 뒤 센다
     ch = net_changes(base, base + limit)
     if arrived_at is None: return 'never', ch
-    if arrived_at - base <= limit: return 'ok', ch
+    if arrived_at - base <= limit: return ('e11' if (VOID_PASS and ch) else 'ok'), ch
     return ('e11' if ch else 'late'), ch
+def report_windows():
+    """4회차(확인 필요 3): 모든 측정 구간의 전환 기록을 구간이 끝난 뒤 다시 센다(기록, 판정은 바꾸지 않는다)."""
+    time.sleep(1)
+    for label, base, limit in WINDOWS:
+        cut = min([t for t in TOGGLES if t > base] + [base + limit])   # 평가자 자신의 비행기 모드 조작 뒤는 빼고 센다
+        if cut < base + limit: label = f'{label}(평가자 비행기 모드 조작 {cut - base:+d}ms 에서 자름)'
+        INFO('E11-구간', f'{label} 구간 [{base}, +{limit}] {net_desc(net_changes(base, cut), base)} '
+                        f'(onNetworkChanged 셈 {COUNT_ONC}, 한계 안 결과도 E11 {VOID_PASS})')
 
 logcat = None
 netcat = None
@@ -403,7 +435,7 @@ def run_and_judge(cid, label, since_ms, expect_session):
         r['invalid'] = f'before schedule 건너뜀 {len(skips)}줄'
         return r
     r['t_start'] = t_start
-    r['start_verdict'], r['start_net'] = time_verdict(t_start, t_fire, STEP_LIMIT)
+    r['start_verdict'], r['start_net'] = time_verdict(t_start, t_fire, STEP_LIMIT, f'{label} run -f→start')
     if t_start is None: return r
     t_end = wait_marker('end', t_start, 60000)
     seq = markers(t_start, t_end + 1 if t_end else None)
@@ -412,6 +444,298 @@ def run_and_judge(cid, label, since_ms, expect_session):
         bad = [l for l in lc_lines() if (lambda t: t is not None and t_start <= t <= t_end)(lc_time(l)) and any(p in l for p in ('FATAL EXCEPTION', 'MissingPluginException', 'Unhandled Exception'))]
         r['bad'] = len(bad)
     return r
+
+# ═════ 2단계 (JWT 300초 창, 4회차 2026-12-07 더함): B17 (가)(나) → B18(맨 끝) → B19(2단계 파일) ══════════════════════
+import hashlib
+def FAIL_NA(cid, msg):
+    """무효·환경 불확인(통과도 실패도 아님). 종료 코드 3 쪽으로 센다."""
+    global e11
+    e11 = True
+    out(f'FAIL {cid} {msg} (확인 불가)')
+def session_state():
+    """{exp, iat, sha} — 파이프로만 읽고 갱신 토큰은 sha256 만 비교용으로 둔다(값 출력·저장 없음, H9 P1)."""
+    rc, xml, _ = adb('exec-out', 'run-as', PKG, 'cat', 'shared_prefs/FlutterSharedPreferences.xml')
+    m = re.search(r'<string name="flutter\.sb-[^"]*-auth-token">([^<]*)</string>', xml)
+    if not m: return None
+    j = json.loads(html.unescape(m.group(1)))
+    try:
+        p = json.loads(base64.urlsafe_b64decode(j.get('access_token', '').split('.')[1] + '=='))
+    except Exception:
+        p = {}
+    rt = j.get('refresh_token') or ''
+    return {'exp': p.get('exp'), 'iat': p.get('iat'), 'sha': hashlib.sha256(rt.encode()).hexdigest() if rt else None}
+def find(nodes, desc):
+    for n in nodes or []:
+        if n[1] == desc: return n
+    return None
+def tap(n): adb('shell', 'input', 'tap', str(n[3]), str(n[4]))
+def edit_title(current, new):
+    """3B 스크립트와 같은 조작: 「{current} 수정」 → 칸에 new → 「저장」. 저장 누르기 직전 기기 시각."""
+    nodes = wait_screen(lambda n: has(n, f'{current} 수정'), 30)
+    b = find(nodes, f'{current} 수정')
+    if not b: raise AssertionError(f'「…{current[-6:]} 수정」 버튼이 화면에 없음')
+    tap(b)
+    nodes = wait_screen(lambda n: has(n, '제목 수정') and has(n, '저장'), 30)
+    if not has(nodes, '제목 수정'): raise AssertionError('수정 대화상자(제목 수정)가 안 열림')
+    adb('shell', 'input', 'text', new)
+    nodes = wait_screen(lambda n: any(x[0] == 'EditText' and x[2] == new for x in n), 20)
+    if not any(x[0] == 'EditText' and x[2] == new for x in nodes or []): raise AssertionError('수정 칸 값이 친 글과 다름')
+    s_ = find(nodes, '저장')
+    if not s_: raise AssertionError('「저장」 이 content-desc 에 없음')
+    t = dev_ms(); tap(s_)
+    step(f'저장 「…{new[-4:]}」 {t}')
+    return t
+def poll_local(tid, base, title=None):
+    while True:
+        tp, con, _ = db_copy()
+        r = con.execute('SELECT title FROM tasks WHERE id = ?', (tid,)).fetchone()
+        if r and (title is None or r[0] == title): return tp
+        if tp > base + OBS_CAP: return None
+def poll_server_title(tid, title, base):
+    login_rest()   # P7: 확인 직전마다 새 토큰
+    while True:
+        tp = dev_ms()
+        s_ = server_task(tid)
+        if s_ and s_['title'] == title: return tp
+        if tp > base + OBS_CAP: return None
+        time.sleep(0.2)
+def wait_expired(label, limit_s=420):
+    """세션 접근 토큰 exp 가 기기 시각보다 과거가 될 때까지(값 출력 없음). (남은 초, 지난 초)"""
+    ss = session_state()
+    if not ss or not ss['exp']: raise AssertionError(f'{label}: 세션을 못 읽음')
+    end = time.time() + limit_s
+    while dev_ms() / 1000 <= ss['exp'] + 1:
+        if time.time() > end: raise AssertionError(f'{label}: {limit_s}초 안에 접근 토큰이 만료되지 않음')
+        time.sleep(2)
+    return int(dev_ms() / 1000 - ss['exp'])
+VERD = {'ok': '한계 안', 'never': '안 옴', 'e11': '확인 불가 E11', 'late': '시간 실패'}
+def judge_times(cid, parts, detail):
+    """parts = [(이름, verdict, 구간 전환 기록, 시작점)]. 동작(never)은 앞에서 따로 본다. late 가 하나라도 있으면 FAIL, 다음 e11 이면 FAIL_E11."""
+    ds = '; '.join(f'{nm} {VERD[v]}({net_desc(ch, b)})' for nm, v, ch, b in parts)
+    if any(v == 'late' for _, v, _, _ in parts): FAIL(cid, f'시간 한계 넘음, 구간 전환 기록 0 → 시간 실패 [{ds}] — {detail}')
+    elif any(v == 'e11' for _, v, _, _ in parts): FAIL_E11(cid, f'시간 한계 넘음 (확인 불가 E11) [{ds}] — {detail}')
+    else: PASS(cid, f'{detail} [{ds}]')
+
+def b17_case(case, mode, since_ms):
+    """mode = 'storage'(가, am kill) | 'main'(나, 앱 뒤 살아 있음). 결과를 찍는다. 무효면 'invalid' 를 돌려줘 다시 하게 한다."""
+    cid = f'B17 ({case})'
+    js_, _ = jobs()
+    earliest = js_[0][1] if js_ and js_[0][1] else since_ms + INTERVAL_MS
+    wait_until_dev(earliest - 45000, f'{cid} 준비 전')
+    t_home, f = go_home()
+    if t_home is None: raise AssertionError(f'홈으로 보낸 뒤 앞 창이 런처가 아님({f})')
+    time.sleep(1)
+    if mode == 'storage':
+        how = kill_process()
+        if not how: raise AssertionError('am kill·run-as kill 뒤에도 프로세스가 남음')
+        pid0 = ''
+    else:
+        how = '앱 뒤(살아 있음)'
+        pid0 = pidof()
+        if not pid0: raise AssertionError('앱 프로세스가 없음(살아 있어야 함)')
+    expired_s = wait_expired(cid, 60)
+    ss0 = session_state()
+    la = load1()
+    r = run_and_judge(cid, f'{cid} R', dev_ms(), f'session {mode}')
+    if r['invalid']: step(f'{cid} 무효: {r["invalid"]}'); return 'invalid', r
+    if r.get('t_start') is None:
+        FAIL(cid, f'run -f 부터 {START_OBS_MS}ms 까지 start 표지 없음(동작) (작업 {r["jid"]}, cmd 「{r["cmd"]}」)'); return 'done', r
+    ss1 = session_state()
+    for _ in range(25):   # 저장소 쓰기가 끝 표지보다 늦을 수 있어 5초까지 다시 읽는다
+        if ss1 and ss0 and ss1['sha'] != ss0['sha']: break
+        time.sleep(0.2); ss1 = session_state()
+    seq_ok = r.get('seq') == ['start', f'session {mode}', 'end pulled']
+    pid_ok = (mode == 'storage') or pidof() == pid0
+    rec = (f"{how}, 접근 토큰 만료 뒤 {expired_s}초, 작업 {r['jid']} run -f(earliest{r['t_fire'] - r['earliest']:+d}ms, cmd 「{r['cmd']}」) → start +{r['t_start'] - r['t_fire']}ms "
+           f"→ 표지 {r.get('seq')}, 갱신 토큰 sha 바뀜 {bool(ss1 and ss0 and ss1['sha'] != ss0['sha'])}, 새 exp 미래 {bool(ss1 and ss1['exp'] and ss1['exp'] > dev_ms() / 1000)}, pid 그대로 {pid_ok}, load {la}")
+    if not seq_ok:
+        FAIL(cid, f'표지 순서가 start → session {mode} → end pulled 가 아님(동작) — {rec}'); return 'done', r
+    if not (ss1 and ss0 and ss1['sha'] != ss0['sha']):
+        step(f'{cid} 무효: 갱신 토큰 sha 가 바뀌지 않음 — {rec}'); return 'invalid', r
+    if not pid_ok: raise AssertionError('작업 동안 앱 프로세스가 바뀜(살아 있어야 함) — ' + rec)
+    if mode == 'main':   # (나): 재사용 허용 시간보다 길게 60초 이상 기다린 뒤 앞으로
+        while dev_ms() - (r.get('t_end') or dev_ms()) < 62000: time.sleep(1)
+    # 앞으로 가져오기 전에 REST 로 W 를 넣는다(작업 뒤라 작업이 가져갈 수 없다)
+    login_rest()
+    wt = f'S3CB-w{case}-{STAMP}'
+    W, t_w = insert(wt)
+    tc, con, _ = db_copy()
+    w_pre = local_has(con, W)
+    t_front = dev_ms()
+    adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
+    nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '로그인 버튼'), 60)
+    inbox = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼')
+    w_seen = poll_local(W, t_front)
+    vw, chw = time_verdict(w_seen, t_front, PULL_LIMIT, f'{cid} 앞으로→W')
+    shot = screencap(f'b17{case}-front')
+    if not inbox:
+        FAIL(cid, f'앱을 열었더니 로그인 화면(또는 받은편지함 아님)(동작) [{shot}] — {rec}'); return 'done', r
+    if w_pre:
+        step(f'{cid} 무효: 앞으로 오기 전에 W 가 이미 로컬에 있음'); return 'invalid', r
+    if vw == 'never':
+        FAIL(cid, f'앞으로 온 뒤 {OBS_CAP}ms 까지 W 가 로컬 DB 에 오지 않음(동작, 인증 오류 의심) [{shot}] — {rec}'); return 'done', r
+    new = f'{wt}-e'
+    t_save = edit_title(wt, new)
+    s_ok = poll_server_title(W, new, t_save)
+    vs, chs = time_verdict(s_ok, t_save, STEP_LIMIT, f'{cid} 저장→서버 제목')
+    nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 20)
+    still = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼')
+    detail = (f"{rec} → (60초 대기 {'함' if mode == 'main' else '해당 없음'}) → REST 로 W 넣기 → 앱 앞으로: 받은편지함 {inbox}, W 로컬 "
+              f"{('앞으로%+dms' % (w_seen - t_front)) if w_seen else '없음'}(한계 {PULL_LIMIT}) → W 제목 수정·저장 → 서버 제목 새 값 "
+              f"{('저장%+dms' % (s_ok - t_save)) if s_ok else '없음'}(한계 {STEP_LIMIT}, REST 토큰 새로 받음) → 여전히 받은편지함 {still} [{shot}]")
+    if vs == 'never': FAIL(cid, f'저장 뒤 {OBS_CAP}ms 까지 서버 제목이 새 값이 아님(동작) — {detail}'); return 'done', r
+    if not still: FAIL(cid, f'수정 뒤 받은편지함이 아님(동작) — {detail}'); return 'done', r
+    judge_times(cid, [('앞으로→W', vw, chw, t_front), ('저장→서버', vs, chs, t_save)], detail)
+    return ('e11' if 'e11' in (vw, vs) else 'done'), r
+
+if PHASE == '2':
+    try:
+        # ═════ E0~E3 ═════
+        st, _ = http('GET', '/auth/v1/health')
+        if st != 200: FAIL('E0', f'검사용 프로젝트 health HTTP {st} (확인 불가)'); raise EnvStop
+        PASS('E0', 'health 200')
+        free_gi = shutil.disk_usage(ROOT).free / 2**30
+        if free_gi < 10: FAIL('E1', f'호스트 여유 {free_gi:.1f}Gi < 10Gi (확인 불가)'); raise EnvStop
+        PASS('E1', f'호스트 여유 {free_gi:.1f}Gi')
+        rc, o, _ = adb('get-state', timeout=20)
+        rc2, boot, _ = adb('shell', 'getprop', 'sys.boot_completed', timeout=20)
+        if o.strip() != 'device' or boot.strip() != '1': FAIL('E2', f'에뮬레이터 상태 {o.strip()} boot {boot.strip()} (확인 불가)'); raise EnvStop
+        PASS('E2', f'{SERIAL} device, boot_completed 1')
+        INFO('E9', f'시작 load {load1()}')
+        # H3-3 앞: REST 로그인의 expires_in 이 300 인지(값 출력 없음). 아니면 기기를 건드리기 전에 멈춘다.
+        jr = login_rest()
+        if jr.get('expires_in') != 300: FAIL('H3-3', f"사용자 토큰 expires_in == 300: False — 사람 작업 H3-2 전이거나 값이 다름, 2단계를 시작하지 않음 (확인 불가)"); raise EnvStop
+        PASS('H3-3(REST)', '사용자 토큰 expires_in == 300')
+        # ═════ 설치 → logcat → pm clear → 로그인 ═════
+        rc, o, e = adb('install', '-r', APK, timeout=300)
+        step(f'install -r rc {rc} {o.strip()[-40:]}')
+        if rc != 0 or 'Success' not in o: FAIL('E2', 'adb install -r 실패 (확인 불가)'); raise EnvStop
+        adb('logcat', '-c'); adb('logcat', '-G', '8M')
+        logcat = subprocess.Popen(A + ['logcat', '-v', 'epoch', 'flutter:V', 'AndroidRuntime:V', 'WM-WorkerWrapper:V', 'WM-SystemJobService:V',
+                                       'WM-Processor:V', 'JobScheduler:V', '*:W'], stdout=open(LOGCAT_FILE, 'w'), stderr=subprocess.DEVNULL)
+        netcat = subprocess.Popen(A + ['logcat', '-v', 'epoch', 'ConnectivityService:V', 'UpstreamNetworkMonitor:V', 'JobService:V', '*:S'],
+                                  stdout=open(NET_FILE, 'w'), stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        adb('shell', 'pm', 'clear', PKG); step('pm clear')
+        adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)
+        nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 90)
+        if not has(nodes, '로그인 버튼'): FAIL('E4', '데이터를 지운 뒤 로그인 화면이 90초 안에 안 뜸 (확인 불가)'); raise EnvStop
+        edits = [n for n in nodes if n[0] == 'EditText']
+        adb('shell', 'input', 'tap', str(edits[0][3]), str(edits[0][4])); time.sleep(0.7)
+        adb('shell', 'input', 'text', 'abc')
+        nodes, _ = dump()
+        if [n[2] for n in nodes or [] if n[0] == 'EditText'][:1] != ['abc']: FAIL('E4', '이메일 칸에 input text abc → abc 가 아님 — 자판 확인 (확인 불가)'); raise EnvStop
+        PASS('E4', '영어 자판')
+        adb('shell', 'am', 'force-stop', PKG)   # 로그인 전(작업 0개)
+        for _ in range(30):
+            rc, ime, _ = adb('shell', 'dumpsys', 'input_method', timeout=30)
+            if 'mInputShown=true' not in ime: break
+            time.sleep(1)
+        time.sleep(1)
+        lr = subprocess.run(['bash', os.path.join(ROOT, 'harness/checks/android-login.sh')], capture_output=True, text=True, timeout=400)
+        login_line = (lr.stdout.strip().splitlines() or [''])[-1]
+        step(f'android-login.sh 종료 {lr.returncode}: {login_line}')
+        if lr.returncode != 0: FAIL('E7', f'android-login.sh 종료 {lr.returncode} 「{login_line}」 (확인 불가)'); raise EnvStop
+        nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 90)
+        if not has(nodes, '받은편지함 화면'): FAIL('E7', '로그인 뒤 받은편지함 화면이 안 보임 (확인 불가)'); raise EnvStop
+        ss = session_state()
+        if not ss or not ss['exp'] or ss['exp'] - ss['iat'] != 300:
+            FAIL('H3-3', '기기 세션 접근 토큰 exp-iat == 300: False — 2단계를 시작하지 않음 (확인 불가)'); raise EnvStop
+        PASS('H3-3', f'android-login.sh 「{login_line}」, 받은편지함, 기기 세션 exp-iat == 300')
+        js1, _ = jobs()
+        if not js1 or js1[0][1] is None: FAIL('E10', f'로그인 뒤 이 앱의 WorkManager 작업을 못 읽음 {js1}'); raise EnvStop
+        T_REG = js1[0][1] - INTERVAL_MS
+        INFO('T_reg', f'2단계 등록 T_reg {T_REG}, 첫 실행(R4)은 earliest {js1[0][1]}')
+        j = login_rest(); UID = j['user']['id']; DBNAME = f'todo_{UID}.sqlite'
+        st, stale = rest('GET', 'tasks?select=id&title=like.S3CB-*'); purge([r_['id'] for r_ in stale or []])
+        st, inbox = rest('GET', 'lists?select=id&is_inbox=eq.true'); INBOX = inbox[0]['id']
+        last = T_REG
+        # ═════ B17 (가): 프로세스 죽은 채 백그라운드 갱신(session storage) ═════
+        for case, mode in (('가', 'storage'), ('나', 'main')):
+            tries = []
+            for attempt in (1, 2):
+                try:
+                    res, r = b17_case(case, mode, last)
+                except Exception as ex:
+                    FAIL(f'B17 ({case})', f'{str(ex).splitlines()[0]}'); res, r = 'done', {}
+                last = (r or {}).get('t_end') or dev_ms()
+                tries.append(res)
+                if res in ('invalid', 'e11') and attempt == 1:
+                    step(f'B17 ({case}) {attempt}회째 {res} → 15분 뒤 다시'); continue
+                break
+            if tries[-1] == 'invalid': FAIL_NA(f'B17 ({case})', f'두 번 연속 무효 {tries} (H5)')
+            if tries == ['e11', 'e11']: step(f'B17 ({case}) E11 두 번 연속 → H5')
+        # ═════ B18 (맨 끝): 만료 토큰의 끊긴 채 콜드 스타트 ═════
+        try:
+            nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 30)
+            titles = [n[1][:-3] for n in nodes or [] if n[1].startswith('S3CB-') and n[1].endswith(' 수정')]
+            if not titles: raise AssertionError('B17 이 남긴 S3CB 할 일이 화면에 없음(B18 시작 불가)')
+            cur = titles[0]
+            st, rows = rest('GET', f'tasks?select=id&title=eq.{cur}')
+            if st != 200 or not rows: login_rest(); st, rows = rest('GET', f'tasks?select=id&title=eq.{cur}')
+            T18 = rows[0]['id']
+            airplane(True)
+            if wait_reach(False, 20) is None: raise AssertionError('비행기 모드인데 기기 안에서 서버에 닿음(무효 검사)')
+            expired_s = wait_expired('B18', 420)
+            new = f'{cur}-o'
+            edit_title(cur, new)
+            l_ok = poll_local(T18, dev_ms(), new)
+            adb('shell', 'am', 'force-stop', PKG); time.sleep(1)
+            if pidof(): raise AssertionError('force-stop 뒤에도 프로세스가 있음')
+            t_start = dev_ms()
+            adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
+            nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '로그인 버튼'), 90)
+            ga = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼') and has(nodes, f'{new} 수정')
+            shot1 = screencap('b18-offline-coldstart')
+            ss0 = session_state()
+            login_rest()   # P7: 해제 직전에 새 REST 토큰(폴링은 20초 안)
+            la = load1()
+            t_off = airplane(False)
+            T0 = wait_reach(True, 90)
+            if T0 is None: raise AssertionError('비행기 모드를 끈 뒤 90초 안에 기기 안 연결(nc) 없음')
+            ok_t = None
+            while True:
+                tp = dev_ms(); s_ = server_task(T18)
+                if s_ and s_['title'] == new: ok_t = tp; break
+                if tp > T0 + OBS_CAP: break
+                time.sleep(0.2)
+            v, ch = time_verdict(ok_t, T0, PULL_LIMIT, 'B18 T0→서버')
+            ss1 = session_state()
+            nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 20)
+            still = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼')
+            shot2 = screencap('b18-online')
+            detail = (f"비행기 모드(도달 불가) → 접근 토큰 만료 뒤 {expired_s}초 → 제목 수정(로컬 반영 {l_ok is not None}) → force-stop(pid 없음) → am start: 끊긴 채 받은편지함·고친 제목 {ga} [{shot1}] "
+                      f"→ 해제→T0 {T0 - t_off}ms → 서버 제목 새 값 {('T0%+dms' % (ok_t - T0)) if ok_t else '없음'}(한계 {PULL_LIMIT}), 세션 갱신(갱신 토큰 sha 바뀜) {bool(ss0 and ss1 and ss0['sha'] != ss1['sha'])}, "
+                      f"여전히 받은편지함 {still} [{shot2}], load {la}→{load1()}")
+            if not ga: FAIL('B18', '끊긴 채 콜드 스타트가 받은편지함·고친 제목이 아님(동작) — ' + detail)
+            elif v == 'never': FAIL('B18', f'T0 부터 {OBS_CAP}ms 까지 서버에 안 올라감(동작) — ' + detail)
+            elif not still: FAIL('B18', '복구 뒤 받은편지함이 아님(동작) — ' + detail)
+            else: judge_times('B18', [('T0→서버', v, ch, T0)], detail)
+        except Exception as ex:
+            FAIL('B18', f'{str(ex).splitlines()[0]}')
+            try: airplane(False)
+            except Exception: pass
+        # ═════ B19 (2단계 파일) ═════
+        report_windows()
+        time.sleep(2)
+        logcat.send_signal(signal.SIGTERM); logcat.wait(5)
+        if netcat and netcat.poll() is None: netcat.send_signal(signal.SIGTERM); netcat.wait(5)
+        lines = lc_lines()
+        hits = [(i, l) for i, l in enumerate(lines) if any(p in l for p in BAD)]
+        if hits:
+            with open(os.path.join(ART, f'{PFX}-b19-hits.log'), 'w') as fh:
+                for i, l in hits: fh.write('\n'.join(lines[max(0, i - 6): i + 8]) + '\n----\n')
+            FAIL('B19', f'2단계 logcat 금지 패턴 {len(hits)}건 → harness/checks/artifacts/{PFX}-b19-hits.log (앞뒤를 읽어 판단)')
+        else:
+            PASS('B19', f'2단계(B17·B18) logcat {len(lines)}줄에 금지 패턴 {len(BAD)}종 0건, 표지 {len(markers(0))}줄')
+    except EnvStop as ex:
+        if str(ex): FAIL('E7', f'{ex} (확인 불가)')
+        cleanup(); sys.exit(2)
+    except Exception as ex:
+        FAIL('ENV', f'예상하지 못한 오류: {type(ex).__name__} {str(ex).splitlines()[0] if str(ex) else ""} (확인 불가)')
+        cleanup(); sys.exit(2)
+    cleanup()
+    sys.exit(1 if failed else 3 if e11 else 0)
 
 try:
     # ═════ E0~E3, E9 ═════════════════════════════════════════════════════════════════════════════
@@ -585,7 +909,7 @@ try:
                 if local_has(con, r1['Y']): y_seen = tp; break
                 if tp > r1['t_start'] + OBS_CAP: break
             r1['y_seen'] = y_seen
-            r1['y_verdict'], r1['y_net'] = time_verdict(y_seen, r1['t_start'], PULL_LIMIT)
+            r1['y_verdict'], r1['y_net'] = time_verdict(y_seen, r1['t_start'], PULL_LIMIT, f'B15 R1-{attempt} start→Y')
             r1['load'] = f'{la}→{load1()}'
             last_end = r1.get('t_end') or dev_ms()
             step(f"B15 (3) R1-{attempt}: start {r1['t_start']}(run -f{r1['t_start'] - r1['t_fire']:+d}ms, {r1['start_verdict']}, {net_desc(r1['start_net'], r1['t_fire'])}), "
@@ -659,6 +983,7 @@ try:
                 tp, con, _ = db_copy()
                 if local_has(con, Y3): y3_seen = tp; break
                 if tp > r2['t_start'] + OBS_CAP: break
+        if r2.get('t_start'): WINDOWS.append(('B15(5) R2 start→Y3 (기록)', r2['t_start'], PULL_LIMIT))
         y3 = (f"start→Y3 {(y3_seen - r2['t_start']) if y3_seen else None}ms, 구간 [start, +{PULL_LIMIT}] {net_desc(net_changes(r2['t_start'], r2['t_start'] + PULL_LIMIT), r2['t_start'])}"
               if r2.get('t_start') else '')
         INFO('B15(5)', f"R2 작업 {r2['jid']} run -f(earliest{r2['t_fire'] - r2['earliest']:+d}ms, cmd 「{r2['cmd']}」) → "
@@ -700,7 +1025,7 @@ try:
                 if local_has(con, r3['Z']): z_seen = tp; break
                 if tp > r3['t_start'] + OBS_CAP: break
             r3['z_seen'] = z_seen
-            r3['z_verdict'], r3['z_net'] = time_verdict(z_seen, r3['t_start'], PULL_LIMIT)
+            r3['z_verdict'], r3['z_net'] = time_verdict(z_seen, r3['t_start'], PULL_LIMIT, f'B16 R3-{attempt} start→Z')
             r3['load'] = f'{la}→{load1()}'
             last_end = r3.get('t_end') or dev_ms()
             step(f"B16 R3-{attempt}: start {r3['t_start']}(run -f{r3['t_start'] - r3['t_fire']:+d}ms, {r3['start_verdict']}, {net_desc(r3['start_net'], r3['t_fire'])}), "
@@ -761,6 +1086,7 @@ try:
     INFO('B10-기기', f'WorkManager 결과 줄 {wr}, 끝 표지 {ends}')
 
     # ═════ B19: 1단계 logcat 청결 ═══════════════════════════════════════════════════════════════════
+    report_windows()
     time.sleep(2)
     logcat.send_signal(signal.SIGTERM); logcat.wait(5)
     if netcat and netcat.poll() is None:
@@ -768,10 +1094,10 @@ try:
     lines = lc_lines()
     hits = [(i, l) for i, l in enumerate(lines) if any(p in l for p in BAD)]
     if hits:
-        with open(os.path.join(ART, 'sprint-3C-android-phase1-b19-hits.log'), 'w') as fh:
+        with open(os.path.join(ART, f'{PFX}-b19-hits.log'), 'w') as fh:
             for i, l in hits:
                 fh.write('\n'.join(lines[max(0, i - 6): i + 8]) + '\n----\n')
-        FAIL('B19', f'1단계 logcat 금지 패턴 {len(hits)}건 → harness/checks/artifacts/sprint-3C-android-phase1-b19-hits.log (앞뒤를 읽어 판단)')
+        FAIL('B19', f'1단계 logcat 금지 패턴 {len(hits)}건 → harness/checks/artifacts/{PFX}-b19-hits.log (앞뒤를 읽어 판단)')
     else:
         all_mk = [k for _, k in markers(0)]
         PASS('B19', f'1단계(B14~B16) logcat {len(lines)}줄(-v epoch, flutter·AndroidRuntime·WM-*·JobScheduler + *:W, pm clear 전부터 백그라운드)에 금지 패턴 {len(BAD)}종 0건, 표지 {len(all_mk)}줄')

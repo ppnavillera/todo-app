@@ -15,13 +15,16 @@
 # - T0 는 전과 같이 「비행기 모드를 끈 뒤 기기 안 연결 확인(nc, 호스트 이름)이 처음 성공한 시도의 시작 시각」이다(= 기기 네트워크가 실제로
 #   연결된 시각). 해제 → T0 시간은 PASS·FAIL 줄 모두에 적는다.
 # - 네트워크 전환 기록: logcat 을 하나 더 받는다(ConnectivityService·UpstreamNetworkMonitor·JobService 만, 모든 등급 →
-#   artifacts/sprint-3B-android-net.log). 금지 패턴 판정(B15)의 파일은 그대로다. 「전환」으로 세는 줄: onNetworkChanged,
+#   artifacts/sprint-3B-android-<RUN>-net.log). 금지 패턴 판정(B15)의 파일은 그대로다. 「전환」으로 세는 줄: onNetworkChanged,
 #   Switching to new default network, NetReassign 의 「X → Y」(X 가 null 이 아닌 것; null → X 는 다시 연결 그 자체라 T0 직전에 난다),
 #   New/Lost default Internet network, Setting inactive, 연결 상태 going from … to CONNECTED/DISCONNECTED, Adding/Removing iface.
 # - 측정 구간은 시작점 ~ 시작점+한계(도착 시각이 아니라 한계까지): B12 = 두 번째 저장 ~ +3000, B13·B13(보류 없음)·B14 = T0 ~ T0+5000.
 # - 한계를 넘어도 STEP_LIMIT(20000ms)까지 계속 지켜본다(늦게 온 것과 아예 안 온 것을 가르려고). 아예 안 오면 동작 실패(E11 면제 없음).
 #   늦게 왔고 구간에 전환 기록이 있으면 `FAIL <기준#> … (확인 불가 E11 …)`, 없으면 시간 실패다.
 # - 종료 코드: 앱 쪽 FAIL 이 있으면 1, E11 확인 불가만 있으면 3, 모두 PASS 면 0. E11 이면 평가자가 다시 돌린다(같은 문제 2회 연속이면 멈춤, H5).
+# 4회차 2단계 준비(2026-12-07): 파일 이름은 artifacts/sprint-3B-android-<RUN>-* (RUN = SPRINT3B_RUN, 없으면 시작 시각) — 이전 실행을 덮어쓰지 않는다.
+# 끝에서 모든 측정 구간의 전환 기록을 구간이 끝난 뒤 다시 세어 `INFO E11-구간 …` 으로 낸다(PASS 줄의 값은 판정 시점까지라 덜 셀 수 있음).
+# 해석 바꾸기(사람 답 대기, 평가 4회차 확인 필요 1·2): E11_COUNT_ONNETWORKCHANGED=1(기본)/0, E11_VOID_PASS=0(기본)/1 — sprint-3C-android.sh 와 같다.
 set -uo pipefail
 
 if [ "${SPRINT3B_ANDROID:-0}" != 1 ]; then
@@ -62,9 +65,17 @@ PULL_LIMIT = int(os.environ.get('SYNC_PULL_LIMIT_MS', 5000))
 LOCAL_LIMIT = 3000
 OBS_CAP = int(os.environ.get('STEP_LIMIT', 20000))   # 4회차: 한계를 넘긴 뒤에도 이만큼(시작점 기준)까지 지켜본다
 STAMP = str(int(time.time() * 1000))
-STEPS = open(os.path.join(ART, 'sprint-3B-android-steps.log'), 'w', encoding='utf-8')
-LOGCAT_FILE = os.path.join(ART, 'sprint-3B-android-logcat.log')
-NET_FILE = os.path.join(ART, 'sprint-3B-android-net.log')
+RUN = re.sub(r'[^\w.-]', '_', os.environ.get('SPRINT3B_RUN') or time.strftime('%Y%m%d-%H%M%S'))
+PFX = f'sprint-3B-android-{RUN}'   # 4회차: 실행마다 다른 이름(덮어쓰기 막기)
+for _suf in ('-steps.log', '-logcat.log', '-net.log'):
+    if os.path.exists(os.path.join(ART, PFX + _suf)):
+        print(f'FAIL E0 {PFX}{_suf} 가 이미 있음 — SPRINT3B_RUN 을 바꿔서 다시 (덮어쓰지 않음, 확인 불가)'); sys.exit(2)
+STEPS = open(os.path.join(ART, f'{PFX}-steps.log'), 'w', encoding='utf-8')
+LOGCAT_FILE = os.path.join(ART, f'{PFX}-logcat.log')
+NET_FILE = os.path.join(ART, f'{PFX}-net.log')
+COUNT_ONC = os.environ.get('E11_COUNT_ONNETWORKCHANGED', '1') == '1'
+VOID_PASS = os.environ.get('E11_VOID_PASS', '0') == '1'
+WINDOWS = []   # (이름, 시작점, 한계) — 끝에서 다시 센다
 TMP = tempfile.mkdtemp(prefix='s3b-android-')
 failed = False
 e11 = False
@@ -162,9 +173,9 @@ def screencap(name):
     except subprocess.TimeoutExpired:
         step(f'screencap {name} 30초 넘김 — 화면 없이 이어 감')
         return f'(화면 없음: screencap {name} 30초 넘김)'
-    p = os.path.join(ART, f'sprint-3B-android-{name}.png')
+    p = os.path.join(ART, f'{PFX}-{name}.png')
     open(p, 'wb').write(png)
-    return f'harness/checks/artifacts/sprint-3B-android-{name}.png'
+    return f'harness/checks/artifacts/{PFX}-{name}.png'
 
 # ── 로컬 DB 복사본 (run-as, 저널·-wal·-shm 함께) ────────────────────────────────────────────────────
 DBNAME = None
@@ -193,7 +204,9 @@ def loads():
         return f'load 호스트 {h} 기기 {d.split()[0]}'
     except Exception:
         return 'load ?'
+TOGGLES = []   # 평가자가 비행기 모드를 바꾼 기기 시각(명령 직전) — report_windows 가 구간을 그 앞에서 자른다
 def airplane(on):
+    TOGGLES.append(dev_ms())
     adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable' if on else 'disable')
     t = dev_ms()
     step(f'비행기 모드 {"켬" if on else "끔"} {t} {loads()}')
@@ -234,44 +247,59 @@ BAD = ['FATAL EXCEPTION', 'Unhandled Exception', 'SQLITE_BUSY', 'database is loc
 
 # ── 4회차: 기기 네트워크 전환 기록 (E11) ──────────────────────────────────────────────────────────────────
 NET_PATS = [re.compile(p) for p in (
-    r'onNetworkChanged',
     r'Switching to new default network',
     r'NetReassign \[[^\]]*\b\d+ : \d+ → \d+',
     r'(New|Lost) default Internet network',
     r'Setting inactive \[',
     r'going from \w+ to (CONNECTED|DISCONNECTED)',
     r'(Adding|Removing) iface',
-)]
+)] + ([re.compile(r'onNetworkChanged')] if COUNT_ONC else [])   # 확인 필요 1
 def net_changes(a_ms, b_ms):
-    """[(시각, 줄 요약)] — a_ms ≤ t ≤ b_ms 의 전환 기록."""
+    """[(시각, 줄 요약)] — a_ms ≤ t ≤ b_ms 의 전환 기록. 2단계 준비 때 3C 와 맞춰 B15 파일(*:W, JobServiceContext 줄)도 함께 본다."""
     res = []
-    try:
-        for line in open(NET_FILE, encoding='utf-8', errors='replace'):
-            if not any(p.search(line) for p in NET_PATS): continue
-            m = re.match(r'\s*(\d+)\.(\d+)', line)
-            if not m: continue
-            t = int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, '0'))
-            if a_ms <= t <= b_ms:
-                body = re.sub(r'^\s*\S+\s+\d+\s+\d+\s+\w\s+', '', line.strip())
-                res.append((t, body[:90]))
-    except FileNotFoundError:
-        pass
-    return res
+    for f in (NET_FILE, LOGCAT_FILE):
+        try:
+            for line in open(f, encoding='utf-8', errors='replace'):
+                if not any(p.search(line) for p in NET_PATS): continue
+                m = re.match(r'\s*(\d+)\.(\d+)', line)
+                if not m: continue
+                t = int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, '0'))
+                if a_ms <= t <= b_ms:
+                    body = re.sub(r'^\s*\S+\s+\d+\s+\d+\s+\w\s+', '', line.strip())
+                    res.append((t, body[:90]))
+        except FileNotFoundError:
+            pass
+    return sorted(set(res))
 def net_desc(ch, base):
     if not ch: return '전환 기록 0'
     return f'전환 기록 {len(ch)}줄(첫 {ch[0][0] - base:+d}ms 「{ch[0][1]}」, 시각 {[c[0] - base for c in ch][:8]})'
 def timed_judge(cid, arrived_at, base, limit, base_name, extra):
     """시간 기준 판정. arrived_at None → 동작 실패. 한계 안 → None(통과 쪽). 넘었으면 E11 또는 시간 실패를 찍고 True."""
+    WINDOWS.append((f'{cid} {base_name}', base, limit))
+    if arrived_at is not None and arrived_at - base <= limit:
+        if not VOID_PASS: return None
+        while dev_ms() < base + limit + 500: time.sleep(0.2)   # 확인 필요 2 의 다른 해석: 구간 끝까지 본 뒤 센다
+        ch = net_changes(base, base + limit)
+        if not ch: return None
+        FAIL_E11(cid, f'{extra} — {base_name}{arrived_at - base:+d}ms(한계 안) (확인 불가 E11, E11_VOID_PASS=1: 구간 [{base_name}, +{limit}] {net_desc(ch, base)})')
+        return True
     ch = net_changes(base, base + limit)
     if arrived_at is None:
         FAIL(cid, f'{extra} — {base_name}부터 {OBS_CAP}ms 까지 지켜봤는데 오지 않음(동작 실패, E11 면제 없음); 구간 [{base_name}, +{limit}] {net_desc(ch, base)}')
         return True
-    if arrived_at - base <= limit: return None
     if ch:
         FAIL_E11(cid, f'{extra} — {base_name}{arrived_at - base:+d}ms(한계 {limit}) (확인 불가 E11: 구간 [{base_name}, +{limit}] {net_desc(ch, base)})')
     else:
         FAIL(cid, f'{extra} — {base_name}{arrived_at - base:+d}ms(한계 {limit}), 구간 [{base_name}, +{limit}] 전환 기록 0 → 시간 실패')
     return True
+
+def report_windows():
+    """4회차(확인 필요 3): 모든 측정 구간의 전환 기록을 구간이 끝난 뒤 다시 센다(기록, 판정은 바꾸지 않는다)."""
+    time.sleep(1)
+    for label, base, limit in WINDOWS:
+        cut = min([t for t in TOGGLES if t > base] + [base + limit])   # 평가자 자신의 비행기 모드 조작 뒤는 빼고 센다
+        if cut < base + limit: label = f'{label}(평가자 비행기 모드 조작 {cut - base:+d}ms 에서 자름)'
+        out(f'INFO E11-구간 {label} 구간 [{base}, +{limit}] {net_desc(net_changes(base, cut), base)} (onNetworkChanged 셈 {COUNT_ONC}, 한계 안 결과도 E11 {VOID_PASS})')
 
 logcat = None
 netcat = None
@@ -414,7 +442,7 @@ try:
             # 2회차(필수 수정 2 의 container: true 뒤): 「저장」·「제목 수정」 노드 줄을 그대로 남긴다(class·clickable 확인용).
             # 방금 읽은 덤프에서, 화면 찍기보다 먼저 남긴다.
             _, xml, _ = adb('exec-out', 'cat', '/sdcard/s3b-ui.xml', timeout=30)
-            with open(os.path.join(ART, 'sprint-3B-android-save-node.txt'), 'w', encoding='utf-8') as fh:
+            with open(os.path.join(ART, f'{PFX}-save-node.txt'), 'w', encoding='utf-8') as fh:
                 fh.write('\n'.join(re.findall(r'<node [^>]*content-desc="(?:저장|제목 수정)"[^>]*>', xml)) + '\n')
             SAVE_NODE_SAVED.append(1)
         if shot: screencap(shot)
@@ -495,7 +523,7 @@ try:
         elif w_ok is not None and not has(nodes, W1):
             FAIL('B13', f'(나) W 의 웹 수정이 화면에 안 보임 (동작) — {rec}')
         elif not marks_all:
-            FAIL('B13', f'(다) 비행기 모드를 끈 뒤 ~ T0+{OBS_CAP}ms 사이 logcat 에 「{MARK}」 없음 (동작) → harness/checks/artifacts/sprint-3B-android-logcat.log — {rec}')
+            FAIL('B13', f'(다) 비행기 모드를 끈 뒤 ~ T0+{OBS_CAP}ms 사이 logcat 에 「{MARK}」 없음 (동작) → harness/checks/artifacts/{PFX}-logcat.log — {rec}')
         elif timed_judge('B13', srv_ok, T0, PULL_LIMIT, 'T0', f'(가) 서버 X 값2·version+2 (본 순서 {["값1" if t == X1 else "값2" if t == b12["X2"] else "처음" for t in seen]}, 마지막 version {s["version"]}); {rec}'):
             pass
         elif timed_judge('B13', w_ok, T0, PULL_LIMIT, 'T0', f'(나) W 의 웹 수정이 로컬 DB 에; {rec}'):
@@ -541,7 +569,7 @@ try:
         step(f'B13(보류 없음) {load_b} T0 {T0} (끈 뒤 {T0 - t_off}ms), W 로컬 {w_ok}, 표지 {marks_all}, 전환 {ch}')
         nodes = wait_screen(lambda n: has(n, W2), 20)
         if w_ok is not None and not has(nodes, W2): FAIL('B13(보류 없음)', f'W 의 웹 수정이 화면에 안 보임 (동작) — {rec}')
-        elif not marks_all: FAIL('B13(보류 없음)', f'(다) 끈 뒤 ~ T0+{OBS_CAP}ms 사이 복구 표지 없음 (동작) → harness/checks/artifacts/sprint-3B-android-logcat.log — {rec}')
+        elif not marks_all: FAIL('B13(보류 없음)', f'(다) 끈 뒤 ~ T0+{OBS_CAP}ms 사이 복구 표지 없음 (동작) → harness/checks/artifacts/{PFX}-logcat.log — {rec}')
         elif timed_judge('B13(보류 없음)', w_ok, T0, PULL_LIMIT, 'T0', f'(나) W 의 웹 수정이 로컬 DB 에; {rec}'): pass
         elif not marks:
             ch2 = net_changes(t_off, T0 + PULL_LIMIT)
@@ -609,7 +637,7 @@ try:
         if not ga: FAIL('B14', f'(가) 끊긴 채 콜드 스타트 화면: 받은편지함 {has(nodes, "받은편지함 화면")}, 로그인 화면 {has(nodes, "로그인 버튼")}, X 값2 {has(nodes, X4)}, Y 없음 {not has(nodes, Y0)} → {b14_shot}')
         elif not gn: FAIL('B14', f'(나) {SIGNAL_LIMIT}ms 동안 서버 X·Y 가 바뀜')
         elif q != want: FAIL('B14', f'(다) 껐다 켠 뒤 write_queue {qdesc} (기대: update_row X ×2, trash_tasks Y, 순서대로)')
-        elif not marks_all: FAIL('B14', f'(마) 끈 뒤 ~ T0+{OBS_CAP}ms 사이 다시 켠 앱의 복구 표지 없음 (동작) → harness/checks/artifacts/sprint-3B-android-logcat.log — {rec}')
+        elif not marks_all: FAIL('B14', f'(마) 끈 뒤 ~ T0+{OBS_CAP}ms 사이 다시 켠 앱의 복구 표지 없음 (동작) → harness/checks/artifacts/{PFX}-logcat.log — {rec}')
         elif timed_judge('B14', ok_t, T0, PULL_LIMIT, 'T0', f'(라) 서버 X 값2·version+2·Y deleted_at (X version {xs2["version"]}, 값2 {xs2["title"] == X4}, Y 삭제 {ys2["deleted_at"] is not None}); {rec}'): pass
         elif not marks:
             ch2 = net_changes(t_off, T0 + PULL_LIMIT)
@@ -620,6 +648,7 @@ try:
         FAIL('B14', f'{str(ex).splitlines()[0]} → {screencap("b14-fail")}')
 
     # ═════ B15 logcat 청결 ══════════════════════════════════════════════════════════════════════
+    report_windows()
     time.sleep(2)
     logcat.send_signal(signal.SIGTERM); logcat.wait(5)
     if netcat and netcat.poll() is None:
@@ -627,10 +656,10 @@ try:
     lines = open(LOGCAT_FILE, encoding='utf-8', errors='replace').read().splitlines()
     hits = [(i, l) for i, l in enumerate(lines) if any(p in l for p in BAD)]
     if hits:
-        with open(os.path.join(ART, 'sprint-3B-android-b15-hits.log'), 'w') as f:
+        with open(os.path.join(ART, f'{PFX}-b15-hits.log'), 'w') as f:
             for i, l in hits:
                 f.write('\n'.join(lines[max(0, i - 5): i + 6]) + '\n----\n')
-        FAIL('B15', f'logcat 금지 패턴 {len(hits)}건 → harness/checks/artifacts/sprint-3B-android-b15-hits.log (앞뒤를 읽어 판단)')
+        FAIL('B15', f'logcat 금지 패턴 {len(hits)}건 → harness/checks/artifacts/{PFX}-b15-hits.log (앞뒤를 읽어 판단)')
     else:
         PASS('B15', f'B12~B14 전 구간 logcat {len(lines)}줄(-v epoch, flutter:V + *:W, 처음부터 백그라운드 수집)에 금지 패턴 {len(BAD)}종 0건')
 except EnvStop as ex:
