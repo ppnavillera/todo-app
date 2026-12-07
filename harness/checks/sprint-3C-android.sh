@@ -16,6 +16,18 @@
 # - FlutterSharedPreferences.xml 은 파이프로만 읽어 exp-iat 만 비교한다(H9 P1). 값(토큰·계정·호스트 이름)을 출력·저장하지 않는다.
 # - 검사 데이터는 제목에 실행 시각을 붙이고 끝에 R6(purge_tasks p_skip_trash)로 지운다.
 # 출력: 기준 하나당 `PASS|FAIL|INFO <기준#> <사유>`. 환경 확인이 어긋나면 `FAIL E# … (확인 불가)` 를 찍고 종료 코드 2.
+# 4회차(2026-12-06, criteria.md §1 「안드로이드 시간 기준의 환경 탓 판정」, 계약 E11) — 판정 기준·한계값은 그대로다:
+# - 네트워크 전환 기록: logcat 을 하나 더 받는다(ConnectivityService·UpstreamNetworkMonitor·JobService, 모든 등급 →
+#   artifacts/sprint-3C-android-phase1-net.log). B19 의 파일은 그대로다. 「전환」으로 세는 줄은 sprint-3B-android.sh 머리말과 같다
+#   (onNetworkChanged, Switching to new default network, NetReassign 의 X → Y(X 가 null 아님), New/Lost default Internet network,
+#   Setting inactive, going from … to CONNECTED/DISCONNECTED, Adding/Removing iface).
+# - 측정 구간은 시작점 ~ 시작점+한계: run -f → start 는 [run -f, +STEP_LIMIT], B15 (3)·B16 의 start → Y/Z 는 [start, +SYNC_PULL_LIMIT_MS].
+#   B15·B16 은 비행기 모드 복구가 아니라 start 표지가 시작점이므로 T0 가 따로 없다(비행기 모드 해제 → 연결 시간은 (4) 뒤 복구 때 기록만).
+# - 한계를 넘어도 시작점+OBS_CAP(STEP_LIMIT)까지(start 표지는 60초까지) 지켜본다. 아예 안 오거나 표지가 end error·순서 틀림이면
+#   동작 실패(E11 면제 없음). 늦게 왔고 구간에 전환 기록이 있으면 `FAIL … (확인 불가 E11 …)` 이고 15분 뒤 같은 경로를 한 번 더 잰다
+#   (R1·R3 의 두 번째 시도). 두 번 연속 E11 이면 H5(멈춤). 전환 기록 없이 넘으면 시간 실패이고 다시 재서 통과로 바꾸지 않는다.
+# - R2(B15(5), 기록)에도 할 일 Y3 을 넣고 start → Y3 시간을 기록한다(같은 경로 재측정값, 판정 아님).
+# - 종료 코드: 앱 쪽 FAIL 이 있으면 1, E11 확인 불가만 있으면 3, 모두 PASS 면 0.
 set -uo pipefail
 
 if [ "${SPRINT3C_ANDROID:-0}" != 1 ]; then
@@ -59,11 +71,15 @@ PULL_LIMIT = int(os.environ.get('SYNC_PULL_LIMIT_MS', 5000))
 STEP_LIMIT = int(os.environ.get('STEP_LIMIT', 20000))
 INTERVAL_MS = 900000          # policies.dart periodicPullIntervalMs (검사 쪽 기다림 계산용 — 앱 값은 dumpsys 로 읽는다)
 FIRE_AFTER_EARLIEST_MS = 30   # dumpsys 「earliest」 뒤 이만큼 지나 강제 실행(기기 안 바쁜 대기)
+OBS_CAP = STEP_LIMIT          # 4회차: 한계를 넘긴 뒤에도 시작점 기준 이만큼까지 지켜본다
+START_OBS_MS = 60000          # 4회차: run -f 뒤 start 표지를 이만큼까지 지켜본다(판정 한계는 STEP_LIMIT 그대로)
 STAMP = str(int(time.time() * 1000))
 STEPS = open(os.path.join(ART, 'sprint-3C-android-steps.log'), 'w', encoding='utf-8')
 LOGCAT_FILE = os.path.join(ART, 'sprint-3C-android-phase1-logcat.log')
+NET_FILE = os.path.join(ART, 'sprint-3C-android-phase1-net.log')
 TMP = tempfile.mkdtemp(prefix='s3c-android-')
 failed = False
+e11 = False
 TAG = '[sync-periodic-pull]'
 
 def out(line):
@@ -76,6 +92,11 @@ def INFO(cid, msg): out(f'INFO {cid} {msg}')
 def FAIL(cid, msg):
     global failed
     failed = True
+    out(f'FAIL {cid} {msg}')
+def FAIL_E11(cid, msg):
+    """시간 기준만 넘었고 측정 구간에 기기 네트워크 전환 기록이 있다 → 확인 불가(E11). 실패 횟수에 세지 않는다."""
+    global e11
+    e11 = True
     out(f'FAIL {cid} {msg}')
 class EnvStop(Exception):
     pass
@@ -287,14 +308,48 @@ def wait_marker(kind, a_ms, limit_ms):
 BAD = ['FATAL EXCEPTION', 'Unhandled Exception', 'SQLITE_BUSY', 'database is locked', 'SQLiteDatabaseLockedException',
        f'ANR in {PKG}', 'refresh_token_already_used', 'Invalid Refresh Token', 'MissingPluginException']
 
+# ── 4회차: 기기 네트워크 전환 기록 (E11) ──────────────────────────────────────────────────────────────────
+NET_PATS = [re.compile(p) for p in (
+    r'onNetworkChanged',
+    r'Switching to new default network',
+    r'NetReassign \[[^\]]*\b\d+ : \d+ → \d+',
+    r'(New|Lost) default Internet network',
+    r'Setting inactive \[',
+    r'going from \w+ to (CONNECTED|DISCONNECTED)',
+    r'(Adding|Removing) iface',
+)]
+def net_changes(a_ms, b_ms):
+    res = []
+    for f in (NET_FILE, LOGCAT_FILE):   # onNetworkChanged(W)는 B19 파일에도 있다 — 두 파일을 합쳐 시각으로 거른다
+        try:
+            for line in open(f, encoding='utf-8', errors='replace'):
+                if not any(p.search(line) for p in NET_PATS): continue
+                t = lc_time(line)
+                if t is not None and a_ms <= t <= b_ms:
+                    res.append((t, re.sub(r'^\s*\S+\s+\d+\s+\d+\s+\w\s+', '', line.strip())[:90]))
+        except FileNotFoundError:
+            pass
+    return sorted(set(res))
+def net_desc(ch, base):
+    if not ch: return '전환 기록 0'
+    return f'전환 기록 {len(ch)}줄(첫 {ch[0][0] - base:+d}ms 「{ch[0][1]}」, 시각 {[c[0] - base for c in ch][:8]})'
+def time_verdict(arrived_at, base, limit):
+    """('ok'|'never'|'e11'|'late', 구간 전환 기록). 구간 = [base, base+limit]."""
+    ch = net_changes(base, base + limit)
+    if arrived_at is None: return 'never', ch
+    if arrived_at - base <= limit: return 'ok', ch
+    return ('e11' if ch else 'late'), ch
+
 logcat = None
+netcat = None
 def cleanup():
     try: adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable', timeout=30)
     except Exception: pass
-    if logcat and logcat.poll() is None:
-        logcat.send_signal(signal.SIGTERM)
-        try: logcat.wait(5)
-        except Exception: logcat.kill()
+    for p in (logcat, netcat):
+        if p and p.poll() is None:
+            p.send_signal(signal.SIGTERM)
+            try: p.wait(5)
+            except Exception: p.kill()
     try:
         if TOKEN: login_rest(); purge(created)
     except Exception: pass
@@ -342,12 +397,13 @@ def run_and_judge(cid, label, since_ms, expect_session):
     if pre:
         r['invalid'] = f'run -f 앞({since_ms}~{t_fire})에 이미 표지 {pre[:3]}'
         return r
-    t_start = wait_marker('start', t_fire, STEP_LIMIT)
+    t_start = wait_marker('start', t_fire, START_OBS_MS)   # 4회차: STEP_LIMIT 뒤에도 지켜본다(판정은 STEP_LIMIT)
     skips = skip_lines(t_fire, t_fire + STEP_LIMIT + 2000)
-    if skips and t_start is None:
+    if skips and (t_start is None or t_start - t_fire > STEP_LIMIT):
         r['invalid'] = f'before schedule 건너뜀 {len(skips)}줄'
         return r
     r['t_start'] = t_start
+    r['start_verdict'], r['start_net'] = time_verdict(t_start, t_fire, STEP_LIMIT)
     if t_start is None: return r
     t_end = wait_marker('end', t_start, 60000)
     seq = markers(t_start, t_end + 1 if t_end else None)
@@ -382,6 +438,9 @@ try:
     adb('logcat', '-c'); adb('logcat', '-G', '8M')
     logcat = subprocess.Popen(A + ['logcat', '-v', 'epoch', 'flutter:V', 'AndroidRuntime:V', 'WM-WorkerWrapper:V', 'WM-SystemJobService:V',
                                    'WM-Processor:V', 'JobScheduler:V', '*:W'], stdout=open(LOGCAT_FILE, 'w'), stderr=subprocess.DEVNULL)
+    # 4회차: 네트워크 전환 기록만 따로(E11). 바로 위에서 버퍼를 지웠으므로 지금부터다.
+    netcat = subprocess.Popen(A + ['logcat', '-v', 'epoch', 'ConnectivityService:V', 'UpstreamNetworkMonitor:V', 'JobService:V', '*:S'],
+                              stdout=open(NET_FILE, 'w'), stderr=subprocess.DEVNULL)
     time.sleep(1)
     t_clear = dev_ms()
     adb('shell', 'pm', 'clear', PKG)
@@ -499,32 +558,49 @@ try:
     try:
         if 'x_local' not in b15: raise AssertionError(f'(2) 를 끝내지 못함: {b15.get("x_error") or b15.get("x_invalid")}')
         r1 = None
-        for attempt in (1, 2):
+        e11_tries = []   # 4회차: E11(시간만 넘음 + 구간 전환 기록) 회차 기록
+        for attempt in (1, 2, 3):
             js_, _ = jobs()
             earliest = js_[0][1] if js_ and js_[0][1] else last_end + INTERVAL_MS
             wait_until_dev(earliest - 30000, 'B15 R1 Y 넣기 전')
-            yt = Y0 if attempt == 1 else Y20
+            yt = Y0 if attempt == 1 else f'{Y20}-{attempt}'
             Y, t_y = insert(yt)
             tc, con, _ = db_copy()
             y_pre = local_has(con, Y)
             if pidof() != b15['pid_bg']: raise AssertionError('앱 프로세스가 바뀜(뒤에서 살아 있어야 함)')
+            la = load1()
             r1 = run_and_judge('B15', f'R1-{attempt}', t_y, 'session main')
-            r1.update(Y=Y, t_y=t_y, y_pre=y_pre, title=yt)
+            r1.update(Y=Y, t_y=t_y, y_pre=y_pre, title=yt, attempt=attempt)
+            b15.setdefault('first_fire', r1['t_fire'])   # 4회차: B14 「첫 실행 전 표지 0」은 첫 시도 기준
             if r1['invalid']:
                 step(f'B15 (3) 무효 {attempt}회: {r1["invalid"]}')
                 last_end = (wait_marker('end', r1['t_fire'] - 5000, 60000) or dev_ms())
+                if attempt >= 2 and not e11_tries: break
+                continue
+            if r1.get('t_start') is None: break
+            # Y 가 처음 보인 폴링 시작 시각 — 4회차: 한계 뒤에도 start+OBS_CAP 까지 지켜본다
+            y_seen = None
+            while True:
+                tp, con, _ = db_copy()
+                if local_has(con, r1['Y']): y_seen = tp; break
+                if tp > r1['t_start'] + OBS_CAP: break
+            r1['y_seen'] = y_seen
+            r1['y_verdict'], r1['y_net'] = time_verdict(y_seen, r1['t_start'], PULL_LIMIT)
+            r1['load'] = f'{la}→{load1()}'
+            last_end = r1.get('t_end') or dev_ms()
+            step(f"B15 (3) R1-{attempt}: start {r1['t_start']}(run -f{r1['t_start'] - r1['t_fire']:+d}ms, {r1['start_verdict']}, {net_desc(r1['start_net'], r1['t_fire'])}), "
+                 f"표지 {r1.get('seq')}, end {r1.get('t_end')}, Y {y_seen}({r1['y_verdict']}, 구간 [start, +{PULL_LIMIT}] {net_desc(r1['y_net'], r1['t_start'])}), 호스트 load {r1['load']}")
+            if 'e11' in (r1['start_verdict'], r1['y_verdict']) and r1.get('seq') == ['start', 'session main', 'end pulled']:
+                e11_tries.append(attempt)
+                if len(e11_tries) >= 2: break   # 같은 환경 문제 2회 연속 → H5 멈춤
                 continue
             break
-        if r1['invalid']: raise AssertionError(f'두 번 연속 무효(환경 불확인): {r1["invalid"]}')
-        if r1.get('t_start') is None: raise AssertionError(f'run -f 부터 {STEP_LIMIT}ms 안에 start 표지 없음 (작업 {r1["jid"]}, cmd 「{r1["cmd"]}」)')
-        # Y 가 처음 보인 폴링 시작 시각
-        y_seen = None
-        while True:
-            tp, con, _ = db_copy()
-            if local_has(con, r1['Y']): y_seen = tp; break
-            if tp > r1['t_start'] + PULL_LIMIT + 3000: break
-        r1['y_seen'] = y_seen
-        last_end = r1.get('t_end') or dev_ms()
+        b15['e11_tries'] = e11_tries
+        if r1['invalid']: raise AssertionError(f'무효가 이어짐(환경 불확인): {r1["invalid"]}')
+        if r1.get('t_start') is None:
+            v, ch = time_verdict(None, r1['t_fire'], STEP_LIMIT)
+            raise AssertionError(f'run -f 부터 {START_OBS_MS}ms 까지 start 표지 없음(동작 실패) (작업 {r1["jid"]}, cmd 「{r1["cmd"]}」, 구간 {net_desc(ch, r1["t_fire"])})')
+        y_seen = r1['y_seen']
         b15['r1'] = r1
         # (4) 비행기 모드 → 기기 안 도달 불가 → 앱을 앞으로 → 화면에 Y
         airplane(True)
@@ -533,17 +609,24 @@ try:
         nodes = wait_screen(lambda n: has(n, r1['title']), 30)
         on_screen = has(nodes, r1['title'])
         shot = screencap('b15-offline-front')
-        airplane(False); wait_reach(True, 90)
+        t_off = airplane(False); t_on = wait_reach(True, 90)
+        step(f'B15 (4) 뒤 비행기 모드 해제 → 기기 안 연결 {(t_on - t_off) if t_on else None}ms (기록)')
         seq_ok = r1.get('seq') == ['start', 'session main', 'end pulled']
         lim = None if y_seen is None else y_seen - r1['t_start']
-        detail = (f"(1) 홈(앞 창 런처) 뒤 {STEP_LIMIT}ms 기다림, (2) X 넣기 → {b15['x_wait']}ms 뒤 로컬 DB 에 X {'있음' if b15['x_local'] else '없음'}(무효 검사, 그 사이 표지 0, {b15['x_attempt']}회째), "
+        detail = (f"R1 {r1['attempt']}회째(앞선 E11 회차 {e11_tries}), (1) 홈(앞 창 런처) 뒤 {STEP_LIMIT}ms 기다림, (2) X 넣기 → {b15['x_wait']}ms 뒤 로컬 DB 에 X {'있음' if b15['x_local'] else '없음'}(무효 검사, 그 사이 표지 0, {b15['x_attempt']}회째), "
                   f"(3) Y 넣기(서버 확인, 직전 로컬에 Y {'있음' if r1['y_pre'] else '없음'}) → 작업 {r1['jid']} run -f(earliest{r1['t_fire'] - r1['earliest']:+d}ms, cmd 「{r1['cmd']}」) → start +{r1['t_start'] - r1['t_fire']}ms "
-                  f"→ 표지 {r1.get('seq')} → start 부터 Y 처음 보인 폴링 {lim}ms(한계 {PULL_LIMIT}), pid 그대로, (4) 비행기 모드(기기 안 도달 불가 {tu is not None}) → 앞으로 → 화면에 Y {on_screen} [{shot}]")
+                  f"→ 표지 {r1.get('seq')}(end start{('%+d' % (r1['t_end'] - r1['t_start'])) if r1.get('t_end') else ' 없음'}ms) → start 부터 Y 처음 보인 폴링 {lim}ms(한계 {PULL_LIMIT}), "
+                  f"구간 [run -f, +{STEP_LIMIT}] {net_desc(r1['start_net'], r1['t_fire'])}, 구간 [start, +{PULL_LIMIT}] {net_desc(r1['y_net'], r1['t_start'])}, 호스트 load {r1['load']}, pid 그대로, "
+                  f"(4) 비행기 모드(기기 안 도달 불가 {tu is not None}) → 앞으로 → 화면에 Y {on_screen} [{shot}]")
         if b15['x_local']: FAIL('B15', '(2) 작업을 돌리지 않았는데 X 가 로컬 DB 에 있음(신호 없이가 아님) — ' + detail)
-        elif not seq_ok: FAIL('B15', '(3) 표지 순서가 start → session main → end pulled 가 아님 — ' + detail)
-        elif lim is None or lim > PULL_LIMIT: FAIL('B15', f'(3) start 부터 {PULL_LIMIT}ms 안에 Y 가 로컬 DB 에 없음 — ' + detail)
+        elif not seq_ok: FAIL('B15', '(3) 표지 순서가 start → session main → end pulled 가 아님(동작) — ' + detail)
+        elif r1['y_verdict'] == 'never': FAIL('B15', f'(3) start 부터 {OBS_CAP}ms 까지 Y 가 로컬 DB 에 오지 않음(동작, E11 면제 없음) — ' + detail)
         elif tu is None: FAIL('B15', '(4) 비행기 모드인데 기기 안에서 서버에 닿음 — ' + detail)
-        elif not on_screen: FAIL('B15', '(4) 앞으로 온 화면에 Y 가 없음 — ' + detail)
+        elif not on_screen: FAIL('B15', '(4) 앞으로 온 화면에 Y 가 없음(동작) — ' + detail)
+        elif 'late' in (r1['start_verdict'], r1['y_verdict']):
+            FAIL('B15', f'(3) 시간 한계 넘음(run -f→start {r1["start_verdict"]}, start→Y {r1["y_verdict"]}), 구간 전환 기록 0 → 시간 실패 — ' + detail)
+        elif 'e11' in (r1['start_verdict'], r1['y_verdict']):
+            FAIL_E11('B15', f'(3) 시간 한계 넘음(run -f→start {r1["start_verdict"]}, start→Y {r1["y_verdict"]}) (확인 불가 E11, {len(e11_tries)}회 연속{" → H5 멈춤" if len(e11_tries) >= 2 else ""}) — ' + detail)
         else: PASS('B15', detail)
     except Exception as ex:
         FAIL('B15', f'{str(ex).splitlines()[0]}')
@@ -551,7 +634,7 @@ try:
         except Exception: pass
 
     # ═════ B14 끝: 로그인 뒤 첫 실행(R1) 전까지 start 표지 없음 ════════════════════════════════════════════
-    t_r1 = (b15.get('r1') or {}).get('t_fire') or dev_ms()
+    t_r1 = b15.get('first_fire') or (b15.get('r1') or {}).get('t_fire') or dev_ms()
     early = markers(t_login0, t_r1 - 1)
     if b14.get('ok') and not early:
         PASS('B14', b14['msg'] + f"; 로그인부터 첫 실행 run -f 까지 {t_r1 - t_login0}ms 동안 start 표지 0 (즉시 자동 첫 실행 없음)")
@@ -561,11 +644,25 @@ try:
     # ═════ B15 (5): R2 — 간격을 띄워 한 번 더 (기록) ═══════════════════════════════════════════════════
     try:
         t_home, f = go_home()
-        r2 = run_and_judge('B15(5)', 'R2', dev_ms(), 'session main')
+        # 4회차: 같은 경로 재측정값(기록) — R2 앞에 Y3 를 넣고 start → Y3 를 잰다. 판정에 쓰지 않는다.
+        js_, _ = jobs()
+        earliest = js_[0][1] if js_ and js_[0][1] else last_end + INTERVAL_MS
+        wait_until_dev(earliest - 30000, 'B15(5) R2 Y3 넣기 전')
+        Y3, t_y3 = insert(f'S3CA-y3-{STAMP}')
+        la = load1()
+        r2 = run_and_judge('B15(5)', 'R2', t_y3, 'session main')
         if r2['invalid'] is None and r2.get('t_end'): last_end = r2['t_end']
         else: last_end = wait_marker('end', last_end + 1, 120000) or dev_ms()
+        y3_seen = None
+        if r2['invalid'] is None and r2.get('t_start'):
+            while True:
+                tp, con, _ = db_copy()
+                if local_has(con, Y3): y3_seen = tp; break
+                if tp > r2['t_start'] + OBS_CAP: break
+        y3 = (f"start→Y3 {(y3_seen - r2['t_start']) if y3_seen else None}ms, 구간 [start, +{PULL_LIMIT}] {net_desc(net_changes(r2['t_start'], r2['t_start'] + PULL_LIMIT), r2['t_start'])}"
+              if r2.get('t_start') else '')
         INFO('B15(5)', f"R2 작업 {r2['jid']} run -f(earliest{r2['t_fire'] - r2['earliest']:+d}ms, cmd 「{r2['cmd']}」) → "
-                       + (f"무효: {r2['invalid']}" if r2['invalid'] else f"start +{(r2['t_start'] or 0) - r2['t_fire']}ms, 표지 {r2.get('seq')}"))
+                       + (f"무효: {r2['invalid']}" if r2['invalid'] else f"start +{(r2['t_start'] or 0) - r2['t_fire']}ms, 표지 {r2.get('seq')}, end start{((r2.get('t_end') or 0) - (r2['t_start'] or 0)):+d}ms, {y3}, 호스트 load {la}→{load1()} (기록)"))
         b15['r2'] = r2
     except Exception as ex:
         INFO('B15(5)', f'R2 기록 못 함: {str(ex).splitlines()[0]}')
@@ -573,7 +670,8 @@ try:
     # ═════ B16: R3 — 홈 → am kill → Z 넣기 → 강제 실행 → session storage → 앱 시작 전 로컬에 Z → 비행기 모드 → am start → 화면에 Z ═══
     try:
         r3 = None
-        for attempt in (1, 2):
+        e11_tries3 = []   # 4회차
+        for attempt in (1, 2, 3):
             js_, _ = jobs()
             earliest = js_[0][1] if js_ and js_[0][1] else last_end + INTERVAL_MS
             wait_until_dev(earliest - 45000, 'B16 R3 죽이기 전')
@@ -587,20 +685,37 @@ try:
             tc, con, _ = db_copy()
             z_pre = local_has(con, Z)
             if pidof(): raise AssertionError('Z 를 넣는 사이 프로세스가 다시 떴음')
+            la = load1()
             r3 = run_and_judge('B16', f'R3-{attempt}', t_z, 'session storage')
-            r3.update(Z=Z, z_pre=z_pre, title=zt, how=how)
+            r3.update(Z=Z, z_pre=z_pre, title=zt, how=how, attempt=attempt)
             if r3['invalid']:
                 step(f'B16 무효 {attempt}회: {r3["invalid"]}')
                 last_end = (wait_marker('end', r3['t_fire'] - 5000, 60000) or dev_ms())
+                if attempt >= 2 and not e11_tries3: break
+                continue
+            if r3.get('t_start') is None: break
+            z_seen = None   # 4회차: 한계 뒤에도 start+OBS_CAP 까지 지켜본다
+            while True:
+                tp, con, _ = db_copy()
+                if local_has(con, r3['Z']): z_seen = tp; break
+                if tp > r3['t_start'] + OBS_CAP: break
+            r3['z_seen'] = z_seen
+            r3['z_verdict'], r3['z_net'] = time_verdict(z_seen, r3['t_start'], PULL_LIMIT)
+            r3['load'] = f'{la}→{load1()}'
+            last_end = r3.get('t_end') or dev_ms()
+            step(f"B16 R3-{attempt}: start {r3['t_start']}(run -f{r3['t_start'] - r3['t_fire']:+d}ms, {r3['start_verdict']}, {net_desc(r3['start_net'], r3['t_fire'])}), "
+                 f"표지 {r3.get('seq')}, end {r3.get('t_end')}, Z {z_seen}({r3['z_verdict']}, {net_desc(r3['z_net'], r3['t_start'])}), 호스트 load {r3['load']}")
+            if 'e11' in (r3['start_verdict'], r3['z_verdict']) and r3.get('seq') == ['start', 'session storage', 'end pulled']:
+                e11_tries3.append(attempt)
+                if len(e11_tries3) >= 2: break
+                # 다음 시도는 위 루프가 다시 홈 → am kill 부터 한다(작업이 띄운 프로세스도 그때 죽인다)
                 continue
             break
-        if r3['invalid']: raise AssertionError(f'두 번 연속 무효(환경 불확인): {r3["invalid"]}')
-        if r3.get('t_start') is None: raise AssertionError(f'run -f 부터 {STEP_LIMIT}ms 안에 start 표지 없음 (작업 {r3["jid"]}, cmd 「{r3["cmd"]}」)')
-        z_seen = None
-        while True:
-            tp, con, _ = db_copy()
-            if local_has(con, r3['Z']): z_seen = tp; break
-            if tp > r3['t_start'] + PULL_LIMIT + 3000: break
+        if r3['invalid']: raise AssertionError(f'무효가 이어짐(환경 불확인): {r3["invalid"]}')
+        if r3.get('t_start') is None:
+            v, ch = time_verdict(None, r3['t_fire'], STEP_LIMIT)
+            raise AssertionError(f'run -f 부터 {START_OBS_MS}ms 까지 start 표지 없음(동작 실패) (작업 {r3["jid"]}, cmd 「{r3["cmd"]}」, 구간 {net_desc(ch, r3["t_fire"])})')
+        z_seen = r3['z_seen']
         b16_pid_after = pidof()
         airplane(True)
         tu = wait_reach(False, 20)
@@ -608,15 +723,21 @@ try:
         nodes = wait_screen(lambda n: has(n, r3['title']), 60)
         on_screen = has(nodes, r3['title'])
         shot = screencap('b16-offline-start')
-        airplane(False); wait_reach(True, 90)
+        t_off = airplane(False); t_on = wait_reach(True, 90)
+        step(f'B16 뒤 비행기 모드 해제 → 기기 안 연결 {(t_on - t_off) if t_on else None}ms (기록)')
         seq_ok = r3.get('seq') == ['start', 'session storage', 'end pulled']
         lim = None if z_seen is None else z_seen - r3['t_start']
-        detail = (f"홈 → {r3['how']}(pidof 빈 것) → Z 넣기(서버 확인, 직전 로컬에 Z {'있음' if r3['z_pre'] else '없음'}) → 작업 {r3['jid']} run -f(earliest{r3['t_fire'] - r3['earliest']:+d}ms, cmd 「{r3['cmd']}」) "
-                  f"→ start +{r3['t_start'] - r3['t_fire']}ms(새 프로세스) → 표지 {r3.get('seq')} → 앱 시작 전 start 부터 Z 처음 보인 폴링 {lim}ms(한계 {PULL_LIMIT}) "
+        detail = (f"R3 {r3['attempt']}회째(앞선 E11 회차 {e11_tries3}), 홈 → {r3['how']}(pidof 빈 것) → Z 넣기(서버 확인, 직전 로컬에 Z {'있음' if r3['z_pre'] else '없음'}) → 작업 {r3['jid']} run -f(earliest{r3['t_fire'] - r3['earliest']:+d}ms, cmd 「{r3['cmd']}」) "
+                  f"→ start +{r3['t_start'] - r3['t_fire']}ms(새 프로세스) → 표지 {r3.get('seq')} → 앱 시작 전 start 부터 Z 처음 보인 폴링 {lim}ms(한계 {PULL_LIMIT}), "
+                  f"구간 [run -f, +{STEP_LIMIT}] {net_desc(r3['start_net'], r3['t_fire'])}, 구간 [start, +{PULL_LIMIT}] {net_desc(r3['z_net'], r3['t_start'])}, 호스트 load {r3['load']} "
                   f"→ 비행기 모드(도달 불가 {tu is not None}) → am start → 화면에 Z {on_screen} [{shot}]")
-        if not seq_ok: FAIL('B16', '표지 순서가 start → session storage → end pulled 가 아님 — ' + detail)
-        elif lim is None or lim > PULL_LIMIT: FAIL('B16', f'start 부터 {PULL_LIMIT}ms 안에 Z 가 로컬 DB 에 없음 — ' + detail)
-        elif not on_screen: FAIL('B16', '앱을 끊긴 채 시작한 화면에 Z 가 없음 — ' + detail)
+        if not seq_ok: FAIL('B16', '표지 순서가 start → session storage → end pulled 가 아님(동작) — ' + detail)
+        elif r3['z_verdict'] == 'never': FAIL('B16', f'start 부터 {OBS_CAP}ms 까지 Z 가 로컬 DB 에 오지 않음(동작, E11 면제 없음) — ' + detail)
+        elif not on_screen: FAIL('B16', '앱을 끊긴 채 시작한 화면에 Z 가 없음(동작) — ' + detail)
+        elif 'late' in (r3['start_verdict'], r3['z_verdict']):
+            FAIL('B16', f'시간 한계 넘음(run -f→start {r3["start_verdict"]}, start→Z {r3["z_verdict"]}), 구간 전환 기록 0 → 시간 실패 — ' + detail)
+        elif 'e11' in (r3['start_verdict'], r3['z_verdict']):
+            FAIL_E11('B16', f'시간 한계 넘음(run -f→start {r3["start_verdict"]}, start→Z {r3["z_verdict"]}) (확인 불가 E11, {len(e11_tries3)}회 연속{" → H5 멈춤" if len(e11_tries3) >= 2 else ""}) — ' + detail)
         else: PASS('B16', detail)
         b16 = r3
     except Exception as ex:
@@ -642,6 +763,8 @@ try:
     # ═════ B19: 1단계 logcat 청결 ═══════════════════════════════════════════════════════════════════
     time.sleep(2)
     logcat.send_signal(signal.SIGTERM); logcat.wait(5)
+    if netcat and netcat.poll() is None:
+        netcat.send_signal(signal.SIGTERM); netcat.wait(5)
     lines = lc_lines()
     hits = [(i, l) for i, l in enumerate(lines) if any(p in l for p in BAD)]
     if hits:
@@ -659,5 +782,5 @@ except Exception as ex:
     FAIL('ENV', f'예상하지 못한 오류: {type(ex).__name__} {str(ex).splitlines()[0] if str(ex) else ""} (확인 불가)')
     cleanup(); sys.exit(2)
 cleanup()
-sys.exit(1 if failed else 0)
+sys.exit(1 if failed else 3 if e11 else 0)
 PY
