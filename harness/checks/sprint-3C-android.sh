@@ -660,6 +660,10 @@ if PHASE == '2':
                     FAIL(f'B17 ({case})', f'{str(ex).splitlines()[0]}'); res, r = 'done', {}
                 last = (r or {}).get('t_end') or dev_ms()
                 tries.append(res)
+                if case == '가':
+                    # 앱이 앞에 있으면 본체가 만료 전에 스스로 갱신해 (나)의 「만료된 상태」가 안 된다 → 바로 홈으로 보낸다
+                    try: go_home()
+                    except Exception: pass
                 if res in ('invalid', 'e11') and attempt == 1:
                     step(f'B17 ({case}) {attempt}회째 {res} → 15분 뒤 다시'); continue
                 break
@@ -667,6 +671,7 @@ if PHASE == '2':
             if tries == ['e11', 'e11']: step(f'B17 ({case}) E11 두 번 연속 → H5')
         # ═════ B18 (맨 끝): 만료 토큰의 끊긴 채 콜드 스타트 ═════
         try:
+            adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')   # (나) 뒤 앞에 있지만 확실히
             nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 30)
             titles = [n[1][:-3] for n in nodes or [] if n[1].startswith('S3CB-') and n[1].endswith(' 수정')]
             if not titles: raise AssertionError('B17 이 남긴 S3CB 할 일이 화면에 없음(B18 시작 불가)')
