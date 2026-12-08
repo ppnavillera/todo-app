@@ -132,6 +132,12 @@
   - 11:04~11:06 `r4-p2-reh1`(예행): REH E4 확인 불가. 'abc' 가 'ab' 로 읽혔다(로그인 화면에서 기기 load 10, 글자 누락). E4 를 `android-login.sh` 와 같이 칸을 비우고 3번까지 다시 치게 고쳤다(`f8c8fa0`).
   - 11:10~11:19 `r4-p2-reh2`(예행): REH E4 PASS(1회째), `android-login.sh` PASS(로그인에 5분 걸림). 그 뒤 **ANR**(Input dispatching timed out, ANR 기록의 기기 Load 17.37/11.7/7.06, CPU pressure some avg10 85.85, 호스트 load 15.9)이 나 REH E7 확인 불가로 끝났다. 환경 과부하(E9: load 10 초과)다. 예행이라 판정에 쓰지 않는다.
   - 예행이 두 번 다 깨져 멈추고 오케스트레이터에 알렸다. 본 실행(`r4-p2-4`)은 시작하지 않았다. 앱 force-stop·홈, 비행기 모드 0. 기록: `artifacts/sprint-3C-r4-p2-reh{1,2}.log`, `sprint-3C-android-r4-p2-reh{1,2}-p2-*.log`.
+- 2026-12-08 11:23 사람이 JWT 를 3600 으로 되돌렸다. 11:31 평가자 H3-6: 사용자 토큰 `expires_in` == 3600, JWT `exp-iat` == 3600 확인. 검사 행 `S3CB-*` 1개를 지워 0, `S3CA-*`·`S3BA-*` 0.
+- 21:22~21:25 재시동·디스크 정리로 `app/build`·`app/.dart_tool` 이 지워져 apk 를 다시 빌드했다(`guard.sh` 통과, `flutter pub get`·`flutter build apk --debug --dart-define-from-file=.env.test` 종료 0). 추적 파일 변경 0, `git diff 8670139 HEAD -- app` 0, apk 안 계정 값 일치 0. 빌드 뒤 load 가 5 아래로 내려온 것을 확인했다.
+- **창 2**: 2026-12-08 21:26 KST 열림(사람 확인: 300초 저장 뒤 새로고침, 회전 켜짐, 재사용 허용 10초).
+  - 21:27~21:28 시작 전 기기 load 12.4 → 4.4 가 될 때까지 기다렸다.
+  - 21:28:20 `r4-p2-reh3`(예행): **E2 확인 불가 — apk 없음**. 21:23 에 빌드한 `app/build`·`app/.dart_tool` 이 21:25~21:28 사이에 다시 지워졌다(디스크 여유 26 → 31Gi). 호스트에서 디스크 정리 도구 mole(`mo clean`)이 돌고 있었다. 기기는 건드리지 않았다(설치·로그인 전).
+  - 환경 문제로 멈추고 오케스트레이터에 알렸다(사람 결정 대기).
 
 ---
 
