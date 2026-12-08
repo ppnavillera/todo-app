@@ -707,13 +707,21 @@ if PHASE == '2':
             if dl <= 6.0: break
             time.sleep(3)
         step(f'E4 앞 기기 부하 기다림 {int(time.time() - t_w)}초, 기기 load {dl}, 호스트 {load1()}')
-        nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 30)
-        edits = [n for n in nodes if n[0] == 'EditText']
-        adb('shell', 'input', 'tap', str(edits[0][3]), str(edits[0][4])); time.sleep(0.7)
-        adb('shell', 'input', 'text', 'abc')
-        nodes, _ = dump()
-        if [n[2] for n in nodes or [] if n[0] == 'EditText'][:1] != ['abc']: FAIL('E4', '이메일 칸에 input text abc → abc 가 아님 — 자판 확인 (확인 불가)'); raise EnvStop
-        PASS('E4', '영어 자판')
+        # 예행 reh1: 로그인 화면에서 기기 load 가 다시 10 으로 올라 'abc' 가 'ab' 로 읽혔다(마지막 글자 누락, 자판은 영어).
+        # android-login.sh 와 같은 방식으로 칸을 비우고 3번까지 다시 친다(E4 는 자판 확인이다. 판정 기준이 아니다).
+        got = None
+        for e4_try in (1, 2, 3):
+            nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 30)
+            edits = [n for n in nodes if n[0] == 'EditText']
+            adb('shell', 'input', 'tap', str(edits[0][3]), str(edits[0][4])); time.sleep(0.7)
+            adb('shell', 'input', 'keyevent', '123', *(['67'] * 10)); time.sleep(0.3)
+            adb('shell', 'input', 'text', 'abc'); time.sleep(0.5)
+            nodes, _ = dump()
+            got = [n[2] for n in nodes or [] if n[0] == 'EditText'][:1]
+            step(f'E4 {e4_try}회째 읽은 길이 {len(got[0]) if got else "-"}, abc {got == ["abc"]}')
+            if got == ['abc']: break
+        if got != ['abc']: FAIL('E4', '이메일 칸에 input text abc 를 3번 쳐도 abc 가 아님 — 자판 확인 (확인 불가)'); raise EnvStop
+        PASS('E4', f'영어 자판({e4_try}회째)')
         adb('shell', 'am', 'force-stop', PKG)   # 로그인 전(작업 0개)
         for _ in range(30):
             rc, ime, _ = adb('shell', 'dumpsys', 'input_method', timeout=30)
