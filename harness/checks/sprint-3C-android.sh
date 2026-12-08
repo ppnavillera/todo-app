@@ -101,7 +101,9 @@ failed = False
 e11 = False
 TAG = '[sync-periodic-pull]'
 
+REH = os.environ.get('SPRINT3C_REHEARSAL', '0') == '1'   # 4회차 예행: 2단계 조작만 돌린다(작업·만료 기다림 없음). 판정에 쓰지 않는다
 def out(line):
+    if REH: line = 'REH ' + line   # 예행 줄은 판정 줄과 섞이지 않게 앞에 REH
     print(line, flush=True)
     STEPS.write(line + '\n'); STEPS.flush()
 def step(msg):
@@ -516,12 +518,67 @@ def judge_times(cid, parts, detail):
     elif any(v == 'e11' for _, v, _, _ in parts): FAIL_E11(cid, f'시간 한계 넘음 (확인 불가 E11) [{ds}] — {detail}')
     else: PASS(cid, f'{detail} [{ds}]')
 
+import threading
+class Sampler(threading.Thread):
+    """B17 작업 동안 바깥에서 본 시각(기록). 값은 출력·저장하지 않는다(sha 비교만)."""
+    def __init__(self, sha0, P):
+        super().__init__(daemon=True)
+        self.sha0, self.P, self.ev = sha0, P, threading.Event()
+        self.t_sha = None; self.t_p = None; self.db_changes = []; self.samples = 0; self.gaps = []
+    def files(self):
+        rc, o, _ = adb('exec-out', 'run-as', PKG, 'sh', '-c', f'cd app_flutter && stat -c "%y %s %n" {DBNAME}*', timeout=20)
+        return tuple(sorted(l.replace(DBNAME, 'db') for l in o.strip().splitlines()))
+    def run(self):
+        last = None
+        while not self.ev.is_set():
+            try:
+                t = dev_ms(); self.samples += 1
+                if self.t_sha is None:
+                    ss = session_state()
+                    if ss and self.sha0 and ss['sha'] != self.sha0: self.t_sha = t
+                f = self.files()
+                if last is not None and f != last: self.db_changes.append(t)
+                last = f
+                if self.t_p is None:
+                    tc, con, _ = db_copy()
+                    if local_has(con, self.P): self.t_p = tc
+                self.gaps.append(dev_ms() - t)
+            except Exception:
+                pass
+            time.sleep(0.1)
+    def halt(self):
+        self.ev.set(); self.join(15)
+def split_desc(r, smp):
+    """r4-p2-3 의 39.4초가 어디서 났는지 보려는 기록. 나눌 수 없는 것은 「분리 불가」로 쓴다."""
+    ts, te = r.get('t_start'), r.get('t_end')
+    if not ts: return '분리 불가: start 표지 없음'
+    rel = lambda t: ('start%+dms' % (t - ts)) if t else '없음'
+    step_ms = (sum(smp.gaps) // len(smp.gaps)) if smp.gaps else None
+    after = [t for t in smp.db_changes if smp.t_sha and t >= smp.t_sha]
+    first_db = after[0] if after else None
+    parts = [f"표본 {smp.samples}개(한 번에 약 {step_ms}ms, 시각은 표본 시작 시각이라 그만큼 늦게 잡힌다)",
+             f"갱신 토큰 sha 바뀜 {rel(smp.t_sha)}", f"갱신 뒤 DB 파일 첫 변화 {rel(first_db)}",
+             f"표시 할 일 P 로컬에 처음 보임 {rel(smp.t_p)}", f"end 표지 {rel(te)}",
+             f"DB 파일 변화 전부 {[t - ts for t in smp.db_changes][:12]}"]
+    if smp.t_sha and smp.t_p:
+        parts.append(f"→ 토큰 갱신(세션 복원 포함) ≈ start→sha {smp.t_sha - ts}ms / 당겨오기 요청+로컬 반영 ≈ sha→P {smp.t_p - smp.t_sha}ms")
+        if first_db:
+            parts.append(f"(그 안을 나누면 sha→DB 첫 변화 {first_db - smp.t_sha}ms ≈ 요청 대기, DB 첫 변화→P {smp.t_p - first_db}ms ≈ 로컬 반영. "
+                         f"DB 첫 변화가 당겨오기 쓰기인지 다른 쓰기인지는 바깥에서 가릴 수 없어 이 둘은 분리 불가에 가깝다)")
+    else:
+        parts.append('분리 불가: sha 변화나 P 를 표본에서 못 봄' + ('(본체 갱신이면 표본 사이에 끝났을 수 있음)' if not smp.t_sha else ''))
+    ch = net_changes(ts, te or ts)
+    parts.append(f"구간 [start, end] {net_desc(ch, ts)}")
+    return '; '.join(parts)
+
 def b17_case(case, mode, since_ms):
     """mode = 'storage'(가, am kill) | 'main'(나, 앱 뒤 살아 있음). 결과를 찍는다. 무효면 'invalid' 를 돌려줘 다시 하게 한다."""
     cid = f'B17 ({case})'
-    js_, _ = jobs()
-    earliest = js_[0][1] if js_ and js_[0][1] else since_ms + INTERVAL_MS
-    wait_until_dev(earliest - 45000, f'{cid} 준비 전')
+    tag = {'가': 'a', '나': 'b'}[case]   # r4-p2-4: adb input text 는 한글을 칠 수 없다(r4-p2-3 에서 「수정 칸 값이 친 글과 다름」) → 제목은 ASCII 만
+    if not REH:
+        js_, _ = jobs()
+        earliest = js_[0][1] if js_ and js_[0][1] else since_ms + INTERVAL_MS
+        wait_until_dev(earliest - 45000, f'{cid} 준비 전')
     t_home, f = go_home()
     if t_home is None: raise AssertionError(f'홈으로 보낸 뒤 앞 창이 런처가 아님({f})')
     time.sleep(1)
@@ -533,17 +590,39 @@ def b17_case(case, mode, since_ms):
         how = '앱 뒤(살아 있음)'
         pid0 = pidof()
         if not pid0: raise AssertionError('앱 프로세스가 없음(살아 있어야 함)')
-    expired_s = wait_expired(cid, 360)   # 만료까지 기다림은 환경 준비(fire 가 earliest 를 넘겨 쏘면 run_and_judge 가 무효로 거른다)
-    ss0 = session_state()
-    la = load1()
-    r = run_and_judge(cid, f'{cid} R', dev_ms(), f'session {mode}')
+    if REH:
+        # 예행: 작업·만료 기다림 없이 그 뒤 조작만 돈다. 세션 파일 읽기(sha 비교)만 확인한다.
+        ss0 = session_state()
+        if not ss0 or not ss0['sha'] or not ss0['exp']: raise AssertionError('예행: 세션 파일을 못 읽음')
+        expired_s, la = 0, load1()
+        t_now = dev_ms()
+        r = {'invalid': None, 't_fire': t_now, 'earliest': t_now, 'jid': '-', 'cmd': '예행(작업 없음)', 't_start': t_now, 't_end': t_now,
+             'seq': ['start', f'session {mode}', 'end pulled']}
+        ss1 = dict(ss0, sha='예행')
+    else:
+        expired_s = wait_expired(cid, 360)   # 만료까지 기다림은 환경 준비(fire 가 earliest 를 넘겨 쏘면 run_and_judge 가 무효로 거른다)
+        ss0 = session_state()
+        la = load1()
+        # 4회차 본 실행: 작업 시간 나누기(기록, 판정 아님) — 작업 전에 표시 할 일 P 를 넣고, 작업 동안 바깥에서
+        # 갱신 토큰 sha 가 바뀐 시각, DB 파일(본·-wal·-shm)의 크기·수정 시각이 바뀐 시각, P 가 로컬에 처음 보인 시각을 잰다.
+        login_rest()
+        P, _ = insert(f'S3CB-p{tag}-{STAMP}')
+        smp = Sampler(ss0['sha'] if ss0 else None, P)
+        smp.start()
+        try:
+            r = run_and_judge(cid, f'{cid} R', dev_ms(), f'session {mode}')
+        finally:
+            smp.halt()
+        r['split'] = split_desc(r, smp)
+        step(f"{cid} 시간 나누기: {r['split']}")
     if r['invalid']: step(f'{cid} 무효: {r["invalid"]}'); return 'invalid', r
     if r.get('t_start') is None:
         FAIL(cid, f'run -f 부터 {START_OBS_MS}ms 까지 start 표지 없음(동작) (작업 {r["jid"]}, cmd 「{r["cmd"]}」)'); return 'done', r
-    ss1 = session_state()
-    for _ in range(25):   # 저장소 쓰기가 끝 표지보다 늦을 수 있어 5초까지 다시 읽는다
-        if ss1 and ss0 and ss1['sha'] != ss0['sha']: break
-        time.sleep(0.2); ss1 = session_state()
+    if not REH:
+        ss1 = session_state()
+        for _ in range(25):   # 저장소 쓰기가 끝 표지보다 늦을 수 있어 5초까지 다시 읽는다
+            if ss1 and ss0 and ss1['sha'] != ss0['sha']: break
+            time.sleep(0.2); ss1 = session_state()
     seq_ok = r.get('seq') == ['start', f'session {mode}', 'end pulled']
     pid_ok = (mode == 'storage') or pidof() == pid0
     rec = (f"{how}, 접근 토큰 만료 뒤 {expired_s}초, 작업 {r['jid']} run -f(earliest{r['t_fire'] - r['earliest']:+d}ms, cmd 「{r['cmd']}」) → start +{r['t_start'] - r['t_fire']}ms "
@@ -553,11 +632,10 @@ def b17_case(case, mode, since_ms):
     if not (ss1 and ss0 and ss1['sha'] != ss0['sha']):
         step(f'{cid} 무효: 갱신 토큰 sha 가 바뀌지 않음 — {rec}'); return 'invalid', r
     if not pid_ok: raise AssertionError('작업 동안 앱 프로세스가 바뀜(살아 있어야 함) — ' + rec)
-    if mode == 'main':   # (나): 재사용 허용 시간보다 길게 60초 이상 기다린 뒤 앞으로
-        while dev_ms() - (r.get('t_end') or dev_ms()) < 62000: time.sleep(1)
+    if mode == 'main':   # (나): 재사용 허용 시간보다 길게 60초 이상 기다린 뒤 앞으로(예행은 5초)
+        while dev_ms() - (r.get('t_end') or dev_ms()) < (5000 if REH else 62000): time.sleep(1)
     # 앞으로 가져오기 전에 REST 로 W 를 넣는다(작업 뒤라 작업이 가져갈 수 없다)
     login_rest()
-    tag = {'가': 'a', '나': 'b'}[case]   # r4-p2-4: adb input text 는 한글을 칠 수 없다(r4-p2-3 에서 「수정 칸 값이 친 글과 다름」) → 제목은 ASCII 만
     wt = f'S3CB-w{tag}-{STAMP}'
     W, t_w = insert(wt)
     tc, con, _ = db_copy()
@@ -696,7 +774,7 @@ if PHASE == '2':
             T18 = rows[0]['id']
             airplane(True)
             if wait_reach(False, 20) is None: raise AssertionError('비행기 모드인데 기기 안에서 서버에 닿음(무효 검사)')
-            expired_s = wait_expired('B18', 420)
+            expired_s = 0 if REH else wait_expired('B18', 420)   # 예행은 만료를 기다리지 않는다
             new = f'{cur}-o'
             edit_title(cur, new)
             l_ok = poll_local(T18, dev_ms(), new)
