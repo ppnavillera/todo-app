@@ -124,6 +124,14 @@
   - 그다음 **평가자 스크립트 오류**가 났다. 검사 할 일 제목에 한글 「가」가 있어 `adb input text` 로 칠 수 없었고, 제목 수정이 「수정 칸 값이 친 글과 다름」으로 멈췄다. W·서버 제목 확인 전이라 **B17 (가) 판정은 없다**. 20:18 에 실행을 멈췄다.
   - 고침(`4ce8782`): 제목을 ASCII(a/b)로만 만든다. 오케스트레이터에 알렸다. `r4-p2-4` 실행 여부는 사람 결정 대기다.
   - 기록: `artifacts/sprint-3C-r4-p2-3.log`, `sprint-3C-android-r4-p2-3-p2-*.log`, `sprint-3C-r4-p2-3-load.log`.
+- 2026-12-08 사용자 「예행 후 계속」. JWT 는 2026-12-07 19:15 부터 300 그대로다. 예행 모드를 더했다(`SPRINT3C_REHEARSAL=1`, 작업·만료 기다림 없이 2단계 조작만 돌림, 줄 앞에 REH, 판정에 쓰지 않음). B17 작업 시간 나누기 기록도 더했다(표시 할 일 P, 갱신 토큰 sha 바뀐 시각, DB 파일 변화, P 가 로컬에 보인 시각).
+  - r4-p2-3 의 39.4초(start 1796642193.187 → end 1796642232.564) 안의 logcat: 앱 줄은 `session storage`(+14ms) 뒤 `end pulled` 까지 0이다. 갱신·당겨오기·로컬 반영은 기존 로그로는 **분리 불가**다(앱이 그 사이 표지를 내지 않고, 바깥 관찰을 그때는 하지 않았다).
+    - 빈 구간: start+1.5초, +10.6초, +26.0초, +29.2초, +33.5초에 `JobService: onNetworkChanged` 줄이 있다. 그 사이는 9.1초, 15.4초, 13.4초다.
+    - 시스템 쪽 줄: +31.1초 `Looper: Slow dispatch took 1848ms … ConnectivityManager$CallbackHandler`, +33.4초 `Long monitor contention with owner ConnectivityServiceThread`, 같은 구간의 `IPCThreadState: Sending oneway calls to frozen process` 여러 줄. ConnectivityService 의 기본 네트워크 전환 줄은 0이다.
+    - 15.4초 빈 구간이 요청 시간 제한(15초)과 비슷하지만, 근거가 없어 원인으로 적지 않는다.
+  - 11:04~11:06 `r4-p2-reh1`(예행): REH E4 확인 불가. 'abc' 가 'ab' 로 읽혔다(로그인 화면에서 기기 load 10, 글자 누락). E4 를 `android-login.sh` 와 같이 칸을 비우고 3번까지 다시 치게 고쳤다(`f8c8fa0`).
+  - 11:10~11:19 `r4-p2-reh2`(예행): REH E4 PASS(1회째), `android-login.sh` PASS(로그인에 5분 걸림). 그 뒤 **ANR**(Input dispatching timed out, ANR 기록의 기기 Load 17.37/11.7/7.06, CPU pressure some avg10 85.85, 호스트 load 15.9)이 나 REH E7 확인 불가로 끝났다. 환경 과부하(E9: load 10 초과)다. 예행이라 판정에 쓰지 않는다.
+  - 예행이 두 번 다 깨져 멈추고 오케스트레이터에 알렸다. 본 실행(`r4-p2-4`)은 시작하지 않았다. 앱 force-stop·홈, 비행기 모드 0. 기록: `artifacts/sprint-3C-r4-p2-reh{1,2}.log`, `sprint-3C-android-r4-p2-reh{1,2}-p2-*.log`.
 
 ---
 
