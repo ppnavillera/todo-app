@@ -124,6 +124,7 @@ class _TodoAppState extends State<TodoApp> {
   Widget build(BuildContext context) {
     final app = MaterialApp(
       title: '할일앱',
+      debugShowCheckedModeBanner: false, // 4A-1 단계 0: 디버그 띠 끔
       navigatorKey: _navigatorKey,
       navigatorObservers: [_resetRoutes],
       theme: buildAppTheme(),

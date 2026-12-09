@@ -165,7 +165,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Padding(
-                              padding: EdgeInsets.fromLTRB(widget.onOpenMenu == null ? 16 : 4, 12, 16, 8),
+                              padding: EdgeInsets.fromLTRB(widget.onOpenMenu == null ? 16 : 4, 4, 16, 8),
                               child: Row(
                                 children: [
                                   if (widget.onOpenMenu != null)
@@ -176,7 +176,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                       excludeSemantics: true,
                                       child: IconButton(icon: const Icon(Icons.menu), onPressed: widget.onOpenMenu),
                                     ),
-                                  Flexible(child: Text(title, style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700))),
+                                  Flexible(child: Padding(padding: const EdgeInsets.only(left: 4), child: Text(title, style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)))),
                                   _OfflineUnavailableBadge(store: session.store),
                                   _SendRoleMarker(session: session),
                                   const Spacer(),

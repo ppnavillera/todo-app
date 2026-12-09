@@ -6,6 +6,9 @@ import '../../app/layout.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/policies/policies.dart';
 
+/// 힌트 글자색 (캡처 `10-quickadd-empty` 의 연한 회색).
+const Color quickAddHintColor = Color(0xFFBDBEC6);
+
 /// 빠른 추가 최소판 (4A-1 단계 3, spec §5.7, 캡처 `10-quickadd-empty`): 「무엇을 하고 싶으신가요?」 칸과 보내기. 제목만.
 /// 좁은 화면(폭 600 미만)은 아래 시트, 넓은 화면은 가운데 대화상자. 도구 줄·초기값·입력 보관은 4B.
 ///
@@ -74,7 +77,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
       container: true,
       explicitChildNodes: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -88,10 +91,13 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => unawaited(_submit()),
                 // 힌트 글자는 접근성 이름에 섞이지 않게 뺀다 (이름은 `새 할 일 제목` 그대로).
-                decoration: const InputDecoration(hint: ExcludeSemantics(child: Text(str.quickAddHint)), border: InputBorder.none),
+                decoration: const InputDecoration(
+                  hint: ExcludeSemantics(child: Text(str.quickAddHint, style: TextStyle(color: quickAddHintColor))),
+                  border: InputBorder.none,
+                ),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             Align(
               alignment: Alignment.centerRight,
               child: Semantics(
