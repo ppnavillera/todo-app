@@ -8,6 +8,7 @@ import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 
 import '../../support/app_harness.dart';
+import '../../support/fake_probe_auth.dart';
 import '../../support/quick_add_steps.dart';
 import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
@@ -192,6 +193,22 @@ void main() {
     // 4A-1: /dev 는 0단계 확인 화면 그대로이고 /reset-password 는 정식 재설정 화면이 되었다 (계약 10.4).
     expect(find.textContaining('연결 값이 없다'), findsNothing, reason: '0단계 확인 화면이 아니다');
     expect(semantics('목록으로'), findsOneWidget, reason: '로그인 세션만 있고 재설정 이벤트가 없다');
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('00 §8.2 인증 연결이 있는 앱(auth+services)에서도 /dev 의 「Supabase 로그인·재설정」 확인 화면이 연결 값이 있는 것으로 열린다 (평가 1회차 회귀)', (tester) async {
+    final bed = AppTestBed(signedInUserId: 'user-a');
+    await tester.pumpWidget(TodoApp(auth: FakeLinkAuth(), services: bed.services));
+    await settle(tester);
+
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(navigator.pushNamed('/dev'));
+    await settle(tester);
+    await tester.tap(find.text('Supabase 로그인·재설정'));
+    await settle(tester);
+
+    expect(find.textContaining('연결 값이 없다'), findsNothing, reason: '확인 화면 컨트롤러가 있어 로그인·로그아웃이 된다');
+    expect(find.text('로그아웃'), findsOneWidget);
     await closeApp(tester, bed);
   });
 }

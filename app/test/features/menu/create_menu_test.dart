@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/features/menu/menu_panel.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/menu_steps.dart';
@@ -97,6 +98,51 @@ void main() {
 
       expect(find.byType(TextField), findsNothing);
       expect(bed.harness.remote.insertedRows, isEmpty);
+      await closeApp(tester, bed);
+    });
+
+    for (final (kind, table, label) in [('목록', 'lists', '한도 목록'), ('태그', 'tags', '한도 태그')]) {
+      testWidgets('§5.11.12 서버가 새로 만들기($kind)를 한도로 거절하면 메뉴에 유령 줄이 남지 않고 「저장하지 못했습니다」가 보인다 (4A-1 계약 A26, Q-a)', (tester) async {
+        final bed = await openMenuApp(tester);
+        bed.harness.remote.insertRowErrors.add(const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'));
+        await openCreate(tester);
+        await tester.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text(kind)));
+        await settle(tester);
+        await nameAndSave(tester, label);
+        await tester.pump(const Duration(milliseconds: 200));
+        await settle(tester);
+
+        if (kind == '태그') {
+          await tester.tap(menuLine('태그'));
+          await settle(tester);
+        }
+        expect(hasLine(label), isFalse, reason: '거절된 행은 로컬에서 정리된다');
+        expect(find.text('저장하지 못했습니다'), findsWidgets, reason: '「저장하지 못했습니다」 줄');
+        expect(find.text('LIMIT_EXCEEDED'), findsNothing, reason: '코드 그대로의 「동기화 오류」 줄은 없다');
+        final rows = await tester.runAsync(() => bed.harness.store.allRows(table));
+        expect(rows!.where((r) => r['name'] == label), isEmpty);
+        final entries = await tester.runAsync(bed.harness.store.queueEntries);
+        expect(entries, isEmpty, reason: '실패한 항목이 남아 「동기화 오류」를 계속 띄우지 않는다');
+        await closeApp(tester, bed);
+      });
+    }
+
+    testWidgets('§5.11.12 좁은 화면(서랍): 서버가 새로 만들기를 거절하면 서랍 안에서 「저장하지 못했습니다」가 보이고 유령 줄이 남지 않는다 (A26)', (tester) async {
+      final bed = await openMenuApp(tester, size: const Size(500, 900));
+      bed.harness.remote.insertRowErrors.add(const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'));
+      await tester.tap(find.byIcon(Icons.menu));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await openCreate(tester);
+      await tester.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text('목록')));
+      await settle(tester);
+      await nameAndSave(tester, '넘침');
+      await tester.pump(const Duration(milliseconds: 200));
+      await settle(tester);
+
+      expect(hasLine('넘침'), isFalse);
+      expect(find.descendant(of: find.byType(MenuPanel), matching: find.text('저장하지 못했습니다')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
       await closeApp(tester, bed);
     });
 

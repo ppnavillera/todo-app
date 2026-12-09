@@ -101,6 +101,11 @@ void main() {
       expect(find.byType(Divider), findsNothing);
       await closeApp(tester, four);
 
+      // 폴더 자신은 일반 목록이 아니라서 세지 않는다 (평가 1회차 A24): 일반 목록 3개 + 폴더 안 1개 = 4개 → 없음.
+      final fourWithFolder = await openWithLists(tester, 3, inFolder: 1);
+      expect(find.byType(Divider), findsNothing);
+      await closeApp(tester, fourWithFolder);
+
       final five = await openWithLists(tester, 4, inFolder: 1);
       expect(find.byType(Divider), findsOneWidget);
       await closeApp(tester, five);

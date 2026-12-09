@@ -66,6 +66,29 @@ void main() {
       await closeApp(tester, bed);
     });
 
+    testWidgets('§5.11.12 이미 고정한 줄을 「고정 취소」로 풀면 메뉴가 닫힌 뒤 「고정 취소」 안내가 뜨고 잠시 뒤 사라진다 (고정은 「고정됨」)', (tester) async {
+      final bed = await openMenuApp(tester);
+      await pin(tester, '오늘');
+      expect(find.text('고정됨'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('고정됨'), findsNothing, reason: '안내는 잠시 뒤 사라진다');
+
+      await tester.longPress(menuLine('오늘'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('고정 취소'), findsOneWidget, reason: '팝업 메뉴 항목');
+      await tester.tap(find.text('고정 취소'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 600)); // 팝업 메뉴가 닫히는 움직임
+
+      expect(find.text('고정 취소'), findsOneWidget, reason: '메뉴 항목은 사라지고 안내 하나만 남는다');
+      expect(find.text('고정됨'), findsNothing);
+      expect(sentItems(bed).last, isEmpty, reason: '모두 풀면 빈 목록이 저장된다');
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('고정 취소'), findsNothing);
+      await closeApp(tester, bed);
+    });
+
     testWidgets('§5.11.12 서버에 저장된 순서(position)대로 고정 영역이 나오고, 저장 목록에 없는 목록·태그를 가리키는 고정은 뺀다', (tester) async {
       final bed = await openMenuApp(tester, seed: (bed) {
         bed.harness.remote.tables['lists']!.add(listRow('l-work', 'Work', sortOrder: 1));

@@ -208,6 +208,19 @@ void main() {
         ),
       );
       expect(grouped.divider, isTrue);
+      // 폴더 자신은 일반 목록이 아니라서 세지 않는다: 일반 목록 3개 + 폴더 안 1개 = 4개 → 없음.
+      final four = build(
+        MenuInputs(
+          lists: [
+            inbox,
+            for (var i = 0; i < 3; i++) MenuListRow(id: 'l$i', name: 'L$i'),
+            const MenuListRow(id: 'g', name: 'G', groupId: 'g1'),
+          ],
+          groups: const [MenuGroupRow(id: 'g1', name: '폴더')],
+          today: today,
+        ),
+      );
+      expect(four.divider, isFalse);
     });
 
     test('§5.11.12 보관한 목록은 메뉴에 나오지 않고, 목록과 폴더는 정렬 순서대로 섞인다', () {
