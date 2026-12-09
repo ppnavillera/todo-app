@@ -120,18 +120,19 @@ class FakeAuthService implements AuthService {
 /// 위젯 테스트용 앱 서비스: 가짜 인증 + 메모리 DB·가짜 원격·가짜 시계 엔진.
 class AppTestBed {
   AppTestBed({String? signedInUserId, SyncHarness? harness, BackgroundSync? backgroundSync})
-      : auth = FakeAuthService(userId: signedInUserId),
-        harness = harness ?? SyncHarness.create() {
+    : auth = FakeAuthService(userId: signedInUserId),
+      harness = harness ?? SyncHarness.create() {
     services = AppServices(
       auth: auth,
-      openSession: (userId) => SyncSession(
-        userId: userId,
-        store: this.harness.store,
-        engine: this.harness.engine,
-        backgroundSync: backgroundSync,
-      ),
+      openSession: (userId) {
+        openSessionCalls++;
+        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync);
+      },
     );
   }
+
+  /// 로컬 DB·동기화 엔진 묶음을 연 횟수 (같은 사용자의 묶음이 둘 쌓이지 않는지 보려고).
+  int openSessionCalls = 0;
 
   final FakeAuthService auth;
   final SyncHarness harness;

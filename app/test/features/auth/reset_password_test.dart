@@ -127,6 +127,7 @@ void main() {
       expect(bed.auth.updatePasswordCalls, ['new-pass-1234']);
       expect(semantics('받은편지함 화면'), findsOneWidget);
       expect(semantics('새 비밀번호'), findsNothing);
+      expect(bed.openSessionCalls, 1, reason: '밑에 있던 기본함으로 돌아갔고 새 세션 묶음을 또 열지 않았다');
       await closeApp(tester, bed);
     });
 
