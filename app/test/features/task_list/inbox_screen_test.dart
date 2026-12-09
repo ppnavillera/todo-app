@@ -32,7 +32,7 @@ void main() {
         ..addTask(serverTask(id: 'c', changedAt: '2026-11-10T09:00:03.000000+00:00', title: '첫째', sortOrder: 0));
     });
 
-    expect(find.text('받은편지함'), findsOneWidget);
+    expect(find.text('기본함'), findsOneWidget);
     expect(find.text('삭제된 것'), findsNothing);
     final first = tester.getTopLeft(find.text('첫째')).dy;
     final second = tester.getTopLeft(find.text('둘째')).dy;
@@ -176,7 +176,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('00 §8.2 앱이 /dev 와 /reset-password 경로를 연다 (0단계 확인 화면 회귀)', (tester) async {
+  testWidgets('00 §8.2 앱이 /dev 와 /reset-password 경로를 연다 (/dev 는 0단계 확인 화면 그대로, /reset-password 는 4A-1 정식 화면)', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     await tester.pumpWidget(TodoApp(services: bed.services));
     await settle(tester);
@@ -189,7 +189,8 @@ void main() {
     await settle(tester);
     unawaited(navigator.pushNamed('/reset-password'));
     await settle(tester);
-    expect(find.textContaining('연결 값이 없다'), findsOneWidget);
+    expect(find.textContaining('연결 값이 없다'), findsNothing, reason: '0단계 확인 화면이 아니다');
+    expect(semantics('목록으로'), findsOneWidget, reason: '로그인 세션만 있고 재설정 이벤트가 없다');
     await closeApp(tester, bed);
   });
 }

@@ -18,13 +18,13 @@ Future<AppTestBed> _open(WidgetTester tester, {String? signedInUserId}) async {
 void main() {
   testWidgets('00 §6 · 계약 A29: 로그아웃 상태에서 인증 스트림에 오류가 흘러도 로그인 화면이 그대로이고 잡히지 않는 예외가 없다', (tester) async {
     final bed = await _open(tester);
-    expect(semantics('로그인 이메일'), findsOneWidget);
+    expect(semantics('이메일로 로그인'), findsOneWidget);
 
     bed.auth.emitError(Exception('Code verifier could not be found in local storage.'));
     await settle(tester);
 
     expect(tester.takeException(), isNull);
-    expect(semantics('로그인 이메일'), findsOneWidget);
+    expect(semantics('이메일로 로그인'), findsOneWidget);
     expect(semantics('받은편지함 화면'), findsNothing);
 
     // 오류 뒤에도 듣기는 계속된다: 이어서 로그인하면 받은편지함이 열린다.
@@ -43,11 +43,11 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(semantics('받은편지함 화면'), findsOneWidget);
-    expect(semantics('로그인 이메일'), findsNothing);
+    expect(semantics('이메일로 로그인'), findsNothing);
 
     bed.auth.signOutRemotely();
     await settle(tester);
-    expect(semantics('로그인 이메일'), findsOneWidget);
+    expect(semantics('이메일로 로그인'), findsOneWidget);
     expect(semantics('받은편지함 화면'), findsNothing);
     await closeApp(tester, bed);
   });

@@ -69,7 +69,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(semantics('받은편지함 화면'), findsOneWidget);
-      expect(semantics('로그인 이메일'), findsNothing);
+      expect(semantics('이메일로 로그인'), findsNothing);
       expect(
         semantics('값2'),
         findsOneWidget,
@@ -104,7 +104,7 @@ void main() {
       await settle(tester);
 
       expect(tester.takeException(), isNull);
-      expect(semantics('로그인 이메일'), findsOneWidget);
+      expect(semantics('이메일로 로그인'), findsOneWidget);
       expect(semantics('받은편지함 화면'), findsNothing);
       await closeApp(tester, bed);
     },

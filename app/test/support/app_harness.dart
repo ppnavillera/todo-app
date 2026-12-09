@@ -5,20 +5,37 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app_services.dart';
 import 'package:todo_app/app/sync_session.dart';
 import 'package:todo_app/features/auth/auth_service.dart';
+import 'package:todo_app/platform/background_sync/background_sync_api.dart';
 
 import 'sync_harness.dart';
 
-/// 가짜 인증. 로그인 호출 값을 기록하고, [failure] 가 있으면 그것으로 실패한다.
+/// 가짜 인증. 호출 값을 기록하고, 실패 값이 있으면 그것으로 실패한다.
 class FakeAuthService implements AuthService {
   FakeAuthService({String? userId}) : _userId = userId;
 
   String? _userId;
   final _changes = StreamController<String?>.broadcast();
   final List<({String email, String password})> signInCalls = [];
+  final List<String> emailExistsCalls = [];
+  final List<({String email, String password})> signUpCalls = [];
+  final List<String> resetRequests = [];
+  final List<String> updatePasswordCalls = [];
+  int signOutCalls = 0;
 
   /// 로그인에 성공하면 이 사용자 ID 가 된다.
   String signedInUserId = 'user-a';
   AuthFailure? failure;
+
+  /// `emailExists` 의 답. 기본은 「없다」.
+  bool emailExistsResult = false;
+  AuthFailure? emailExistsFailure;
+  AuthFailure? signUpFailure;
+  AuthFailure? resetRequestFailure;
+  AuthFailure? updatePasswordFailure;
+  AuthFailure? signOutFailure;
+
+  /// `emailExists` 가 이 Completer 가 끝날 때까지 기다린다 (호출 중 상태를 보려고).
+  Completer<void>? emailExistsGate;
 
   @override
   String? get currentUserId => _userId;
@@ -36,6 +53,57 @@ class FakeAuthService implements AuthService {
     _changes.add(_userId);
   }
 
+  @override
+  Future<bool> emailExists(String email) async {
+    emailExistsCalls.add(email);
+    await emailExistsGate?.future;
+    final failure = emailExistsFailure;
+    if (failure != null) {
+      throw failure;
+    }
+    return emailExistsResult;
+  }
+
+  @override
+  Future<void> signUp({required String email, required String password}) async {
+    signUpCalls.add((email: email, password: password));
+    final failure = signUpFailure;
+    if (failure != null) {
+      throw failure;
+    }
+    _userId = signedInUserId;
+    _changes.add(_userId);
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOutCalls++;
+    final failure = signOutFailure;
+    if (failure != null) {
+      throw failure;
+    }
+    _userId = null;
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> requestPasswordReset(String email) async {
+    resetRequests.add(email);
+    final failure = resetRequestFailure;
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  @override
+  Future<void> updatePassword(String password) async {
+    updatePasswordCalls.add(password);
+    final failure = updatePasswordFailure;
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
   /// 세션이 끊겼다(로그아웃·갱신 실패).
   void signOutRemotely() {
     _userId = null;
@@ -51,12 +119,17 @@ class FakeAuthService implements AuthService {
 
 /// 위젯 테스트용 앱 서비스: 가짜 인증 + 메모리 DB·가짜 원격·가짜 시계 엔진.
 class AppTestBed {
-  AppTestBed({String? signedInUserId, SyncHarness? harness})
+  AppTestBed({String? signedInUserId, SyncHarness? harness, BackgroundSync? backgroundSync})
       : auth = FakeAuthService(userId: signedInUserId),
         harness = harness ?? SyncHarness.create() {
     services = AppServices(
       auth: auth,
-      openSession: (userId) => SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine),
+      openSession: (userId) => SyncSession(
+        userId: userId,
+        store: this.harness.store,
+        engine: this.harness.engine,
+        backgroundSync: backgroundSync,
+      ),
     );
   }
 
@@ -85,4 +158,20 @@ Future<void> closeApp(WidgetTester tester, AppTestBed bed) async {
   await settle(tester, rounds: 8);
   await tester.runAsync(bed.harness.dispose);
   await tester.pump(const Duration(milliseconds: 10));
+}
+
+/// 가짜 주기 동기화: 호출 횟수만 센다.
+class FakeBackgroundSync implements BackgroundSync {
+  int starts = 0;
+  int stops = 0;
+  int cancels = 0;
+
+  @override
+  Future<void> start() async => starts++;
+
+  @override
+  Future<void> stop() async => stops++;
+
+  @override
+  Future<void> cancelPeriodic() async => cancels++;
 }
