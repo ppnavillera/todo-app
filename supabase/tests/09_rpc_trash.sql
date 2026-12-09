@@ -147,7 +147,8 @@ insert into public.tasks (id, user_id, list_id, title, deleted_at) values
   ('f3000000-0000-4000-8000-000000000071', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'f3000000-0000-4000-8000-0000000000a2', '휴지통 2', now());
 insert into public.tasks (id, user_id, list_id, title) values
   ('f3000000-0000-4000-8000-000000000072', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'f3000000-0000-4000-8000-0000000000a1', '살아 있는 할 일');
-select (select count(*) from public.tasks where deleted_at is not null) as trashed_before \gset
+-- 관리자 상태에서 세므로 테스트 사용자(A)의 행만 센다. 검사용 DB 에 남은 다른 계정의 휴지통 할 일이 섞이면 안 된다.
+select (select count(*) from public.tasks where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and deleted_at is not null) as trashed_before \gset
 select pg_temp.login('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
 insert into res select 'r6b', public.purge_tasks(p_empty_trash => true);
 select is((select count(*)::int from public.tasks where deleted_at is not null), 0, '§7.8 R6 비우기는 휴지통 할 일을 모두 지운다');
