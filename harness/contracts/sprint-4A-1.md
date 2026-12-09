@@ -434,3 +434,70 @@ D-30(ITEM-118)은 「메뉴 레일」을 「왼쪽 메뉴」로 바꾸기도 한
 - **P4** D-45 근거 문장의 오류(위 (3) 표)를 고친 뒤 적용한다. D-44 둘째 step 은 「성공(200) 응답」으로, D-46 은 따로 한 step 으로 쓰기를 권한다.
 - **P5** 계약 12.1 의 `open-questions.md` 갱신(Q30·Q32·Q76·Q79·Q84)은 에이전트가 이번에 적용하지 못했다. 구현 시작 전에 사람이 하라고 하거나 직접 적는다. 특히 Q76 은 D-45·A16b 가 기대는 임시 처리다.
 - **P6** 일정: H3(서버 반영 승인, 평가자의 diff 확인 포함), H4(`android-login.sh`), H5(메일 2통, 끝나면 `.env.test` 의 메일 계정 비밀번호 갱신)가 검수 경로에 있다. H4 가 없으면 A57·A58·A60 이 「확인 불가」라 스프린트는 통과할 수 없다.
+
+## 평가자 확인 › H3 전(R12)
+
+- 2026-12-09, evaluator, HEAD `4c91097`. **실제로 돈 모델: Opus 5.5 (`claude-opus-5-5`).** 읽기만 했다: 코드·계약 본문·`docs/`·`features.json` 무변경, 서버 반영·`db-*` 스크립트·supabase 원격 명령 실행 없음. 로컬 `grep` 으로 `sprint-1.sh` A47 정규식만 재현했다.
+- 읽은 것: `9e7833a`(`supabase/migrations/20261209100001_email_exists.sql`·`20261209100002_signup_defaults.sql`), `c393767`(`supabase/tests/14_email_exists.sql`·`05_trigger_account.sql`·`07_rpc_common_plan.sql`), `602046f`·`c6b8ab3`(정책 상수), 비교용 `20261110100001_inbox_flag_guard.sql`·`20261109120002_triggers.sql` 의 이전 함수 정의.
+
+### 1. 1-ㄱ 마이그레이션·SQL 테스트
+
+| 계약 항목 | 마이그레이션 | SQL 테스트(14_) |
+|---|---|---|
+| 불리언 하나 | `returns boolean`, `select exists (…)` | 반환 타입 `boolean`, `pg_typeof` |
+| `security definer` | 있음 | `prosecdef` 참 |
+| `search_path = ''` | `set search_path = ''`, `auth.users` 완전한 이름 | `proconfig = {search_path=""}` |
+| `stable` | 있음 | `provolatile = 's'` |
+| `strict` 없음 | 없음 | `proisstrict` 거짓, `null` → false |
+| `nullif(lower(btrim(p_email, E' \t\r\n')), '')` | 글자 그대로 | 대문자+공백, 탭·줄바꿈, `''`(빈 이메일 행을 넣어 둠), `'   '`, `null` |
+| `deleted_at is null` | 있음 | 지운 계정 false |
+| `is_sso_user = false` | 있음 | SSO 행 false |
+| 확인 전·정지 계정 true | (조건 없음 = true) | 확인 전 true, `banned_until` 미래 true |
+| 정확 일치(`%`·`_`·부분) | `=` 비교 | `%`, `_xists…`, 앞부분만, 끝 모자람 → false |
+| revoke 한 줄에 역할 이름 | `revoke all … from public, anon, authenticated, service_role;` 한 줄 | — |
+| grant 는 anon·authenticated 만 | `grant execute … to anon, authenticated` | `aclexplode(proacl)` 의 EXECUTE 받은 역할(소유자 제외)을 정렬해 이은 값 = `anon,authenticated`(집합 비교), grant option 0, `has_function_privilege` public 거짓·anon·authenticated 참 |
+| anon 은 `auth.users` 직접 못 읽음 | — | 42501 |
+| `service_role` 낱말 | revoke 줄에만 | 테스트에 없음. `grep -rnE 'service_role' supabase \| grep -vE '(grant\|revoke)[^;]*service_role'` 결과 0줄(A47 통과 조건) |
+
+판정: **계약 1-ㄱ 목록 전부 있다.** 07 도 계약대로 바뀌었다(authenticated 함수 목록·definer 목록에 `email_exists`, 「anon 은 `email_exists` 하나뿐」 단정 추가, 「public 0」 유지). 07 의 「definer 함수는 search_path 고정」 단정(58행)도 새 함수에 걸리고 통과할 모양이다.
+
+### 2. 마이그레이션 끝의 `do $$ … $$` 블록
+
+- 하는 일: `public.email_exists(text)` **한 함수의** `proacl` 에서 소유자·PUBLIC(0)·anon·authenticated 가 아닌 받는 역할을 찾아 그 함수의 권한만 거둔다. `where p.oid = 'public.email_exists(text)'::regprocedure` 로 대상이 고정이라 다른 함수·다른 객체·역할 자체는 건드리지 않는다. `format('%s', r.grantee::regrole)` 은 식별자 인용이 되므로 이름 문제도 없다.
+- A47: 블록 안에 그 낱말이 없어 걸리지 않는다(위 grep 0줄). `sprint-1.sh` A2(첫 등장 순서) 분류도 두 파일 모두 'other' 라 영향 없다.
+- 계약상: 1회차 C3 의 「소유자가 아닌 모든 역할에서 거두고 anon·authenticated 에만 다시 준다」를 이름 없이 구현한 것이고 결정 3-ㄱ 「anon·authenticated 만」을 강화한다. **허용한다.**
+- 주의(실행 때 드러남): REVOKE 는 부여자(grantor)가 마이그레이션 역할일 때만 실제로 거둔다. 다른 역할이 부여한 권한이면 경고만 내고 남는데, 그 경우 14_ 의 집합 단정이 FAIL 로 잡는다. 반영 뒤 A5 에서 본다.
+
+### 3. 1-ㄴ
+
+- `provision_user_defaults` 는 이전 정의(`20261110100001`)와 비교해 **`v_email` 을 읽고 profiles insert 에 `display_name = nullif(split_part(coalesce(v_email,''),'@',1),'')` 을 넣은 것만** 다르다. 나머지(entitlements·user_settings·받은편지함·`app.provisioning`)와 `on conflict do nothing` 은 같다. `create or replace` 는 기존 권한을 유지하고 revoke 줄도 다시 있다.
+- `policy_default_settings()` 에 `smartListVisibility: {all, tomorrow, week: hide}` 만 더했다(기존 키 그대로, `immutable` 그대로).
+- 이미 있는 계정: 이 마이그레이션에는 보충 실행(`select provision_user_defaults(u.id) from auth.users`)이 **없고** 데이터 update 도 없어 기존 행은 바뀌지 않는다. 05 의 새 단정이 「직접 정한 display_name 유지」, 「기존 user_settings 에 새 키 안 채움」을 확인한다.
+- **「행이 없던 옛 계정을 보충하면 그때 display_name 이 채워진다」**: 계약 1-ㄴ 은 「새 `profiles` 행의 display_name 을 채운다. 이미 있는 행은 건드리지 않는다」이다. 보충 때 만드는 행은 새 행이므로 **계약에 부합한다**(05 의 `b-old` 단정). 같은 이유로 보충된 옛 계정은 user_settings 가 없었다면 세 목록이 hide 로 시작한다 — 이것도 「새 행」 규칙과 맞다.
+
+### 4. 실행해 보지 못한 가정
+
+- `auth.users` 의 `deleted_at`·`is_sso_user`·`banned_until`: 이 저장소에서 처음 쓰는 열이다(이전 마이그레이션·테스트에 없음). 내가 아는 현행 Supabase Auth(GoTrue) 스키마에는 셋 다 있다(`is_sso_user` boolean not null default false, `deleted_at` 은 소프트 삭제, `banned_until`). **검사용 프로젝트에서 직접 확인한 것은 아니다.** 없다면 SQL 함수 본문 검사로 `create function` 단계에서 실패하므로 함수가 반쯤 만들어진 채 남지는 않는다. 첫 확인은 H3 뒤 사람이 돌리는 `db-push-test.sh`·`db-test-remote.sh` 다.
+- 빈 문자열 이메일 행(14_ 의 `''`): `auth.users` 에 빈 문자열을 막는 제약은 아는 범위에서 없다(이메일 유일 인덱스는 SSO 아닌 행에만 걸리고 `''` 는 한 행뿐). 막힌다면 14_ 가 insert 에서 오류로 끝나 드러난다.
+- GoTrue 가 가입 때 이메일을 소문자로 저장한다는 가정: 함수는 저장된 값과 소문자 입력을 그대로 비교한다. 14_ 는 소문자로 직접 넣은 행으로만 확인하므로, 실제 가입 경로는 **A6**(대문자·공백 섞은 입력으로 실제 가입 계정 → true)에서 본다.
+
+### 5. `plan(N)`
+
+| 파일 | plan | 센 단정 | 판정 |
+|---|---|---|---|
+| 14_ | 28 | `select is(` 28개(모양 5, 권한 5, 동작 17, authenticated 1), 여러 행을 내는 단정 없음 | 맞다 |
+| 05 | 39 → 45 | 단정 호출 40개. 그중 하나(T9 「나머지 테이블」)가 `from (values …)` 6행을 내므로 39 + 6 = 45. 이번에 더한 것은 6개(display_name 4, 불변 2) | 맞다 |
+| 07 | 33 → 34 | 단정 호출 34개, 여러 행을 내는 단정 없음(58행의 `unnest` 는 한 단정 안의 하위 질의). 더한 것은 anon 단정 1개 | 맞다 |
+
+### 6. 평가자 몫(나중 평가 단계, 지금 고치지 않음)
+
+- `sprint-1T.sh` **A8**: SQL 테스트 파일 수를 13 으로 고정 → 14_ 로 FAIL. **A2**: `8bdef9f..HEAD` 의 추가 마이그레이션을 1개로 고정 → 이번 두 파일로 FAIL. 둘 다 비교 끝 고정 또는 허용 값 조정(계약 10.1).
+- 같은 10.1 의 나머지(로그인 흐름 4개 스크립트, `sprint-1T.sh` A31 fonts 줄, `sprint-0-web.mjs` A9, `sprint-1.mjs` A22, 안드로이드 표지)는 검수 전에 한다.
+
+### 정책 상수(`602046f`·`c6b8ab3`)
+
+`menuItemOrder` = pinned·smart·inbox·tags·lists(`[확인: 원본 화면]`), 새 `smartListMenuOrder`(`[추정]`), `quickAddKeepsOpenAfterSave`·`newTaskShortcutKey`(새로 정함·Q87). 모두 § 와 `sprint-2.sh` A13 이 받는 표시가 있다. 계약 8장과 맞다. 판정은 검수 때(A3·policy-literals).
+
+### 최종 판정: **H3 진행 가능**
+
+고칠 것 없음. 반영 뒤 확인할 것: A5(`db-test-remote.sh` 전체 통과 — 특히 14_ 의 권한 집합 단정, 4 의 열 가정), A6(실제 가입 계정의 대소문자·공백 입력).
