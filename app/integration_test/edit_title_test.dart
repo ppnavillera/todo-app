@@ -41,7 +41,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    '00 §8.1 쓰기 B-flutter §4.3·§5.2 ITEM-107: 로그인 → 받은편지함 → 할 일 추가 → {제목} 수정 → 화면과 로컬 DB 에 바로 반영',
+    '00 §8.1 쓰기 B-flutter §4.3·§5.2 ITEM-107: 로그인 → 기본함 → 빠른 추가 → {제목} 수정 → 화면과 로컬 DB 에 바로 반영',
     (tester) async {
       final semanticsHandle = tester.ensureSemantics();
       driftRuntimeOptions.dontWarnAboutMultipleDatabases =
@@ -62,7 +62,7 @@ void main() {
         await tester.pump();
         await tester.tap(find.bySemanticsLabel('로그인 버튼'));
       }
-      await _pumpUntil(tester, () => _has('받은편지함 화면') && _has('할 일 추가'));
+      await _pumpUntil(tester, () => _has('받은편지함 화면') && _has('빠른 추가 열기'));
       await _pumpUntil(tester, () => find.text('불러오는 중…').evaluate().isEmpty);
 
       final userId = Supabase.instance.client.auth.currentUser!.id;
@@ -72,9 +72,14 @@ void main() {
       final local = DriftLocalStore(openAppDatabase(userId));
       String? taskId;
       try {
+        // 4A-1: 「+」 로 빠른 추가를 연 뒤 칸에 쓰고 보낸다. 창은 열려 있으므로 바깥을 눌러 닫고 목록의 행을 만진다.
+        await tester.tap(find.bySemanticsLabel('빠른 추가 열기'));
+        await _pumpUntil(tester, () => _has('새 할 일 제목'));
         await tester.enterText(_field('새 할 일 제목'), title);
         await tester.tap(find.bySemanticsLabel('할 일 추가'));
         await _pumpUntil(tester, () => _has('$title 수정'));
+        await tester.tapAt(const Offset(4, 4));
+        await _pumpUntil(tester, () => !_has('새 할 일 제목'));
 
         await tester.tap(find.bySemanticsLabel('$title 수정'));
         await _pumpUntil(tester, () => _has('제목 수정'));

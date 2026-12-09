@@ -176,7 +176,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('00 §8.2 앱이 /dev 와 /reset-password 경로를 연다 (0단계 확인 화면 회귀)', (tester) async {
+  testWidgets('00 §8.2 앱이 /dev 와 /reset-password 경로를 연다 (/dev 는 0단계 확인 화면 회귀, /reset-password 는 정식 재설정 화면)', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     await tester.pumpWidget(TodoApp(services: bed.services));
     await settle(tester);
