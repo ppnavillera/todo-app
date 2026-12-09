@@ -27,6 +27,9 @@ abstract interface class PeriodicWorkPlugin {
     required PeriodicExistingPolicy existing,
     required bool requiresNetwork,
   });
+
+  /// 고유 이름의 작업 등록을 취소한다. 없으면 아무 일도 없다.
+  Future<void> cancelByUniqueName(String uniqueName);
 }
 
 /// 세션이 있을 때만 초기화하고 주기 작업을 등록한다. 없으면 플러그인을 건드리지 않는다.
@@ -50,4 +53,14 @@ Future<void> registerPeriodicPull(PeriodicWorkPlugin plugin, {required bool hasS
     // 이름 해석이 「network access blocked」 로 막혀 당겨오기가 항상 실패한다 (3C 기기 확인에서 확인, Q65 구현 메모).
     requiresNetwork: true,
   );
+}
+
+/// 로그아웃: 주기 당겨오기 작업 등록을 취소한다 (Q76 임시(새로 정함), 00 §8.1 「주기 작업」, 4A-1 계약 단계 2).
+/// 다음에 로그인하면 앱 시작 때 [registerPeriodicPull] 이 다시 등록한다. 실패해도 예외를 내지 않는다.
+Future<void> cancelPeriodicPull(PeriodicWorkPlugin plugin) async {
+  try {
+    await plugin.cancelByUniqueName(periodicPullUniqueName);
+  } on Object {
+    // 취소가 안 돼도 로그아웃은 끝났다. 작업은 세션이 없으면 아무것도 하지 않고 성공으로 끝난다 (Q76).
+  }
 }

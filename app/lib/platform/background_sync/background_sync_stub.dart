@@ -11,4 +11,7 @@ class _NoBackgroundSync implements BackgroundSync {
 
   @override
   Future<void> stop() async {}
+
+  @override
+  Future<void> cancelPeriodic() async {}
 }

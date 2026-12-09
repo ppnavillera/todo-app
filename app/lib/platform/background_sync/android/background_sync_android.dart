@@ -71,6 +71,9 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
     _port.close();
   }
 
+  @override
+  Future<void> cancelPeriodic() => cancelPeriodicPull(const _WorkmanagerPlugin());
+
   void _listen() {
     final responder = MainSessionResponder(
       current: () {
@@ -171,6 +174,9 @@ class _WorkmanagerPlugin implements PeriodicWorkPlugin {
         existingWorkPolicy:
             existing == PeriodicExistingPolicy.keep ? ExistingPeriodicWorkPolicy.keep : ExistingPeriodicWorkPolicy.update,
       );
+
+  @override
+  Future<void> cancelByUniqueName(String uniqueName) => Workmanager().cancelByUniqueName(uniqueName);
 }
 
 /// WorkManager 가 작업 때마다(앱 프로세스 안의 둘째 엔진, 프로세스가 죽었으면 새로 띄워) 부르는 진입점.
