@@ -28,7 +28,7 @@ Future<void> openSettings(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('ITEM-116 「설정」 은 「로그아웃」 하나만 있다', (tester) async {
+  testWidgets('§6 ITEM-116 「설정」 은 「로그아웃」 하나만 있다', (tester) async {
     final (:bed, :sync) = await openSignedIn(tester);
     await openSettings(tester);
 
@@ -40,7 +40,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('ITEM-116 · Q17 「로그아웃」 → 확인 창 없이 signOut 한 번, 첫 화면으로, 로컬 행은 남는다 (Q32)', (tester) async {
+  testWidgets('§6 ITEM-116 · Q17 「로그아웃」 → 확인 창 없이 signOut 한 번, 첫 화면으로, 로컬 행은 남는다 (Q32)', (tester) async {
     final (:bed, :sync) = await openSignedIn(tester);
     await openSettings(tester);
     await tester.tap(semantics('로그아웃'));
@@ -58,7 +58,7 @@ void main() {
     await tester.runAsync(bed.harness.engine.idle);
   });
 
-  testWidgets('Q76 임시 · A16b 로그아웃은 주기 작업 취소를 정확히 한 번 부른다 (두 번 눌러도)', (tester) async {
+  testWidgets('00 §8.1 Q76 임시 · A16b 로그아웃은 주기 작업 취소를 정확히 한 번 부른다 (두 번 눌러도)', (tester) async {
     final (:bed, :sync) = await openSignedIn(tester);
     await openSettings(tester);
     await tester.tap(semantics('로그아웃'));
@@ -72,7 +72,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('Q76 임시 로그아웃이 실패하면 오류 줄이 보이고 주기 작업 취소는 하지 않으며 설정 화면에 남는다', (tester) async {
+  testWidgets('00 §8.1 Q76 임시 로그아웃이 실패하면 오류 줄이 보이고 주기 작업 취소는 하지 않으며 설정 화면에 남는다', (tester) async {
     final (:bed, :sync) = await openSignedIn(tester);
     bed.auth.signOutFailure = const AuthFailure(invalidCredentials: false, message: '로그아웃 실패');
     await openSettings(tester);
@@ -85,14 +85,14 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  test('Q76 임시 logOut 은 signOut 다음에 주기 작업 취소를 한 번 부른다', () async {
+  test('00 §8.1 Q76 임시 logOut 은 signOut 다음에 주기 작업 취소를 한 번 부른다', () async {
     final order = <String>[];
     final auth = _OrderedAuth(order);
     await logOut(auth: auth, backgroundSync: _OrderedSync(order));
     expect(order, ['signOut', 'cancelPeriodic']);
   });
 
-  test('Q76 임시 logOut 은 주기 동기화가 없는 플랫폼(웹)에서도 signOut 만 하고 끝난다', () async {
+  test('00 §8.1 Q76 임시 logOut 은 주기 동기화가 없는 플랫폼(웹)에서도 signOut 만 하고 끝난다', () async {
     final order = <String>[];
     await logOut(auth: _OrderedAuth(order));
     expect(order, ['signOut']);

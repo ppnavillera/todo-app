@@ -16,7 +16,7 @@ void main() {
   Future<AuthFailure?> failureOf(Future<Object?> Function() call) =>
       call().then<AuthFailure?>((_) => null, onError: (Object e) => e as AuthFailure);
 
-  test('Q89 email_exists 는 rpc 로 정리된 이메일 한 값만 보내고 불리언을 그대로 돌려준다', () async {
+  test('§7.2 Q89 email_exists 는 rpc 로 정리된 이메일 한 값만 보내고 불리언을 그대로 돌려준다', () async {
     final backend = FakeBackend((_) => FakeResponse.json(200, true));
     addTearDown(backend.dispose);
     expect(await serviceOn(backend).emailExists('a@b.com'), isTrue);
@@ -29,7 +29,7 @@ void main() {
     expect(await serviceOn(none).emailExists('x@y.com'), isFalse);
   });
 
-  test('Q81 email_exists 호출이 끊기면 「없다」가 아니라 AuthFailure(SDK 문구)다', () async {
+  test('§6 Q81 email_exists 호출이 끊기면 「없다」가 아니라 AuthFailure(SDK 문구)다', () async {
     final backend = FakeBackend((_) => throw StateError('socket closed'));
     addTearDown(backend.dispose);
     final failure = await failureOf(() => serviceOn(backend).emailExists('a@b.com'));
@@ -39,7 +39,7 @@ void main() {
     expect(failure.emailTaken, isFalse);
   });
 
-  test('Q81 email_exists 가 429 로 거절돼도 AuthFailure 다 (가입 화면으로 가지 않는다)', () async {
+  test('§6 Q81 email_exists 가 429 로 거절돼도 AuthFailure 다 (가입 화면으로 가지 않는다)', () async {
     final backend = FakeBackend((_) => FakeResponse.json(429, {'code': 'over_request_rate_limit', 'message': 'Request rate limit reached'}));
     addTearDown(backend.dispose);
     final failure = await failureOf(() => serviceOn(backend).emailExists('a@b.com'));
@@ -47,7 +47,7 @@ void main() {
     expect(failure!.message, 'Request rate limit reached');
   });
 
-  test('Q81 가입 422 user_already_exists → emailTaken (「이미 가입된 이메일입니다.」)', () async {
+  test('§6 Q81 가입 422 user_already_exists → emailTaken (「이미 가입된 이메일입니다.」)', () async {
     final backend = FakeBackend((_) => FakeResponse.json(422, {'code': 422, 'error_code': 'user_already_exists', 'msg': 'User already registered'}));
     addTearDown(backend.dispose);
     final failure = await failureOf(() => serviceOn(backend).signUp(email: 'a@b.com', password: 'pass-1234'));
@@ -55,7 +55,7 @@ void main() {
     expect(failure.invalidCredentials, isFalse);
   });
 
-  test('Q81 가입을 서버가 거절하면(예: 72바이트 초과) emailTaken 이 아니고 서버 안내 문구가 그대로다', () async {
+  test('§6 Q81 가입을 서버가 거절하면(예: 72바이트 초과) emailTaken 이 아니고 서버 안내 문구가 그대로다', () async {
     final backend = FakeBackend((_) => FakeResponse.json(422, {'code': 422, 'error_code': 'weak_password', 'msg': 'Password cannot be longer than 72 bytes'}));
     addTearDown(backend.dispose);
     final failure = await failureOf(() => serviceOn(backend).signUp(email: 'a@b.com', password: '가' * 25));
@@ -63,7 +63,7 @@ void main() {
     expect(failure.message, 'Password cannot be longer than 72 bytes');
   });
 
-  test('Q81 가입 응답에 세션이 없으면(이메일 확인을 켠 서버) 들어간 것으로 치지 않고 AuthFailure 다', () async {
+  test('§6 Q81 가입 응답에 세션이 없으면(이메일 확인을 켠 서버) 들어간 것으로 치지 않고 AuthFailure 다', () async {
     final backend = FakeBackend((_) => FakeResponse.json(200, {'id': 'u1', 'email': 'a@b.com', 'aud': 'authenticated', 'created_at': '2026-12-09T00:00:00Z'}));
     addTearDown(backend.dispose);
     final failure = await failureOf(() => serviceOn(backend).signUp(email: 'a@b.com', password: 'pass-1234'));
@@ -87,7 +87,7 @@ void main() {
     expect(failure!.message, 'email rate limit exceeded');
   });
 
-  test('Q17 세션이 없을 때 signOut(local)은 오류 없이 끝난다 (서버를 부르지 않는다)', () async {
+  test('00 §6 Q17 세션이 없을 때 signOut(local)은 오류 없이 끝난다 (서버를 부르지 않는다)', () async {
     final backend = FakeBackend();
     addTearDown(backend.dispose);
     await serviceOn(backend).signOut();

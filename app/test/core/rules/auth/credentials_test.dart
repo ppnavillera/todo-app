@@ -28,7 +28,7 @@ void main() {
     });
   });
 
-  group('Q81 이메일 정리와 「다음」 활성 조건', () {
+  group('§6 Q81 이메일 정리와 「다음」 활성 조건', () {
     test('Q81 예: " A@B.com " → a@b.com 으로 정리해 보낸다', () {
       expect(normalizeEmail('  A@B.com '), 'a@b.com');
     });

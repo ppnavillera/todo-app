@@ -39,7 +39,7 @@ Finder get newPasswordField => find.byType(TextField);
 FilledButton buttonOf(WidgetTester tester, String label) => tester.widget<FilledButton>(find.widgetWithText(FilledButton, label));
 
 void main() {
-  testWidgets('ITEM-115 (가) 세션 없이 열면 안내와 「로그인으로」 만 있고 새 비밀번호 칸이 없다, 「로그인으로」 → 첫 화면', (tester) async {
+  testWidgets('§6 ITEM-115 (가) 세션 없이 열면 안내와 「로그인으로」 만 있고 새 비밀번호 칸이 없다, 「로그인으로」 → 첫 화면', (tester) async {
     final bed = AppTestBed();
     await openReset(tester, bed);
 
@@ -56,7 +56,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('ITEM-115 (나) 틀린 코드(코드 교환 실패)면 오류 줄과 「로그인으로」, 앱은 계속 반응한다', (tester) async {
+  testWidgets('§6 ITEM-115 (나) 틀린 코드(코드 교환 실패)면 오류 줄과 「로그인으로」, 앱은 계속 반응한다', (tester) async {
     final bed = AppTestBed();
     final link = FakeLinkAuth(replay: [const ProbeCodeExchangeFailed('invalid flow state')]);
     await openReset(tester, bed, link: link, linkResult: true);
@@ -71,7 +71,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('ITEM-115 · C5 (다) 재설정 이벤트 없이 일반 로그인 세션만 있으면 새 비밀번호 칸이 없고 안내와 「목록으로」 만 있다', (tester) async {
+  testWidgets('§6 ITEM-115 · C5 (다) 재설정 이벤트 없이 일반 로그인 세션만 있으면 새 비밀번호 칸이 없고 안내와 「목록으로」 만 있다', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     await openReset(tester, bed);
 
@@ -88,7 +88,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  group('ITEM-115 (라) 재설정 이벤트가 있으면', () {
+  group('§6 ITEM-115 (라) 재설정 이벤트가 있으면', () {
     Future<AppTestBed> openWithRecovery(WidgetTester tester, {String? userId = 'user-a'}) async {
       final bed = AppTestBed(signedInUserId: userId);
       final link = FakeLinkAuth(replay: [const ProbePasswordRecovery('a@example.com')]);
@@ -145,7 +145,7 @@ void main() {
     });
   });
 
-  testWidgets('ITEM-115 안드로이드 앱 링크: 링크 결과(재설정 신호)가 오면 정식 재설정 화면이 저절로 열리고, 같은 결과가 또 와도 한 번만 열린다', (tester) async {
+  testWidgets('§6 ITEM-115 안드로이드 앱 링크: 링크 결과(재설정 신호)가 오면 정식 재설정 화면이 저절로 열리고, 같은 결과가 또 와도 한 번만 열린다', (tester) async {
     final bed = AppTestBed();
     final link = FakeLinkAuth();
     await tester.pumpWidget(TodoApp(auth: link, services: bed.services));

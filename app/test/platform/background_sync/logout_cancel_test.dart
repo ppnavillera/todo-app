@@ -34,7 +34,7 @@ class _CancelPlugin implements PeriodicWorkPlugin {
 }
 
 void main() {
-  test('Q76 임시: 로그아웃 취소는 주기 작업의 고유 이름으로 정확히 한 번 부른다', () async {
+  test('00 §8.1 Q76 임시: 로그아웃 취소는 주기 작업의 고유 이름으로 정확히 한 번 부른다', () async {
     final plugin = _CancelPlugin();
     await cancelPeriodicPull(plugin);
     expect(plugin.cancelled, [periodicPullUniqueName]);
@@ -42,7 +42,7 @@ void main() {
     expect(plugin.initializeCalls, 0);
   });
 
-  test('Q76 임시: 취소가 실패해도 예외를 내지 않는다 (로그아웃은 끝났다)', () async {
+  test('00 §8.1 Q76 임시: 취소가 실패해도 예외를 내지 않는다 (로그아웃은 끝났다)', () async {
     final plugin = _CancelPlugin(failOnCancel: true);
     await cancelPeriodicPull(plugin);
     expect(plugin.cancelled, [periodicPullUniqueName]);

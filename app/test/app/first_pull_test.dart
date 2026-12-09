@@ -13,7 +13,7 @@ import '../support/sync_harness.dart';
 void main() {
   Finder addButton() => find.widgetWithText(FilledButton, '추가');
 
-  testWidgets('Q79 기본함 행이 아직 없으면 제목 「기본함」 틀 + 「불러오는 중…」, 「추가」는 비활성, 「설정」은 쓸 수 있고 「목록 불러옴」은 없다', (tester) async {
+  testWidgets('00 §8.1 Q79 기본함 행이 아직 없으면 제목 「기본함」 틀 + 「불러오는 중…」, 「추가」는 비활성, 「설정」은 쓸 수 있고 「목록 불러옴」은 없다', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     final gate = bed.harness.remote.fetchGate = Completer<void>();
     await tester.pumpWidget(TodoApp(services: bed.services));
@@ -32,7 +32,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('Q79 당겨오기가 끝나지 않는 동안에는 시간이 흘러도 실패로 판정하지 않는다 (시간 제한 없음)', (tester) async {
+  testWidgets('00 §8.1 Q79 당겨오기가 끝나지 않는 동안에는 시간이 흘러도 실패로 판정하지 않는다 (시간 제한 없음)', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     final gate = bed.harness.remote.fetchGate = Completer<void>();
     await tester.pumpWidget(TodoApp(services: bed.services));
@@ -48,7 +48,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('Q79 · A18 첫 당겨오기가 실패하면 실패 안내와 「다시 시도」, 「추가」는 비활성, 「설정」은 됨 → 「다시 시도」로 복구하면 목록과 「목록 불러옴」', (tester) async {
+  testWidgets('00 §8.1 Q79 · A18 첫 당겨오기가 실패하면 실패 안내와 「다시 시도」, 「추가」는 비활성, 「설정」은 됨 → 「다시 시도」로 복구하면 목록과 「목록 불러옴」', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     await tester.runAsync(() async {
       bed.harness.remote.addList(serverList(id: SyncHarness.inboxId, changedAt: '2026-11-10T08:00:00.000000+00:00'));
@@ -79,7 +79,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('Q79 자동 재시도(기존)는 실패 안내가 보이는 동안에도 계속된다: 재시도 시간이 지나면 저절로 복구된다', (tester) async {
+  testWidgets('00 §8.1 Q79 자동 재시도(기존)는 실패 안내가 보이는 동안에도 계속된다: 재시도 시간이 지나면 저절로 복구된다', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     await tester.runAsync(() async {
       bed.harness.remote.addList(serverList(id: SyncHarness.inboxId, changedAt: '2026-11-10T08:00:00.000000+00:00'));
@@ -99,7 +99,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('Q79 · A20 로컬 행이 있으면 당겨오기가 끝나지 않아도 네트워크를 기다리지 않고 바로 그린다 (첫 프레임 뒤 pump 만으로)', (tester) async {
+  testWidgets('00 §8.1 Q79 · A20 로컬 행이 있으면 당겨오기가 끝나지 않아도 네트워크를 기다리지 않고 바로 그린다 (첫 프레임 뒤 pump 만으로)', (tester) async {
     final before = SyncHarness.create();
     await tester.runAsync(() async {
       await before.seedInbox();

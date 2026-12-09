@@ -145,7 +145,7 @@ void main() {
     });
   });
 
-  group('Q81 · 계약 A8·A9 가입 화면', () {
+  group('§6 Q81 · 계약 A8·A9 가입 화면', () {
     Future<AppTestBed> toSignUp(WidgetTester tester, {bool seedInbox = false}) async {
       final bed = await openLogin(tester, seedInbox: seedInbox);
       bed.auth.emailExistsResult = false;
@@ -259,7 +259,7 @@ void main() {
     });
   });
 
-  group('Q81 · 계약 A11 비밀번호 화면', () {
+  group('§6 Q81 · 계약 A11 비밀번호 화면', () {
     Future<AppTestBed> toPassword(WidgetTester tester, {bool seedInbox = false}) async {
       final bed = await openLogin(tester, seedInbox: seedInbox);
       bed.auth.emailExistsResult = true;
@@ -370,7 +370,7 @@ void main() {
     });
   });
 
-  group('계약 3장 접근성 이름', () {
+  group('§6 계약 3장 접근성 이름', () {
     testWidgets('이메일 화면의 접근성 이름: 로그인 이메일·다음·뒤로, 오류가 있을 때만 로그인 오류', (tester) async {
       final bed = await openLogin(tester);
       await toEmailScreen(tester);
