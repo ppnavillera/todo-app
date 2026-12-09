@@ -97,6 +97,13 @@
 
 ## 기록
 
+### 2026-12-09 스프린트 4A-1 구현 3부: 단계 3 반응형 틀·메뉴, 단계 4 마무리 (generator, 평가 전) — ITEM-118~123
+- 한 일(단계 3): 메뉴 규칙을 순수 Dart(`core/rules/list_rules/menu_model.dart`, §5.11.12 개수·구조·고정·숨김 기본)로, 화면 쪽은 `features/menu/`(`menu_data.dart` 모델, `menu_panel.dart`, `new_item_dialogs.dart`)로 나눴다. 반응형 틀(`app/home_shell.dart`, 600 이상 = 고정 메뉴+목록, 미만 = 서랍+아래에서 올라오는 빠른 추가), 빠른 추가 최소판(`features/quick_add/`, 넓으면 가운데 대화상자·N 단축키), 고정 저장(`SyncEngine.savePins` → R13 `put_pins`, 고스트 행 `version: 0` 과 `_dropPinDuplicates`), 「새로 만들기」(Q-a 한 칸 대화상자, `createList`·`createTag`), 테마·글꼴 연결(`app_theme.dart`), `debugShowCheckedModeBanner: false`, 웹 우클릭 메뉴 끄기(`platform/browser_context_menu/`).
+- 한 일(단계 4): 웹으로 직접 확인(검사용 앱, 계정 없이): `/reset-password?code=…` 로 열면 「로그인으로」가 `/` 로 돌아가며 첫 화면이 나온다(Flutter 가 `/` 를 아래에 쌓음). 로그인 입력 칸 INPUT 에도 `labelText`(「이메일」·「비밀번호」)를 달아 웹 `getByRole('textbox', {name})` 이 이름을 가진다(감싼 그룹은 그대로 「로그인 이메일」). `flutter build apk --debug` 성공(`harness/checks/artifacts/4A1-apk-build.log`). 기기 조작·로그인은 하지 않았다.
+- 자체 확인: `flutter analyze` 0, `flutter test`(VM) 1661 통과, Chrome `test/core` 965 통과, `sprint-0/1/2/3/3B/3C.sh` 모두 종료 0, PASS 줄 13/4/21/40/20/18, FAIL 0(로그 `harness/checks/artifacts/4A1-final-sprint-*.log`). `sprint-1T.sh` A2·A8·A31 FAIL 은 예상된 것(계약 10.1, 평가자 몫). 원본 대조(imgdiff, 테스트 렌더·마스크 없음): `02-menu` 배치 27.5·픽셀 83.6, `03-inbox` 배치 22.8·픽셀 96.9. 빠른 추가는 원본 캡처에 키보드가 있어 점수를 매기지 않았다.
+- 알아 둘 것: (1) `app/lib/app/auth_link_state.dart` 가 `lib/dev`(`ProbeAuth`)에 기대고 있다 — **0단계 화면을 지울 때 정리할 곳**(`sprint-1T.sh` A29 때문에 지금은 `lib/dev` 를 건드리지 않는다). (2) 접근성 이름 중 계약 3장에 없는 것: `개수 {n}`(메뉴 줄 옆 노드), `이름`(새로 만들기 이름 칸), 목록 화면 제목. (3) 「오늘」은 기기 날짜(`clock.now()`)로 계산한다. 앱 시간대 연결은 아직 없다. (4) 알림은 서랍이 가리지 않도록 스낵바가 아니라 메뉴 안 토스트로 보인다. (5) `Focus(includeSemantics: false)`, `ExcludeSemantics` 를 써서 접근성 노드가 합쳐지는 것을 막았다. 바꾸면 `sprint-3B.sh` FIX2-UNIT·접근성 위젯 테스트가 깨질 수 있다. (6) /dev·/reset-password 회귀 테스트 이름의 괄호가 바뀌었다(계약 10.4 에 메모).
+- 못 한 것: 계정이 필요한 로그인 뒤 화면의 실기 확인, 안드로이드 기기·에뮬레이터 조작(A60 은 평가자 몫), 마스크·키보드가 든 원본 비교. 4A-2 항목(체크박스·정렬·묶기·완료 열·우선순위 색·폴더/목록/태그 관리·한도)은 만들지 않았다.
+
 ### 2026-12-09 스프린트 4A-1 구현 2부: 단계 2 로그인·첫 화면 (generator, 평가 전 — 단계 3 은 다음 지시) — ITEM-112~117
 - 먼저 한 일(H3 결과): `09_rpc_trash.sql` 27번 실패 = 관리자 상태의 전역 `count(*)`. 사용자 범위로 고침(`347a430`). 다른 SQL 테스트 전체 훑음: 고칠 곳은 이 한 줄뿐(고정 시스템 표 `plan_limits`·의도한 전역 확인 `05` 50~56행·RLS 아래 로그인 사용자 범위는 그대로).
 - 한 일: 로그인 흐름(첫 화면 「이메일로 로그인」 → 이메일 「로그인 / 회원 가입」·「다음」 → `email_exists` → 가입 또는 비밀번호 → 비밀번호 찾기 안내, 「←」·시스템 뒤로 포함), `/reset-password` 정식 화면(재설정 이벤트·일반 세션·세션 없음 세 갈래), 설정(「로그아웃」 하나)·로그아웃(`signOut(local)` 뒤 주기 작업 취소 한 번), Q79 첫 화면 틀(「기본함」+「불러오는 중…」, 실패 안내+「다시 시도」, `목록 불러옴` 표지). 입력 규칙 `core/rules/auth/credentials.dart`, 화면 문구 모음 `app/lib/app/screen_strings.dart`(원본/임시 표시).

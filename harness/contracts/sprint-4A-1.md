@@ -305,6 +305,8 @@ grant execute on function public.email_exists(text) to anon, authenticated;
 | `sprint-1.mjs` (`SPRINT1_SIGNUP=1` 일 때) | A22: 새 가입 설정 키가 `focus`·`smartTimes` 둘뿐 | `smartListVisibility` 포함 |
 | `sprint-3B-android.sh`, `sprint-3C-android.sh` | `android-login.sh` 뿐 아니라 스스로 「로그인 버튼」을 로그인 화면 표지로 기다림(데이터 삭제 뒤 E4 「90초 안에 로그인 화면」, E4 의 「로그인 이메일 칸(EditText 1)」 입력 확인, B14 등) | 표지를 「이메일로 로그인」으로, 입력 확인을 이메일 화면으로 옮긴다. B12~B14 는 A60 으로 한 번 돈다 |
 
+**평가자 참고 (웹 입력 칸, 생성자 확인 2026-12-09):** 로그인 화면의 입력 칸은 감싼 그룹(FLT-SEMANTICS role=group)이 이름 「로그인 이메일」·「로그인 비밀번호」 등을 가지고, 입력 칸(INPUT) 자체에는 같은 글자를 쓰면 그룹과 겹치지 않도록 「이메일」·「비밀번호」 라는 보이는 이름(`labelText`)을 달았다. 그래서 웹에서 값을 넣을 때는 입력 칸을 **클릭한 뒤 키보드로 입력**하고(포커스가 INPUT 으로 간다), 칸을 찾을 때는 `getByRole('textbox')` 를 쓴다. 느슨한 `getByLabel('이메일')` 은 그룹과 INPUT 둘에 맞을 수 있으니 쓰지 않는다. 이번에 새로 생긴 이름: `개수 {n}`(메뉴 줄의 개수, 줄 이름 「메뉴 {이름}」 과 따로 선 노드), `이름`(새로 만들기 이름 칸). 이 둘은 3장 표에 없다.
+
 ### 10.2 영향 없음(확인함)
 
 `sprint-1.mjs` A11(비로그인 RPC 목록이 고정), `sprint-1.sh` A2·A46(마이그레이션 순서, 테스트 파일 11개 이상), `sprint-3.sh` A19(R1~R15 만 대조)·A8, `sprint-3.sh` A3·`sprint-3B.sh` B3·`sprint-3C.sh` B3(고정된 END), `sprint-2.sh` A42(`go_router`·직접 `intl` 없음).
@@ -319,6 +321,7 @@ grant execute on function public.email_exists(text) to anon, authenticated;
 - 기존 테스트 이름 유지(`sprint-3.sh`·`3B`·`3C` 가 이름·정규식으로 부른다): `edit_dialog_test` 의 `SAVE-A11Y … variant: TargetPlatform.android/iOS/macOS` 세 개와 `Q61`·`Q73` 이 든 이름, `inbox_errors_test`, `inbox_notices_test`, `offline_cold_start_test`(「…네트워크 오류로 실패해도 받은편지함…」, 「로그아웃(null)…로그인 화면」, `Q72`), `sync_session_recovery_test`, `resume_refresh_test`, 이름에 `Q65`·`Q69`·`Q70`·`Q71`·`Q76` 이 든 테스트가 하나씩(`sprint-3C.sh` B24). 화면이 바뀌어 본문은 고칠 수 있다.
 - **새 테스트 이름은 모두 §**(`sprint-3.sh` A8·`sprint-3B.sh` B19 가 VM 전체에서 「§ 없는 이름 0」을 본다).
 - 생성자가 같이 고치는 것: `app/integration_test/edit_title_test.dart`(두 단계 로그인, 빠른 추가를 연 뒤 입력 — `sprint-3B-android.sh` 가 돌린다), `app/test/features/task_list/inbox_screen_test.dart` 의 「00 §8.2 앱이 /dev 와 /reset-password 경로를 연다 (0단계 확인 화면 회귀)」(`/reset-password` 가 정식 화면이 된다. `/dev` 는 그대로 연다), 화면 글자 「받은편지함」·로그인 이름·「새 할 일 제목」·「할 일 추가」를 쓰는 위젯 테스트(`app/auth_gate_test`, `app/offline_cold_start_test`, `features/task_list/edit_dialog_test`·`inbox_notices_test`·`inbox_screen_test`, `features/auth/login_screen_test`(다시 씀)). `test/dev/auth_probe_test.dart` 는 `lib/dev` 화면을 직접 그리므로 그대로 통과해야 한다(`sprint-0.sh`).
+- 메모(생성자, 2026-12-09): `inbox_screen_test.dart` 의 /dev·/reset-password 회귀 테스트 이름은 「00 §8.2 앱이 /dev 와 /reset-password 경로를 연다 (/dev 는 0단계 확인 화면 회귀, /reset-password 는 정식 재설정 화면)」 으로 괄호만 바뀌었다. 앞부분(「00 §8.2 앱이 /dev 와 /reset-password 경로를 연다 (」)은 원래 이름과 같다.
 - 메뉴 순서 정책 값이 바뀌므로 `menu_test.dart` 의 기대값을 고친다(Q83 6).
 
 ## 11. 크기와 위험
