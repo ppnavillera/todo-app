@@ -47,12 +47,19 @@ void main() {
       driftRuntimeOptions.dontWarnAboutMultipleDatabases =
           true; // 앱 연결과 확인용 읽기 연결 둘
       await app.main();
-      await _pumpUntil(tester, () => _has('로그인 이메일') || _has('받은편지함 화면'));
+      await _pumpUntil(tester, () => _has('이메일로 로그인') || _has('받은편지함 화면'));
 
-      if (_has('로그인 이메일')) {
+      // 4A-1 로그인 흐름(Q81): 첫 화면 → 이메일 + 「다음」 → 비밀번호 + 「로그인 버튼」.
+      if (_has('이메일로 로그인')) {
         expect(_email, isNotEmpty, reason: '실행 스크립트가 계정 값을 넘겨야 한다');
+        await tester.tap(find.bySemanticsLabel('이메일로 로그인'));
+        await _pumpUntil(tester, () => _has('로그인 이메일'));
         await tester.enterText(_field('로그인 이메일'), _email);
+        await tester.pump();
+        await tester.tap(find.bySemanticsLabel('다음'));
+        await _pumpUntil(tester, () => _has('로그인 비밀번호'));
         await tester.enterText(_field('로그인 비밀번호'), _password);
+        await tester.pump();
         await tester.tap(find.bySemanticsLabel('로그인 버튼'));
       }
       await _pumpUntil(tester, () => _has('받은편지함 화면') && _has('할 일 추가'));
