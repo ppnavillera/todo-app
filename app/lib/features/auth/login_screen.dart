@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_services.dart';
+import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as s;
 import '../../core/rules/auth/credentials.dart';
 import 'auth_service.dart';
@@ -58,7 +59,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   void _go(_Step step) {
     if (step != _Step.signUp && step != _Step.password) {
-      _password.clear(); // 칸의 글이 바뀌면 [_refresh] 가 setState 를 부르므로 setState 밖에서 지운다
+      _password
+          .clear(); // 칸의 글이 바뀌면 [_refresh] 가 setState 를 부르므로 setState 밖에서 지운다
     }
     setState(() {
       _step = step;
@@ -131,7 +133,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         await _auth.signUp(email: _target, password: _password.text);
       } on AuthFailure catch (e) {
         if (mounted) {
-          setState(() => _error = e.emailTaken ? s.emailTakenMessage : e.message);
+          setState(
+            () => _error = e.emailTaken ? s.emailTakenMessage : e.message,
+          );
         }
       }
     });
@@ -146,7 +150,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         await _auth.signIn(email: _target, password: _password.text);
       } on AuthFailure catch (e) {
         if (mounted) {
-          setState(() => _error = e.invalidCredentials ? s.invalidCredentialsMessage : e.message);
+          setState(
+            () => _error = e.invalidCredentials
+                ? s.invalidCredentialsMessage
+                : e.message,
+          );
         }
       }
     });
@@ -173,6 +181,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final landing = _step == _Step.landing;
     final body = switch (_step) {
       _Step.landing => _landing(textTheme),
       _Step.email => _emailStep(textTheme),
@@ -181,133 +190,200 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _Step.resetSent => _resetSentStep(textTheme),
     };
     return PopScope(
-      canPop: _step == _Step.landing,
+      canPop: landing,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
           _back();
         }
       },
       child: Scaffold(
+        // 원본 캡처: 첫 화면은 회색빛 바탕, 이메일·가입 화면은 흰 바탕 (`01-login`, `s1-01-email`).
+        backgroundColor: landing ? appPageBackground : Colors.white,
         body: SafeArea(
-          child: Stack(
-            children: [
-              Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 400),
-                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: body),
-                  ),
-                ),
-              ),
-              if (_step != _Step.landing)
-                Positioned(
-                  left: 4,
-                  top: 4,
-                  child: Semantics(
-                    label: s.a11yBack,
-                    button: true,
-                    onTap: _back,
-                    excludeSemantics: true,
-                    child: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _back),
-                  ),
-                ),
-            ],
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+              child: landing ? _landingLayout(body) : _stepLayout(body),
+            ),
           ),
         ),
       ),
     );
   }
 
+  /// 본문 최대 폭. 넓은 화면에서도 칸과 단추가 한없이 늘어나지 않는다.
+  static const double _contentMaxWidth = 480;
+
+  /// 첫 화면: 소개 영역(위·가운데)과, 화면 아래쪽에 놓인 「이메일로 로그인」 단추 (원본 `01-login`: 단추가 약 84% 높이).
+  /// 단추 아래에는 원본의 Google·다른 방법 줄이 있던 자리를 비워 둔다(이번에는 만들지 않는다, 계약 「만들지 않는 것」).
+  Widget _landingLayout(List<Widget> body) => Padding(
+    padding: const EdgeInsets.fromLTRB(
+      _landingSideMargin,
+      0,
+      _landingSideMargin,
+      _landingBottomSpace,
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: Center(child: body.first)),
+        body.last,
+      ],
+    ),
+  );
+
+  /// 첫 화면 단추 양옆 여백·아래 빈 자리 (원본 캡처 1080×2205 에서 잰 값을 배율 2.627 로 나눔: 120px, 285px).
+  static const double _landingSideMargin = 46;
+  static const double _landingBottomSpace = 108;
+
+  /// 이메일·가입·비밀번호·재설정 안내 화면: 왼쪽 위 「←」, 그 아래 위쪽 왼쪽 정렬 제목, 안내·칸·넓은 단추가 위쪽부터 쌓인다
+  /// (원본 `s1-01-email`·`s1-02-signup-password`).
+  Widget _stepLayout(List<Widget> body) => SingleChildScrollView(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 56,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 4, top: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Semantics(
+                label: s.a11yBack,
+                button: true,
+                onTap: _back,
+                excludeSemantics: true,
+                child: IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: _back,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 44),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: body,
+          ),
+        ),
+      ],
+    ),
+  );
+
   List<Widget> _landing(TextTheme textTheme) => [
-        Text(s.appName, style: textTheme.headlineMedium, textAlign: TextAlign.center),
-        const SizedBox(height: 32),
-        _button(label: s.a11yEmailStart, text: s.landingEmailButton, onPressed: () => _go(_Step.email)),
-        // Google 로그인 단추가 들어갈 자리 (이번에는 만들지 않는다, 계약 「만들지 않는 것」).
-      ];
+    Text(
+      s.appName,
+      style: textTheme.headlineMedium,
+      textAlign: TextAlign.center,
+    ),
+    _button(
+      label: s.a11yEmailStart,
+      text: s.landingEmailButton,
+      onPressed: () => _go(_Step.email),
+      large: true,
+    ),
+    // Google 로그인 단추가 들어갈 자리 (이번에는 만들지 않는다, 계약 「만들지 않는 것」).
+  ];
 
   List<Widget> _emailStep(TextTheme textTheme) => [
-        Text(s.emailTitle, style: textTheme.titleLarge, textAlign: TextAlign.center),
-        const SizedBox(height: 24),
-        _field(
-          a11y: s.a11yEmailField,
-          controller: _email,
-          label: s.emailLabel,
-          keyboardType: TextInputType.emailAddress,
-          autofocus: true,
-          onSubmitted: () => unawaited(_next()),
-        ),
-        const SizedBox(height: 16),
-        _button(
-          label: s.a11yNext,
-          text: s.nextButton,
-          onPressed: _busy || !isEmailShape(_email.text) ? null : () => unawaited(_next()),
-        ),
-        ..._errorLine(),
-      ];
+    Text(s.emailTitle, style: _titleStyle(textTheme)),
+    const SizedBox(height: 20),
+    _field(
+      a11y: s.a11yEmailField,
+      controller: _email,
+      label: s.emailLabel,
+      keyboardType: TextInputType.emailAddress,
+      autofocus: true,
+      onSubmitted: () => unawaited(_next()),
+    ),
+    const SizedBox(height: 38),
+    _button(
+      label: s.a11yNext,
+      text: s.nextButton,
+      onPressed: _busy || !isEmailShape(_email.text)
+          ? null
+          : () => unawaited(_next()),
+    ),
+    ..._errorLine(),
+  ];
 
   List<Widget> _signUpStep(TextTheme textTheme) => [
-        Text(s.signUpTitle, style: textTheme.titleLarge, textAlign: TextAlign.center),
-        const SizedBox(height: 8),
-        Text(s.signUpGuide(_target), textAlign: TextAlign.center),
-        const SizedBox(height: 24),
-        _field(
-          a11y: s.a11ySignUpPasswordField,
-          controller: _password,
-          label: s.signUpPasswordHint,
-          obscure: true,
-          autofocus: true,
-          onSubmitted: () => unawaited(_signUp()),
-        ),
-        const SizedBox(height: 16),
-        _button(
-          label: s.a11ySignUpButton,
-          text: s.signUpTitle,
-          onPressed: _busy || !isPasswordLengthValid(_password.text) ? null : () => unawaited(_signUp()),
-        ),
-        ..._errorLine(),
-      ];
+    Text(s.signUpTitle, style: _titleStyle(textTheme)),
+    const SizedBox(height: 8),
+    Text(s.signUpGuide(_target), style: _guideStyle),
+    const SizedBox(height: 8),
+    _field(
+      a11y: s.a11ySignUpPasswordField,
+      controller: _password,
+      label: s.signUpPasswordHint,
+      obscure: true,
+      autofocus: true,
+      onSubmitted: () => unawaited(_signUp()),
+    ),
+    const SizedBox(height: 38),
+    _button(
+      label: s.a11ySignUpButton,
+      text: s.signUpTitle,
+      onPressed: _busy || !isPasswordLengthValid(_password.text)
+          ? null
+          : () => unawaited(_signUp()),
+    ),
+    ..._errorLine(),
+  ];
 
   List<Widget> _passwordStep(TextTheme textTheme) => [
-        Text(s.emailTitle, style: textTheme.titleLarge, textAlign: TextAlign.center),
-        const SizedBox(height: 8),
-        Text(_target, textAlign: TextAlign.center),
-        const SizedBox(height: 24),
-        _field(
-          a11y: s.a11yPasswordField,
-          controller: _password,
-          label: s.passwordLabel,
-          obscure: true,
-          autofocus: true,
-          onSubmitted: () => unawaited(_signIn()),
-        ),
-        const SizedBox(height: 16),
-        _button(
-          label: s.a11ySignInButton,
-          text: s.signInButton,
-          onPressed: _busy || _password.text.isEmpty ? null : () => unawaited(_signIn()),
-        ),
-        const SizedBox(height: 8),
-        Semantics(
-          label: s.a11yForgotPassword,
-          button: true,
-          enabled: !_busy,
-          onTap: _busy ? null : () => unawaited(_forgot()),
-          excludeSemantics: true,
-          child: TextButton(onPressed: _busy ? null : () => unawaited(_forgot()), child: const Text(s.forgotPasswordLink)),
-        ),
-        ..._errorLine(),
-      ];
+    Text(s.emailTitle, style: _titleStyle(textTheme)),
+    const SizedBox(height: 8),
+    Text(_target, style: _guideStyle),
+    const SizedBox(height: 8),
+    _field(
+      a11y: s.a11yPasswordField,
+      controller: _password,
+      label: s.passwordLabel,
+      obscure: true,
+      autofocus: true,
+      onSubmitted: () => unawaited(_signIn()),
+    ),
+    const SizedBox(height: 38),
+    _button(
+      label: s.a11ySignInButton,
+      text: s.signInButton,
+      onPressed: _busy || _password.text.isEmpty
+          ? null
+          : () => unawaited(_signIn()),
+    ),
+    const SizedBox(height: 8),
+    Semantics(
+      label: s.a11yForgotPassword,
+      button: true,
+      enabled: !_busy,
+      onTap: _busy ? null : () => unawaited(_forgot()),
+      excludeSemantics: true,
+      child: TextButton(
+        onPressed: _busy ? null : () => unawaited(_forgot()),
+        child: const Text(s.forgotPasswordLink),
+      ),
+    ),
+    ..._errorLine(),
+  ];
 
   List<Widget> _resetSentStep(TextTheme textTheme) => [
-        Text(s.resetRequestTitle, style: textTheme.titleLarge, textAlign: TextAlign.center),
-        const SizedBox(height: 16),
-        Semantics(
-          label: s.resetRequestTitle,
-          container: true,
-          child: Text(s.resetRequestSent(_target), key: const Key('reset-request-sent'), textAlign: TextAlign.center),
-        ),
-      ];
+    Text(s.resetRequestTitle, style: _titleStyle(textTheme)),
+    const SizedBox(height: 16),
+    Semantics(
+      label: s.resetRequestTitle,
+      container: true,
+      child: Text(
+        s.resetRequestSent(_target),
+        key: const Key('reset-request-sent'),
+        style: _guideStyle,
+      ),
+    ),
+  ];
 
   List<Widget> _errorLine() {
     final error = _error;
@@ -318,19 +394,61 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       const SizedBox(height: 16),
       Semantics(
         label: s.a11yAuthError,
-        child: Text(error, key: const Key('login-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        child: Text(
+          error,
+          key: const Key('login-error'),
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
       ),
     ];
   }
 
-  Widget _button({required String label, required String text, required VoidCallback? onPressed}) => Semantics(
-        label: label,
-        button: true,
-        enabled: onPressed != null,
-        onTap: onPressed,
-        excludeSemantics: true,
-        child: FilledButton(onPressed: onPressed, child: Text(text)),
+  /// 화면 제목: 위쪽 왼쪽 정렬, 큰 글자 (원본 캡처에서 글자 높이로 잰 크기).
+  TextStyle _titleStyle(TextTheme textTheme) =>
+      (textTheme.headlineSmall ?? const TextStyle()).copyWith(
+        fontSize: 24,
+        color: const Color(0xFF333333),
       );
+
+  /// 제목 아래 안내 글 (회색).
+  static const TextStyle _guideStyle = TextStyle(
+    fontSize: 15,
+    color: Color(0xFF666666),
+  );
+
+  /// 넓은 단추: 높이 48, 둥근 모서리, 눌릴 수 없을 때는 옅은 파랑 (원본 「다음」).
+  Widget _button({
+    required String label,
+    required String text,
+    required VoidCallback? onPressed,
+    bool large = false,
+  }) => Semantics(
+    label: label,
+    button: true,
+    enabled: onPressed != null,
+    onTap: onPressed,
+    excludeSemantics: true,
+    child: SizedBox(
+      height: 48,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: appPrimaryColor,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: const Color(0xFFD6DCF0),
+          disabledForegroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          textStyle: TextStyle(
+            fontSize: large ? 18 : 16,
+            fontFamily: appFontFamily,
+          ),
+        ),
+        child: Text(text),
+      ),
+    ),
+  );
 
   /// 입력 칸. 안드로이드에서 접근성 이름이 `content-desc` 로 나오도록 칸을 감싼 노드를 경계로 둔다(수정 대화상자의 `제목 수정` 과 같은 방식, 계약 3장).
   /// 눈에 보이는 이름표는 접근성 이름에서 뺀다 (이름이 두 번 겹치지 않게).
@@ -359,7 +477,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         onSubmitted: (_) => onSubmitted(),
         decoration: InputDecoration(
           labelText: label,
-          border: const OutlineInputBorder(),
+          // 원본: 연한 회색으로 채운 칸, 테두리 없음, 이름표는 칸 안의 안내 글(글을 넣으면 사라짐).
+          floatingLabelBehavior: FloatingLabelBehavior.never,
+          filled: true,
+          fillColor: const Color(0xFFF7F7F7),
+          labelStyle: const TextStyle(color: Color(0xFFBDBDBD), fontSize: 16),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 14,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide.none,
+          ),
           suffixIcon: obscure
               ? Semantics(
                   label: s.a11yShowPassword,
@@ -367,7 +497,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   onTap: () => setState(() => _obscure = !_obscure),
                   excludeSemantics: true,
                   child: IconButton(
-                    icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
                     onPressed: () => setState(() => _obscure = !_obscure),
                   ),
                 )
