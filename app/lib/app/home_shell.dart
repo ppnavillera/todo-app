@@ -51,6 +51,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       model: _model,
       engine: _session.engine,
       email: ref.read(appServicesProvider).auth.currentUserEmail,
+      toastSaveFailedNotice: !wide,
       onSelect: (target) {
         _model.select(target);
         if (!wide) {

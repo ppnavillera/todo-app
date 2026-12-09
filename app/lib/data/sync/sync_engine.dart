@@ -772,6 +772,12 @@ class SyncEngine {
           unawaited(pull());
           continue;
         }
+        if (_isPermanent(e) && next.kind == queueInsertRow && _menuCreatedTables.contains(next.payload['table'])) {
+          // 4A-1 계약 단계 3 (Q-a): 메뉴의 「새로 만들기」(목록·태그)를 서버가 거절했다(예: 목록 수 한도 LIMIT_EXCEEDED).
+          // 목록·태그는 사용자가 쓴 글이 아니라 이름 하나뿐이므로 로컬 행을 지우고(메뉴에 유령 줄이 남지 않게) 「저장하지 못했습니다」를 알린다.
+          await _revert(next);
+          continue;
+        }
         if (_isPermanent(e)) {
           // 영구 오류: 이 항목만 failed 로 표시한다. 로컬 행은 지우지 않는다 (사용자가 만든 글을 잃지 않게).
           await _store.markQueueEntryFailed(next.seq, e.message.trim());
@@ -820,6 +826,9 @@ class SyncEngine {
         throw const RemoteException(status: 400, message: 'VALIDATION');
     }
   }
+
+  /// 메뉴의 「새로 만들기」가 만드는 테이블 (4A-1 계약 단계 3 Q-a). 서버가 넣기를 거절하면 로컬 행을 되돌린다.
+  static const _menuCreatedTables = {'lists', 'tags'};
 
   /// 영구 오류 = HTTP 400·403·404·409·422 **이고** 메시지가 spec §7.1 코드 문자열일 때만 (Q28).
   bool _isPermanent(RemoteException e) =>

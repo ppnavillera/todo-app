@@ -6,6 +6,7 @@ import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../data/sync/sync_engine.dart';
+import '../../data/sync/sync_notice.dart';
 import 'menu_data.dart';
 import 'new_item_dialogs.dart';
 
@@ -22,6 +23,7 @@ class MenuPanel extends StatefulWidget {
     required this.email,
     required this.onSelect,
     required this.onOpenSettings,
+    this.toastSaveFailedNotice = false,
   });
 
   final MenuModel model;
@@ -34,6 +36,9 @@ class MenuPanel extends StatefulWidget {
   final ValueChanged<MenuTarget> onSelect;
   final VoidCallback onOpenSettings;
 
+  /// 엔진의 「저장하지 못했습니다」 안내를 메뉴 안에서도 알린다. 서랍(좁은 화면)이 목록 화면의 안내 줄을 가릴 때만 켠다.
+  final bool toastSaveFailedNotice;
+
   @override
   State<MenuPanel> createState() => _MenuPanelState();
 }
@@ -41,9 +46,22 @@ class MenuPanel extends StatefulWidget {
 class _MenuPanelState extends State<MenuPanel> {
   String? _toast;
   Timer? _toastTimer;
+  StreamSubscription<SyncNotice>? _noticeSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    // 서버가 만들기를 거절해 엔진이 로컬 행을 되돌렸을 때(예: 목록 수 한도) 서랍이 열려 있어도 보이게 메뉴 안에서도 알린다.
+    _noticeSubscription = widget.engine.notices.listen((notice) {
+      if (widget.toastSaveFailedNotice && notice.kind == SyncNoticeKind.saveFailed && mounted) {
+        _showToast(str.saveFailedNotice);
+      }
+    });
+  }
 
   @override
   void dispose() {
+    unawaited(_noticeSubscription?.cancel());
     _toastTimer?.cancel();
     super.dispose();
   }
