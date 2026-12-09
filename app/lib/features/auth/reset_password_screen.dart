@@ -43,9 +43,16 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     super.dispose();
   }
 
-  /// 앱으로 돌아간다: 첫 화면(`/`)이 로그인 상태에 맞는 화면(로그인 또는 기본함)을 보인다.
+  /// 앱으로 돌아간다: 이 화면 밑에 있는 첫 화면(`AuthGate`)이 로그인 상태에 맞는 화면(로그인 또는 기본함)을 보인다.
+  /// 새 첫 화면을 또 쌓지 않는다 — 쌓으면 같은 사용자의 로컬 DB·동기화 엔진이 둘이 된다.
+  /// 이 화면이 유일한 경로면(밑에 아무것도 없으면) 첫 화면으로 바꿔 끼운다.
   void _toApp() {
-    unawaited(Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false));
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.popUntil((route) => route.isFirst);
+    } else {
+      unawaited(navigator.pushReplacementNamed('/'));
+    }
   }
 
   Future<void> _save() async {
@@ -86,11 +93,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
               constraints: const BoxConstraints(maxWidth: 400),
               child: ValueListenableBuilder<ResetLinkStatus>(
                 valueListenable: link,
-                builder: (context, status, _) => Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _content(context, status),
-                ),
+                builder: (context, status, _) =>
+                    Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: _content(context, status)),
               ),
             ),
           ),
@@ -167,17 +171,21 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
       const SizedBox(height: 16),
       Semantics(
         label: s.a11yAuthError,
-        child: Text(error, key: const Key('login-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        child: Text(
+          error,
+          key: const Key('login-error'),
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
       ),
     ];
   }
 
   Widget _button({required String label, required String text, required VoidCallback? onPressed}) => Semantics(
-        label: label,
-        button: true,
-        enabled: onPressed != null,
-        onTap: onPressed,
-        excludeSemantics: true,
-        child: FilledButton(onPressed: onPressed, child: Text(text)),
-      );
+    label: label,
+    button: true,
+    enabled: onPressed != null,
+    onTap: onPressed,
+    excludeSemantics: true,
+    child: FilledButton(onPressed: onPressed, child: Text(text)),
+  );
 }
