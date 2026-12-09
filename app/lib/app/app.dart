@@ -1,18 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../dev/auth_probe.dart';
 import '../dev/auth_probe_auth.dart';
 import '../dev/probe_home.dart';
+import '../features/auth/reset_link.dart';
+import '../features/auth/reset_password_screen.dart';
 import '../platform/auth_redirect/auth_redirect.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
 import 'auth_gate.dart';
+import 'auth_link_state.dart';
 
 /// 앱 뿌리. 라우팅(go_router)·반응형 틀은 4단계에서 붙인다.
 ///
-/// [services] 가 있으면(Supabase 연결 값이 있는 앱) 시작 화면은 로그인/받은편지함이고(`AuthGate`),
-/// 0단계 위험 확인 화면 모음은 `/dev` 로 옮겨 남는다. [services] 가 없으면 지금처럼 확인 화면 모음을 연다.
+/// [services] 가 있으면(Supabase 연결 값이 있는 앱) 시작 화면은 로그인/기본함이고(`AuthGate`), `/reset-password` 는
+/// 정식 재설정 화면이다(4A-1). 0단계 위험 확인 화면 모음은 `/dev` 로 옮겨 남는다.
+/// [services] 가 없으면 지금처럼 확인 화면 모음을 열고 `/reset-password` 는 0단계 인증 확인 화면이다.
 /// [auth] 가 null 이면 Supabase 연결 값이 없는 것이다 (0단계 인증 확인 화면용).
 class TodoApp extends StatefulWidget {
   const TodoApp({super.key, this.auth, this.redirectTo, this.services});
@@ -36,30 +42,45 @@ class _TodoAppState extends State<TodoApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   AuthProbeController? _controller;
 
+  /// 정식 앱(`services` 있음)의 재설정 링크 결과. 없으면 0단계 확인 화면 컨트롤러([_controller])가 받는다.
+  AuthLinkState? _link;
+  final _resetRoutes = _ResetRouteTracker();
+
   @override
   void initState() {
     super.initState();
     final auth = widget.auth;
-    if (auth != null) {
-      final controller = AuthProbeController(
-        auth: auth,
-        redirectTo: widget.redirectTo ?? resetPasswordRedirectUrl(),
-      );
-      _controller = controller;
-      if (controller.hadLinkResult) {
-        _openAuthPage();
-      }
-      controller.linkResults.listen((_) => _openAuthPage());
+    if (auth == null) {
+      return;
     }
+    if (widget.services != null) {
+      final link = AuthLinkState(auth);
+      _link = link;
+      if (link.hadLinkResult) {
+        _openResetPage();
+      }
+      link.linkResults.listen((_) => _openResetPage());
+      return;
+    }
+    final controller = AuthProbeController(
+      auth: auth,
+      redirectTo: widget.redirectTo ?? resetPasswordRedirectUrl(),
+    );
+    _controller = controller;
+    if (controller.hadLinkResult) {
+      _openAuthPage();
+    }
+    controller.linkResults.listen((_) => _openAuthPage());
   }
 
   @override
   void dispose() {
     _controller?.dispose();
+    _link?.dispose();
     super.dispose();
   }
 
-  /// 재설정 링크 결과가 오면 인증 확인 화면을 연다 (안드로이드 앱 링크로 앱이 열린 경우).
+  /// 재설정 링크 결과가 오면 인증 확인 화면을 연다 (안드로이드 앱 링크로 앱이 열린 경우, 0단계 확인 화면 모음 앱).
   void _openAuthPage() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final controller = _controller;
@@ -71,10 +92,25 @@ class _TodoAppState extends State<TodoApp> {
     WidgetsBinding.instance.scheduleFrame();
   }
 
+  /// 재설정 링크 결과가 오면 정식 재설정 화면을 연다 (안드로이드 앱 링크로 앱이 열린 경우). 이미 열려 있으면 다시 열지 않는다.
+  void _openResetPage() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _resetRoutes.isOpen) {
+        return;
+      }
+      unawaited(_navigatorKey.currentState?.pushNamed<void>(resetPasswordPath));
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
   Route<void>? _onGenerateRoute(RouteSettings settings) {
     final path = Uri.tryParse(settings.name ?? '')?.path;
     if (path == resetPasswordPath) {
-      return MaterialPageRoute<void>(settings: settings, builder: (_) => AuthProbePage(controller: _controller));
+      final formal = widget.services != null;
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => formal ? const ResetPasswordScreen() : AuthProbePage(controller: _controller),
+      );
     }
     if (path == devPath) {
       return MaterialPageRoute<void>(settings: settings, builder: (_) => ProbeHomePage(authController: _controller));
@@ -89,6 +125,7 @@ class _TodoAppState extends State<TodoApp> {
     final app = MaterialApp(
       title: '할일앱',
       navigatorKey: _navigatorKey,
+      navigatorObservers: [_resetRoutes],
       theme: buildAppTheme(),
       home: _home(),
       onGenerateRoute: _onGenerateRoute,
@@ -98,6 +135,53 @@ class _TodoAppState extends State<TodoApp> {
     if (services == null) {
       return app;
     }
-    return ProviderScope(overrides: [appServicesProvider.overrideWithValue(services)], child: app);
+    final link = _link;
+    return ProviderScope(
+      overrides: [
+        appServicesProvider.overrideWithValue(services),
+        if (link != null) resetLinkProvider.overrideWithValue(link),
+      ],
+      child: app,
+    );
+  }
+}
+
+/// `/reset-password` 경로가 열려 있는지 센다 (웹은 처음 주소로 이미 열려 있을 수 있어, 링크 결과가 와도 또 열지 않으려고).
+class _ResetRouteTracker extends NavigatorObserver {
+  int _open = 0;
+
+  bool get isOpen => _open > 0;
+
+  static bool _isReset(Route<dynamic>? route) => Uri.tryParse(route?.settings.name ?? '')?.path == resetPasswordPath;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_isReset(route)) {
+      _open++;
+    }
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_isReset(route) && _open > 0) {
+      _open--;
+    }
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (_isReset(route) && _open > 0) {
+      _open--;
+    }
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (_isReset(oldRoute) && _open > 0) {
+      _open--;
+    }
+    if (_isReset(newRoute)) {
+      _open++;
+    }
   }
 }
