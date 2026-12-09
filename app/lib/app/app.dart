@@ -6,6 +6,7 @@ import '../dev/auth_probe_auth.dart';
 import '../dev/probe_home.dart';
 import '../platform/auth_redirect/auth_redirect.dart';
 import 'app_services.dart';
+import 'app_theme.dart';
 import 'auth_gate.dart';
 
 /// 앱 뿌리. 라우팅(go_router)·반응형 틀은 4단계에서 붙인다.
@@ -88,7 +89,7 @@ class _TodoAppState extends State<TodoApp> {
     final app = MaterialApp(
       title: '할일앱',
       navigatorKey: _navigatorKey,
-      theme: ThemeData(colorSchemeSeed: Colors.teal, useMaterial3: true),
+      theme: buildAppTheme(),
       home: _home(),
       onGenerateRoute: _onGenerateRoute,
       onUnknownRoute: (settings) => MaterialPageRoute<void>(settings: settings, builder: (_) => _home()),

@@ -33,3 +33,18 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # 글꼴 라이선스(SIL OFL 1.1) 본문을 앱에 함께 넣는다 (배포물에 라이선스 동봉).
+  assets:
+    - assets/fonts/NotoSansKR/OFL.txt
+
+  # Noto Sans KR (SIL OFL 1.1, 출처·해시는 assets/fonts/NotoSansKR/SOURCE.md). Q36, 스프린트 4A-1 단계 0.
+  fonts:
+    - family: NotoSansKR
+      fonts:
+        - asset: assets/fonts/NotoSansKR/NotoSansKR-Regular.otf
+          weight: 400
+        - asset: assets/fonts/NotoSansKR/NotoSansKR-Medium.otf
+          weight: 500
+        - asset: assets/fonts/NotoSansKR/NotoSansKR-Bold.otf
+          weight: 700
