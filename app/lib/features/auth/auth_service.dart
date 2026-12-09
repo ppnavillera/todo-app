@@ -1,11 +1,13 @@
 import '../../data/sync/sync_engine.dart';
 
-/// 로그인 실패. [invalidCredentials] 가 true 면 이메일·비밀번호가 틀린 것이고(spec §7.3 `INVALID_CREDENTIALS`),
-/// 아니면(네트워크 끊김·429 등) [message] 는 SDK 오류 문구 그대로다 (Q30 임시).
+/// 인증 호출 실패. [invalidCredentials] 가 true 면 이메일·비밀번호가 틀린 것이고(spec §7.3 `INVALID_CREDENTIALS`),
+/// [emailTaken] 이 true 면 이미 가입된 이메일이다(spec §7.3 `EMAIL_TAKEN`).
+/// 둘 다 아니면(네트워크 끊김·429·서버 거절 등) [message] 는 SDK 오류 문구 그대로다 (Q30 방식, 계약 단계 2).
 class AuthFailure implements Exception {
-  const AuthFailure({required this.invalidCredentials, required this.message});
+  const AuthFailure({required this.invalidCredentials, required this.message, this.emailTaken = false});
 
   final bool invalidCredentials;
+  final bool emailTaken;
   final String message;
 
   @override
@@ -25,4 +27,21 @@ abstract interface class AuthService implements SessionRefresher {
 
   /// 이메일·비밀번호 로그인. 실패하면 [AuthFailure].
   Future<void> signIn({required String email, required String password});
+
+  /// 그 이메일로 가입된 계정이 있는가 (서버 `email_exists`, Q81·Q89). [email] 은 이미 정리된 값이다.
+  /// 호출 실패(끊김·429)는 [AuthFailure] 로 던진다 — 「없다」로 보지 않는다.
+  Future<bool> emailExists(String email);
+
+  /// 이메일 확인 없이 가입하고 바로 로그인된다 (Q81). 이미 가입된 이메일이면 [AuthFailure.emailTaken].
+  /// 서버가 거절하면(예: 72바이트를 넘는 비밀번호) [AuthFailure] 의 [AuthFailure.message] 가 서버 안내다.
+  Future<void> signUp({required String email, required String password});
+
+  /// 이 기기의 세션만 끊는다 (`signOut(local)`, Q17). 로컬 DB·대기열은 건드리지 않는다 (Q32).
+  Future<void> signOut();
+
+  /// 재설정 메일 요청 (00 §6). 요청이 성공하면 그 이메일이 있든 없든 같은 결과다. 실패하면 [AuthFailure].
+  Future<void> requestPasswordReset(String email);
+
+  /// 재설정 세션에서 새 비밀번호를 저장한다. 실패하면 [AuthFailure].
+  Future<void> updatePassword(String password);
 }

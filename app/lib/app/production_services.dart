@@ -9,6 +9,7 @@ import '../data/remote/supabase_auth_service.dart';
 import '../data/remote/supabase_remote.dart';
 import '../data/sync/id_generator.dart';
 import '../data/sync/sync_engine.dart';
+import '../platform/auth_redirect/auth_redirect.dart';
 import '../platform/background_sync/background_sync.dart';
 import '../platform/connectivity/connectivity.dart';
 import '../platform/send_lock/send_lock.dart';
@@ -19,7 +20,7 @@ import 'sync_session.dart';
 /// [url]·[anonKey] 는 `Supabase.initialize` 에 넘긴 것과 같은 값이다(`--dart-define-from-file`, 로그에 남기지 않는다).
 AppServices createProductionServices({required String url, required String anonKey}) {
   final client = Supabase.instance.client;
-  final auth = SupabaseAuthService(client);
+  final auth = SupabaseAuthService(client, redirectTo: resetPasswordRedirectUrl());
   return AppServices(
     auth: auth,
     openSession: (userId) {
