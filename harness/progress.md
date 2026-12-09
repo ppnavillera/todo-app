@@ -96,6 +96,12 @@
 - (2026-11-30, 3B 수정 1회차) `sprint-3B.sh` B2 「키 모양」 검사가 평가자 커밋 `ee07b6a` 의 자기 줄(비밀 키 접두어 글자가 든 정규식)을 세어 FAIL 한다. 근거: `git rev-list 5d1629d..HEAD` 의 커밋마다 같은 정규식으로 추가 줄을 세면 `ee07b6a` 만 1건이고 그 줄은 `harness/checks/sprint-3B.sh` 의 `keys = len(re.findall(...))` 이다. 검사 범위에서 평가자 커밋을 빼거나 검사 파일 자신을 빼는 것을 제안한다(평가자 파일이라 고치지 않음).
 
 ## 기록
+
+### 2026-12-09 스프린트 4A-1 구현 1부 (generator, 평가 전 — H3 직전에서 멈춤) — ITEM-112~123
+- 한 일: 서버 단계 1 파일(마이그레이션 `20261209100001_email_exists.sql`·`20261209100002_signup_defaults.sql`, SQL 테스트 `14_email_exists.sql` 새로, `05`·`07` 수정), 정책 상수(`menuItemOrder` 새 순서, `smartListMenuOrder`, `quickAddKeepsOpenAfterSave`, `newTaskShortcutKey`)와 단위 테스트, Q89(spec §7.2 경로 표기 불일치) 기록.
+- 아직 안 함: 서버 반영(`db-push-test.sh`)·원격 SQL 테스트(`db-test-remote.sh`)는 H3 이후 사람 승인 필요. 클라이언트 화면·접근성 이름·화면 문구 모음·폭 상수·테마·글꼴은 아직(글꼴은 H6 사람 판단 대기). 서버에 기대는 클라이언트(이메일 확인 호출)는 H3 뒤에만.
+- 확인한 것(정적): `sprint-1.sh`(A2·A28·A46·A47) PASS, `sprint-2.sh` 21 PASS, `flutter analyze` 0, `flutter test` 1549 통과, Chrome `test/core` 938 통과. `sprint-1T.sh` A8 만 FAIL(SQL 테스트 파일 13개 가정 → 14개, 계약 10.1 의 평가자 수정 몫). 원격 SQL 테스트는 돌리지 않았다(아래 위험).
+- 다음 세션이 알 것: 14 테스트는 `auth.users` 에 `is_sso_user`·`deleted_at`·`banned_until` 열이 있다고 가정한다(원격에서 처음 확인됨). `proconfig = {search_path=""}` 와 권한 집합 단정이 원격에서 어긋나면 마이그레이션의 `do` 블록(기본 권한으로 붙은 다른 역할 회수) 쪽부터 본다.
 ### 2026-12-08 스프린트 3C 마무리: 「불러오는 중…」 코드 조사 (generator, 조사·기록만) — ITEM-109
 - ITEM-109 는 사람 판정(2026-12-08)으로 통과(`7a5f320`·`1c5b72b`). 이번에는 앱 코드·테스트·`harness/checks/`·`features.json` 을 고치지 않았고 기기 검사·빌드를 돌리지 않았다. Q79 를 새로 적었다.
 - **(가) 시작 화면이 토큰 갱신을 기다리는가: 아니다.** `app/lib/main.dart` 가 `runApp` 앞에서 `Supabase.initialize` 를 await 하지만, supabase_flutter 2.18.3 `supabase.dart` 의 `initialize` 는 `supabaseAuth.initialize`(저장 세션 읽기 + `setInitialSession`, 네트워크 없음. `supabase_auth.dart`, gotrue 2.27.3 `gotrue_client.dart` 1240행)만 await 하고 `recoverSession()` 은 `CancelableOperation` 에 담아 두고 기다리지 않는다. `auth_gate.dart` 는 `initState` 에서 `auth.currentUserId` 를 바로 읽어 받은편지함을 연다.
