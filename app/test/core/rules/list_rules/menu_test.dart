@@ -37,9 +37,9 @@ void main() {
       expect(showDefaultListContent(SpecialList.tags, SmartVisibility.hide, isEmpty: true), isFalse);
     });
 
-    test('§5.11.12 메뉴 항목 순서는 정책(고정 → 특수 목록 → 목록·그룹 → 태그), 태그는 숨김 상태가 아닐 때만', () {
-      expect(menuSections(tagsHidden: false), ['pinned', 'smart', 'lists', 'tags']);
-      expect(menuSections(tagsHidden: true), ['pinned', 'smart', 'lists']);
+    test('§5.11.12 메뉴 항목 순서는 정책(고정 → 특수 목록 → 기본함 → 태그 → 목록·그룹) [확인: 원본 화면], 태그는 숨김 상태가 아닐 때만', () {
+      expect(menuSections(tagsHidden: false), ['pinned', 'smart', 'inbox', 'tags', 'lists']);
+      expect(menuSections(tagsHidden: true), ['pinned', 'smart', 'inbox', 'lists']);
     });
   });
 }
