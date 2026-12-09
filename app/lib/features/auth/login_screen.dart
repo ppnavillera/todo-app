@@ -358,7 +358,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => onSubmitted(),
         decoration: InputDecoration(
-          label: ExcludeSemantics(child: Text(label)),
+          labelText: label,
           border: const OutlineInputBorder(),
           suffixIcon: obscure
               ? Semantics(

@@ -33,6 +33,18 @@ void main() {
       await closeApp(tester, bed);
     });
 
+    testWidgets('§2 S1 웹 입력 칸 이름: 감싼 노드 `로그인 이메일` 외에 입력 칸 자체도 눈에 보이는 이름 「이메일」 을 가진다 (getByRole textbox)', (tester) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openLogin(tester);
+      await toEmailScreen(tester);
+
+      final fieldNode = tester.getSemantics(find.descendant(of: find.byType(TextField), matching: find.byType(EditableText)));
+      expect(fieldNode.label, contains('이메일'));
+      expect(semantics('로그인 이메일'), findsOneWidget, reason: '안드로이드 content-desc 용 감싼 노드는 그대로');
+      handle.dispose();
+      await closeApp(tester, bed);
+    });
+
     testWidgets('§2 S1 이메일 화면의 「←」 → 첫 화면', (tester) async {
       final bed = await openLogin(tester);
       await toEmailScreen(tester);
