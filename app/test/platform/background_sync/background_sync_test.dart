@@ -32,6 +32,9 @@ class _FakePlugin implements PeriodicWorkPlugin {
       requiresNetwork: requiresNetwork,
     ));
   }
+
+  @override
+  Future<void> cancelByUniqueName(String uniqueName) async {}
 }
 
 void main() {

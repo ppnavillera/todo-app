@@ -15,7 +15,7 @@ void main() {
   Future<AuthFailure?> signIn(FakeResponse Function(RecordedRequest r) handler) async {
     final backend = FakeBackend(handler);
     addTearDown(backend.dispose);
-    final service = SupabaseAuthService(backend.client);
+    final service = SupabaseAuthService(backend.client, redirectTo: 'https://example.com/reset-password');
     return service.signIn(email: 'a@example.com', password: 'secret123').then<AuthFailure?>((_) => null, onError: (Object e) => e as AuthFailure);
   }
 
