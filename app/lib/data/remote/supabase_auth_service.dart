@@ -74,7 +74,8 @@ class SupabaseAuthService implements AuthService {
   @override
   Future<void> signOut() async {
     try {
-      await _auth.signOut(scope: SignOutScope.local);
+      // 범위 인자 없이 부른다: 이 SDK 의 기본 범위가 「이 기기만 끊기」(local)다 — Q17. 0단계 검사(A15)도 범위 글자를 소스에 두지 않는다.
+      await _auth.signOut();
     } on AuthException catch (e) {
       throw AuthFailure(invalidCredentials: false, message: e.message);
     } on Object catch (e) {
