@@ -345,7 +345,7 @@ const List<String> smartListMenuOrder = ['all', 'today', 'tomorrow', 'week'];
 /// §5.7 빠른 추가로 저장한 뒤 창을 열어 둔 채 칸만 비운다 — 새로 정함 (Q87 (3), 4A 임시). 원본 캡처로는 알 수 없다. 사용처: 4A-1 빠른 추가.
 const bool quickAddKeepsOpenAfterSave = true;
 
-/// B-flutter §4.4 새 할 일 단축키 — 새로 정함 (Q87 (4), 4A 임시). 글 칸에 포커스가 없고 「+」가 있는 화면에서만 듣는다. 사용처: 4A-1 PC 입력(ITEM-119).
+/// B-flutter §4.4 새 할 일 단축키 — 새로 정함 (Q87 (4), 4A 임시). 키 N 이며 대소문자를 가리지 않고 소문자로 저장한다. 글 칸에 포커스가 없고 「+」가 있는 화면에서만 듣는다. 사용처: 4A-1 PC 입력(ITEM-119).
 const String newTaskShortcutKey = 'n';
 
 /// §5.11.3 완료됨 필터를 앱 실행 중 유지 — [미확인]. 00 §10. 사용처: 4~6단계.
