@@ -97,6 +97,13 @@
 
 ## 기록
 
+### 2026-12-09 스프린트 4A-1 구현 2부: 단계 2 로그인·첫 화면 (generator, 평가 전 — 단계 3 은 다음 지시) — ITEM-112~117
+- 먼저 한 일(H3 결과): `09_rpc_trash.sql` 27번 실패 = 관리자 상태의 전역 `count(*)`. 사용자 범위로 고침(`347a430`). 다른 SQL 테스트 전체 훑음: 고칠 곳은 이 한 줄뿐(고정 시스템 표 `plan_limits`·의도한 전역 확인 `05` 50~56행·RLS 아래 로그인 사용자 범위는 그대로).
+- 한 일: 로그인 흐름(첫 화면 「이메일로 로그인」 → 이메일 「로그인 / 회원 가입」·「다음」 → `email_exists` → 가입 또는 비밀번호 → 비밀번호 찾기 안내, 「←」·시스템 뒤로 포함), `/reset-password` 정식 화면(재설정 이벤트·일반 세션·세션 없음 세 갈래), 설정(「로그아웃」 하나)·로그아웃(`signOut(local)` 뒤 주기 작업 취소 한 번), Q79 첫 화면 틀(「기본함」+「불러오는 중…」, 실패 안내+「다시 시도」, `목록 불러옴` 표지). 입력 규칙 `core/rules/auth/credentials.dart`, 화면 문구 모음 `app/lib/app/screen_strings.dart`(원본/임시 표시).
+- 자체 확인: `flutter analyze` 0, `flutter test`(VM) 1604 통과, Chrome `test/core` 947 통과(+ background_sync 순수 테스트 둘 Chrome 통과), `sprint-1.sh` 4 PASS, `sprint-2.sh` 이름 규칙 A39 는 § 번호를 붙여 해소. `sprint-1T.sh` A2·A8·A31 FAIL 은 단계 1~0 의 새 파일(마이그레이션·`14_` 테스트·글꼴 `assets`/`fonts` 줄) 때문에 예상된 것(계약 10.1, 평가자 몫). `sprint-3C.sh` B6 은 새 테스트 이름 § 부족이었고 같은 수정으로 해소.
+- 웹으로 직접 본 것(검사용 앱, 계정 없이): 첫 화면 → 이메일 → 없는 이메일 「다음」 → 가입 화면, 가입 비밀번호 7자 비활성·8자 활성, 「←」. 계정으로 로그인·로그아웃은 **못 해 봤다**(계정 파일 읽기가 권한으로 막힘): 평가자 몫.
+- 알아 둘 것: (1) 입력 칸을 `Semantics(label, container, explicitChildNodes)` 로 감싸 안드로이드 content-desc 에 이름이 나오게 했다(`제목 수정` 과 같은 방식, 계약 3장). 웹에서는 `getByLabel('로그인 이메일')` 이 입력 칸이 아니라 감싼 그룹(FLT-SEMANTICS role=group)을 찾고 입력 칸 자체의 aria-label 은 null 이다 — `typeInto` 의 aria-label 검사는 못 쓴다. 클릭하면 포커스는 INPUT 으로 가므로 클릭 후 키보드 입력은 된다(입력 칸은 `getByRole('textbox')`). (2) 「비밀번호 표시」는 단추 역할(`toggled` 없음). (3) 기본함 화면 머리의 「설정」 아이콘은 단계 3 메뉴가 생기기 전까지의 임시 길이다. (4) `SyncEngine` 에 `pullFailed`·`pullFailedChanges` 를 더했다(당겨오기 동작은 그대로). (5) `lib/dev` 는 건드리지 않았다. 재설정 링크 결과는 `app/lib/app/auth_link_state.dart` 가 `ProbeAuth.events` 에서 받는다.
+- 못 한 것·다음: 단계 3(반응형 틀·메뉴·빠른 추가 최소판·PC 입력)은 다음 지시. `android-login.sh`(사람 파일, H4)는 새 두 단계 로그인과 맞지 않는다: 첫 화면에 입력 칸이 없고 「이메일로 로그인」→이메일→「다음」→비밀번호→「로그인 버튼」, 성공 판정은 `로그인 버튼` 사라짐이 아니라 `목록 불러옴`.
 ### 2026-12-09 스프린트 4A-1 구현 1부 (generator, 평가 전 — H3 직전에서 멈춤) — ITEM-112~123
 - 한 일: 서버 단계 1 파일(마이그레이션 `20261209100001_email_exists.sql`·`20261209100002_signup_defaults.sql`, SQL 테스트 `14_email_exists.sql` 새로, `05`·`07` 수정), 정책 상수(`menuItemOrder` 새 순서, `smartListMenuOrder`, `quickAddKeepsOpenAfterSave`, `newTaskShortcutKey`)와 단위 테스트, Q89(spec §7.2 경로 표기 불일치) 기록.
 - 아직 안 함: 서버 반영(`db-push-test.sh`)·원격 SQL 테스트(`db-test-remote.sh`)는 H3 이후 사람 승인 필요. 클라이언트 화면·접근성 이름·화면 문구 모음·폭 상수·테마·글꼴은 아직(글꼴은 H6 사람 판단 대기). 서버에 기대는 클라이언트(이메일 확인 호출)는 H3 뒤에만.
