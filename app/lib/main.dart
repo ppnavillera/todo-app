@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 
@@ -20,7 +22,8 @@ const bool _enableSemantics = bool.fromEnvironment('ENABLE_SEMANTICS');
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   configureUrlStrategy();
-  await disableBrowserContextMenu();
+  // runApp 앞 await 를 늘리지 않으려고 기다리지 않는다 (3C 계약). 메시지는 바로 보내져 첫 오른쪽 클릭 전에 반영된다.
+  unawaited(disableBrowserContextMenu());
   if (_enableSemantics) {
     SemanticsBinding.instance.ensureSemantics();
   }

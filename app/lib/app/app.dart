@@ -42,7 +42,7 @@ class _TodoAppState extends State<TodoApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   AuthProbeController? _controller;
 
-  /// 정식 앱(`services` 있음)의 재설정 링크 결과. 없으면 0단계 확인 화면 컨트롤러([_controller])가 받는다.
+  /// 정식 앱(`services` 있음)의 재설정 링크 결과. 0단계 확인 화면 컨트롤러([_controller])는 `/dev` 용으로 따로 둔다.
   AuthLinkState? _link;
   final _resetRoutes = _ResetRouteTracker();
 
@@ -53,7 +53,14 @@ class _TodoAppState extends State<TodoApp> {
     if (auth == null) {
       return;
     }
+    // /dev 의 0단계 확인 화면(「Supabase 로그인·재설정」)은 services 가 있어도 늘 컨트롤러를 받는다 (0단계 동작 그대로).
+    final controller = AuthProbeController(
+      auth: auth,
+      redirectTo: widget.redirectTo ?? resetPasswordRedirectUrl(),
+    );
+    _controller = controller;
     if (widget.services != null) {
+      // 정식 앱: 재설정 링크 결과는 정식 재설정 화면이 받는다. 확인 화면 컨트롤러는 화면을 열지 않는다.
       final link = AuthLinkState(auth);
       _link = link;
       if (link.hadLinkResult) {
@@ -62,11 +69,6 @@ class _TodoAppState extends State<TodoApp> {
       link.linkResults.listen((_) => _openResetPage());
       return;
     }
-    final controller = AuthProbeController(
-      auth: auth,
-      redirectTo: widget.redirectTo ?? resetPasswordRedirectUrl(),
-    );
-    _controller = controller;
     if (controller.hadLinkResult) {
       _openAuthPage();
     }
