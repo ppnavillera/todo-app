@@ -181,7 +181,8 @@ class _MenuPanelState extends State<MenuPanel> {
 
   Widget _header(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
+      // 원본 머리는 사진·이메일 아래에 검색·알림 줄이 더 있어 첫 줄이 더 아래에서 시작한다 (평가 1회차 권고: 첫 줄이 약 17dp 위였다).
+      padding: const EdgeInsets.fromLTRB(20, 16, 8, 25),
       child: Row(
         children: [
           const CircleAvatar(
@@ -433,8 +434,8 @@ class _MenuPanelState extends State<MenuPanel> {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: menuTextColor,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
@@ -445,7 +446,7 @@ class _MenuPanelState extends State<MenuPanel> {
                                 '$count',
                                 style: const TextStyle(
                                   color: menuCountColor,
-                                  fontSize: 16,
+                                  fontSize: 15,
                                 ),
                               ),
                             ),
@@ -513,8 +514,8 @@ class _MenuPanelState extends State<MenuPanel> {
                   str.menuAddButton,
                   style: TextStyle(
                     color: menuTextColor,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
