@@ -68,6 +68,25 @@ class SyncEngine {
   /// 보내기 권한이 바뀔 때의 새 값.
   Stream<bool> get sendPermissionChanges => _permissionChanges.stream;
 
+  /// 가장 최근 변경분 당겨오기가 실패했는가 (Q79: 첫 당겨오기 실패 안내와 「다시 시도」). 다음 당겨오기가 성공하면 false.
+  bool get pullFailed => _pullFailed;
+
+  /// [pullFailed] 가 바뀔 때의 새 값.
+  Stream<bool> get pullFailedChanges => _pullFailedChanges.stream;
+
+  final StreamController<bool> _pullFailedChanges = StreamController<bool>.broadcast();
+  bool _pullFailed = false;
+
+  void _setPullFailed(bool value) {
+    if (_pullFailed == value) {
+      return;
+    }
+    _pullFailed = value;
+    if (!_pullFailedChanges.isClosed) {
+      _pullFailedChanges.add(value);
+    }
+  }
+
   /// 보내기 잠금이 탭 사이를 조율하는가 (화면의 「담당 탭/대기 탭」 표시 여부).
   bool get sendLockIsCoordinated => _lock.isCoordinated;
 
@@ -226,6 +245,7 @@ class SyncEngine {
     _remote.close(); // 걸린 요청을 끊고 연결 묶음을 닫는다
     unawaited(_notices.close());
     unawaited(_permissionChanges.close());
+    unawaited(_pullFailedChanges.close());
   }
 
   /// 진행 중인 당겨오기·전송이 모두 끝날 때까지 기다린다 (테스트용).
@@ -1036,9 +1056,11 @@ class SyncEngine {
           _pullAgain = true;
           continue;
         }
+        _setPullFailed(true);
         _scheduleRetry();
         return;
       }
+      _setPullFailed(false);
     } while (_pullAgain && !_disposed);
   }
 
