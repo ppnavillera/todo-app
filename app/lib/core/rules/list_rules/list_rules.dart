@@ -10,6 +10,7 @@ export 'editable.dart';
 export 'limits.dart';
 export 'list_kind.dart';
 export 'menu.dart';
+export 'menu_model.dart';
 export 'smart_lists.dart';
 export 'sort_group.dart';
 
