@@ -56,7 +56,7 @@ bool showDefaultListContent(
       (visibility == SmartVisibility.auto && isEmpty);
 }
 
-/// 메뉴 항목 순서 — 정책 [menuItemOrder] (고정 → 특수 목록 → 목록·그룹 → 태그). 태그 항목은 태그 목록이 숨김 상태가 아닐 때만.
+/// 메뉴 항목 순서 — 정책 [menuItemOrder] (고정 → 특수 목록 → 기본함 → 태그 → 목록·그룹). 태그 항목은 태그 목록이 숨김 상태가 아닐 때만.
 List<String> menuSections({required bool tagsHidden, List<String>? order}) => [
   for (final s in (order ?? menuItemOrder))
     if (!(s == 'tags' && tagsHidden)) s,

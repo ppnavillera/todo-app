@@ -334,8 +334,19 @@ const bool smartListMode3HiddenForSoloUse = true;
 
 // ── 33~35. 메뉴·완료 목록·예정/아젠다 (spec.md §5.11.3, §5.11.12, §5.12) ──
 
-/// §5.11.12 슬라이드 메뉴 항목 순서 — [미확인]. 00 §10: 고정 → 특수 목록 → 목록·그룹 → 태그. 사용처: 2단계 `list_rules` 메뉴, 4단계.
-const List<String> menuItemOrder = ['pinned', 'smart', 'lists', 'tags'];
+/// §5.11.12 슬라이드 메뉴 항목 순서 — [확인: 원본 화면] (`02-menu.png`, 2026-12-09 승인 D-21·D-22). 00 §10: 고정 → 특수 목록 → 기본함 → 태그 → 목록·그룹.
+/// 사용처: 2단계 `list_rules` 메뉴, 4A-1 메뉴 화면.
+const List<String> menuItemOrder = ['pinned', 'smart', 'inbox', 'tags', 'lists'];
+
+/// §5.11.12 메뉴의 특수 목록끼리의 순서 — [추정]. 원본 캡처에서 보인 순서는 오늘 → 다음 7일이고, 전체는 오늘 위, 내일은 오늘 아래에 둔다는 것은 추정이다 (D-21, 4A-1 계약 8장).
+/// 보이기 설정이 숨기기인 목록은 이 순서에서 빠진다. 사용처: 4A-1 메뉴 화면.
+const List<String> smartListMenuOrder = ['all', 'today', 'tomorrow', 'week'];
+
+/// §5.7 빠른 추가로 저장한 뒤 창을 열어 둔 채 칸만 비운다 — 새로 정함 (Q87 (3), 4A 임시). 원본 캡처로는 알 수 없다. 사용처: 4A-1 빠른 추가.
+const bool quickAddKeepsOpenAfterSave = true;
+
+/// B-flutter §4.4 새 할 일 단축키 — 새로 정함 (Q87 (4), 4A 임시). 글 칸에 포커스가 없고 「+」가 있는 화면에서만 듣는다. 사용처: 4A-1 PC 입력(ITEM-119).
+const String newTaskShortcutKey = 'n';
 
 /// §5.11.3 완료됨 필터를 앱 실행 중 유지 — [미확인]. 00 §10. 사용처: 4~6단계.
 const bool completedFilterKeptWhileRunning = true;
