@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_services.dart';
+import '../../app/screen_strings.dart' as str;
 import '../../app/sync_session.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../data/local/local_store.dart';
+import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
+import '../settings/settings_screen.dart';
 
 /// 받은편지함 최소 화면 (스프린트 1T, 문구는 Q30 임시). 정식 화면(반응형 틀·메뉴·정렬·상세)은 4단계.
 ///
@@ -78,6 +81,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     }
   }
 
+  void _openSettings(SyncSession session) {
+    unawaited(
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(backgroundSync: session.backgroundSync))),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(syncSessionProvider);
@@ -102,9 +111,19 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                         child: Row(
                           children: [
-                            Flexible(child: Text(inbox?.name ?? '불러오는 중…', style: textTheme.titleLarge)),
+                            // 화면 제목은 서버 행 이름과 상관없이 「기본함」 (D-12). 행이 아직 없어도(Q79) 틀은 그대로다.
+                            Flexible(child: Text(str.inboxTitle, style: textTheme.titleLarge)),
                             _OfflineUnavailableBadge(store: session.store),
                             _SendRoleMarker(session: session),
+                            const Spacer(),
+                            // 임시: 메뉴(단계 3)가 생기기 전까지 설정으로 가는 길. 단계 3 에서 메뉴 머리의 톱니로 옮긴다.
+                            Semantics(
+                              label: str.a11ySettings,
+                              button: true,
+                              onTap: () => _openSettings(session),
+                              excludeSemantics: true,
+                              child: IconButton(icon: const Icon(Icons.settings_outlined), onPressed: () => _openSettings(session)),
+                            ),
                           ],
                         ),
                       ),
@@ -133,6 +152,44 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 이 기기에 기본함 행이 아직 없을 때의 틀 (Q79): 「불러오는 중…」. 당겨오기가 한 번 실패하면 실패 안내와 「다시 시도」 (자동 재시도는 엔진이 계속한다).
+/// 시간 제한으로 실패를 판정하지 않는다 — 엔진이 알린 실패만 보인다.
+class _FirstPullFrame extends StatelessWidget {
+  const _FirstPullFrame({required this.engine});
+
+  final SyncEngine engine;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<bool>(
+      stream: engine.pullFailedChanges,
+      initialData: engine.pullFailed,
+      builder: (context, snapshot) {
+        final failed = snapshot.data ?? false;
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!failed) const Text(str.inboxLoading, key: Key('inbox-loading')),
+              if (failed) ...[
+                Text(str.inboxLoadFailed, key: const Key('first-pull-failed'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                const SizedBox(height: 12),
+                Semantics(
+                  label: str.a11yRetry,
+                  button: true,
+                  onTap: () => unawaited(engine.pull()),
+                  excludeSemantics: true,
+                  child: OutlinedButton(onPressed: () => unawaited(engine.pull()), child: const Text(str.inboxRetryButton)),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -280,10 +337,10 @@ class _TaskList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final list = inbox;
-    if (list == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
     final session = ref.watch(syncSessionProvider);
+    if (list == null) {
+      return _FirstPullFrame(engine: session.engine);
+    }
     return StreamBuilder<List<LocalTask>>(
       stream: session.store.watchTasks(list.id),
       builder: (context, snapshot) {
@@ -292,15 +349,22 @@ class _TaskList extends ConsumerWidget {
         }
         // spec §5.11.2 공통 조건 「삭제 표시가 없고」 — 삭제 표시가 켜진 할 일은 뺀다 (원래 순서 유지).
         final tasks = withoutDeleted(snapshot.data ?? const <LocalTask>[], (t) => t.deletedAt);
-        return Semantics(
-          label: '할 일 목록',
-          container: true,
-          explicitChildNodes: true,
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            itemCount: tasks.length,
-            itemBuilder: (context, index) => _TaskRow(task: tasks[index], onActionError: onActionError),
-          ),
+        return Stack(
+          children: [
+            Semantics(
+              label: '할 일 목록',
+              container: true,
+              explicitChildNodes: true,
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                itemCount: tasks.length,
+                itemBuilder: (context, index) => _TaskRow(task: tasks[index], onActionError: onActionError),
+              ),
+            ),
+            // 그 목록의 로컬 데이터를 읽은 **뒤에만** 있다 (계약 3장). `받은편지함 화면` 은 불러오는 중에도 있어 완료 판정에 쓰지 않는다.
+            if (snapshot.hasData)
+              Positioned(left: 0, top: 0, child: Semantics(label: str.a11yListLoaded, container: true, child: const SizedBox(width: 1, height: 1))),
+          ],
         );
       },
     );
