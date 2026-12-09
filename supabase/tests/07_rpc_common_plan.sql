@@ -1,6 +1,6 @@
 -- 스프린트 1 — 서버 함수 공통 약속(ITEM-021)과 R15 요금제 바꾸기(ITEM-036). Q4: begin … finish … rollback 형태의 pgTAP.
 begin;
-select plan(33);
+select plan(34);
 
 insert into auth.users (id, email) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'a-rpc@test.local'),
@@ -24,29 +24,33 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
--- 00 §5.1·§3 RPC 공통: 로그인 사용자가 실행할 수 있는 public 함수는 R1~R15 뿐이고, 모두 호출한 사용자 권한(security invoker)
--- 이다 (R15 set_plan 만 예외). anon·public 의 실행 권한은 거뒀다.
+-- 00 §5.1·§3 RPC 공통: 로그인 사용자가 실행할 수 있는 public 함수는 R1~R15 와 R29(가입 여부 확인 email_exists)뿐이고,
+-- 모두 호출한 사용자 권한(security invoker)이다 (R15 set_plan 과 R29 email_exists 만 예외). anon 이 실행할 수 있는 함수는 R29 하나뿐이고
+-- public(PUBLIC)의 실행 권한은 거뒀다.
 -- ---------------------------------------------------------------------------
 select is(
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and has_function_privilege('authenticated', p.oid, 'execute')),
-  'apply_repeat_scope,bulk_tasks,catch_up_task_repeat,delete_list,delete_tag,purge_tasks,put_pins,rename_tag,restore_tasks,save_focus_record,search_parent_candidates,set_checklist_item_checked,set_plan,set_task_status,switch_task_to_checklist,trash_tasks',
-  '00 §5.2 로그인 사용자가 실행할 수 있는 public 함수는 R1~R15 (R12 는 둘) 뿐이다');
+  'apply_repeat_scope,bulk_tasks,catch_up_task_repeat,delete_list,delete_tag,email_exists,purge_tasks,put_pins,rename_tag,restore_tasks,save_focus_record,search_parent_candidates,set_checklist_item_checked,set_plan,set_task_status,switch_task_to_checklist,trash_tasks',
+  '00 §5.2 로그인 사용자가 실행할 수 있는 public 함수는 R1~R15 (R12 는 둘)와 R29 email_exists 뿐이다');
 select is(
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p
     where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')),
-  'set_plan', '00 §3 RPC 는 모두 security invoker 이고 예외는 R15 set_plan 하나');
+  'email_exists,set_plan', '00 §3 RPC 는 모두 security invoker 이고 예외는 R15 set_plan 과 R29 email_exists 둘');
+select is(
+  (select string_agg(p.proname, ',' order by p.proname) from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and has_function_privilege('anon', p.oid, 'execute')),
+  'email_exists', '00 §3 anon 이 실행할 수 있는 public 함수는 R29 email_exists 하나뿐이다');
 select is(
   (select count(*)::int from pg_proc p
-    where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('public', p.oid, 'execute'))),
-  0, '00 §3 anon·public 은 public 스키마의 어떤 함수도 실행할 수 없다');
+    where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and has_function_privilege('public', p.oid, 'execute')),
+  0, '00 §3 public(PUBLIC)은 public 스키마의 어떤 함수도 실행할 수 없다');
 select is(
   (select string_agg(n.nspname || '.' || p.proname, ',' order by n.nspname, p.proname) from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
     where p.prosecdef and n.nspname in ('public', 'app_internal')),
-  'app_internal.t8_after_user_insert,app_internal.t9_record_deletion,public.provision_user_defaults,public.set_plan',
-  '00 §3 security definer 는 T8·T9·R15 와 T8 이 부르는 행 만들기 함수뿐');
+  'app_internal.t8_after_user_insert,app_internal.t9_record_deletion,public.email_exists,public.provision_user_defaults,public.set_plan',
+  '00 §3 security definer 는 T8·T9·R15·R29 와 T8 이 부르는 행 만들기 함수뿐');
 select is(
   (select count(*)::int from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace

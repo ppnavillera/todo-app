@@ -1,7 +1,7 @@
 -- 스프린트 1 — T8(가입·기존 계정 보충), T9(묘비), T10(받은편지함 지우기 막기) (ITEM-018~020).
 -- Q4: begin … finish … rollback 형태의 pgTAP.
 begin;
-select plan(39);
+select plan(45);
 
 create function pg_temp.err(p_sql text) returns text language plpgsql as $$
 declare v_state text; v_msg text; v_detail text;
@@ -35,8 +35,8 @@ select is((select month_grid_trial_ends_at from public.entitlements where user_i
 select is((select count(*)::int from public.user_settings where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 1,
   '§6 T8 가입하면 user_settings 가 1행 생긴다');
 select is((select data::text from public.user_settings where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-  '{"focus": {"dailyGoal": 4, "keepScreenOn": false, "maxAutoRounds": 4, "autoStartBreak": false, "focusMinutes": 25, "longBreakEvery": 4, "shortBreakMinutes": 5, "longBreakMinutes": 15, "autoStartNextFocus": false}, "smartTimes": {"night": "20:00", "evening": "17:00", "morning": "09:00", "afternoon": "13:00"}}'::jsonb::text,
-  '§7.4 T8 user_settings 기본값 JSON: smartTimes 09:00/13:00/17:00/20:00 + focus 25/5/15/4/false/false/4/4/false (그 밖의 키 없음)');
+  '{"focus": {"dailyGoal": 4, "keepScreenOn": false, "maxAutoRounds": 4, "autoStartBreak": false, "focusMinutes": 25, "longBreakEvery": 4, "shortBreakMinutes": 5, "longBreakMinutes": 15, "autoStartNextFocus": false}, "smartTimes": {"night": "20:00", "evening": "17:00", "morning": "09:00", "afternoon": "13:00"}, "smartListVisibility": {"all": "hide", "week": "hide", "tomorrow": "hide"}}'::jsonb::text,
+  '§7.4 T8 user_settings 기본값 JSON: smartTimes 09:00/13:00/17:00/20:00 + focus 25/5/15/4/false/false/4/4/false + smartListVisibility 전체·내일·다음 7일 hide [확인: 원본 화면] (그 밖의 키 없음)');
 select is((select count(*)::int from public.lists where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and is_inbox), 1,
   '§6 T8 가입하면 받은편지함 목록이 1개 생긴다');
 select is((select count(*)::int from public.lists where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 1,
@@ -160,6 +160,32 @@ select is((select count(*)::int from public.lists where is_inbox), 1, '§7.5 T10
 select is(pg_temp.err($$delete from public.lists where id = 'd1000000-0000-4000-8000-000000000010'$$), 'OK',
   '§7.5 T10 일반 목록은 지워진다');
 select is((select count(*)::int from public.lists where id = 'd1000000-0000-4000-8000-000000000010'), 0, '§7.5 T10 일반 목록이 사라졌다');
+
+-- ===========================================================================
+-- T8 — 가입 때 기본값 (스프린트 4A-1 1-ㄴ): 표시 이름 = 이메일 @ 앞부분, 이미 있는 행은 건드리지 않는다 (spec §6, F1, 00 §4 T8)
+-- ===========================================================================
+reset role;
+insert into auth.users (id, email, created_at) values
+  ('cccccccc-cccc-4ccc-8ccc-cccccccc0001', 'Dot.Name+tag@test.local', '2026-11-01 00:00:00+00'),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccc0002', null, '2026-11-01 00:00:00+00');
+
+select is((select display_name from public.profiles where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), 'a-acct',
+  '§6 T8 가입하면 profiles.display_name 은 이메일 @ 앞부분(a-acct@test.local → a-acct)');
+select is((select display_name from public.profiles where user_id = 'cccccccc-cccc-4ccc-8ccc-cccccccc0001'), 'Dot.Name+tag',
+  '§6 T8 @ 앞부분을 그대로 쓴다 (대소문자·점·+ 를 바꾸지 않음)');
+select is((select display_name from public.profiles where user_id = 'cccccccc-cccc-4ccc-8ccc-cccccccc0002'), null::text,
+  '§6 T8 이메일이 없으면 display_name 은 비어 있다');
+select is((select display_name from public.profiles where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'), 'b-old',
+  'Q19 T8 행이 없던 옛 계정을 보충하면 display_name 도 이메일 @ 앞부분이다');
+
+-- 이미 있는 계정: 보충 함수를 다시 불러도 행을 고치지 않는다 (직접 정한 이름, 새 키가 없는 기존 설정)
+update public.profiles set display_name = '직접 정한 이름' where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+update public.user_settings set data = data - 'smartListVisibility' where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+select public.provision_user_defaults('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+select is((select display_name from public.profiles where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), '직접 정한 이름',
+  'Q19 T8 이미 있는 profiles 행의 display_name 은 보충 함수가 바꾸지 않는다');
+select is((select data ? 'smartListVisibility' from public.user_settings where user_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), false,
+  'Q19 T8 이미 있는 user_settings 행에는 새 기본값(smartListVisibility)을 채워 넣지 않는다');
 
 select * from finish();
 rollback;
