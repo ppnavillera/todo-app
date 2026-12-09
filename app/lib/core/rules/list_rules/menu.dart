@@ -7,19 +7,25 @@ import 'list_kind.dart';
 /// §5.11.12 [확인] 일반 목록이 이 수 이상이면 구분선을 보여 준다.
 const int dividerListCount = 5;
 
-/// 메뉴에 그릴 일반 목록. 그룹이면 안의 목록 수를 [children] 으로 준다.
+/// 메뉴에 그릴 줄 하나. 일반 목록이거나 목록 그룹(폴더)이다. 그룹은 일반 목록이 아니라서 자신은 세지 않고 안의 목록만 센다.
 class MenuList {
-  const MenuList({this.children = 0});
+  /// 일반 목록 하나.
+  const MenuList() : children = 0, isGroup = false;
+
+  /// 목록 그룹 하나. [children] 은 그 안의 일반 목록 수다.
+  const MenuList.group(this.children) : isGroup = true;
 
   /// 그룹 안의 목록 수 (그룹이 아니면 0).
   final int children;
+
+  final bool isGroup;
 }
 
-/// 일반 목록이 5개 이상이면 구분선 (그룹 안 목록까지 세되, 5개를 넘으면 세기를 멈춘다).
+/// 일반 목록이 5개 이상이면 구분선 (그룹 안 목록까지 세되, 그룹 자신은 세지 않고, 5개를 넘으면 세기를 멈춘다).
 bool showListDivider(Iterable<MenuList> lists) {
   var count = 0;
   for (final l in lists) {
-    count += 1 + l.children;
+    count += l.isGroup ? l.children : 1;
     if (count > dividerListCount) {
       break;
     }

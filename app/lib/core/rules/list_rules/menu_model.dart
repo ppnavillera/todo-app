@@ -464,7 +464,7 @@ MenuTree buildMenu(
 
   final divider = showListDivider([
     for (var i = 0; i < standalone.length; i++) const MenuList(),
-    for (final g in input.groups) MenuList(children: general.where((l) => l.groupId == g.id).length),
+    for (final g in input.groups) MenuList.group(general.where((l) => l.groupId == g.id).length),
   ]);
 
   return MenuTree(
