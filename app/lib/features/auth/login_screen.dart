@@ -315,7 +315,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     Text(s.signUpTitle, style: _titleStyle(textTheme)),
     const SizedBox(height: 8),
     Text(s.signUpGuide(_target), style: _guideStyle),
-    const SizedBox(height: 8),
+    const SizedBox(height: 15),
     _field(
       a11y: s.a11ySignUpPasswordField,
       controller: _password,
@@ -339,7 +339,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     Text(s.emailTitle, style: _titleStyle(textTheme)),
     const SizedBox(height: 8),
     Text(_target, style: _guideStyle),
-    const SizedBox(height: 8),
+    const SizedBox(height: 15),
     _field(
       a11y: s.a11yPasswordField,
       controller: _password,
