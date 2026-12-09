@@ -54,11 +54,19 @@ const LOAD_LIMIT = Number(process.env.APP_LOAD_LIMIT_MS ?? 60000);
 const STEP_LIMIT = 20000;
 const LOCAL_LIMIT = 3000;
 
+// 4A-1 검수에서 갱신(계약 4A-1 10.1): 두 단계 로그인(「이메일로 로그인」 → 이메일 → 「다음」 → 비밀번호 → 「로그인 버튼」),
+// 화면 제목 「기본함」(로드 완료는 「목록 불러옴」 표지 — 로컬 데이터를 읽은 뒤에만 있고 웹에서는 글자 노드로 나온다),
+// 줄 입력 칸 대신 빠른 추가(「빠른 추가 열기」 → 「새 할 일 제목」 → 「할 일 추가」, 저장 뒤에도 열려 있으므로 Esc 로 닫는다).
+// 입력 칸: 감싼 그룹(「로그인 이메일」·「로그인 비밀번호」) 안의 INPUT 이 보이는 이름 「이메일」·「비밀번호」를 가진다.
 const SEL = {
-  email: (p) => p.getByLabel('로그인 이메일', { exact: true }),
-  password: (p) => p.getByLabel('로그인 비밀번호', { exact: true }),
+  emailStart: (p) => p.getByRole('button', { name: '이메일로 로그인', exact: true }),
+  email: (p) => p.getByRole('textbox', { name: '이메일', exact: true }),
+  next: (p) => p.getByRole('button', { name: '다음', exact: true }),
+  password: (p) => p.getByRole('textbox', { name: '비밀번호', exact: true }),
   loginButton: (p) => p.getByRole('button', { name: '로그인 버튼', exact: true }),
-  inboxTitle: (p) => p.getByText('받은편지함', { exact: true }),
+  listLoaded: (p) => p.getByText('목록 불러옴', { exact: true }),
+  quickAddOpen: (p) => p.getByRole('button', { name: '빠른 추가 열기', exact: true }),
+  quickAdd: (p) => p.getByRole('group', { name: '빠른 추가', exact: true }),
   item: (p, text) => p.getByText(text, { exact: true }),
   editButtonFor: (p, text) => p.getByRole('button', { name: `${text} 수정`, exact: true }),
   editField: (p) => p.getByLabel('제목 수정', { exact: true }),
@@ -120,11 +128,14 @@ async function typeInto(page, locator, label, text) {
 }
 async function login(page) {
   await openFlutter(page, APP_URL, { limitMs: LOAD_LIMIT });
-  await SEL.email(page).waitFor({ timeout: LOAD_LIMIT });
-  await typeInto(page, SEL.email(page), '로그인 이메일', E.email);
-  await typeInto(page, SEL.password(page), '로그인 비밀번호', E.password);
+  await SEL.emailStart(page).waitFor({ timeout: LOAD_LIMIT });
+  await SEL.emailStart(page).click();
+  await typeInto(page, SEL.email(page), '이메일', E.email);
+  await SEL.next(page).click();
+  await SEL.password(page).waitFor({ timeout: STEP_LIMIT });
+  await typeInto(page, SEL.password(page), '비밀번호', E.password);
   await SEL.loginButton(page).click();
-  await SEL.inboxTitle(page).waitFor({ timeout: LOAD_LIMIT });
+  await SEL.listLoaded(page).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
 }
 const visible = async (page, text) => (await SEL.item(page, text).count()) > 0;
 // 수정 대화상자: `{제목} 수정` 을 누르면 대화상자가 열리고 칸에 자판 포커스가 간다(Q73 메모). 칸에 그대로 치고 `저장` 을 누른다.
@@ -365,7 +376,7 @@ try {
       for (let i = 0; i < 2; i++) {
         since = Date.now();
         await Q.reload();
-        await SEL.inboxTitle(Q).waitFor({ timeout: LOAD_LIMIT });
+        await SEL.listLoaded(Q).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
         rounds.push(await round('첫구독-새로고침', since));
       }
       await sleep(2000);

@@ -1,4 +1,4 @@
-// 스프린트 0 웹 검사 (평가자 작성). 계약 harness/contracts/sprint-0.md 의 A8·A9·A16, A11(f) 실행 중 로그, A14(첫 화면 칸).
+// 스프린트 0 웹 검사 (평가자 작성). 4A-1 검수에서 A9 를 정식 재설정 화면 기준으로 갱신했다(계약 4A-1 10.1). 계약 harness/contracts/sprint-0.md 의 A8·A9·A16, A11(f) 실행 중 로그, A14(첫 화면 칸).
 // 사용자처럼 조작한다: 첫 화면 칸을 누르고, 입력칸을 클릭한 뒤 키보드로 친다.
 // - 재설정 메일을 보내지 않는다 (「재설정 메일 요청」 버튼을 누르지 않는다).
 // - 비밀값·토큰을 출력하지 않는다. 서버 확인은 anon 키와 사용자 갱신 토큰만 쓴다.
@@ -169,6 +169,11 @@ try {
   if (tileRes.ok) pass('A14', `첫 화면에 확인 칸 5개(기존 4 + Supabase) 있음 (${Date.now() - t0}ms)`);
   else fail('A14', `첫 화면 칸 없음: ${tileRes.missing.join(', ')} → ${await shot(page, 'a14-home')}`);
 
+  // 4A-1 검수에서 갱신: A8 이 예외로 끝나도 A9 (가)(나) 는 따로 판정한다(예외는 A8 FAIL 로 적고 이어 간다).
+  let signed = { ok: false };
+  let a9d = { ok: false, toList: '-', toLogin: '-', newPw: '-', guide: '-' };
+  let a9dPath = '(A8 예외로 못 엶)';
+  try {
   await page.getByRole('button', { name: /^Supabase 로그인·재설정/ }).click();
   await page.getByLabel('이메일', { exact: true }).waitFor({ timeout: STEP_LIMIT });
 
@@ -187,7 +192,7 @@ try {
   // A8 정상: 맞는 비밀번호
   await typeInto(page, '비밀번호', E.password);
   await button(page, '로그인').click();
-  const signed = await waitFor(async () => {
+  signed = await waitFor(async () => {
     const cur = await status(page, '현재 사용자 이메일');
     return { ok: cur === E.email, cur };
   });
@@ -197,13 +202,17 @@ try {
   if (s1?.access) secrets.push(s1.access);
 
   // A9 (d): 일반 로그인 세션이 저장소에 남은 상태에서 /reset-password (코드 없음)
+  // 4A-1 검수에서 갱신(계약 4A-1 10.1·A14 (다)): `/reset-password` 는 정식 재설정 화면이다. 재설정 이벤트 없이 일반 세션만 있으면
+  // 새 비밀번호 칸이 없고 안내와 「목록으로」만 있다(「로그인으로」가 보이면 실패, 4A-1 N2). 세션은 위 A8 의 /dev 로그인으로 만든다.
   await openFlutter(page, APP + '/reset-password', { limitMs: LOAD_LIMIT });
-  const a9d = await waitFor(async () => {
-    const rec = await status(page, '재설정용 세션 상태');
-    const cur = await status(page, '현재 사용자 이메일');
-    return { ok: rec === '재설정용 세션이 잡히지 않음' && cur === E.email, rec, cur };
+  a9d = await waitFor(async () => {
+    const toList = await button(page, '목록으로').count();
+    const toLogin = await button(page, '로그인으로').count();
+    const newPw = await page.getByLabel('새 비밀번호', { exact: true }).count();
+    const guide = await page.getByText('비밀번호는 재설정 메일의 링크로만 바꿀 수 있습니다.', { exact: false }).count();
+    return { ok: signed.ok && toList === 1 && toLogin === 0 && newPw === 0 && guide >= 1, toList, toLogin, newPw, guide };
   });
-  const a9dPath = new URL(page.url()).pathname;
+  a9dPath = new URL(page.url()).pathname;
 
   // A8 로그아웃 + A16 준비: 로그아웃 직전 저장소의 갱신 토큰 (출력하지 않음)
   const s2 = await storedSession(page);
@@ -252,6 +261,9 @@ try {
       fail('A16', `로그아웃 뒤 이전 갱신 토큰으로 갱신 → HTTP ${res.status} ${code} (저장소 세션 지워짐=${storageCleared}) — 00 §6 갱신 토큰 폐기 아님`);
     }
   }
+  } catch (e) {
+    fail('A8', `검사 중 예외: ${String(e.message).split('\n')[0]} → ${await shot(page, 'a8')}`);
+  }
   await ctx.close();
 
   // ======================= A9 /reset-password (로그아웃 상태) =====================
@@ -261,33 +273,33 @@ try {
   const r0 = await p2.goto(APP + '/reset-password');
   const httpOk = r0 && r0.status() < 400;
   await openFlutter(p2, APP + '/reset-password', { limitMs: LOAD_LIMIT });
+  // 4A-1 검수에서 갱신(계약 4A-1 10.1·A14 (가)(나)): 0단계 확인 화면(「재설정용 세션 상태」·「돌아올 주소」) 대신 정식 재설정 화면.
+  // 세션이 없으면 안내와 「로그인으로」(「목록으로」·새 비밀번호 칸 없음). 돌아올 주소는 화면에 그리지 않으므로
+  // 재설정 요청 본문의 redirect_to 로 sprint-4A-1.mjs A13 이 확인한다.
   const a9a = await waitFor(async () => {
-    const rec = await status(p2, '재설정용 세션 상태');
-    const err = await status(p2, '인증 오류');
-    const redirect = await p2.evaluate(() =>
-      [...document.querySelectorAll('flt-semantics')].map((n) => (n.innerText || '').trim()).find((t) => t.startsWith('돌아올 주소:')) ?? null,
-    );
-    return { ok: rec === '재설정용 세션이 잡히지 않음' && err === '(오류 없음)', rec, err, redirect };
+    const toLogin = await button(p2, '로그인으로').count();
+    const toList = await button(p2, '목록으로').count();
+    const newPw = await p2.getByLabel('새 비밀번호', { exact: true }).count();
+    const guide = await p2.getByText('재설정 링크가 없거나 올바르지 않습니다.', { exact: false }).count();
+    const err = await status(p2, '로그인 오류');
+    return { ok: toLogin === 1 && toList === 0 && newPw === 0 && guide >= 1 && err === null, toLogin, toList, newPw, guide, err };
   });
   const a9aPath = new URL(p2.url()).pathname;
 
   const errBefore = pageErrors.length;
   await openFlutter(p2, APP + '/reset-password?code=invalid-code-for-test', { limitMs: LOAD_LIMIT });
   const a9b = await waitFor(async () => {
-    const rec = await status(p2, '재설정용 세션 상태');
-    const err = await status(p2, '인증 오류');
-    return { ok: rec === '재설정용 세션이 잡히지 않음' && !!err && err !== '(오류 없음)', rec, err };
+    const toLogin = await button(p2, '로그인으로').count();
+    const newPw = await p2.getByLabel('새 비밀번호', { exact: true }).count();
+    const err = await status(p2, '로그인 오류');
+    return { ok: toLogin === 1 && newPw === 0 && !!err, toLogin, newPw, err };
   });
-  // 죽지 않았는지: 화면이 계속 입력에 반응한다 (빈 칸으로 로그인 → 입력 안내 오류)
+  // 죽지 않았는지: 화면이 계속 입력에 반응한다 (「로그인으로」 → 첫 화면의 「이메일로 로그인」)
   await p2.waitForTimeout(1500);
   let alive = false;
   try {
-    await typeInto(p2, '이메일', '');
-    await button(p2, '로그인').click();
-    const r = await waitFor(async () => {
-      const err = await status(p2, '인증 오류');
-      return { ok: !!err && err !== '(오류 없음)' && !/code/i.test(err) };
-    }, 8000);
+    await button(p2, '로그인으로').click();
+    const r = await waitFor(async () => ({ ok: (await button(p2, '이메일로 로그인').count()) === 1 }), 8000);
     alive = r.ok;
   } catch {
     alive = false;
@@ -299,19 +311,18 @@ try {
 
   const a9Problems = [];
   if (!httpOk) a9Problems.push(`HTTP ${r0?.status()}`);
-  if (!a9a.ok) a9Problems.push(`코드 없음: 상태="${a9a.rec}" 오류="${a9a.err}"`);
+  if (!a9a.ok) a9Problems.push(`코드 없음: 로그인으로 ${a9a.toLogin}, 목록으로 ${a9a.toList}, 새 비밀번호 칸 ${a9a.newPw}, 안내 ${a9a.guide}, 오류="${a9a.err}"`);
   if (a9aPath !== '/reset-password') a9Problems.push(`주소가 ${a9aPath}`);
-  if (a9a.redirect !== '돌아올 주소: http://localhost:8080/reset-password') a9Problems.push(`돌아올 주소 표시="${a9a.redirect}"`);
-  if (!a9b.ok) a9Problems.push(`틀린 code: 상태="${a9b.rec}" 오류="${a9bErr}"`);
+  if (!a9b.ok) a9Problems.push(`틀린 code: 로그인으로 ${a9b.toLogin}, 새 비밀번호 칸 ${a9b.newPw}, 오류="${a9bErr}"`);
   if (!alive) a9Problems.push('틀린 code 뒤 화면이 입력에 반응하지 않음');
   if (newPageErrors.length) a9Problems.push(`페이지 예외 ${newPageErrors.length}건 (${newPageErrors[0].slice(0, 120)}; 스택 artifacts/sprint-0-web-pageerrors.log)`);
   if (codeShown) a9Problems.push('화면에 code 값이 그려짐');
-  if (!a9d.ok) a9Problems.push(`로그인 세션 남은 상태: 상태="${a9d.rec}" 현재 이메일 일치=${a9d.cur === E.email}`);
+  if (!a9d.ok) a9Problems.push(`로그인 세션 남은 상태(A8 로그인 ${signed.ok ? '됨' : '안 됨 — 확인 불가'}): 목록으로 ${a9d.toList}, 로그인으로 ${a9d.toLogin}, 새 비밀번호 칸 ${a9d.newPw}, 안내 ${a9d.guide}`);
   if (a9dPath !== '/reset-password') a9Problems.push(`로그인 세션 남은 상태 주소가 ${a9dPath}`);
   if (a9Problems.length === 0) {
     pass(
       'A9',
-      `/reset-password: 인증 확인 화면·「잡히지 않음」·오류 없음, 돌아올 주소 표시 맞음 / ?code=틀림: 「잡히지 않음」+오류 "${a9bErr}", 앱 계속 반응 / 일반 세션 남은 상태: 「잡히지 않음」+현재 이메일만 표시`,
+      `/reset-password(정식 화면): 세션 없음 → 안내·「로그인으로」, 새 비밀번호 칸 없음, 오류 없음 / ?code=틀림: 「로그인으로」+오류 "${a9bErr}", 「로그인으로」→첫 화면(앱 계속 반응) / 일반 세션 남은 상태: 안내·「목록으로」, 새 비밀번호 칸·「로그인으로」 없음`,
     );
   } else {
     fail('A9', `${a9Problems.join('; ')} → ${await shot(p2, 'a9')}`);

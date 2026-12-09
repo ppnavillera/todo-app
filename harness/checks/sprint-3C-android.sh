@@ -642,8 +642,8 @@ def b17_case(case, mode, since_ms):
     w_pre = local_has(con, W)
     t_front = dev_ms()
     adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
-    nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '로그인 버튼'), 60)
-    inbox = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼')
+    nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '이메일로 로그인') or has(n, '로그인 버튼'), 60)
+    inbox = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼')
     w_seen = poll_local(W, t_front)
     vw, chw = time_verdict(w_seen, t_front, PULL_LIMIT, f'{cid} 앞으로→W')
     shot = screencap(f'b17{tag}-front')
@@ -658,7 +658,7 @@ def b17_case(case, mode, since_ms):
     s_ok = poll_server_title(W, new, t_save)
     vs, chs = time_verdict(s_ok, t_save, STEP_LIMIT, f'{cid} 저장→서버 제목')
     nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 20)
-    still = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼')
+    still = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼')
     detail = (f"{rec} → (60초 대기 {'함' if mode == 'main' else '해당 없음'}) → REST 로 W 넣기 → 앱 앞으로: 받은편지함 {inbox}, W 로컬 "
               f"{('앞으로%+dms' % (w_seen - t_front)) if w_seen else '없음'}(한계 {PULL_LIMIT}) → W 제목 수정·저장 → 서버 제목 새 값 "
               f"{('저장%+dms' % (s_ok - t_save)) if s_ok else '없음'}(한계 {STEP_LIMIT}, REST 토큰 새로 받음) → 여전히 받은편지함 {still} [{shot}]")
@@ -697,8 +697,10 @@ if PHASE == '2':
         time.sleep(1)
         adb('shell', 'pm', 'clear', PKG); step('pm clear')
         adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)
-        nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 90)
-        if not has(nodes, '로그인 버튼'): FAIL('E4', '데이터를 지운 뒤 로그인 화면이 90초 안에 안 뜸 (확인 불가)'); raise EnvStop
+        # 4A-1 검수에서 갱신(계약 4A-1 10.1): 첫 화면은 「이메일로 로그인」 단추뿐이다(옛 「로그인 버튼」은 비밀번호 화면에만). 눌러서 이메일 화면의 EditText 로 간다.
+        nodes = wait_screen(lambda n: has(n, '이메일로 로그인'), 90)
+        if not has(nodes, '이메일로 로그인'): FAIL('E4', '데이터를 지운 뒤 첫 화면(「이메일로 로그인」)이 90초 안에 안 뜸 (확인 불가)'); raise EnvStop
+        tap([n for n in nodes if n[1] == '이메일로 로그인'][0])
         # 4회차 r4-p2-2: 설치·첫 실행으로 오른 기기 부하가 가라앉은 뒤 입력한다(r4-p2-1 은 기기 load 8.5→11 에서 입력 누락). 판정 기준은 그대로.
         t_w = time.time()
         while time.time() - t_w < 120:
@@ -711,8 +713,8 @@ if PHASE == '2':
         # android-login.sh 와 같은 방식으로 칸을 비우고 3번까지 다시 친다(E4 는 자판 확인이다. 판정 기준이 아니다).
         got = None
         for e4_try in (1, 2, 3):
-            nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 30)
-            edits = [n for n in nodes if n[0] == 'EditText']
+            nodes = wait_screen(lambda n: any(x[0] == 'EditText' for x in n), 30)
+            edits = [n for n in nodes or [] if n[0] == 'EditText']
             adb('shell', 'input', 'tap', str(edits[0][3]), str(edits[0][4])); time.sleep(0.7)
             adb('shell', 'input', 'keyevent', '123', *(['67'] * 10)); time.sleep(0.3)
             adb('shell', 'input', 'text', 'abc'); time.sleep(0.5)
@@ -790,8 +792,8 @@ if PHASE == '2':
             if pidof(): raise AssertionError('force-stop 뒤에도 프로세스가 있음')
             t_start = dev_ms()
             adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
-            nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '로그인 버튼'), 90)
-            ga = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼') and has(nodes, f'{new} 수정')
+            nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '이메일로 로그인') or has(n, '로그인 버튼'), 90)
+            ga = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼') and has(nodes, f'{new} 수정')
             shot1 = screencap('b18-offline-coldstart')
             ss0 = session_state()
             login_rest()   # P7: 해제 직전에 새 REST 토큰(폴링은 20초 안)
@@ -808,7 +810,7 @@ if PHASE == '2':
             v, ch = time_verdict(ok_t, T0, PULL_LIMIT, 'B18 T0→서버')
             ss1 = session_state()
             nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 20)
-            still = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼')
+            still = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼')
             shot2 = screencap('b18-online')
             detail = (f"비행기 모드(도달 불가) → 접근 토큰 만료 뒤 {expired_s}초 → 제목 수정(로컬 반영 {l_ok is not None}) → force-stop(pid 없음) → am start: 끊긴 채 받은편지함·고친 제목 {ga} [{shot1}] "
                       f"→ 해제→T0 {T0 - t_off}ms → 서버 제목 새 값 {('T0%+dms' % (ok_t - T0)) if ok_t else '없음'}(한계 {PULL_LIMIT}), 세션 갱신(갱신 토큰 sha 바뀜) {bool(ss0 and ss1 and ss0['sha'] != ss1['sha'])}, "
@@ -876,14 +878,18 @@ try:
     adb('shell', 'pm', 'clear', PKG)
     step(f'pm clear {t_clear}')
     adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)
-    nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 90)
-    if not has(nodes, '로그인 버튼'): FAIL('E4', '데이터를 지운 뒤 로그인 화면이 90초 안에 안 뜸 (확인 불가)'); raise EnvStop
+    # 4A-1 검수에서 갱신(계약 4A-1 10.1): 첫 화면은 「이메일로 로그인」 단추뿐이다(옛 「로그인 버튼」은 비밀번호 화면에만). 눌러서 이메일 화면의 EditText 로 간다.
+    nodes = wait_screen(lambda n: has(n, '이메일로 로그인'), 90)
+    if not has(nodes, '이메일로 로그인'): FAIL('E4', '데이터를 지운 뒤 첫 화면(「이메일로 로그인」)이 90초 안에 안 뜸 (확인 불가)'); raise EnvStop
     js0, _ = jobs()
     b14 = {'after_clear': len(js0)}
     step(f'B14 pm clear 뒤 로그인 화면에서 작업 {js0}')
 
     # ═════ E4 자판 → 로그인 (android-login.sh) ═══════════════════════════════════════════════════════
-    edits = [n for n in nodes if n[0] == 'EditText']
+    tap([n for n in nodes if n[1] == '이메일로 로그인'][0])
+    nodes = wait_screen(lambda n: any(x[0] == 'EditText' for x in n), 30)
+    edits = [n for n in nodes or [] if n[0] == 'EditText']
+    if not edits: FAIL('E4', '「이메일로 로그인」 뒤 이메일 칸(EditText)이 안 뜸 (확인 불가)'); raise EnvStop
     adb('shell', 'input', 'tap', str(edits[0][3]), str(edits[0][4])); time.sleep(0.7)
     adb('shell', 'input', 'text', 'abc')
     nodes, _ = dump()

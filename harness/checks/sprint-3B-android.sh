@@ -342,9 +342,13 @@ try:
     if rc != 0 or 'Success' not in o: FAIL('E2', f'adb install -r 실패 (확인 불가)'); raise EnvStop
     adb('shell', 'pm', 'clear', PKG)
     adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)
-    nodes = wait_screen(lambda n: has(n, '로그인 버튼'), 90)
-    if not has(nodes, '로그인 버튼'): FAIL('E4', '데이터를 지운 뒤 로그인 화면이 90초 안에 안 뜸 (확인 불가)'); raise EnvStop
-    edits = [n for n in nodes if n[0] == 'EditText']
+    # 4A-1 검수에서 갱신(계약 4A-1 10.1): 첫 화면은 「이메일로 로그인」 단추뿐이다. 눌러서 이메일 화면(EditText 1)으로 간 뒤 자판을 확인한다.
+    nodes = wait_screen(lambda n: has(n, '이메일로 로그인'), 90)
+    if not has(nodes, '이메일로 로그인'): FAIL('E4', '데이터를 지운 뒤 첫 화면(「이메일로 로그인」)이 90초 안에 안 뜸 (확인 불가)'); raise EnvStop
+    tap([n for n in nodes if n[1] == '이메일로 로그인'][0])
+    nodes = wait_screen(lambda n: any(x[0] == 'EditText' for x in n), 30)
+    edits = [n for n in nodes or [] if n[0] == 'EditText']
+    if not edits: FAIL('E4', '「이메일로 로그인」 뒤 이메일 칸(EditText)이 안 뜸 (확인 불가)'); raise EnvStop
     tap(edits[0]); time.sleep(0.7)
     adb('shell', 'input', 'text', 'abc')
     nodes, _ = dump()
@@ -607,9 +611,10 @@ try:
         t_start = dev_ms()
         adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
         step(f'B14 끊긴 채 am start {t_start}')
-        nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '로그인 버튼'), 90)
+        # 4A-1 검수에서 갱신: 로그인 화면 표지는 첫 화면의 「이메일로 로그인」(옛 「로그인 버튼」은 비밀번호 화면에만 있다). 둘 다 본다.
+        nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '이메일로 로그인') or has(n, '로그인 버튼'), 90)
         b14_shot = screencap('b14-coldstart')
-        ga = has(nodes, '받은편지함 화면') and not has(nodes, '로그인 버튼') and has(nodes, X4) and not has(nodes, Y0)
+        ga = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼') and has(nodes, X4) and not has(nodes, Y0)
         tc, con, names = db_copy()
         q = queue(con)
         want = [('update_row', [X['id']], 'pending'), ('update_row', [X['id']], 'pending'), ('trash_tasks', [Y['id']], 'pending')]
@@ -634,7 +639,7 @@ try:
                f'구간 [T0, +{PULL_LIMIT}] {net_desc(ch, T0)}, 구간 시작 {load_a} / 끝 {load_b}')
         step(f'B14 {load_b} 대기열 {[(k, s) for k, _, s in q]}, 파일 {names}, T0 {T0} (끈 뒤 {T0 - t_off}ms), 서버 반영 {ok_t}, 표지 {marks_all}, 전환 {ch}')
         qdesc = [(k, 'X' if ids == [X['id']] else 'Y' if ids == [Y['id']] else '?', s) for k, ids, s in q]
-        if not ga: FAIL('B14', f'(가) 끊긴 채 콜드 스타트 화면: 받은편지함 {has(nodes, "받은편지함 화면")}, 로그인 화면 {has(nodes, "로그인 버튼")}, X 값2 {has(nodes, X4)}, Y 없음 {not has(nodes, Y0)} → {b14_shot}')
+        if not ga: FAIL('B14', f'(가) 끊긴 채 콜드 스타트 화면: 받은편지함 {has(nodes, "받은편지함 화면")}, 로그인 화면 {has(nodes, "이메일로 로그인") or has(nodes, "로그인 버튼")}, X 값2 {has(nodes, X4)}, Y 없음 {not has(nodes, Y0)} → {b14_shot}')
         elif not gn: FAIL('B14', f'(나) {SIGNAL_LIMIT}ms 동안 서버 X·Y 가 바뀜')
         elif q != want: FAIL('B14', f'(다) 껐다 켠 뒤 write_queue {qdesc} (기대: update_row X ×2, trash_tasks Y, 순서대로)')
         elif not marks_all: FAIL('B14', f'(마) 끈 뒤 ~ T0+{OBS_CAP}ms 사이 다시 켠 앱의 복구 표지 없음 (동작) → harness/checks/artifacts/{PFX}-logcat.log — {rec}')

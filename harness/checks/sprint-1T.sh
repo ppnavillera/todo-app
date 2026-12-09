@@ -29,6 +29,9 @@ mig_status="$(git diff "$BASE"..HEAD --name-status -- supabase/migrations)"
 non_add="$(printf '%s\n' "$mig_status" | grep -vE '^A\s' | grep -c . || true)"
 added="$(printf '%s\n' "$mig_status" | grep -E '^A\s' | awk '{print $2}')"
 added_n="$(printf '%s\n' "$added" | grep -c . || true)"
+# 4A-1 검수에서 갱신(계약 4A-1 10.1): 1T 뒤 스프린트(4A-1 의 email_exists·signup_defaults)가 마이그레이션을 더한다.
+# 「추가 파일 1개」 대신 「1T 의 새 파일이 추가 목록에 있다」로 본다. 이미 반영한 파일을 고치지 않는다는 조건(non_add 0)은 HEAD 까지 그대로다.
+new_mig_added="$(printf '%s\n' "$added" | grep -cxF "$NEW_MIG" || true)"
 late_ok=1
 for f in $added; do
   stamp="$(basename "$f" | cut -c1-14)"
@@ -36,10 +39,10 @@ for f in $added; do
 done
 lim_hits="$(grep -vE '^\s*--' "$NEW_MIG" | grep -cE '(^|[^0-9A-Za-z_])(19|199|99|999)([^0-9A-Za-z_]|$)' || true)"
 plan_limits_ref="$(grep -c 'plan_limits' "$NEW_MIG" || true)"
-if [ "$non_add" = 0 ] && [ "$added_n" = 1 ] && [ "$late_ok" = 1 ] && [ "$lim_hits" = 0 ] && [ "$plan_limits_ref" -ge 1 ]; then
-  pass A2 "마이그레이션 변경은 추가 파일 1개뿐($(basename "$added")), 20261110100002 보다 늦음, 한도 숫자 리터럴 0, plan_limits 참조 $plan_limits_ref"
+if [ "$non_add" = 0 ] && [ "$new_mig_added" = 1 ] && [ "$late_ok" = 1 ] && [ "$lim_hits" = 0 ] && [ "$plan_limits_ref" -ge 1 ]; then
+  pass A2 "마이그레이션 변경은 추가 파일뿐(${added_n}개, 1T 의 $(basename "$NEW_MIG") 포함), 모두 20261110100002 보다 늦음, 한도 숫자 리터럴 0, plan_limits 참조 $plan_limits_ref"
 else
-  fail A2 "추가 외 변경 $non_add, 추가 $added_n, 시각 순서 $late_ok, 한도 리터럴 $lim_hits, plan_limits 참조 $plan_limits_ref"
+  fail A2 "추가 외 변경 $non_add, 추가 $added_n, 1T 새 파일 $new_mig_added, 시각 순서 $late_ok, 한도 리터럴 $lim_hits, plan_limits 참조 $plan_limits_ref"
 fi
 
 # --- A8 (grep 부분): SQL 테스트 파일 형태, 단정문 이름의 §5.4/Q21, 함수 머리 주석 --------------------------
@@ -57,7 +60,8 @@ untagged_names=$((new_asserts - new_tagged))
 old_q21="$(grep -c "Q21 (9)" supabase/tests/10_rpc_bulk_checklist.sql || true)"
 old_reject_200="$(grep -c "Pro 200개 거절\|200개는 LIMIT_EXCEEDED" supabase/tests/10_rpc_bulk_checklist.sql || true)"
 hdr="$(head -5 "$NEW_MIG" | grep -cE '§5\.4' || true)"; hdr2="$(head -5 "$NEW_MIG" | grep -cE '\[확인\]' || true)"; hdr3="$(head -5 "$NEW_MIG" | grep -cE 'Q21 \(9\)' || true)"
-if [ "$form_bad" = 0 ] && [ "$files_n" = 13 ] && [ "$untagged_names" = 0 ] && [ "$old_q21" -ge 2 ] && [ "$old_reject_200" = 0 ] \
+# 4A-1 검수에서 갱신(계약 4A-1 10.1): 4A-1 이 14_email_exists.sql 을 더했다. 파일 수는 13 이상(형태 검사는 모든 파일에 그대로).
+if [ "$form_bad" = 0 ] && [ "$files_n" -ge 13 ] && [ "$untagged_names" = 0 ] && [ "$old_q21" -ge 2 ] && [ "$old_reject_200" = 0 ] \
    && [ "$hdr" -ge 1 ] && [ "$hdr2" -ge 1 ] && [ "$hdr3" -ge 1 ]; then
   pass A8 "SQL 테스트 파일 ${files_n}개 모두 begin…finish()…rollback·commit 없음, 13_ 단정문 ${new_asserts}개 이름 모두 §/Q21 (${new_tagged}/${new_asserts}), 10_ Q21 (9) 단정문 ${old_q21}개 새 동작, 함수 머리 주석에 §5.4·[확인]·Q21 (9) (SQL 실행 결과는 평가자가 따로 확인)"
 else
@@ -124,7 +128,10 @@ fi
 
 # --- A31: pubspec 추가 패키지, features 의 플랫폼 분기 없음 --------------------------------------------------
 # 스프린트 3B 검수에서 갱신: `integration_test:` 아래의 `sdk: flutter` 줄은 패키지가 아니므로 세지 않는다.
-pub_added="$(git diff "$BASE"..HEAD -- app/pubspec.yaml | grep -E '^\+[[:space:]]+[a-z_]+:' | grep -vE '^\+[[:space:]]+sdk:' | sed -E 's/^\+[[:space:]]+([a-z_]+):.*/\1/' | sort | tr '\n' ' ')"
+# 4A-1 검수에서 갱신(계약 4A-1 10.1): pubspec 의 `flutter:` 절에 글꼴(assets·fonts·weight) 줄이 더해졌다. 패키지 이름은
+# dependencies·dev_dependencies 블록 안의 2칸 들여쓴 줄만 센다(BASE 와 HEAD 의 블록을 비교, 새 패키지 검사는 그대로).
+deps_of() { awk '/^[A-Za-z_]+:/{blk=$1; next} blk ~ /^(dependencies|dev_dependencies):$/ && /^  [a-z_][a-z0-9_]*:/{sub(/^  /,""); sub(/:.*/,""); print}' | sort -u; }
+pub_added="$(comm -13 <(git show "$BASE":app/pubspec.yaml | deps_of) <(deps_of < "$APP/pubspec.yaml") | tr '\n' ' ')"
 # 스프린트 2 검수에서 갱신: rrule 은 표준 RRULE 비교 패키지(CLAUDE.md §8 「표준 RRULE 패키지(테스트 비교용)」, 스프린트 2 계약 판단 2·H1).
 # dev_dependencies 에만 있어야 한다(아래 rrule_dep).
 # 스프린트 3B 검수에서 갱신: connectivity_plus(CLAUDE.md §8 2026-11-17 허락)·integration_test(CLAUDE.md §8 목록, 3B 계약 판단 1).

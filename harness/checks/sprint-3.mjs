@@ -51,12 +51,20 @@ const STEP_LIMIT = 20000;
 const ONLY = (process.env.SPRINT3_ONLY ?? '').split(',').filter(Boolean);
 const want = (id) => !ONLY.length || ONLY.includes(id);
 
+// 4A-1 검수에서 갱신(계약 4A-1 10.1): 두 단계 로그인(「이메일로 로그인」 → 이메일 → 「다음」 → 비밀번호 → 「로그인 버튼」),
+// 화면 제목 「기본함」(로드 완료는 「목록 불러옴」 표지 — 로컬 데이터를 읽은 뒤에만 있고 웹에서는 글자 노드로 나온다),
+// 줄 입력 칸 대신 빠른 추가(「빠른 추가 열기」 → 「새 할 일 제목」 → 「할 일 추가」, 저장 뒤에도 열려 있으므로 Esc 로 닫는다).
+// 입력 칸: 감싼 그룹(「로그인 이메일」·「로그인 비밀번호」) 안의 INPUT 이 보이는 이름 「이메일」·「비밀번호」를 가진다.
 const SEL = {
-  email: (p) => p.getByLabel('로그인 이메일', { exact: true }),
-  password: (p) => p.getByLabel('로그인 비밀번호', { exact: true }),
+  emailStart: (p) => p.getByRole('button', { name: '이메일로 로그인', exact: true }),
+  email: (p) => p.getByRole('textbox', { name: '이메일', exact: true }),
+  next: (p) => p.getByRole('button', { name: '다음', exact: true }),
+  password: (p) => p.getByRole('textbox', { name: '비밀번호', exact: true }),
   loginButton: (p) => p.getByRole('button', { name: '로그인 버튼', exact: true }),
-  inboxTitle: (p) => p.getByText('받은편지함', { exact: true }),
-  newItemInput: (p) => p.getByLabel('새 할 일 제목', { exact: true }),
+  listLoaded: (p) => p.getByText('목록 불러옴', { exact: true }),
+  quickAddOpen: (p) => p.getByRole('button', { name: '빠른 추가 열기', exact: true }),
+  quickAdd: (p) => p.getByRole('group', { name: '빠른 추가', exact: true }),
+  newItemInput: (p) => p.getByRole('textbox', { name: '새 할 일 제목', exact: true }),
   addButton: (p) => p.getByRole('button', { name: '할 일 추가', exact: true }),
   item: (p, text) => p.getByText(text, { exact: true }),
   deleteButtonFor: (p, text) => p.getByRole('button', { name: `${text} 삭제`, exact: true }),
@@ -122,20 +130,31 @@ async function typeInto(page, locator, label, text) {
 }
 async function login(page, email, password) {
   await openFlutter(page, APP_URL, { limitMs: LOAD_LIMIT });
-  await SEL.email(page).waitFor({ timeout: LOAD_LIMIT });
-  await typeInto(page, SEL.email(page), '로그인 이메일', email);
-  await typeInto(page, SEL.password(page), '로그인 비밀번호', password);
+  await SEL.emailStart(page).waitFor({ timeout: LOAD_LIMIT });
+  await SEL.emailStart(page).click();
+  await typeInto(page, SEL.email(page), '이메일', email);
+  await SEL.next(page).click();
+  await SEL.password(page).waitFor({ timeout: STEP_LIMIT });
+  await typeInto(page, SEL.password(page), '비밀번호', password);
   await SEL.loginButton(page).click();
-  await SEL.inboxTitle(page).waitFor({ timeout: LOAD_LIMIT });
+  await SEL.listLoaded(page).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
 }
 async function openLoggedIn(page) {
   // 같은 컨텍스트의 두 번째 탭: 저장된 세션으로 바로 받은편지함이 열린다.
   await openFlutter(page, APP_URL, { limitMs: LOAD_LIMIT });
-  await SEL.inboxTitle(page).waitFor({ timeout: LOAD_LIMIT });
+  await SEL.listLoaded(page).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
 }
 async function addItem(page, text) {
+  if ((await SEL.quickAdd(page).count()) === 0) await SEL.quickAddOpen(page).click();
   await typeInto(page, SEL.newItemInput(page), '새 할 일 제목', text);
+  const clickedAt = Date.now(); // 개편 전처럼 「추가」를 누른 때부터 잰다(창을 닫는 시간이 측정에 섞이지 않게)
   await SEL.addButton(page).click();
+  // 저장되면 칸이 빈다(창은 열린 채, quickAddKeepsOpenAfterSave). 그 뒤 Esc 로 닫고 닫힌 것을 확인한다(남은 장막이 다음 클릭을 막지 않게).
+  const until = Date.now() + STEP_LIMIT;
+  while ((await SEL.newItemInput(page).inputValue().catch(() => '')) !== '' && Date.now() < until) await page.waitForTimeout(100);
+  await page.keyboard.press('Escape');
+  await SEL.quickAdd(page).waitFor({ state: 'detached', timeout: STEP_LIMIT });
+  return clickedAt;
 }
 const visible = async (page, text) => (await SEL.item(page, text).count()) > 0;
 
@@ -229,8 +248,8 @@ try {
         const title = T('na');
         wH.length = 0; wW.length = 0;
         const t0 = Date.now();
-        await addItem(waiter, title);
-        const s = await waitUntil(async () => (await byTitle(tok, title)).length === 1, SIGNAL_LIMIT, 150);
+        const savedAt = await addItem(waiter, title);
+        const s = await waitUntil(async () => (await byTitle(tok, title)).length === 1, Math.max(1, SIGNAL_LIMIT - (Date.now() - savedAt)), 150);
         await remember(title);
         await sleep(800);
         const id = [...created].at(-1);
@@ -431,8 +450,8 @@ try {
         const roles = (await SEL.holder(pg).count()) + (await SEL.waiter(pg).count());
         const title = T(`mem${i}`);
         const t0 = Date.now();
-        await addItem(pg, title);
-        const s = await waitUntil(async () => (await byTitle(tok, title)).length === 1, SIGNAL_LIMIT, 150);
+        const savedAt = await addItem(pg, title);
+        const s = await waitUntil(async () => (await byTitle(tok, title)).length === 1, Math.max(1, SIGNAL_LIMIT - (Date.now() - savedAt)), 150);
         await remember(title);
         if (!s.ok) throw new Error(`추가한 할 일이 ${SIGNAL_LIMIT}ms 안에 서버에 없음`);
         const addMs = Date.now() - t0;
@@ -445,7 +464,7 @@ try {
           await pg.setViewportSize({ width: 1280, height: 900 });
         }
         await pg.reload();
-        await SEL.inboxTitle(pg).waitFor({ timeout: LOAD_LIMIT });
+        await SEL.listLoaded(pg).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
         const back = await waitUntil(() => visible(pg, title), PULL_LIMIT, 150);
         const idb = await pg.evaluate(async () => {
           try { return (await indexedDB.databases()).map((d) => d.name).filter((n) => n?.startsWith('todo_')).length; } catch { return -1; }

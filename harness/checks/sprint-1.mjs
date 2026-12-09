@@ -695,7 +695,9 @@ async function signupCheck() {
     focus: { focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakEvery: 4, autoStartBreak: false, autoStartNextFocus: false, maxAutoRounds: 4, dailyGoal: 4, keepScreenOn: false } };
   const norm = (o) => JSON.stringify(o, Object.keys(o ?? {}).sort());
   check('A22', p.json?.length === 1 && e.json?.[0]?.plan === 'free' && Math.abs(trial - 7 * 86400000) < 60000 && s.json?.length === 1
-    && JSON.stringify(Object.keys(s.json[0].data).sort()) === '["focus","smartTimes"]' && norm(s.json[0].data.focus) === norm(want.focus)
+    // 4A-1 검수에서 갱신(계약 4A-1 10.1, 1-ㄴ): 새 가입 설정에 smartListVisibility(all·tomorrow·week = hide)가 더해졌다.
+    && JSON.stringify(Object.keys(s.json[0].data).sort()) === '["focus","smartListVisibility","smartTimes"]' && norm(s.json[0].data.focus) === norm(want.focus)
+    && norm(s.json[0].data.smartListVisibility) === norm({ all: 'hide', tomorrow: 'hide', week: 'hide' })
     && norm(s.json[0].data.smartTimes) === norm(want.smartTimes) && l.json?.length === 1 && l.json[0].is_inbox === true,
   `새 가입 사용자 행: profiles ${p.json?.length}, plan ${e.json?.[0]?.plan}, 체험 ${trial}ms, settings ${s.json?.length}, 목록 ${l.json?.length}`);
   note('A22', '새 가입 토큰으로 profiles 1, entitlements free·체험 +7일, user_settings 기본값 JSON, 받은편지함 1 조회');

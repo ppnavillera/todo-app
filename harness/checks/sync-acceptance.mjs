@@ -55,12 +55,20 @@ const LOAD_LIMIT = Number(process.env.APP_LOAD_LIMIT_MS ?? 60000);
 const STEP_LIMIT = 20000;
 
 // ---- 앱의 접근성 이름 (계약 1T 「웹 검사 접근성 이름」 표) -------------------------
+// 4A-1 검수에서 갱신(계약 4A-1 10.1): 두 단계 로그인(「이메일로 로그인」 → 이메일 → 「다음」 → 비밀번호 → 「로그인 버튼」),
+// 화면 제목 「기본함」(로드 완료는 「목록 불러옴」 표지 — 로컬 데이터를 읽은 뒤에만 있고 웹에서는 글자 노드로 나온다),
+// 줄 입력 칸 대신 빠른 추가(「빠른 추가 열기」 → 「새 할 일 제목」 → 「할 일 추가」, 저장 뒤에도 열려 있으므로 Esc 로 닫는다).
+// 입력 칸: 감싼 그룹(「로그인 이메일」·「로그인 비밀번호」) 안의 INPUT 이 보이는 이름 「이메일」·「비밀번호」를 가진다.
 const SEL = {
-  email: (p) => p.getByLabel('로그인 이메일', { exact: true }),
-  password: (p) => p.getByLabel('로그인 비밀번호', { exact: true }),
+  emailStart: (p) => p.getByRole('button', { name: '이메일로 로그인', exact: true }),
+  email: (p) => p.getByRole('textbox', { name: '이메일', exact: true }),
+  next: (p) => p.getByRole('button', { name: '다음', exact: true }),
+  password: (p) => p.getByRole('textbox', { name: '비밀번호', exact: true }),
   loginButton: (p) => p.getByRole('button', { name: '로그인 버튼', exact: true }),
-  inboxTitle: (p) => p.getByText('받은편지함', { exact: true }),
-  newItemInput: (p) => p.getByLabel('새 할 일 제목', { exact: true }),
+  listLoaded: (p) => p.getByText('목록 불러옴', { exact: true }),
+  quickAddOpen: (p) => p.getByRole('button', { name: '빠른 추가 열기', exact: true }),
+  quickAdd: (p) => p.getByRole('group', { name: '빠른 추가', exact: true }),
+  newItemInput: (p) => p.getByRole('textbox', { name: '새 할 일 제목', exact: true }),
   addButton: (p) => p.getByRole('button', { name: '할 일 추가', exact: true }),
   item: (p, text) => p.getByText(text, { exact: true }),
   deleteButtonFor: (p, text) => p.getByRole('button', { name: `${text} 삭제`, exact: true }),
@@ -85,17 +93,28 @@ async function typeInto(page, locator, label, text) {
 async function login(page, email, password) {
   page.setDefaultTimeout(STEP_LIMIT);
   await openFlutter(page, APP_URL, { limitMs: LOAD_LIMIT });
-  await SEL.email(page).waitFor({ timeout: LOAD_LIMIT });
-  await typeInto(page, SEL.email(page), '로그인 이메일', email);
-  await typeInto(page, SEL.password(page), '로그인 비밀번호', password);
+  await SEL.emailStart(page).waitFor({ timeout: LOAD_LIMIT });
+  await SEL.emailStart(page).click();
+  await typeInto(page, SEL.email(page), '이메일', email);
+  await SEL.next(page).click();
+  await SEL.password(page).waitFor({ timeout: STEP_LIMIT });
+  await typeInto(page, SEL.password(page), '비밀번호', password);
   await SEL.loginButton(page).click();
   // 받은편지함 행이 로컬에 들어와 제목 줄이 보일 때까지 (그 전에는 추가 버튼이 비활성이다).
-  await SEL.inboxTitle(page).waitFor({ timeout: LOAD_LIMIT });
+  await SEL.listLoaded(page).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
 }
 
 async function addItem(page, text) {
+  if ((await SEL.quickAdd(page).count()) === 0) await SEL.quickAddOpen(page).click();
   await typeInto(page, SEL.newItemInput(page), '새 할 일 제목', text);
   await SEL.addButton(page).click();
+  // 저장되면 칸이 빈다(창은 열린 채, quickAddKeepsOpenAfterSave). 그 뒤 Esc 로 닫고 닫힌 것을 확인한다(남은 장막이 다음 클릭을 막지 않게).
+  const until = Date.now() + STEP_LIMIT;
+  while ((await SEL.newItemInput(page).inputValue().catch(() => '')) !== '' && Date.now() < until) await page.waitForTimeout(100);
+  const savedAt = Date.now(); // 칸이 빈 때 = 로컬 저장. S1 은 B 쪽 시간을 이때부터 잰다(창을 닫는 시간이 측정에 섞이지 않게).
+  await page.keyboard.press('Escape');
+  await SEL.quickAdd(page).waitFor({ state: 'detached', timeout: STEP_LIMIT });
+  return savedAt;
 }
 
 // 1T: 삭제 버튼이 바로 R4 를 보낸다 (임시). 6단계부터는 되돌리기 안내가 사라질 때까지 기다리는 줄을 더하고
@@ -194,10 +213,9 @@ try {
 
   const t1 = `sync-add-${stamp}`;
   await check('S1', 'A 에서 추가 → B 에 새로고침 없이 나타남 (신호 경로)', async () => {
-    await addItem(a, t1);
+    const started = await addItem(a, t1);
     await SEL.item(a, t1).waitFor({ timeout: STEP_LIMIT });
-    const started = Date.now();
-    await SEL.item(b, t1).waitFor({ timeout: SIGNAL_LIMIT });
+    await SEL.item(b, t1).waitFor({ timeout: Math.max(1, SIGNAL_LIMIT - (Date.now() - started)) });
     const rows = await tasksByTitle(tokenA, t1);
     if (rows.json?.length !== 1) throw new Error(`서버 행 ${rows.json?.length}개 (1개여야 함)`);
     made.push(rows.json[0].id);
@@ -264,7 +282,7 @@ try {
   await check('S5', 'A 새로고침 후 유지 + 저장소가 빈 새 컨텍스트로 로그인해도 보임 (서버 저장 확인)', async () => {
     await a.reload();
     await openFlutter(a, APP_URL, { limitMs: LOAD_LIMIT });
-    await SEL.inboxTitle(a).waitFor({ timeout: LOAD_LIMIT });
+    await SEL.listLoaded(a).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
     const s1 = Date.now();
     await SEL.item(a, t2).waitFor({ timeout: PULL_LIMIT });
     const afterReload = Date.now() - s1;

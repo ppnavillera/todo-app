@@ -50,15 +50,23 @@ const LOAD_LIMIT = Number(process.env.APP_LOAD_LIMIT_MS ?? 60000);
 const STEP_LIMIT = 20000;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+// 4A-1 검수에서 갱신(계약 4A-1 10.1): 두 단계 로그인(「이메일로 로그인」 → 이메일 → 「다음」 → 비밀번호 → 「로그인 버튼」),
+// 화면 제목 「기본함」(로드 완료는 「목록 불러옴」 표지 — 로컬 데이터를 읽은 뒤에만 있고 웹에서는 글자 노드로 나온다),
+// 줄 입력 칸 대신 빠른 추가(「빠른 추가 열기」 → 「새 할 일 제목」 → 「할 일 추가」, 저장 뒤에도 열려 있으므로 Esc 로 닫는다).
+// 입력 칸: 감싼 그룹(「로그인 이메일」·「로그인 비밀번호」) 안의 INPUT 이 보이는 이름 「이메일」·「비밀번호」를 가진다.
 const SEL = {
-  email: (p) => p.getByLabel('로그인 이메일', { exact: true }),
-  password: (p) => p.getByLabel('로그인 비밀번호', { exact: true }),
+  emailStart: (p) => p.getByRole('button', { name: '이메일로 로그인', exact: true }),
+  email: (p) => p.getByRole('textbox', { name: '이메일', exact: true }),
+  next: (p) => p.getByRole('button', { name: '다음', exact: true }),
+  password: (p) => p.getByRole('textbox', { name: '비밀번호', exact: true }),
   loginButton: (p) => p.getByRole('button', { name: '로그인 버튼', exact: true }),
   loginError: (p) => p.locator('flt-semantics', { hasText: /^로그인 오류/ }),
   inboxScreen: (p) => p.getByRole('group', { name: '받은편지함 화면', exact: true }),
   taskList: (p) => p.getByRole('group', { name: '할 일 목록', exact: true }),
-  inboxTitle: (p) => p.getByText('받은편지함', { exact: true }),
-  newItemInput: (p) => p.getByLabel('새 할 일 제목', { exact: true }),
+  listLoaded: (p) => p.getByText('목록 불러옴', { exact: true }),
+  quickAddOpen: (p) => p.getByRole('button', { name: '빠른 추가 열기', exact: true }),
+  quickAdd: (p) => p.getByRole('group', { name: '빠른 추가', exact: true }),
+  newItemInput: (p) => p.getByRole('textbox', { name: '새 할 일 제목', exact: true }),
   addButton: (p) => p.getByRole('button', { name: '할 일 추가', exact: true }),
   item: (p, text) => p.getByText(text, { exact: true }),
   syncError: (p) => p.locator('flt-semantics', { hasText: /^동기화 오류/ }),
@@ -94,8 +102,16 @@ async function typeInto(page, locator, label, text) {
   if (got !== text) throw new Error(`입력칸 "${label}" 값이 친 글과 다름 (길이 ${got.length}/${text.length})`);
 }
 async function addItem(page, text) {
+  if ((await SEL.quickAdd(page).count()) === 0) await SEL.quickAddOpen(page).click();
   await typeInto(page, SEL.newItemInput(page), '새 할 일 제목', text);
+  const clickedAt = Date.now(); // 개편 전처럼 「추가」를 누른 때부터 잰다(창을 닫는 시간이 측정에 섞이지 않게)
   await SEL.addButton(page).click();
+  // 저장되면 칸이 빈다(창은 열린 채, quickAddKeepsOpenAfterSave). 그 뒤 Esc 로 닫고 닫힌 것을 확인한다(남은 장막이 다음 클릭을 막지 않게).
+  const until = Date.now() + STEP_LIMIT;
+  while ((await SEL.newItemInput(page).inputValue().catch(() => '')) !== '' && Date.now() < until) await page.waitForTimeout(100);
+  await page.keyboard.press('Escape');
+  await SEL.quickAdd(page).waitFor({ state: 'detached', timeout: STEP_LIMIT });
+  return clickedAt;
 }
 
 async function userToken(email, password) {
@@ -157,11 +173,14 @@ try {
   // ======================= A33 로그인 (틀린 비밀번호 → 오류, 맞으면 받은편지함) ===================
   try {
     await openFlutter(page, APP_URL, { limitMs: LOAD_LIMIT });
-    await SEL.email(page).waitFor({ timeout: LOAD_LIMIT });
+    await SEL.emailStart(page).waitFor({ timeout: LOAD_LIMIT });
     const listBefore = await SEL.taskList(page).count();
     const screenBefore = await SEL.inboxScreen(page).count();
-    await typeInto(page, SEL.email(page), '로그인 이메일', E.email);
-    await typeInto(page, SEL.password(page), '로그인 비밀번호', `${E.password}-wrong-x`);
+    await SEL.emailStart(page).click();
+    await typeInto(page, SEL.email(page), '이메일', E.email);
+    await SEL.next(page).click();
+    await SEL.password(page).waitFor({ timeout: STEP_LIMIT });
+    await typeInto(page, SEL.password(page), '비밀번호', `${E.password}-wrong-x`);
     await SEL.loginButton(page).click();
     await SEL.loginError(page).first().waitFor({ timeout: STEP_LIMIT });
     const errText = (await SEL.loginError(page).first().innerText()).replace(/^로그인 오류\s*/, '').trim();
@@ -171,11 +190,11 @@ try {
     if (errText !== '이메일 또는 비밀번호가 올바르지 않습니다.') throw new Error(`오류 문구가 다름: "${errText}" → ${wrongShot}`);
     if (listAfterWrong !== 0) throw new Error(`틀린 비밀번호인데 받은편지함 화면이 열림 → ${wrongShot}`);
 
-    await typeInto(page, SEL.password(page), '로그인 비밀번호', E.password);
+    await typeInto(page, SEL.password(page), '비밀번호', E.password);
     const t0 = Date.now();
     await SEL.loginButton(page).click();
     await SEL.inboxScreen(page).waitFor({ timeout: LOAD_LIMIT });
-    await SEL.inboxTitle(page).waitFor({ timeout: LOAD_LIMIT });
+    await SEL.listLoaded(page).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
     // 서버의 받은편지함 제목이 모두 보일 때까지 (당겨오기 경로 제한).
     const deadline = Date.now() + PULL_LIMIT;
     let missing = [];
@@ -249,9 +268,8 @@ try {
       }
       doneCount++;
     });
-    await addItem(page, titles.a35);
-    const t0 = Date.now();
-    await SEL.item(page, titles.a35).waitFor({ timeout: 3000 });
+    const t0 = await addItem(page, titles.a35); // 「추가」를 누른 때부터 잰다
+    await SEL.item(page, titles.a35).waitFor({ timeout: Math.max(1, 3000 - (Date.now() - t0)) });
     const shownMs = Date.now() - t0;
     await page.waitForTimeout(1500);
     const duringHold = await tasksByTitle(tokenA, titles.a35);
@@ -296,7 +314,7 @@ try {
     const goneMs = Date.now() - t0;
     await page.reload();
     await openFlutter(page, APP_URL, { limitMs: LOAD_LIMIT });
-    await SEL.inboxTitle(page).waitFor({ timeout: LOAD_LIMIT });
+    await SEL.listLoaded(page).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
     await page.waitForTimeout(PULL_LIMIT / 2);
     if (await SEL.item(page, titles.a41).count()) throw new Error('새로고침 뒤 다시 나타남');
     const gone = await tasksByTitle(tokenA, titles.a41);

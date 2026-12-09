@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 스프린트 0 안드로이드 검사 (평가자 작성). 계약 harness/contracts/sprint-0.md 의 직접 기준 D1·D3a·D4 를
+# 스프린트 0 안드로이드 검사 (평가자 작성). 4A-1 검수에서 D3a 를 정식 재설정 화면 기준으로 갱신했다(계약 4A-1 10.1).
+# 주의(4A-1 평가자): D1 의 open_auth_page 는 앱 첫 화면이 0단계 확인 화면 모음이라고 가정한다(1T 부터 첫 화면은 로그인). 1T 뒤로 돌려 보지 않았다. 계약 harness/contracts/sprint-0.md 의 직접 기준 D1·D3a·D4 를
 # 에뮬레이터에서 adb 로 사용자처럼 조작하고, 판정과 스크린샷을 남긴다. 스크린샷은 평가자가 직접 본다.
 # - 에뮬레이터가 필요하므로 SPRINT0_ANDROID=1 일 때만 돈다 (run-all.sh 에서는 SKIP 한 줄만 찍는다).
 # - 재설정 메일을 보내지 않는다 (「재설정 메일 요청」 버튼을 누르지 않는다).
@@ -182,10 +183,12 @@ link_check() { # link_check <이름> <code> <이전 오류 문구>
         -d "io.github.ppnavillera.halilapp://reset-password?code=$code" 2>&1 | tr -d '\r')"
   printf '%s\n' "$out" >"$ART/sprint-0-$name-amstart.txt"
   printf '%s' "$out" | grep -q "Activity: $PKG/.MainActivity" || probs+=("am start 가 이 앱 MainActivity 로 바로 가지 않음 (sprint-0-$name-amstart.txt)")
-  if ! wait_for 60 '[ "$(value_of "재설정용 세션 상태")" = "재설정용 세션이 잡히지 않음" ] && e="$(value_of "인증 오류")" && [ -n "$e" ] && [ "$e" != "(오류 없음)" ] && [ "$e" != "$before" ]'; then
-    probs+=("「잡히지 않음」+새 오류가 보이지 않음 (상태=\"$(value_of "재설정용 세션 상태")\" 오류=\"$(value_of "인증 오류" | cut -c1-50)\")")
+  # 4A-1 검수에서 갱신(계약 4A-1 10.1): 앱 링크는 0단계 확인 화면이 아니라 정식 재설정 화면을 연다.
+  # 틀린 코드면 오류 줄(「로그인 오류 | …」)과 「로그인으로」가 보이고 새 비밀번호 칸은 없다.
+  if ! wait_for 60 '[ -n "$(center "로그인으로")" ] && e="$(value_of "로그인 오류")" && [ -n "$e" ] && [ "$e" != "$before" ]'; then
+    probs+=("정식 재설정 화면의 「로그인으로」+새 오류가 보이지 않음 (오류=\"$(value_of "로그인 오류" | cut -c1-50)\")")
   fi
-  grep -q '재설정용 세션이 잡혔다' "$NODES" && probs+=("가짜 코드인데 「재설정용 세션이 잡혔다」가 보임")
+  grep -q '새 비밀번호' "$NODES" && probs+=("가짜 코드인데 새 비밀번호 칸이 보임")
   grep -q "$code" "$NODES" && probs+=("화면에 code 값이 그려짐")
   sleep 2
   focus="$(focus_pkg)"
@@ -193,7 +196,7 @@ link_check() { # link_check <이름> <code> <이전 오류 문구>
   printf '%s' "$focus" | grep -qiE 'chrome|browser' && probs+=("브라우저가 포커스")
   pid="$(app_pid)"; [ -n "$pid" ] || probs+=("앱 프로세스가 없음 (죽음)")
   pids+=("$pid")
-  LAST_ERR="$(value_of "인증 오류")"
+  LAST_ERR="$(value_of "로그인 오류")"
   shot "$name" >/dev/null
   if [ "${#probs[@]}" -eq 0 ]; then
     RESULT=ok
@@ -206,21 +209,18 @@ link_check() { # link_check <이름> <code> <이전 오류 문구>
 "${A[@]}" shell am force-stop "$PKG"
 sleep 1
 link_check d3a-cold invalidcoldcode ""; cold="$RESULT"
-cold_err="$(value_of "인증 오류" | cut -c1-60)"
-# 켜진 상태: 앱 첫 화면으로 돌아가 오류칸을 다른 문구로 바꿔 둔 뒤, 홈으로 보냈다가 링크를 연다
-"${A[@]}" shell input keyevent 4; sleep 1
-open_auth_page >/dev/null || true
-hide_keyboard; dump; tap $(center "로그인")   # 빈 칸 → 입력 안내 오류
-wait_for 40 '[ "$(value_of "인증 오류")" = "이메일과 비밀번호를 입력하세요" ]' || true
-warm_before="$(value_of "인증 오류")"
-"${A[@]}" shell input keyevent 4; sleep 1          # 인증 화면 닫기 (첫 화면)
+cold_err="$(value_of "로그인 오류" | cut -c1-60)"
+# 켜진 상태 (4A-1 검수에서 갱신): 「로그인으로」로 첫 화면에 돌아가 재설정 화면을 닫은 뒤, 홈으로 보냈다가 링크를 연다
+dump; tap $(center "로그인으로")
+wait_for 40 '[ -n "$(center "이메일로 로그인")" ]' || true
+warm_before=""
 "${A[@]}" shell input keyevent 3; sleep 1          # 홈으로 (앱은 살아 있음)
 warm_pid_before="$(app_pid)"
 link_check d3a-warm invalidwarmcode "$warm_before"; warm="$RESULT"
 warm_pid_after="$(app_pid)"
 [ -n "$warm_pid_before" ] && [ "$warm_pid_before" = "$warm_pid_after" ] || warm="${warm/#ok/}앱이 켜진 상태가 아니었거나 새 프로세스로 열림 (pid 비교)"
 if [ "$cold" = ok ] && [ "$warm" = ok ]; then
-  pass D3a "꺼진 상태·켜진 상태 모두 am start 가 이 앱 MainActivity 로 바로 열림(브라우저 없음), 포커스=이 앱, 「잡히지 않음」+오류 \"$cold_err\", 앱 안 죽음 (sprint-0-d3a-*.png)"
+  pass D3a "꺼진 상태·켜진 상태 모두 am start 가 이 앱 MainActivity 로 바로 열림(브라우저 없음), 포커스=이 앱, 정식 재설정 화면 「로그인으로」+오류 \"$cold_err\", 앱 안 죽음 (sprint-0-d3a-*.png)"
 else
   fail D3a "꺼진: ${cold} / 켜진: ${warm}"
 fi
