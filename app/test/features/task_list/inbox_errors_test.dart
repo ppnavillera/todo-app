@@ -7,6 +7,7 @@ import 'package:todo_app/data/local/drift_local_store.dart';
 import 'package:todo_app/data/local/local_store.dart';
 
 import '../../support/app_harness.dart';
+import '../../support/quick_add_steps.dart';
 import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
 
@@ -58,9 +59,8 @@ void main() {
     final (bed, store) = await open(tester);
     store.failWrites = true;
 
-    await tester.enterText(find.byType(TextField), '장보기');
-    await tester.tap(find.widgetWithText(FilledButton, '추가'));
-    await settle(tester);
+    await openQuickAdd(tester);
+    await typeAndSend(tester, '장보기');
 
     expect(tester.takeException(), isNull);
     expect(semanticsStarting('저장 오류'), findsOneWidget);

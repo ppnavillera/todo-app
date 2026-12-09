@@ -11,9 +11,9 @@ import '../support/sync_harness.dart';
 
 /// Q79 (4A-1 계약 단계 2, A18·A19·A20): 이 기기에 그 계정의 기본함 행이 아직 없을 때의 틀, 실패 안내와 「다시 시도」, 로컬 먼저.
 void main() {
-  Finder addButton() => find.widgetWithText(FilledButton, '추가');
+  Finder addButton() => find.byType(FloatingActionButton);
 
-  testWidgets('00 §8.1 Q79 기본함 행이 아직 없으면 제목 「기본함」 틀 + 「불러오는 중…」, 「추가」는 비활성, 「설정」은 쓸 수 있고 「목록 불러옴」은 없다', (tester) async {
+  testWidgets('00 §8.1 Q79 기본함 행이 아직 없으면 제목 「기본함」 틀 + 「불러오는 중…」, 「+」는 비활성, 「설정」은 쓸 수 있고 「목록 불러옴」은 없다', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     final gate = bed.harness.remote.fetchGate = Completer<void>();
     await tester.pumpWidget(TodoApp(services: bed.services));
@@ -22,7 +22,7 @@ void main() {
     expect(semantics('받은편지함 화면'), findsOneWidget);
     expect(find.text('기본함'), findsOneWidget);
     expect(find.text('불러오는 중…'), findsOneWidget);
-    expect(tester.widget<FilledButton>(addButton()).onPressed, isNull);
+    expect(tester.widget<FloatingActionButton>(addButton()).onPressed, isNull);
     expect(semantics('설정'), findsOneWidget);
     expect(semantics('목록 불러옴'), findsNothing, reason: '그 목록의 로컬 데이터를 읽은 뒤에만 있다');
     expect(find.byKey(const Key('first-pull-failed')), findsNothing);
@@ -48,7 +48,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('00 §8.1 Q79 · A18 첫 당겨오기가 실패하면 실패 안내와 「다시 시도」, 「추가」는 비활성, 「설정」은 됨 → 「다시 시도」로 복구하면 목록과 「목록 불러옴」', (tester) async {
+  testWidgets('00 §8.1 Q79 · A18 첫 당겨오기가 실패하면 실패 안내와 「다시 시도」, 「+」는 비활성, 「설정」은 됨 → 「다시 시도」로 복구하면 목록과 「목록 불러옴」', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     await tester.runAsync(() async {
       bed.harness.remote.addList(serverList(id: SyncHarness.inboxId, changedAt: '2026-11-10T08:00:00.000000+00:00'));
@@ -62,7 +62,7 @@ void main() {
     expect(find.text('목록을 불러오지 못했습니다.'), findsOneWidget);
     expect(find.text('불러오는 중…'), findsNothing);
     expect(semantics('다시 시도'), findsOneWidget);
-    expect(tester.widget<FilledButton>(addButton()).onPressed, isNull);
+    expect(tester.widget<FloatingActionButton>(addButton()).onPressed, isNull);
     expect(semantics('설정'), findsOneWidget);
     expect(semantics('목록 불러옴'), findsNothing);
     expect(bed.harness.engine.pullFailed, isTrue);
@@ -74,7 +74,7 @@ void main() {
     expect(semantics('다시 시도'), findsNothing);
     expect(find.text('서버의 할 일'), findsOneWidget);
     expect(semantics('목록 불러옴'), findsOneWidget);
-    expect(tester.widget<FilledButton>(addButton()).onPressed, isNotNull);
+    expect(tester.widget<FloatingActionButton>(addButton()).onPressed, isNotNull);
     expect(bed.harness.engine.pullFailed, isFalse);
     await closeApp(tester, bed);
   });
@@ -117,7 +117,7 @@ void main() {
     expect(find.text('로컬에 있는 할 일'), findsOneWidget);
     expect(semantics('목록 불러옴'), findsOneWidget);
     expect(find.text('불러오는 중…'), findsNothing);
-    expect(tester.widget<FilledButton>(addButton()).onPressed, isNotNull);
+    expect(tester.widget<FloatingActionButton>(addButton()).onPressed, isNotNull);
     gate.complete();
     await closeApp(tester, bed);
   });

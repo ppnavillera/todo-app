@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 
 import '../../support/app_harness.dart';
+import '../../support/quick_add_steps.dart';
 import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
 
@@ -21,8 +23,6 @@ Future<AppTestBed> openInbox(WidgetTester tester, {void Function(AppTestBed bed)
   return bed;
 }
 
-Finder get titleField => find.byType(TextField);
-
 void main() {
   testWidgets('§5.11.2 받은편지함: 삭제 표시가 있는 할 일은 보이지 않고 나머지 제목이 순서대로 보인다', (tester) async {
     final bed = await openInbox(tester, seed: (bed) {
@@ -32,7 +32,7 @@ void main() {
         ..addTask(serverTask(id: 'c', changedAt: '2026-11-10T09:00:03.000000+00:00', title: '첫째', sortOrder: 0));
     });
 
-    expect(find.text('기본함'), findsOneWidget);
+    expect(find.text('기본함'), findsNWidgets(2), reason: '넓은 화면(800)은 메뉴 줄과 화면 제목에 둘 다 있다');
     expect(find.text('삭제된 것'), findsNothing);
     final first = tester.getTopLeft(find.text('첫째')).dy;
     final second = tester.getTopLeft(find.text('둘째')).dy;
@@ -45,12 +45,11 @@ void main() {
     final gate = Completer<void>();
     bed.harness.remote.insertGate = gate; // 서버가 응답하지 않는다
 
-    await tester.enterText(titleField, '장보기');
-    await tester.tap(find.widgetWithText(FilledButton, '추가'));
-    await settle(tester);
+    await openQuickAdd(tester);
+    await typeAndSend(tester, '장보기');
 
     expect(find.text('장보기'), findsOneWidget, reason: '서버 응답 전에 이미 보인다');
-    expect(tester.widget<TextField>(titleField).controller!.text, isEmpty);
+    expect(tester.widget<TextField>(quickAddField).controller!.text, isEmpty, reason: '저장하면 창은 열린 채 칸이 빈다');
     expect(bed.harness.remote.serverTasks, isEmpty);
     final entries = await tester.runAsync(bed.harness.store.queueEntries);
     expect(entries!.single.kind, queueInsertTask);
@@ -64,7 +63,8 @@ void main() {
   testWidgets('00 §8.1 엔터로도 추가된다', (tester) async {
     final bed = await openInbox(tester);
 
-    await tester.enterText(titleField, '엔터로 추가');
+    await openQuickAdd(tester);
+    await quickAddText(tester, '엔터로 추가');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
 
@@ -76,11 +76,9 @@ void main() {
   testWidgets('spec §5.2 · 00 §10 · Q34 공백만 있거나 빈 입력이면 아무것도 만들지 않는다 (입력은 그대로 둔다)', (tester) async {
     final bed = await openInbox(tester);
 
-    await tester.tap(find.widgetWithText(FilledButton, '추가'));
-    await settle(tester);
-    await tester.enterText(titleField, '   ');
-    await tester.tap(find.widgetWithText(FilledButton, '추가'));
-    await settle(tester);
+    await openQuickAdd(tester);
+    await sendQuickAdd(tester);
+    await typeAndSend(tester, '   ');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
 
@@ -93,9 +91,8 @@ void main() {
   testWidgets('spec §2 S1 · 00 §10 · Q30 한글 제목이 그대로(한 번만) 들어간다, 앞뒤 공백을 자르지 않는다', (tester) async {
     final bed = await openInbox(tester);
 
-    await tester.enterText(titleField, ' 안녕하세요 ');
-    await tester.tap(find.widgetWithText(FilledButton, '추가'));
-    await settle(tester);
+    await openQuickAdd(tester);
+    await typeAndSend(tester, ' 안녕하세요 ');
 
     final tasks = await tester.runAsync(bed.harness.localTasks);
     expect(tasks, hasLength(1));
@@ -104,17 +101,16 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('spec §2 S1 · 00 §8.1 · Q30 로컬에 받은편지함 행이 아직 없으면 추가 버튼이 비활성이고 입력한 글을 지우지 않는다', (tester) async {
+  testWidgets('spec §2 S1 · 00 §8.1 · Q30 로컬에 받은편지함 행이 아직 없으면 「+」가 비활성이고 N 키로도 빠른 추가가 열리지 않는다', (tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
     // 서버에 받은편지함 목록이 아직 없는 상태 (첫 로그인 직후 당겨오기 전)
     await tester.pumpWidget(TodoApp(services: bed.services));
     await settle(tester);
 
-    await tester.enterText(titleField, '기다리는 글');
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, '추가')).onPressed, isNull);
-    await tester.testTextInput.receiveAction(TextInputAction.done);
+    expect(tester.widget<FloatingActionButton>(find.byType(FloatingActionButton)).onPressed, isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
     await settle(tester);
-    expect(tester.widget<TextField>(titleField).controller!.text, '기다리는 글');
+    expect(find.byType(TextField), findsNothing);
     expect(bed.harness.remote.insertCalls, 0);
     await closeApp(tester, bed);
   });
@@ -150,9 +146,8 @@ void main() {
     expect(semanticsStarting('동기화 오류'), findsNothing);
 
     bed.harness.remote.insertErrors.add(const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'));
-    await tester.enterText(titleField, '한도 초과');
-    await tester.tap(find.widgetWithText(FilledButton, '추가'));
-    await settle(tester);
+    await openQuickAdd(tester);
+    await typeAndSend(tester, '한도 초과');
 
     expect(find.text('LIMIT_EXCEEDED'), findsOneWidget);
     expect(semanticsStarting('동기화 오류'), findsOneWidget);
@@ -167,12 +162,17 @@ void main() {
 
     expect(semantics('받은편지함 화면'), findsOneWidget);
     expect(semantics('할 일 목록'), findsOneWidget);
-    expect(semantics('새 할 일 제목'), findsOneWidget);
-    expect(semantics('할 일 추가'), findsOneWidget);
+    expect(semantics('빠른 추가 열기'), findsOneWidget);
+    expect(semantics('새 할 일 제목'), findsNothing, reason: '빠른 추가를 열기 전에는 입력 칸이 없다');
     expect(semantics('장보기 삭제'), findsOneWidget);
     // 행 본문의 이름은 제목뿐이고 삭제 버튼은 별도 노드다.
     expect(semantics('장보기'), findsOneWidget);
     expect(find.text('장보기'), findsOneWidget);
+
+    await openQuickAdd(tester);
+    expect(semantics('빠른 추가'), findsOneWidget);
+    expect(semantics('새 할 일 제목'), findsOneWidget);
+    expect(semantics('할 일 추가'), findsOneWidget);
     await closeApp(tester, bed);
   });
 

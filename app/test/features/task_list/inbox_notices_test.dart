@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:drift/native.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app.dart';
 import 'package:todo_app/data/local/app_database.dart';
@@ -11,6 +10,7 @@ import 'package:todo_app/data/remote/remote.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/fake_send_lock.dart';
+import '../../support/quick_add_steps.dart';
 import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
 
@@ -55,9 +55,8 @@ void main() {
     final bed = await openWith(tester, memoryHarness());
     await tester.runAsync(() async => bed.harness.remote.insertErrors.add(const RemoteException.network()));
 
-    await tester.enterText(find.byType(TextField), '저장 못 할 글');
-    await tester.tap(find.widgetWithText(FilledButton, '추가'));
-    await settle(tester);
+    await openQuickAdd(tester);
+    await typeAndSend(tester, '저장 못 할 글');
 
     expect(semanticsStarting('동기화 안내'), findsOneWidget);
     expect(find.text('저장하지 못했습니다'), findsOneWidget);
