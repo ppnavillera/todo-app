@@ -364,7 +364,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ? Semantics(
                   label: s.a11yShowPassword,
                   button: true,
-                  toggled: !_obscure,
                   onTap: () => setState(() => _obscure = !_obscure),
                   excludeSemantics: true,
                   child: IconButton(
