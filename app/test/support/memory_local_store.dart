@@ -15,6 +15,7 @@ class MemoryLocalStore implements LocalStore {
   int openCount = 0;
   int externalChangeNotices = 0;
   final StreamController<void> _queueChanges = StreamController<void>.broadcast();
+  final StreamController<String> _rowChanges = StreamController<String>.broadcast();
 
   @override
   Future<T> transaction<T>(Future<T> Function() action) => action();
@@ -28,11 +29,23 @@ class MemoryLocalStore implements LocalStore {
   @override
   Future<void> putRow(String table, JsonRow row) async {
     (_rows[table] ??= {})[keyOf(table, row)] = Map<String, Object?>.from(row);
+    _rowChanges.add(table);
   }
 
   @override
   Future<void> deleteRow(String table, String id) async {
     _rows[table]?.remove(id);
+    _rowChanges.add(table);
+  }
+
+  @override
+  Stream<List<JsonRow>> watchRows(String table) async* {
+    yield await allRows(table);
+    await for (final changed in _rowChanges.stream) {
+      if (changed == table) {
+        yield await allRows(table);
+      }
+    }
   }
 
   @override

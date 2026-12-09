@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/auth/login_screen.dart';
-import '../features/task_list/inbox_screen.dart';
 import 'app_services.dart';
+import 'home_shell.dart';
 import 'sync_session.dart';
 
 /// 시작 화면 결정 (스프린트 1T): 로그인한 세션이 없으면 로그인 화면, 있으면 받은편지함 화면.
@@ -86,7 +86,7 @@ class _SessionHostState extends ConsumerState<_SessionHost> {
   Widget build(BuildContext context) {
     return ProviderScope(
       overrides: [syncSessionProvider.overrideWithValue(_session)],
-      child: const InboxScreen(),
+      child: const HomeShell(),
     );
   }
 }

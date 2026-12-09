@@ -103,6 +103,9 @@ abstract interface class LocalStore {
 
   Future<List<JsonRow>> allRows(String table);
 
+  /// 테이블의 모든 행 (`allRows` 와 같은 모양). 그 테이블이 바뀔 때마다 새 목록을 내보낸다. 메뉴가 쓴다 (4A-1 단계 3).
+  Stream<List<JsonRow>> watchRows(String table);
+
   /// 서버에 유일 제약이 있는 자연 키(`table_keys.dart` 의 `naturalKeyOf`)가 [row] 와 같은 **로컬 행**(ID 가 달라도). 없으면 null (Q59).
   Future<JsonRow?> findByNaturalKey(String table, JsonRow row);
 

@@ -7,6 +7,7 @@ import 'app/production_services.dart';
 import 'dev/auth_probe_auth.dart';
 import 'dev/foreground_service_probe.dart';
 import 'dev/supabase_probe_auth.dart';
+import 'platform/browser_context_menu/browser_context_menu.dart';
 import 'platform/url_strategy/url_strategy.dart';
 
 /// Supabase 연결 값. `--dart-define-from-file=.env` 로만 받는다 (소스에 적지 않는다, CLAUDE.md §7).
@@ -19,6 +20,7 @@ const bool _enableSemantics = bool.fromEnvironment('ENABLE_SEMANTICS');
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   configureUrlStrategy();
+  await disableBrowserContextMenu();
   if (_enableSemantics) {
     SemanticsBinding.instance.ensureSemantics();
   }

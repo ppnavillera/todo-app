@@ -40,6 +40,12 @@ class FakeAuthService implements AuthService {
   @override
   String? get currentUserId => _userId;
 
+  /// 메뉴 머리에 보일 이메일 (예시 값, 계정 값이 아니다).
+  String? signedInEmail = 'tester@example.com';
+
+  @override
+  String? get currentUserEmail => _userId == null ? null : signedInEmail;
+
   @override
   Stream<String?> get userIdChanges => _changes.stream;
 
@@ -126,7 +132,7 @@ class AppTestBed {
       auth: auth,
       openSession: (userId) {
         openSessionCalls++;
-        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync);
+        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, clock: this.harness.clock);
       },
     );
   }

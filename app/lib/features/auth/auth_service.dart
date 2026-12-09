@@ -22,6 +22,9 @@ abstract interface class AuthService implements SessionRefresher {
   /// 지금 로그인된 사용자 ID. 앱을 열 때 저장소에서 복원된 세션도 포함한다. 없으면 null.
   String? get currentUserId;
 
+  /// 지금 로그인된 사용자의 이메일 (메뉴 머리에 보인다). 모르면 null.
+  String? get currentUserEmail;
+
   /// 사용자 ID 변화. 로그인하면 ID, 로그아웃되거나 세션이 끊기면 null.
   Stream<String?> get userIdChanges;
 

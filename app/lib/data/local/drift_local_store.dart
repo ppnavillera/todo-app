@@ -72,6 +72,15 @@ class DriftLocalStore implements LocalStore {
     return [for (final row in rows) _decode(info, row.data)];
   }
 
+  @override
+  Stream<List<JsonRow>> watchRows(String table) {
+    final info = _info(table);
+    return _db
+        .customSelect('SELECT * FROM $table ORDER BY ${keyColumnOf(table)}', readsFrom: {info})
+        .watch()
+        .map((rows) => [for (final row in rows) _decode(info, row.data)]);
+  }
+
   /// 기본 키가 같은 행은 바꾸고 없으면 넣는다. 빠진 열은 새 행이면 테이블 기본값이고 바뀌는 행이면 그대로 둔다.
   /// 기본 키가 아닌 자연 키(유일 인덱스)가 다른 행과 겹치면 조용히 지우지 않고 오류를 낸다 —
   /// 서버 행으로 바꿀 때만 엔진이 겹친 행을 먼저 지운다 (Q59).

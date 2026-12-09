@@ -232,7 +232,7 @@ class MenuTree {
 }
 
 /// 메뉴 대상의 이름. 특수 목록의 이름은 [smartNames] 에서 가져온다.
-String _nameOf(MenuTarget t, MenuInputs input, Map<SpecialList, String> smartNames, String inboxName) {
+String menuTargetName(MenuTarget t, MenuInputs input, Map<SpecialList, String> smartNames, String inboxName) {
   if (t.isSmart) {
     return smartNames[t.smart] ?? '';
   }
@@ -412,7 +412,7 @@ MenuTree buildMenu(
 }) {
   int count(MenuTarget t) => tasksOfTarget(t, input).length;
   MenuLine line(MenuTarget t, {bool pinned = false}) =>
-      MenuLine(target: t, name: _nameOf(t, input, smartNames, inboxName), count: count(t), pinned: pinned);
+      MenuLine(target: t, name: menuTargetName(t, input, smartNames, inboxName), count: count(t), pinned: pinned);
 
   final pins = pinnedTargets(input);
   final pinnedSet = pins.toSet();

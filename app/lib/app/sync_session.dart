@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../core/clock/clock.dart';
 import '../data/local/local_store.dart';
 import '../data/sync/sync_engine.dart';
 import '../data/sync/sync_lifecycle.dart';
@@ -13,6 +14,7 @@ class SyncSession {
     required this.engine,
     this.networkRecovery,
     this.backgroundSync,
+    this.clock = const SystemClock(),
   });
 
   final String userId;
@@ -24,6 +26,9 @@ class SyncSession {
 
   /// 안드로이드 주기 동기화(백그라운드) 등록·본체 세션 응답 (00 §8.1 「주기 작업」, Q65). 웹·테스트는 없다.
   final BackgroundSync? backgroundSync;
+
+  /// 화면이 「오늘」을 정할 때 쓰는 시계 (메뉴 개수). 테스트는 가짜 시계를 넣는다.
+  final Clock clock;
 
   late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(
     engine,

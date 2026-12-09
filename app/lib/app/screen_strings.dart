@@ -28,6 +28,22 @@ const String a11ySettings = '설정';
 const String a11yLogout = '로그아웃';
 const String a11yListLoaded = '목록 불러옴';
 const String a11yRetry = '다시 시도';
+const String a11yMenuOpen = '메뉴 열기';
+const String a11yMenu = '메뉴';
+const String a11yAdd = '추가';
+const String a11yQuickAddOpen = '빠른 추가 열기';
+const String a11yQuickAdd = '빠른 추가';
+const String a11yNewTaskTitle = '새 할 일 제목';
+const String a11yTaskAdd = '할 일 추가';
+
+/// 메뉴 줄의 접근성 이름 (계약 3장 `메뉴 {이름}`).
+String a11yMenuRow(String name) => '메뉴 $name';
+
+/// 메뉴 줄 오른쪽의 개수를 읽는 이름. 줄 이름과 따로 둔 노드다 (줄 이름은 `메뉴 {이름}` 그대로).
+String a11yMenuCount(int count) => '개수 $count';
+
+/// 새로 만들기 이름 창의 이름 칸 (계약 3장에 없는 새 이름, 평가 때 알린다).
+const String a11yNameField = '이름';
 
 // ── 첫 화면·이메일·가입·비밀번호 ──────────────────────────────────────────
 
@@ -86,6 +102,38 @@ const String logoutButton = '로그아웃';
 
 /// [원본 용어, D-12] 받은편지함 화면의 제목. 서버 행 이름(「받은편지함」)과 상관없이 늘 이 글자다.
 const String inboxTitle = '기본함';
+
+/// [원본 캡처 `10-quickadd-empty`] 빠른 추가 칸의 힌트.
+const String quickAddHint = '무엇을 하고 싶으신가요?';
+
+// ── 메뉴 (spec §5.11.12, 캡처 `02-menu`) ───────────────────────────────
+
+/// [원본 캡처] 전체·오늘·내일·다음 7일, 태그, 아래 단추.
+const String smartAllName = '전체';
+const String smartTodayName = '오늘';
+const String smartTomorrowName = '내일';
+const String smartWeekName = '다음 7일';
+const String menuTagsRow = '태그';
+const String menuAddButton = '추가';
+
+/// [임시, Q84·계약 Q-a] 「추가」 → 「새로 만들기」 → 목록·태그, 이름 한 칸 창.
+const String menuCreateNew = '새로 만들기';
+const String menuCreateList = '목록';
+const String menuCreateTag = '태그';
+const String newListDialogTitle = '새 목록';
+const String newTagDialogTitle = '새 태그';
+const String nameFieldLabel = '이름';
+const String dialogCancel = '취소';
+const String dialogSave = '저장';
+
+/// [spec §5.11.12] 길게 누르기(오른쪽 클릭) 메뉴와 고정 안내.
+const String menuPin = '고정';
+const String menuUnpin = '고정 취소';
+const String pinnedNotice = '고정됨';
+const String unpinnedNotice = '고정 취소';
+
+/// [Q61 임시] 저장 실패 줄과 같은 문구.
+const String saveFailedNotice = '저장하지 못했습니다';
 
 /// [임시, Q84·Q79] 이 기기에 기본함 행이 아직 없을 때의 줄, 첫 당겨오기 실패 안내와 단추.
 const String inboxLoading = '불러오는 중…';

@@ -306,11 +306,11 @@ class SyncEngine {
   /// 쓰기 직후 보낸다. 메모리 DB 모드는 온라인 우선처럼 재시도 대기 없이 곧바로 보낸다 (B-flutter §4.3, Q62).
   void _afterWrite() => unawaited(flush(force: !_store.isPersistent));
 
-  /// 받은편지함에 제목만 있는 할 일을 만든다. 한 번의 로컬 트랜잭션으로 행과 대기열 `insert_task` 1건을 넣고
-  /// 서버를 기다리지 않는다. 받은편지함 행이 로컬에 아직 없으면 만들지 않고 null.
-  Future<String?> createTask(String title) async {
-    final inbox = await _store.inboxList();
-    if (inbox == null) {
+  /// 목록에 제목만 있는 할 일을 만든다. 한 번의 로컬 트랜잭션으로 행과 대기열 `insert_task` 1건을 넣고
+  /// 서버를 기다리지 않는다. [listId] 를 주지 않으면 받은편지함에 넣고, 받은편지함 행이 로컬에 아직 없으면 만들지 않고 null.
+  Future<String?> createTask(String title, {String? listId}) async {
+    final targetListId = listId ?? (await _store.inboxList())?.id;
+    if (targetListId == null) {
       return null;
     }
     final id = _newId();
@@ -323,7 +323,7 @@ class SyncEngine {
         'updated_at': now,
         'changed_at': now,
         'version': 1,
-        'list_id': inbox.id,
+        'list_id': targetListId,
         'title': title,
         'status': 'open',
         'deleted_at': null,
@@ -332,7 +332,7 @@ class SyncEngine {
       await _store.enqueue(
         kind: queueInsertTask,
         rowIds: [id],
-        payload: {'id': id, 'list_id': inbox.id, 'title': title, 'status': 'open'},
+        payload: {'id': id, 'list_id': targetListId, 'title': title, 'status': 'open'},
       );
     });
     _afterWrite();
@@ -537,6 +537,71 @@ class SyncEngine {
       await _store.enqueue(kind: queueDeleteRow, rowIds: [id], payload: {'table': 'list_groups', 'id': id});
     });
     _afterWrite();
+  }
+
+  /// 이름만 있는 새 일반 목록 (4A-1 「새로 만들기」, 색·폴더·한도 안내는 4A-2). 정렬 순서는 맨 뒤. 만든 목록의 ID.
+  Future<String> createList(String name) async => createRow('lists', {'name': name.trim(), 'sort_order': await _nextSortOrder('lists')});
+
+  /// 이름만 있는 새 태그 (앞뒤 공백을 지운다, 00 §2.2). 같은 이름(대소문자 무시)이 이미 있으면 그 행의 ID.
+  Future<String> createTag(String name) async =>
+      createRow('tags', {'name': name.trim(), 'color': null, 'sort_order': await _nextSortOrder('tags')});
+
+  Future<double> _nextSortOrder(String table) async {
+    var highest = 0.0;
+    for (final row in await _store.allRows(table)) {
+      final value = (row['sort_order'] as num?)?.toDouble() ?? 0;
+      if (value > highest) {
+        highest = value;
+      }
+    }
+    return highest + 1;
+  }
+
+  /// 고정 항목 저장 (R13, 00 §5.1·§8.5): 고정 목록을 통째로 바꾼다. 로컬 `pins` 행을 모두 새 행(클라이언트가 만든 ID)으로 바꾸고
+  /// 대기열에 `put_pins` 를 넣는다. 서버는 새 ID 로 행을 다시 만들므로 당겨오면 같은 (유형, 대상)의 서버 행이 들어오고,
+  /// 그때 이 로컬 행은 지워진다 (`_dropPinDuplicates`). 항목은 `{type, id}` (spec §7.5).
+  Future<void> savePins(List<({String type, String id})> items) async {
+    final now = _nowText();
+    final fresh = [
+      for (var i = 0; i < items.length; i++)
+        (
+          table: 'pins',
+          row: <String, Object?>{
+            'id': _newId(),
+            'user_id': userId,
+            'created_at': now,
+            'updated_at': now,
+            'changed_at': now,
+            'version': 0, // 서버가 확정하기 전의 로컬 행 표시 (서버 행은 1 이상). 당겨오면 같은 대상의 서버 행으로 바뀐다.
+            'position': i + 1,
+            'type': items[i].type,
+            'ref_id': items[i].id,
+          },
+        ),
+    ];
+    final old = [for (final row in await _store.allRows('pins')) keyOf('pins', row)];
+    await applyRpc(
+      Rpc.putPins(items: [for (final item in items) {'type': item.type, 'id': item.id}]),
+      targetTable: 'pins',
+      targetId: fresh.isNotEmpty ? keyOf('pins', fresh.first.row) : (old.isNotEmpty ? old.first : 'pins'),
+      effect: LocalEffect(inserts: fresh, deletes: [for (final id in old) (table: 'pins', id: id)]),
+    );
+  }
+
+  /// 서버 고정 행이 들어오면, 같은 (유형, 대상)을 가리키는 다른 ID 의 **서버 확정 전 로컬 행**(`version` 0, [savePins] 가 만든 것)을 지운다.
+  /// 아직 보내지 않은 대기열 항목이 가리키는 행은 둔다. 서버 행끼리는 건드리지 않는다.
+  Future<void> _dropPinDuplicates(JsonRow server, List<QueueEntry> pending) async {
+    final key = keyOf('pins', server);
+    for (final local in await _store.allRows('pins')) {
+      final id = keyOf('pins', local);
+      if (id != key &&
+          local['version'] == 0 &&
+          local['type'] == server['type'] &&
+          local['ref_id'] == server['ref_id'] &&
+          !pending.any((entry) => entry.rowIds.contains(id))) {
+        await _store.deleteRow('pins', id);
+      }
+    }
   }
 
   /// RPC 도 로컬 먼저 (ITEM-102, 00 §5.1): 로컬 효과를 한 트랜잭션으로 쓰고 같은 트랜잭션에서 대기열에 RPC 호출을 넣는다.
@@ -1146,6 +1211,9 @@ class SyncEngine {
     final local = await _store.getRow(table, key);
     if (local == null) {
       await _store.putRow(table, server);
+      if (table == 'pins') {
+        await _dropPinDuplicates(server, pending);
+      }
       return;
     }
     final serverVersion = (server['version']! as num).toInt();

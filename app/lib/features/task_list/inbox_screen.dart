@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_services.dart';
+import '../../app/layout.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../app/sync_session.dart';
 import '../../core/rules/list_rules/list_rules.dart';
@@ -11,23 +13,31 @@ import '../../core/rules/policies/policies.dart';
 import '../../data/local/local_store.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
-import '../settings/settings_screen.dart';
+import '../menu/menu_data.dart';
+import '../quick_add/quick_add.dart';
 
-/// 받은편지함 최소 화면 (스프린트 1T, 문구는 Q30 임시). 정식 화면(반응형 틀·메뉴·정렬·상세)은 4단계.
+/// 목록 화면 (1T 받은편지함 최소 화면에서 일반화, 문구는 Q30·Q84 임시). 메뉴에서 고른 줄의 제목과 그 줄의 미완료 할 일을
+/// **평평하게** 보여 주는 바탕이다 (4A-1 계약 Q-b (가): 체크 상자·우선순위 색·정렬·묶음·접기·완료 칸은 4A-2). 파일 이름은 1T 때 그대로 둔다.
 ///
-/// 화면 데이터 = 로컬 DB (B-flutter §4.3). 제목 입력은 서버 응답을 기다리지 않고 바로 목록에 보인다.
+/// 화면 데이터 = 로컬 DB (B-flutter §4.3). 제목 입력은 빠른 추가(아래 시트·가운데 대화상자)에서 받고 서버 응답을 기다리지 않고 바로 목록에 보인다.
 /// 삭제 버튼은 **1T 임시**로 되돌리기 안내 없이 바로 R4 를 보낸다 (spec §5.11.7 과 다름, 6단계에서 00 §8.5 로 교체).
 class InboxScreen extends ConsumerStatefulWidget {
-  const InboxScreen({super.key});
+  const InboxScreen({super.key, required this.model, required this.wide, this.onOpenMenu});
+
+  /// 메뉴와 같이 쓰는 데이터와 고른 줄.
+  final MenuModel model;
+
+  /// 폭 600 이상(2단)인가. 좁으면 ☰ 로 서랍 메뉴를 열고, 빠른 추가는 아래 시트로 뜬다.
+  final bool wide;
+
+  /// ☰(메뉴 열기)를 눌렀다. 넓은 화면은 메뉴가 고정이라 단추가 없다.
+  final VoidCallback? onOpenMenu;
 
   @override
   ConsumerState<InboxScreen> createState() => _InboxScreenState();
 }
 
 class _InboxScreenState extends ConsumerState<InboxScreen> {
-  final _input = TextEditingController();
-  final _focus = FocusNode();
-
   /// 만들기·삭제 호출이 던진 오류가 있는지 (Q61 임시 오류 줄). 다음 호출이 성공하면 지운다.
   final _actionFailed = ValueNotifier<bool>(false);
 
@@ -50,41 +60,64 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
 
   @override
   void dispose() {
-    _input.dispose();
-    _focus.dispose();
     _actionFailed.dispose();
     unawaited(_noticeSubscription?.cancel());
     _notice.dispose();
     super.dispose();
   }
 
-  Future<void> _add(LocalList? inbox) async {
+  /// 「+」가 있는 화면: 기본함·일반 목록만 (스마트·태그·폴더 보기는 4B).
+  bool get _canQuickAdd => widget.model.selected == MenuTarget.inbox || widget.model.selected.isList;
+
+  /// 빠른 추가에서 한 건 저장한다. 저장했으면 true. 빈 입력·공백만이면 만들지 않고 false (Q34), 기본함 행이 아직 없으면 글을 두고 false.
+  Future<bool> _add(String text, LocalList? inbox) async {
     if (inbox == null) {
-      return; // 받은편지함이 아직 로컬에 없으면 입력한 글을 지우지 않고 기다린다
+      return false; // 받은편지함이 아직 로컬에 없으면 입력한 글을 지우지 않고 기다린다
     }
-    final text = _input.text;
     if (quickInputBlockBlankTitle && text.trim().isEmpty) {
-      return; // 빈 입력·공백만이면 만들지 않는다 (Q34)
+      return false; // 빈 입력·공백만이면 만들지 않는다 (Q34)
     }
+    final target = widget.model.selected;
     // 앞뒤를 자르지 않고 그대로 저장한다. 저장소 오류는 잡히지 않는 예외로 번지지 않게 오류 줄로 보인다 (Q61).
     try {
-      final id = await ref.read(syncSessionProvider).engine.createTask(text);
+      final id = await ref.read(syncSessionProvider).engine.createTask(text, listId: target.isList ? target.id : null);
       if (id != null && mounted) {
         _actionFailed.value = false;
-        _input.clear();
-        _focus.requestFocus();
       }
+      return id != null;
     } on Object {
       if (mounted) {
         _actionFailed.value = true; // 입력한 글은 지우지 않는다
       }
+      return false;
     }
   }
 
-  void _openSettings(SyncSession session) {
-    unawaited(
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(backgroundSync: session.backgroundSync))),
-    );
+  void _openQuickAdd(LocalList? inbox) {
+    if (!_canQuickAdd || inbox == null) {
+      return;
+    }
+    unawaited(showQuickAdd(context, wide: widget.wide, onSubmit: (text) => _add(text, inbox)));
+  }
+
+  /// 새 할 일 단축키 (ITEM-119, Q87): 글 칸에 포커스가 없고 「+」가 있는 화면에서만 듣는다. 글 칸에서 친 `n` 은 글자로 들어간다.
+  KeyEventResult _onKey(KeyEvent event, LocalList? inbox) {
+    if (event is! KeyDownEvent || !_canQuickAdd || inbox == null) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed || keyboard.isMetaPressed || keyboard.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey.keyLabel.toLowerCase() != newTaskShortcutKey) {
+      return KeyEventResult.ignored;
+    }
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (focused != null && focused.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return KeyEventResult.ignored;
+    }
+    _openQuickAdd(inbox);
+    return KeyEventResult.handled;
   }
 
   @override
@@ -95,62 +128,90 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       label: '받은편지함 화면',
       container: true,
       explicitChildNodes: true,
-      child: Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: StreamBuilder<LocalList?>(
-                stream: session.store.watchInbox(),
-                builder: (context, inboxSnapshot) {
-                  final inbox = inboxSnapshot.data;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                        child: Row(
+      child: StreamBuilder<LocalList?>(
+        stream: session.store.watchInbox(),
+        builder: (context, inboxSnapshot) {
+          final inbox = inboxSnapshot.data;
+          return ListenableBuilder(
+            listenable: widget.model,
+            builder: (context, _) {
+              final model = widget.model;
+              final input = model.inputs;
+              // 화면 제목은 고른 줄의 이름이다. 기본함은 서버 행 이름과 상관없이 「기본함」 (D-12). 행이 아직 없어도(Q79) 틀은 그대로다.
+              final title = model.nameOf(model.selected, input);
+              return Focus(
+                autofocus: true,
+                includeSemantics: false, // 키 입력만 듣는다. 접근성 노드를 더하면 아래 화면의 노드가 하나로 합쳐진다.
+                onKeyEvent: (_, event) => _onKey(event, inbox),
+                child: Scaffold(
+                  floatingActionButton: _canQuickAdd
+                      ? Semantics(
+                          label: str.a11yQuickAddOpen,
+                          button: true,
+                          enabled: inbox != null,
+                          onTap: inbox == null ? null : () => _openQuickAdd(inbox),
+                          excludeSemantics: true,
+                          child: FloatingActionButton(
+                            onPressed: inbox == null ? null : () => _openQuickAdd(inbox),
+                            child: const Icon(Icons.add, size: 32),
+                          ),
+                        )
+                      : null,
+                  body: SafeArea(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: listBodyMaxWidth),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            // 화면 제목은 서버 행 이름과 상관없이 「기본함」 (D-12). 행이 아직 없어도(Q79) 틀은 그대로다.
-                            Flexible(child: Text(str.inboxTitle, style: textTheme.titleLarge)),
-                            _OfflineUnavailableBadge(store: session.store),
-                            _SendRoleMarker(session: session),
-                            const Spacer(),
-                            // 임시: 메뉴(단계 3)가 생기기 전까지 설정으로 가는 길. 단계 3 에서 메뉴 머리의 톱니로 옮긴다.
-                            Semantics(
-                              label: str.a11ySettings,
-                              button: true,
-                              onTap: () => _openSettings(session),
-                              excludeSemantics: true,
-                              child: IconButton(icon: const Icon(Icons.settings_outlined), onPressed: () => _openSettings(session)),
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(widget.onOpenMenu == null ? 16 : 4, 12, 16, 8),
+                              child: Row(
+                                children: [
+                                  if (widget.onOpenMenu != null)
+                                    Semantics(
+                                      label: str.a11yMenuOpen,
+                                      button: true,
+                                      onTap: widget.onOpenMenu,
+                                      excludeSemantics: true,
+                                      child: IconButton(icon: const Icon(Icons.menu), onPressed: widget.onOpenMenu),
+                                    ),
+                                  Flexible(child: Text(title, style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700))),
+                                  _OfflineUnavailableBadge(store: session.store),
+                                  _SendRoleMarker(session: session),
+                                  const Spacer(),
+                                ],
+                              ),
+                            ),
+                            ValueListenableBuilder<SyncNoticeKind?>(
+                              valueListenable: _notice,
+                              builder: (context, kind, _) => kind == null ? const SizedBox.shrink() : _SyncNoticeLine(kind: kind),
+                            ),
+                            if (inboxSnapshot.hasError || model.hasError) const _StorageErrorLine(),
+                            ValueListenableBuilder<bool>(
+                              valueListenable: _actionFailed,
+                              builder: (context, failed, _) => failed ? const _StorageErrorLine() : const SizedBox.shrink(),
+                            ),
+                            _SyncErrorLine(store: session.store),
+                            Expanded(
+                              child: _TaskList(
+                                inbox: inbox,
+                                model: model,
+                                target: effectiveTarget(model.selected, input),
+                                input: input,
+                                onActionError: () => _actionFailed.value = true,
+                              ),
                             ),
                           ],
                         ),
                       ),
-                      ValueListenableBuilder<SyncNoticeKind?>(
-                        valueListenable: _notice,
-                        builder: (context, kind, _) => kind == null ? const SizedBox.shrink() : _SyncNoticeLine(kind: kind),
-                      ),
-                      if (inboxSnapshot.hasError) const _StorageErrorLine(),
-                      ValueListenableBuilder<bool>(
-                        valueListenable: _actionFailed,
-                        builder: (context, failed, _) => failed ? const _StorageErrorLine() : const SizedBox.shrink(),
-                      ),
-                      _SyncErrorLine(store: session.store),
-                      Expanded(child: _TaskList(inbox: inbox, onActionError: () => _actionFailed.value = true)),
-                      _InputBar(
-                        controller: _input,
-                        focusNode: _focus,
-                        enabled: inbox != null,
-                        onAdd: () => unawaited(_add(inbox)),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ),
-        ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -328,10 +389,18 @@ class _SyncErrorLine extends StatelessWidget {
   }
 }
 
+/// 목록 줄에 그릴 한 건: 행의 ID 와 제목뿐이다 (평평한 바탕).
+typedef _RowData = ({String id, String title});
+
 class _TaskList extends ConsumerWidget {
-  const _TaskList({required this.inbox, required this.onActionError});
+  const _TaskList({required this.inbox, required this.model, required this.target, required this.input, required this.onActionError});
 
   final LocalList? inbox;
+  final MenuModel model;
+
+  /// 실제로 보여 줄 줄 (숨김 설정인 특수 목록은 기본함으로 바뀐 것, §5.11.12).
+  final MenuTarget target;
+  final MenuInputs input;
   final VoidCallback onActionError;
 
   @override
@@ -341,32 +410,42 @@ class _TaskList extends ConsumerWidget {
     if (list == null) {
       return _FirstPullFrame(engine: session.engine);
     }
+    final single = target == MenuTarget.inbox || target.isList;
+    if (!single) {
+      // 폴더·태그·스마트 목록: 메뉴와 같은 데이터에서 규칙으로 고른다.
+      return _rows([for (final t in tasksOfTarget(target, input)) (id: t.id, title: t.title)], loaded: model.loaded);
+    }
+    final listId = target == MenuTarget.inbox ? list.id : target.id!;
     return StreamBuilder<List<LocalTask>>(
-      stream: session.store.watchTasks(list.id),
+      stream: session.store.watchTasks(listId),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return const Align(alignment: Alignment.topLeft, child: _StorageErrorLine());
         }
-        // spec §5.11.2 공통 조건 「삭제 표시가 없고」 — 삭제 표시가 켜진 할 일은 뺀다 (원래 순서 유지).
-        final tasks = withoutDeleted(snapshot.data ?? const <LocalTask>[], (t) => t.deletedAt);
-        return Stack(
-          children: [
-            Semantics(
-              label: '할 일 목록',
-              container: true,
-              explicitChildNodes: true,
-              child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                itemCount: tasks.length,
-                itemBuilder: (context, index) => _TaskRow(task: tasks[index], onActionError: onActionError),
-              ),
-            ),
-            // 그 목록의 로컬 데이터를 읽은 **뒤에만** 있다 (계약 3장). `받은편지함 화면` 은 불러오는 중에도 있어 완료 판정에 쓰지 않는다.
-            if (snapshot.hasData)
-              Positioned(left: 0, top: 0, child: Semantics(label: str.a11yListLoaded, container: true, child: const SizedBox(width: 1, height: 1))),
-          ],
-        );
+        // spec §5.11.2 공통 조건 「삭제 표시가 없고」 — 삭제 표시가 켜진 할 일은 뺀다 (원래 순서 유지). 4A-1 은 미완료만 보인다.
+        final tasks = withoutDeleted(snapshot.data ?? const <LocalTask>[], (t) => t.deletedAt).where((t) => t.status == 'open');
+        return _rows([for (final t in tasks) (id: t.id, title: t.title)], loaded: snapshot.hasData);
       },
+    );
+  }
+
+  Widget _rows(List<_RowData> tasks, {required bool loaded}) {
+    return Stack(
+      children: [
+        Semantics(
+          label: '할 일 목록',
+          container: true,
+          explicitChildNodes: true,
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            itemCount: tasks.length,
+            itemBuilder: (context, index) => _TaskRow(task: tasks[index], onActionError: onActionError),
+          ),
+        ),
+        // 그 목록의 로컬 데이터를 읽은 **뒤에만** 있다 (계약 3장). `받은편지함 화면` 은 불러오는 중에도 있어 완료 판정에 쓰지 않는다.
+        if (loaded)
+          Positioned(left: 0, top: 0, child: Semantics(label: str.a11yListLoaded, container: true, child: const SizedBox(width: 1, height: 1))),
+      ],
     );
   }
 }
@@ -374,7 +453,7 @@ class _TaskList extends ConsumerWidget {
 class _TaskRow extends ConsumerWidget {
   const _TaskRow({required this.task, required this.onActionError});
 
-  final LocalTask task;
+  final _RowData task;
   final VoidCallback onActionError;
 
   /// 삭제 호출이 던진 오류는 오류 줄로 보인다 (Q61).
@@ -502,50 +581,6 @@ class _EditTitleDialogState extends State<_EditTitleDialog> {
           child: FilledButton(onPressed: _save, child: const Text('저장')),
         ),
       ],
-    );
-  }
-}
-
-class _InputBar extends StatelessWidget {
-  const _InputBar({required this.controller, required this.focusNode, required this.enabled, required this.onAdd});
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final bool enabled;
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          Expanded(
-            child: Semantics(
-              label: '새 할 일 제목',
-              child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => onAdd(),
-                decoration: InputDecoration(
-                  label: const ExcludeSemantics(child: Text('새 할 일')),
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Semantics(
-            label: '할 일 추가',
-            button: true,
-            enabled: enabled,
-            onTap: enabled ? onAdd : null,
-            excludeSemantics: true,
-            child: FilledButton(onPressed: enabled ? onAdd : null, child: const Text('추가')),
-          ),
-        ],
-      ),
     );
   }
 }
