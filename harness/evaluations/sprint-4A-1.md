@@ -101,6 +101,12 @@
 | 완성도(craft) | 7 | 6 | 메뉴 간격·「추가」 줄 맞음. 웹 가입 화면 자동 포커스 없음(권장 1), 메뉴 글자 큼 |
 | 코드 상태 | 7 | 6 | analyze 0, 테스트 통과, 웹 INPUT 이름 돌아옴 |
 
+## (다) cold boot 뒤 (18:01~, 사람이 cold boot 를 끝냈다고 알림)
+- 첫 adb 확인(18:01:28): 에뮬레이터 부팅 완료·기기 uptime 14분, 포커스 창은 홈 화면(런처). **원본 앱의 「응답하지 않음」 창 없음**(창 제목으로 확인, `artifacts/r3-coldboot-first.png`). 호스트 load 12.45, 에뮬레이터 load 0.36.
+- HEAD 빌드 APK(`9580067` 코드, 그 뒤 앱 변경 0) `adb install -r` Success. 준비 스크립트: 다른 앱 1개 force-stop, 호스트 load 10.77, 에뮬레이터 0.67(`artifacts/sprint-4A-1-android-load.log`).
+- **앱/환경 구분(`sprint-4A-1-android-input.sh`, 18:01~18:04)**: `android-login.sh` → `PASS LOGIN 검사용 계정으로 로그인됨`. 한 번에 보내는 20자 `qzprobe1@example.com`: 빠른 추가 칸 1(+0.0s)·2(+16.2s), 로그인 이메일 칸 1(+39.5s)·2(+48.5s) **네 번 모두 20/20 같은 값**, 처음~끝 53초(1분 안). 호스트 load 10.5→7.5, 에뮬레이터 load 3.4→2.6. → `PASS INPUT … 입력 누락 없음`(`artifacts/sprint-4A-1-android-input.log`). cold boot 뒤 낮은 에뮬레이터 부하에서 로그인 칸도 글자를 잃지 않으므로, 2회차의 입력 누락은 **앱 실패가 아니라 환경(에뮬레이터 고부하)** 쪽으로 판정한다. 생성자 조사 결론과 맞다.
+- H5 전 점검: (1) 웹 `http://localhost:8080` HTTP 200, 새 브라우저 탭에서 「이메일로 로그인」 첫 화면이 그려짐·페이지 예외 0(`artifacts/r3-h5pre-web-landing.png`). (2) 안드로이드 `pm clear` 뒤 앱 실행 → 첫 화면 「이메일로 로그인」(`artifacts/r3-h5pre-android-landing.png`). (3) 재설정 앱 링크: `dumpsys package` 에 scheme `io.github.ppnavillera.halilapp`·authority `reset-password` 등록, `resolve-activity`(VIEW·BROWSABLE, `…://reset-password?code=x`) → 우리 앱 `.MainActivity`. **세 가지 모두 통과 → H5 를 사람에게 요청했다(18:07 무렵).**
+
 ## 남은 단계 (사람 결정 ④ 순서)
 - **(나) 지금 멈춤**: 사람이 에뮬레이터 `Pixel_6a` 를 **cold boot** 한다(원본 앱의 「응답하지 않음」 창이 뜨면 닫는다). 끝났다고 알려 주면 이어 간다.
 - (다) cold boot 뒤: 평가자가 HEAD APK 설치 → 준비 스크립트(force-stop·load) → **바로 `sprint-4A-1-android-input.sh`(앱/환경 구분, cold boot 직후라야 근거가 된다. 메일을 쓰지 않고 로그아웃 상태로 끝나 H5 시작 상태와 맞다)** → H5 전 점검(웹 200·첫 화면, 안드로이드 `pm clear` 뒤 첫 화면, 재설정 앱 링크 등록) → H5 를 **웹 → 안드로이드 순서로 한 번에, 한 시간 안에**(2회차 「H5 이어가기」 순서). 그때 사람 일을 한 번에 알리고 멈춘다.
