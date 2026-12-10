@@ -5,7 +5,7 @@
 - 기준선: 4A-1 검수 3회차 2번째 `run-all.sh`(HEAD `9580067`, 종료 0, SWEEP 0, 로그 `harness/checks/artifacts/sprint-4A-1-r3-runall2.log`). PASS 수: `sprint-0-web.mjs` 6·`sprint-0.sh` 13·`sprint-1.mjs` 30·`sprint-1.sh` 4·`sprint-1T.mjs` 6·`sprint-1T.sh` 11·`sprint-2.sh` 21·`sprint-3.mjs` 10·`sprint-3.sh` 40·`sprint-3B.mjs` 6·`sprint-3B.sh` 20·`sprint-3C.sh` 18·`sprint-4A-1.mjs` 17·`sprint-4A-1.sh` 13·`sync-acceptance.mjs` 7. 안드로이드 스크립트 5개와 `sprint-3B-b18.sh` 는 SKIP(통과 근거 아님). 그 뒤 `19f81a0` 까지 `git diff 9580067..HEAD --stat -- app supabase` 가 비어 있다(앱·서버 코드 같음, 확인함). 이번에는 다시 돌리지 않았다.
 - 대상: 항목 19개 — **ITEM-124~138**(목록·폴더·태그·목록 화면), 앞당긴 **ITEM-185·188·191**(완료 체크, 되돌리기, 부모 완료), **ITEM-217**(완료 칸). 거기에 4A-1 평가자 **권장 수정 6건**(항목이 아니라 기준 A61~A66 으로 확인한다). `features.json` 의 `sprint` 값은 아직 `4`·`6` 이다(바꾸는 것은 수정안 D-42, 사람이 확인한 뒤).
 - **서버 변경 없음**: 새 마이그레이션·SQL 테스트·원격 반영(H3)이 없다. 쓰는 곳은 기존 열과 `user_settings.data` 의 키뿐이다(spec §7.4 의 `showCompleted` 는 이미 있고, K1 (가) 확정으로 `listView.views` 를 더한다). T1 이 `is_collapsed` 만 바뀐 `tasks` 행의 `updated_at` 을 그대로 둔다는 것을 `20261109120001_tables.sql` 의 `t1_touch` 에서 확인했다(ITEM-138 에 서버 수정 불필요).
-- 문구 수정안: `harness/contracts/sprint-4A-2-doc-changes.md` (맨 위 「승인 대기 목록」에 사람이 승인해야 할 번호 11개를 한 줄씩 모았고, 그 아래 「사람 승인 기록」에 이미 승인된 번호가 있다. 「이전에 남은 것」 절에 Q89~Q94·D-48. **어느 것도 아직 `docs/`·`features.json` 에 적용하지 않았다.** 사람이 적용을 지시하면 별도 단계에서 적용한다(계약 승인과 무관하다). 승인을 기다리는 번호는 적용하지 않는다)
+- 문구 수정안: `harness/contracts/sprint-4A-2-doc-changes.md` (맨 위 「승인 대기 목록」에 사람이 승인해야 할 번호 11개를 한 줄씩 모았고, 그 아래 「사람 승인 기록」에 이미 승인된 번호가 있다. 「이전에 남은 것」 절에 Q89~Q94·D-48. **승인 번호 전부(D-13·D-18·D-20·D-24·D-25·D-33↔D-33b·D-34·D-35·D-36↔D-51·D-37↔D-53·D-38↔D-54·D-42·D-48·D-49·D-50·D-52·D-56)는 2026-12-10 사람이 적용을 지시해 `docs/`·`features.json` 에 적용됐다(커밋 `37ef339`). D-55 는 기록용(E1 때)이라 적용하지 않았다.** 적용 뒤 남은 낡은 줄은 `open-questions.md` Q99 에 있다)
 - 작성: generator / 검토: evaluator
 - 기준의 우선순위: 사람 결정(`progress.md` 「스프린트 4 계약에 넣을 것」, Q81·Q83) → 원본 화면(`harness/reference/`) → `docs/`. 이 계약의 기준이 지금 `features.json`·spec 문구와 다른 곳은 근거 칸에 `수정안 D-n` 으로 적었다. **그 수정안이 거절되면 그 기준은 바뀌는 대신 그 항목의 `passes` 가 올라가지 못한다. 검수 때 승인·적용되지 않은 수정안도 거절로 본다**(근거 칸에 묶인 수정안을 적음. 아래 「수정안에 달린 기준」).
 - 기준 번호는 `harness/contracts/sprint-4A.md`(1회차)의 A 번호를 그대로 쓴다(R11). **A6~A26(4A-1 의 기준)은 A67(`sprint-4A-1.*` 회귀)로 확인한다**(4장 표에 다시 적지 않는다). A27~A54 는 이번에 처음 판정하고, 권장 수정 6건은 새 번호 A61~A66, 4A-1 회귀는 A67 이다. 사람 결정(K2 (a)·K3)으로 새로 생긴 기준은 A40b·A40c, 평가자 1회차 검토(C3·R14)로 생긴 기준은 A28b·A36b 다. **기준은 모두 51개**다.
@@ -167,7 +167,7 @@ K1~K9 와 같이 **확정**이라 뒤집지 않고 그대로 넣었다.
 
 ### 수정안에 달린 기준
 
-**규칙(C4)**: 수정안은 **사람이 승인하고 적용을 지시해야** `docs/`·`features.json` 에 들어간다. **검수 때 승인·적용되지 않은 수정안은 거절로 본다 — 그 수정안에 묶인 기준의 항목은 `passes` 가 올라가지 않는다.** 평가자는 기준 자체는 이 계약의 문장대로 채점하고(수정안이 대기 중이라는 이유로 기준을 낮추지 않는다), `passes` 만 보류한다. 아래 「거절되면」은 승인이 끝내 안 났을 때 항목이 어떻게 되는지다. 이미 사람이 승인한 번호(D-13·D-33↔D-33b·D-36↔D-51·D-37↔D-53·D-38↔D-54·D-48)도 **적용되기 전에는 같은 규칙**이다. 이미 적용됨: D-12·D-17·D-19·D-21·D-23.
+**규칙(C4)**: 수정안은 **사람이 승인하고 적용을 지시해야** `docs/`·`features.json` 에 들어간다. **검수 때 승인·적용되지 않은 수정안은 거절로 본다 — 그 수정안에 묶인 기준의 항목은 `passes` 가 올라가지 않는다.** 평가자는 기준 자체는 이 계약의 문장대로 채점하고(수정안이 대기 중이라는 이유로 기준을 낮추지 않는다), `passes` 만 보류한다. 아래 「거절되면」은 승인이 끝내 안 났을 때 항목이 어떻게 되는지다. 이미 사람이 승인한 번호(D-13·D-33↔D-33b·D-36↔D-51·D-37↔D-53·D-38↔D-54·D-48)도 **적용되기 전에는 같은 규칙**이다. 이미 적용됨: D-12·D-17·D-19·D-21·D-23, 그리고 커밋 `37ef339`(2026-12-10)로 D-13·D-18·D-20·D-24·D-25·D-33↔D-33b·D-34·D-35·D-36↔D-51·D-37↔D-53·D-38↔D-54·D-42·D-48·D-49·D-50·D-52·D-56(D-55 는 기록용이라 적용하지 않음). 따라서 위 규칙의 「적용되기 전」은 지금 이 번호들에는 해당하지 않고, 평가 시점에 `docs/`·`features.json` 의 실제 문구가 계약과 같은지만 평가자가 확인한다.
 
 | 기준 | 묶인 수정안 | 거절되면 (적용되기 전에도 같다) |
 |---|---|---|
@@ -367,7 +367,7 @@ K1~K9 와 같이 **확정**이라 뒤집지 않고 그대로 넣었다.
 | § | 예시·표·경계값 | 테스트 파일 (`app/test/`) | `policies.dart` 상수 |
 |---|---|---|---|
 | §5.11.2 내일 [확인] | 항목마다 내일 기준 상대 날짜: **내일 목록의 모든 행 글자는 「내일」**(5장 날짜 데이터 d3·d4·d5·d6·d7). 같은 데이터가 일반 보기(오늘·전체·일반 목록)에서는 d5·d6 「12월 12일」, d7 「내일」이라 두 규칙이 구별된다(H-a). 그 밖의 보기: 오늘 「오늘」·내일 「내일」·그 밖 `M월 d일`·종일 기간은 마지막 날 | `core/rules/list_rules/task_date_label_test.dart`(새: 같은 데이터로 **내일 보기 케이스**와 **일반 보기 케이스**를 둘 다 둔다) | — (내일 규칙은 [확인]이라 모듈 안) |
-| §5.11.2 | 어제·오늘·내일·걸침·+6·+7 0시·+8, 지난 노트, 오늘 체크리스트 항목(켜짐/꺼짐) | 기존 `smart_lists_test.dart` | `showChecklistItemsInSmartLists`(Q87, 기존) |
+| §5.11.2 | 어제·오늘·내일·걸침·+6·+7 0시·+8, 지난 노트, 오늘 체크리스트 항목(켜짐/꺼짐) | 기존 `smart_lists_test.dart` | `showChecklistItemsInSmartLists`(Q87 (2), **새 상수 — 단계 0 에서 만든다, 승인 조건 V3**) |
 | §5.11.9 선택지 | 일반 목록 그룹 6·정렬 7(`09b`), 특수 묶음 [확인], 태그·폴더 보기 [추정] | `core/rules/list_rules/sort_choices_test.dart`(새), 기존 `sort_group_test.dart` | `groupCustomBehavesAsNone`(K2 (b), `[추정]`), `specialViewDefaults`(K2 (c), `[추정]`) |
 | §5.11.9 날짜 정렬(K2 (a), H-a) | 칩 「날짜」(`sort_due_date`) = **화면에 보이는 행 날짜의 날(day) 단위**: 하루 종일(시작만)·기간 종일(마감 − 1ms 의 날짜)·시간 있음(마감)·날짜 없음(맨 뒤, 방향 무관), **같은 날 두 할 일은 값이 같아 사용자 지정 순서**(R3), 내일 보기는 전 행이 같은 값, 날짜 그룹 머리글도 같은 값, `Asia/Seoul` 자정 경계 | `core/rules/list_rules/task_date_label_test.dart`(새, 행 날짜), `sort_group_test.dart`(기존 + `dueDate` 가 행 날짜로 정렬하는 케이스·같은 날 케이스·내일 보기 케이스 추가), `group_sections_test.dart` | `rowDateUsesDueElseStart`(`[추정]`, Q95 (1)), `sortDateFollowsRowDate`(`[추정]`, 근거에 `sort_due_date`) |
 | §5.11.9 방향(K3) | 「우선 순위」·「날짜」·「제목」 칩만 다시 누르면 뒤집힘(기본 방향: 우선순위 내림·날짜 오름·제목 오름), 「작성 날짜」·「수정된 날짜」·「태그」·「사용자 설정」 칩은 다시 눌러도 불변·방향 표시 없음, 다른 칩으로 옮기면 그 칩의 기본 방향으로 저장, 특수 보기에서는 우선순위·날짜·사전순만 | `sort_choices_test.dart`, `features/task_list/sort_sheet_test.dart`(새) | `sortDirectionChoiceKeys`(**`sort_choices.dart` 안**, `[확인: 원본 문자열]`, H-c — `policies.dart` 에 두지 않는다), 기존 `sortDescendingKeys`(Q41 `[추정]`)와 함께 씀. 다시 누르기 조작(새로 정함)은 상수 없이 모듈 규칙 |
@@ -404,7 +404,8 @@ K1~K9 와 같이 **확정**이라 뒤집지 않고 그대로 넣었다.
 | `weekSpanningGroupDay` | `policies.dart` | 〃 | H-d, Q95 (5) | 〃 |
 | `sortGroupStoredValues` | `policies.dart` | 00 §2.2 는 `custom`·`none`·`asc` 만 → (새로 정함) | N4, Q95 (6), 행 32 | 00 §2.2 의 기본값과 같은 글자를 쓴다 |
 | `closeAllDescendants` | `policies.dart` | §5.5 L460 `[추정]` → D-53 뒤 (새로 정함, Q85) | Q85, 행 2 | `completeChildrenWithParent`(행 2)와 **함께**: 그 값이 true 일 때만 이 값이 범위(손자까지)를 정한다 |
-| `defaultShowCompleted` | `policies.dart` | spec §7.4 `showCompleted` 키는 있고 기본값은 없음 → `[미확인]` | Q87, 표에 없는 새 갈래(행 34 는 「완료됨 필터 유지·더 불러오기 개수」라 다른 값) | `completedFilterKeptWhileRunning`·`completedLoadMoreCount` 와 함께, 대신하지 않음 |
+| `defaultShowCompleted` | `policies.dart` | spec §7.4 `showCompleted` 키는 있고 기본값은 없음 → `[미확인]` (V4: 코드 주석·이 표·Q87 이 모두 `[미확인]` 하나. Q87 의 `[추정]` 을 맞췄다) | Q87, 표에 없는 새 갈래(행 34 는 「완료됨 필터 유지·더 불러오기 개수」라 다른 값) | `completedFilterKeptWhileRunning`·`completedLoadMoreCount` 와 함께, 대신하지 않음 |
+| `showChecklistItemsInSmartLists` | `policies.dart` | spec §5.11.2 「"하위 할 일 보이기"가 켜져 있으면 오늘 날짜의 체크리스트 항목도 함께 넣는다」는 있고 기본값은 없음 → `[미확인]` (`defaultShowCompleted` 와 같은 표시, V4) | Q87 (2), 승인 조건 V3. 단계 0 에서 만든다 | 표에 없는 새 갈래(행 34 와 다른 값). 기존 `smart_lists.dart` 의 `showSubtasks` 인자가 받는 값의 기본(정책)이다 — 규칙 함수는 인자를 그대로 받고 화면이 이 상수로 채운다 |
 | `priorityColors` | `policies.dart` (정수 ARGB — `Color` 아님, `core/rules` 순수성) | spec §4.5 색 값 없음 → `[추정]` (캡처에서 읽은 근사값 전부, 「낮음」 포함. 표시 하나) | Q96, 표에 없는 새 갈래 | — |
 | `listColorChoices` | `policies.dart` (이름 → hex 문자열) | spec §4.2 `lists.color` 값 없음 → `[추정]` | Q96 | — |
 | `priorityGroupNames` (높음·중간·낮음·없음) | `policies.dart` | spec §4.5 L262 「높음·보통·낮음·없음 `[추정]`」 → D-24 뒤 `[확인: 원본 화면]`(그때 `screen_strings.dart` 로 옮기고 상수는 지운다) | D-24, `16-priority.png` | — |
@@ -417,7 +418,7 @@ K1~K9 와 같이 **확정**이라 뒤집지 않고 그대로 넣었다.
 | 같은 칩 다시 누르기 = 방향 바꾸기 | `sort_choices.dart` 안(상수 없음) | (새로 정함, Q86) | K3 | 1회차 안의 `sortReselectTogglesDirection` 은 만들지 않는다 |
 | 내일 목록 행 날짜 = 「내일」 | `task_date_label.dart` 안(상수 없음) | `[확인]` §5.11.2 | H-a | — |
 | 150ms 완료 갱신 | 완료 갱신 모듈의 이름 있는 상수 | `[확인]` §5.11.6 | — | `undoNoticeDuration`(행 27, `[미확인]` 3000ms)과 다른 값 |
-| (새 값 아님, 그대로 가져다 씀) | `policies.dart` | — | — | `sortMissingValuesLast`(「날짜 없음」·「태그 없음」 맨 뒤), `sortDescendingKeys`, `sortTitleCaseInsensitive`, `creationModifiedTimeChoicesEnabled`(특수 보기 선택지), `smartListMode3HiddenForSoloUse`, `completedLoadMoreCount`, `todayCompletedSectionIncludesAbandoned`, `undoNoticeDuration`, `showChecklistItemsInSmartLists` |
+| (새 값 아님, 그대로 가져다 씀) | `policies.dart` | — | — | `sortMissingValuesLast`(「날짜 없음」·「태그 없음」 맨 뒤), `sortDescendingKeys`, `sortTitleCaseInsensitive`, `creationModifiedTimeChoicesEnabled`(특수 보기 선택지), `smartListMode3HiddenForSoloUse`, `completedLoadMoreCount`, `todayCompletedSectionIncludesAbandoned`, `undoNoticeDuration` (`showChecklistItemsInSmartLists` 는 새 상수라 위 새 값 줄로 옮겼다, V3) |
 
 새 테스트 이름은 모두 §(`sprint-3.sh` A8·`sprint-3B.sh` B19 가 VM 전체에서 「§ 없는 이름 0」을 본다).
 
