@@ -50,6 +50,17 @@ void main() {
       expect(notices.map((n) => n.kind), [SyncNoticeKind.saveFailed]);
     });
 
+    test('§7.1 4A-2 K6 안내가 서버 거절 코드와 대상 테이블을 싣는다 (화면이 문구 표로 바꿔 쓴다): 목록 LIMIT_EXCEEDED → lists, 태그 VALIDATION → tags', () async {
+      h.remote.insertRowErrors.add(const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'));
+      await h.engine.createList('한도 목록');
+      await h.engine.idle();
+      h.remote.insertRowErrors.add(const RemoteException(status: 400, message: ' VALIDATION '));
+      await h.engine.createTag('검증 태그');
+      await h.engine.idle();
+
+      expect([for (final n in notices) (n.table, n.code)], [('lists', 'LIMIT_EXCEEDED'), ('tags', 'VALIDATION')]);
+    });
+
     test('§8.1 거절된 항목 뒤의 다른 쓰기는 계속 서버로 간다', () async {
       h.remote.insertRowErrors.add(const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'));
       await h.engine.createList('거절');
