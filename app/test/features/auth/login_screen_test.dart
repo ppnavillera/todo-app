@@ -45,6 +45,22 @@ void main() {
       await closeApp(tester, bed);
     });
 
+    testWidgets('§2 S1 단계가 바뀌면 새 입력 칸이 포커스를 받는다: 이메일 → 가입 비밀번호 → 「←」 → 이메일 (웹 DOM 확인은 artifacts 의 focus-probe 로그)', (tester) async {
+      final bed = await openLogin(tester);
+      await toEmailScreen(tester);
+      EditableTextState editable() => tester.state<EditableTextState>(find.byType(EditableText));
+
+      expect(editable().widget.focusNode.hasPrimaryFocus, isTrue, reason: '이메일 화면');
+      await submitEmail(tester, 'new@example.com');
+      expect(find.byKey(const ValueKey('login-field-signUp')), findsOneWidget, reason: '단계마다 새 입력 칸');
+      expect(editable().widget.focusNode.hasPrimaryFocus, isTrue, reason: '가입 비밀번호 칸');
+      await tester.tap(semantics('뒤로'));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('login-field-email')), findsOneWidget);
+      expect(editable().widget.focusNode.hasPrimaryFocus, isTrue, reason: '「←」 뒤 이메일 칸');
+      await closeApp(tester, bed);
+    });
+
     testWidgets('§2 S1 이메일 화면의 「←」 → 첫 화면', (tester) async {
       final bed = await openLogin(tester);
       await toEmailScreen(tester);
