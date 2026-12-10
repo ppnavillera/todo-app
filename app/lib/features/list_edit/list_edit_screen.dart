@@ -1,0 +1,425 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../app/app_theme.dart';
+import '../../app/layout.dart';
+import '../../app/screen_strings.dart' as str;
+import '../../core/rules/policies/policies.dart';
+import '../../data/local/local_store.dart';
+import '../../data/remote/remote.dart';
+import '../../data/sync/sync_engine.dart';
+import '../common/name_text_field.dart';
+import 'folder_picker.dart';
+import 'list_actions.dart';
+import 'smart_mode.dart';
+
+/// 목록 추가·편집 화면을 연다 (spec §5.11.12, 캡처 `20-list-new`·`21-list-edit`·`21b-list-smart-option`, 4A-2 계약 단계 1).
+/// 폭 600 미만은 전체 화면, 600 이상은 가운데 큰 창이다. [listId] 가 없으면 새 목록(「목록 추가」), 있으면 편집(「목록 편집」).
+Future<void> showListEditor(
+  BuildContext context, {
+  required SyncEngine engine,
+  required LocalStore store,
+  String? listId,
+}) {
+  final screen = ListEditScreen(engine: engine, store: store, listId: listId);
+  if (MediaQuery.sizeOf(context).width >= wideLayoutMinWidth) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520, maxHeight: 640), child: screen),
+      ),
+    );
+  }
+  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen, fullscreenDialog: true));
+}
+
+/// 목록 추가·편집 화면 본문. 「보기 유형」·「새로운 멤버 초대하기」·「목록 유형」·무지개(사용자 색)는 이 앱에 없다 (막다른 단추 없음).
+class ListEditScreen extends StatefulWidget {
+  const ListEditScreen({super.key, required this.engine, required this.store, this.listId});
+
+  final SyncEngine engine;
+  final LocalStore store;
+  final String? listId;
+
+  @override
+  State<ListEditScreen> createState() => _ListEditScreenState();
+}
+
+class _ListEditScreenState extends State<ListEditScreen> {
+  final _name = TextEditingController();
+  String? _color;
+  String? _groupId;
+  int _smartMode = 1;
+  bool _expanded = false;
+  bool _loaded = false;
+  String _initialName = '';
+
+  bool get _isEdit => widget.listId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _name.addListener(() => setState(() {}));
+    _expanded = _isEdit; // 편집 화면은 「폴더」·「스마트 목록에 표시」 줄이 처음부터 펼쳐져 있다 (`21-list-edit`).
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final id = widget.listId;
+    if (id != null) {
+      final row = await widget.store.getRow('lists', id);
+      if (row != null) {
+        _initialName = (row['name'] as String?) ?? '';
+        _name.text = _initialName;
+        _color = row['color'] as String?;
+        _groupId = row['group_id'] as String?;
+        _smartMode = (row['smart_list_mode'] as num?)?.toInt() ?? 1;
+      }
+    }
+    if (mounted) {
+      setState(() => _loaded = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  bool get _canSave => _loaded && _name.text.trim().isNotEmpty;
+
+  Future<void> _save() async {
+    if (!_canSave) {
+      return;
+    }
+    final name = _name.text.trim();
+    final navigator = Navigator.of(context);
+    final id = widget.listId;
+    // 로컬에 먼저 쓰고 바로 닫는다 (낙관적). 서버가 한도로 거절하면 나중에 줄이 사라지고 안내가 뜬다.
+    if (id == null) {
+      unawaited(widget.engine.createListWith(name: name, color: _color, groupId: _groupId, smartListMode: _smartMode));
+    } else {
+      unawaited(widget.engine.updateRow('lists', id, {'name': name, 'color': _color, 'group_id': _groupId, 'smart_list_mode': _smartMode}));
+    }
+    navigator.pop();
+  }
+
+  Future<void> _pickFolder() async {
+    final pick = await showFolderPicker(context, engine: widget.engine, store: widget.store, selectedId: _groupId);
+    if (pick != null && mounted) {
+      setState(() => _groupId = pick.id);
+    }
+  }
+
+  Future<void> _pickSmart() async {
+    final pick = await showDialog<SmartChoice>(
+      context: context,
+      builder: (_) => _SmartOptionDialog(current: smartChoiceOf(_smartMode)),
+    );
+    if (pick != null && mounted) {
+      setState(() => _smartMode = smartModeAfterPick(pick, _smartMode));
+    }
+  }
+
+  Future<void> _archive() async {
+    final id = widget.listId!;
+    final navigator = Navigator.of(context);
+    if (await confirmArchiveList(context, widget.engine, id) && mounted) {
+      navigator.pop();
+    }
+  }
+
+  Future<void> _delete() async {
+    final id = widget.listId!;
+    final navigator = Navigator.of(context);
+    if (await confirmDeleteList(context, widget.engine, id, _initialName) && mounted) {
+      navigator.pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: appPageBackground,
+      body: SafeArea(
+        child: Semantics(
+          label: _isEdit ? str.listEditTitle : str.listAddTitle,
+          container: true,
+          explicitChildNodes: true,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+            children: [
+              _header(),
+              const SizedBox(height: 12),
+              NameTextField(
+                controller: _name,
+                autofocus: !_isEdit,
+                onSubmitted: () => unawaited(_save()),
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: const Color(0xFFEBECF2),
+                  prefixIcon: const Icon(Icons.menu, color: Color(0xFFBDBDBD)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none),
+                ),
+              ),
+              const SizedBox(height: 16),
+              _colorCard(),
+              const SizedBox(height: 16),
+              if (!_expanded)
+                Center(
+                  child: Semantics(
+                    label: str.listMoreToggle,
+                    button: true,
+                    onTap: () => setState(() => _expanded = true),
+                    excludeSemantics: true,
+                    child: TextButton.icon(
+                      onPressed: () => setState(() => _expanded = true),
+                      icon: const Text(str.listMoreToggle),
+                      label: const Icon(Icons.expand_more),
+                    ),
+                  ),
+                )
+              else
+                _moreCard(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header() {
+    return SizedBox(
+      height: 56,
+      child: Row(
+        children: [
+          Semantics(
+            label: str.a11yClose,
+            button: true,
+            onTap: () => Navigator.of(context).pop(),
+            excludeSemantics: true,
+            child: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(context).pop()),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _isEdit ? str.listEditTitle : str.listAddTitle,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+            ),
+          ),
+          Semantics(
+            label: str.a11yListSave,
+            button: true,
+            enabled: _canSave,
+            onTap: _canSave ? () => unawaited(_save()) : null,
+            excludeSemantics: true,
+            child: IconButton(icon: const Icon(Icons.check), onPressed: _canSave ? () => unawaited(_save()) : null),
+          ),
+          if (_isEdit)
+            Semantics(
+              label: str.a11yListOptions,
+              button: true,
+              excludeSemantics: true,
+              child: PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert),
+                onSelected: (value) => unawaited(value == 'archive' ? _archive() : _delete()),
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 'archive', child: Text(str.menuItemArchive)),
+                  PopupMenuItem(value: 'delete', child: Text(str.menuItemDelete)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _card({required Widget child}) => DecoratedBox(
+    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+    child: Padding(padding: const EdgeInsets.all(16), child: child),
+  );
+
+  Widget _colorCard() {
+    final choices = <({String name, String? hex})>[
+      (name: str.listColorNone, hex: null),
+      for (final e in listColorChoices.entries) (name: e.key, hex: e.value),
+    ];
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(str.listColorTitle, style: TextStyle(fontSize: 16)),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final c in choices)
+                _ColorChip(
+                  name: c.name,
+                  hex: c.hex,
+                  selected: (c.hex == null && _color == null) || (c.hex != null && _color?.toLowerCase() == c.hex!.toLowerCase()),
+                  onTap: () => setState(() => _color = c.hex),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _moreCard() {
+    return StreamBuilder<List<JsonRow>>(
+      stream: widget.store.watchRows('list_groups'),
+      builder: (context, snapshot) {
+        String? folderName;
+        for (final g in snapshot.data ?? const <JsonRow>[]) {
+          if (g['id'] == _groupId) {
+            folderName = g['name'] as String?;
+          }
+        }
+        return _card(
+          child: Column(
+            children: [
+              _valueRow(label: str.a11yFolderPick, title: str.listFolderRow, value: folderName ?? str.folderNoneText, onTap: _pickFolder),
+              const Divider(height: 1),
+              _valueRow(
+                label: str.a11ySmartListRow,
+                title: str.listSmartRow,
+                value: smartChoiceOf(_smartMode) == SmartChoice.hidden ? str.smartOptionHidden : str.smartOptionAllTasks,
+                onTap: _pickSmart,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _valueRow({required String label, required String title, required String value, required VoidCallback onTap}) {
+    return Semantics(
+      label: label,
+      value: value,
+      button: true,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Row(
+            children: [
+              Expanded(child: Text(title, style: const TextStyle(fontSize: 16))),
+              Text(value, style: const TextStyle(fontSize: 16, color: Color(0xFF9E9E9E))),
+              const Icon(Icons.chevron_right, color: Color(0xFF9E9E9E)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorChip extends StatelessWidget {
+  const _ColorChip({required this.name, required this.hex, required this.selected, required this.onTap});
+
+  final String name;
+  final String? hex;
+  final bool selected;
+  final VoidCallback onTap;
+
+  static Color _parse(String hex) => Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: str.a11yColorChip(name),
+      button: true,
+      selected: selected,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 38,
+          height: 38,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: selected ? appPrimaryColor : Colors.transparent, width: 2),
+          ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: hex == null ? Colors.white : _parse(hex!),
+              border: hex == null ? Border.all(color: const Color(0xFFDDDDDD)) : null,
+            ),
+            child: hex == null ? const Icon(Icons.block, size: 22, color: Color(0xFFFF6161)) : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 「스마트 목록에 표시」 창 (캡처 `21b`): 제목, 설명(큰따옴표), 라디오 「모든 작업」·「표시하지 않음」, 「취소」.
+class _SmartOptionDialog extends StatelessWidget {
+  const _SmartOptionDialog({required this.current});
+
+  final SmartChoice current;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text(str.smartOptionTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(str.smartOptionGuide, style: TextStyle(color: Color(0xFF757575))),
+          const SizedBox(height: 12),
+          _radio(context, SmartChoice.allTasks, str.a11yAllTasks, str.smartOptionAllTasks),
+          _radio(context, SmartChoice.hidden, str.a11yHideTasks, str.smartOptionHidden),
+        ],
+      ),
+      actions: [
+        Semantics(
+          label: str.a11yCancel,
+          button: true,
+          onTap: () => Navigator.of(context).pop(),
+          excludeSemantics: true,
+          child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text(str.dialogCancel)),
+        ),
+      ],
+    );
+  }
+
+  Widget _radio(BuildContext context, SmartChoice value, String label, String text) {
+    final selected = current == value;
+    return Semantics(
+      label: label,
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      onTap: () => Navigator.of(context).pop(value),
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: () => Navigator.of(context).pop(value),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            children: [
+              Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: selected ? appPrimaryColor : const Color(0xFFBDBDBD)),
+              const SizedBox(width: 12),
+              Text(text, style: const TextStyle(fontSize: 16)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

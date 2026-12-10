@@ -223,6 +223,27 @@ const String menuItemArchive = '보관';
 const String menuItemDelete = '삭제';
 const String menuItemRename = '이름 바꾸기';
 
+/// [임시, Q84] 폴더·태그 이름 창의 제목과 안내 (캡처 없음). 목록 편집 「폴더」 고르는 창의 줄.
+const String folderAddTitle = '새 폴더';
+const String folderRenameTitle = '폴더 이름 바꾸기';
+const String tagRenameTitle = '태그 이름 바꾸기';
+const String folderPickTitle = '폴더';
+const String folderNoneText = '폴더 없음';
+const String folderAddText = '폴더 추가';
+
+/// [임시, Q84] 태그 이름이 이미 있을 때(대소문자만 달라도) 이름 창에 보이는 안내.
+const String tagDuplicateNotice = '이미 있는 태그 이름입니다.';
+
+/// [임시, Q84] 보관·삭제 확인 창. 보관 설명은 위의 [archiveConfirmGuide](spec 원본 문구).
+const String archiveConfirmTitle = '목록 보관';
+const String confirmButton = '확인';
+String deleteListConfirmTitle(String name) => '“$name” 목록을 삭제하시겠습니까?';
+const String deleteListConfirmGuide = '목록 안의 할 일은 휴지통으로 이동합니다.';
+String deleteFolderConfirmTitle(String name) => '“$name” 폴더를 삭제하시겠습니까?';
+const String deleteFolderConfirmGuide = '폴더 안의 목록은 폴더 밖에 남습니다.';
+String deleteTagConfirmTitle(String name) => '“$name” 태그를 삭제하시겠습니까?';
+const String deleteTagConfirmGuide = '이 태그가 붙은 할 일에서 태그가 빠집니다.';
+
 // ── 그룹 및 정렬 창 (캡처 `09b-sort-panel`) [확인: 원본 화면] ──────────────
 
 const String sortPanelGroupTitle = '그룹화하기';

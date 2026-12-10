@@ -8,6 +8,8 @@ import '../../core/errors/error_messages.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
+import '../list_edit/list_actions.dart';
+import '../list_edit/list_edit_screen.dart';
 import 'menu_data.dart';
 import 'new_item_dialogs.dart';
 
@@ -97,6 +99,9 @@ class _MenuPanelState extends State<MenuPanel> {
     }
   }
 
+  /// 줄을 길게 누르거나 오른쪽 클릭했을 때의 메뉴 (spec §5.11.12, 4A-2 계약 단계 1).
+  /// 일반 목록: 고정·편집·보관·삭제 / 기본함: 고정·보관(보관은 안내만) / 폴더·태그: 고정·이름 바꾸기·삭제 / 특수 목록: 고정만.
+  /// 항목 문구 중 「고정」·「고정 취소」·보관 확인 설명은 spec 원본, 나머지는 캡처가 없어 [임시, Q84] 이다.
   Future<void> _showPinMenu(
     BuildContext rowContext,
     Offset position,
@@ -105,21 +110,88 @@ class _MenuPanelState extends State<MenuPanel> {
     final overlay =
         Overlay.of(rowContext).context.findRenderObject()! as RenderBox;
     final pinned = pinnedTargets(widget.model.inputs).contains(target);
-    final choice = await showMenu<bool>(
+    final isList = target.isList;
+    final isInbox = target == MenuTarget.inbox;
+    final isFolderOrTag = target.isGroup || target.isTag;
+    final choice = await showMenu<_ItemAction>(
       context: rowContext,
       position: RelativeRect.fromRect(
         Rect.fromLTWH(position.dx, position.dy, 0, 0),
         Offset.zero & overlay.size,
       ),
       items: [
-        PopupMenuItem<bool>(
-          value: true,
+        PopupMenuItem<_ItemAction>(
+          value: _ItemAction.pin,
           child: Text(pinned ? str.menuUnpin : str.menuPin),
         ),
+        if (isList)
+          const PopupMenuItem<_ItemAction>(value: _ItemAction.edit, child: Text(str.menuItemEdit)),
+        if (isFolderOrTag)
+          const PopupMenuItem<_ItemAction>(value: _ItemAction.rename, child: Text(str.menuItemRename)),
+        if (isList || isInbox)
+          const PopupMenuItem<_ItemAction>(value: _ItemAction.archive, child: Text(str.menuItemArchive)),
+        if (isList || isFolderOrTag)
+          const PopupMenuItem<_ItemAction>(value: _ItemAction.delete, child: Text(str.menuItemDelete)),
       ],
     );
-    if (choice ?? false) {
-      await _togglePin(target);
+    if (choice == null || !mounted) {
+      return;
+    }
+    switch (choice) {
+      case _ItemAction.pin:
+        await _togglePin(target);
+      case _ItemAction.edit:
+        await showListEditor(context, engine: widget.engine, store: widget.model.store, listId: target.id);
+      case _ItemAction.archive:
+        await _archive(target);
+      case _ItemAction.delete:
+        await _delete(target);
+      case _ItemAction.rename:
+        await _rename(target);
+    }
+  }
+
+  Future<void> _archive(MenuTarget target) async {
+    if (target == MenuTarget.inbox) {
+      _showToast(str.archiveInboxNotice); // 기본 목록은 보관할 수 없다: 안내만 (spec §5.11.12)
+      return;
+    }
+    await confirmArchiveList(context, widget.engine, target.id!);
+  }
+
+  Future<void> _delete(MenuTarget target) async {
+    final input = widget.model.inputs;
+    if (target.isList) {
+      await confirmDeleteList(context, widget.engine, target.id!, input.listById(target.id!)?.name ?? '');
+    } else if (target.isGroup) {
+      final name = input.groups.where((g) => g.id == target.id).map((g) => g.name).firstOrNull ?? '';
+      await confirmDeleteFolder(context, widget.engine, target.id!, name);
+    } else if (target.isTag) {
+      await confirmDeleteTag(context, widget.engine, target.id!);
+    }
+  }
+
+  Future<void> _rename(MenuTarget target) async {
+    final input = widget.model.inputs;
+    if (target.isGroup) {
+      final current = input.groups.where((g) => g.id == target.id).map((g) => g.name).firstOrNull ?? '';
+      final name = await showNameDialog(context, title: str.folderRenameTitle, initial: current);
+      if (name != null && name.trim().isNotEmpty && mounted) {
+        await widget.engine.renameListGroup(target.id!, name);
+      }
+    } else if (target.isTag) {
+      final current = target.id!;
+      final existing = [for (final tag in input.tags) tag.name];
+      final name = await showNameDialog(
+        context,
+        title: str.tagRenameTitle,
+        initial: current,
+        validate: (text) => checkTagName(text, existing, selfName: current) == TagNameCheck.duplicate ? str.tagDuplicateNotice : null,
+      );
+      final cleaned = name == null ? null : normalizeTagName(name);
+      if (cleaned != null && cleaned != current && mounted) {
+        await widget.engine.renameTag(current, cleaned);
+      }
     }
   }
 
@@ -128,21 +200,23 @@ class _MenuPanelState extends State<MenuPanel> {
     if (kind == null || !mounted) {
       return;
     }
+    if (kind == NewItemKind.list) {
+      // 목록은 이름 한 칸 창이 아니라 「목록 추가」 화면(전체 화면 또는 큰 창)에서 만든다 (4A-2 단계 1).
+      await showListEditor(context, engine: widget.engine, store: widget.model.store);
+      return;
+    }
+    final existing = [for (final tag in widget.model.inputs.tags) tag.name];
     final name = await showNameDialog(
       context,
-      title: kind == NewItemKind.list
-          ? str.newListDialogTitle
-          : str.newTagDialogTitle,
+      title: str.newTagDialogTitle,
+      // 앞뒤 공백을 지우고 대소문자만 다른 이름은 막는다: 창을 닫지 않고 안내를 보이며 서버·로컬에 만들지 않는다 (A32).
+      validate: (text) => checkTagName(text, existing) == TagNameCheck.duplicate ? str.tagDuplicateNotice : null,
     );
     if (name == null || name.trim().isEmpty) {
       return;
     }
     try {
-      if (kind == NewItemKind.list) {
-        await widget.engine.createList(name);
-      } else {
-        await widget.engine.createTag(name);
-      }
+      await widget.engine.createTag(name);
     } on Object {
       _showToast(str.saveFailedNotice);
     }
@@ -563,3 +637,6 @@ class _MenuPanelState extends State<MenuPanel> {
     );
   }
 }
+
+/// 줄 길게 누르기 메뉴의 동작.
+enum _ItemAction { pin, edit, rename, archive, delete }

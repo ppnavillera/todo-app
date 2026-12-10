@@ -41,21 +41,33 @@ class _AddMenuDialogState extends State<_AddMenuDialog> {
 }
 
 /// 이름 한 칸만 받는 작은 창 (Q-a (가)). 저장하면 입력한 글을 돌려주고 취소하면 null. 공백뿐이면 저장하지 않고 창을 둔다.
-Future<String?> showNameDialog(BuildContext context, {required String title}) {
-  return showDialog<String>(context: context, builder: (_) => _NameDialog(title: title));
+/// [initial] 은 이름 바꾸기에서 처음 채워 둘 글. [validate] 가 안내 글을 돌려주면(예: 이미 있는 태그 이름) 창을 닫지 않고 그 글을 보인다.
+Future<String?> showNameDialog(
+  BuildContext context, {
+  required String title,
+  String initial = '',
+  String? Function(String text)? validate,
+}) {
+  return showDialog<String>(
+    context: context,
+    builder: (_) => _NameDialog(title: title, initial: initial, validate: validate),
+  );
 }
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title});
+  const _NameDialog({required this.title, required this.initial, required this.validate});
 
   final String title;
+  final String initial;
+  final String? Function(String text)? validate;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
 }
 
 class _NameDialogState extends State<_NameDialog> {
-  final _controller = TextEditingController();
+  late final TextEditingController _controller = TextEditingController(text: widget.initial);
+  String? _error;
 
   @override
   void dispose() {
@@ -67,6 +79,11 @@ class _NameDialogState extends State<_NameDialog> {
     if (_controller.text.trim().isEmpty) {
       return;
     }
+    final error = widget.validate?.call(_controller.text);
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
     Navigator.of(context).pop(_controller.text);
   }
 
@@ -74,7 +91,24 @@ class _NameDialogState extends State<_NameDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title),
-      content: NameTextField(controller: _controller, onSubmitted: _save),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          NameTextField(controller: _controller, onSubmitted: _save),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                liveRegion: true,
+                label: _error,
+                container: true,
+                excludeSemantics: true,
+                child: Text(_error!, key: const Key('name-dialog-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              ),
+            ),
+        ],
+      ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text(str.dialogCancel)),
         // 3B 의 수정 창과 같은 이유로 container 노드로 둔다 (이름 `저장`).
