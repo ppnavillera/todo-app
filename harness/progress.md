@@ -98,6 +98,14 @@
 
 ## 기록
 
+### 2026-12-11 스프린트 4A-2 단계 2 목록 화면 (generator, 구현 일부) — 커밋 `40e7b3c`~`06e738b`
+- 한 일: 순수 규칙 `list_rules/list_view.dart`(보기별 정렬·그룹 설정 읽기, 정렬·묶음·하위 할 일 들여 쓰기·접힘 개수·오늘 체크리스트 항목 행), 화면 `task_list/task_row.dart`·`list_body.dart`(카드 행·머리글 카드)와 `inbox_screen.dart` 연결, 엔진 `createTask(atTop)`·`setTaskCollapsed`. 기본함·일반 목록·전체·오늘·내일·다음 7일·태그·폴더 보기를 한 화면이 그린다. 계약 5장 d1~d11 을 위젯·단위 테스트로 옮겼다(오늘·내일·다음 7일, N2 포함).
+- 정한 것(명세에 없어 임시로): 체크 상자는 눌리지 않는 그림(4단계에서 R1 연결, 이름 `{제목} 완료` 는 체크리스트 항목 행에만 비활성으로 단다), 부모가 오늘 목록에 없는 오늘 날짜 체크리스트 항목은 맨 뒤 구간에 따로 더한다, 작성 날짜는 기기 시간대의 벽시계로 바꿔 쓴다(Q92). 둘 다 새 open-questions 항목은 만들지 않았다.
+- 못 한 것/남은 것: ⋮「목록 옵션」·그룹 및 정렬 창·끌기(단계 3), 완료·완료 칸(단계 4)은 만들지 않았다. 웹 직접 조작(A36·A37·A39 의 실제 서버 데이터, 6장 화면 비교)은 평가자 몫. 위젯 테스트는 글꼴이 없어 글자가 네모로 찍히므로 `harness/checks/artifacts/sprint-4A-2-s2-{week,today,tomorrow}.png`(폭 411, 배율 2.625, 계약 5장 d1~d11) 는 배치 확인용이고 글자 판정 근거가 아니다.
+- 기존 동작을 바꾼 곳의 「고치기 전 실패」 로그: `sprint-4A-2-s2-before-rows.log`(A35·A36·A37, 단계 1 직전 코드가 아니라 4dcc92f), `sprint-4A-2-s2-before-new-modules.log`(새 모듈이라 컴파일 실패), 단계 1 몫 보충 `sprint-4A-2-s1-before-fix.log`(7bc1eb6 에서 목록 편집 화면·태그 중복·이름 바꾸기·삭제·목록 한도 테스트가 실패).
+- 확인: `flutter analyze` 0, VM 전체 통과, Chrome `test/core`·뉴욕 시간대 core 통과, `sprint-4A-1.sh` 는 `harness/checks/artifacts/sprint-4A-2-s2-4A1.log`.
+- 다음 세션이 알 것: `app/test/tmp_capture/capture_test.dart` 는 캡처 확인용이었고 지금은 비어 있는 untracked 파일이다(삭제 명령이 막혀 사람이 지울 것). 내 `dart format lib` 실수로 92개 파일이 바뀐 것을 `git checkout` 으로 되돌렸다(저장소의 줄 너비는 140 쯤이라 `dart format` 을 폴더 단위로 돌리지 말 것).
+
 ### 2026-12-11 스프린트 4A-2 단계 0 순수 규칙 + 단계 1 목록·폴더·태그 (generator, 구현 일부) — 커밋 `2661435`~`5b22df3`
 - 한 일: (1) 순수 규칙 `list_rules/` 의 `task_date_label`·`group_sections`·`custom_order`·`complete_children`·`sort_choices`·`tag_name` 과 계약 5장 d1~d11 데이터로 단위 테스트(H-a·H-d·K3 포함, `priorityGroupNames` 는 `screen_strings.dart` [확인: 원본 화면], `newTaskAtTop` 은 `custom_order.dart`). (2) 단계 1(ITEM-124~131): 동기화 엔진에 `createListWith`·`archiveList`·`deleteList`·폴더 만들기·이름 바꾸기·`renameTag`(R12 + 고정이면 R13 다시 저장, Q88)·`deleteTag`, 화면은 `features/list_edit/`(목록 추가·편집 화면, 폴더 고르기, 보관·삭제 확인)와 메뉴의 대상별 길게 누르기 메뉴, 태그 중복 막기. (3) 계약 7·15줄: 7줄은 낡지 않았고 15줄과 §4.10·§5.5·§4.5 추적 줄, 새 값 표의 두 줄을 고쳤다.
 - `[임시, Q84]` 문구(H2 원본 캡처가 없어 임시): 새 폴더·폴더 이름 바꾸기·태그 이름 바꾸기 창 제목, 폴더 고르기 창의 「폴더」·「폴더 없음」·「폴더 추가」, 「이미 있는 태그 이름입니다.」, 보관·삭제 확인 창(「목록 보관」·삭제 질문·안내 한 줄·「확인」), 길게 누르기 메뉴의 「편집」·「보관」·「삭제」·「이름 바꾸기」.
