@@ -60,7 +60,7 @@ void main() {
     });
   });
 
-  group('Q88 K5 (가) 고정한 태그의 이름을 바꾸면 앱이 이어서 R13 으로 새 이름의 고정을 저장한다 (임시)', () {
+  group('§4.11 Q88 K5 (가) 고정한 태그의 이름을 바꾸면 앱이 이어서 R13 으로 새 이름의 고정을 저장한다 (임시)', () {
     test('Q88 고정한 태그: put_pins 가 새 이름으로 나가고 다른 고정은 순서 그대로', () async {
       await h.engine.savePins([(type: 'smartList', id: 'today'), (type: 'tag', id: 'Work'), (type: 'list', id: 'l1')]);
       await h.engine.idle();

@@ -378,6 +378,15 @@ class FakeRemote implements Remote {
       throw deleteRowErrors.removeAt(0);
     }
     tables[table]!.removeWhere((r) => r[keyColumnOf(table)] == id);
+    if (table == 'list_groups') {
+      // 서버 `lists.group_id ... on delete set null` (00 §2.2): 폴더를 지우면 안의 목록의 group_id 가 비고 행이 바뀐 것으로 올라온다.
+      for (final list in tables['lists']!.where((r) => r['group_id'] == id)) {
+        list
+          ..['group_id'] = null
+          ..['version'] = (list['version']! as int) + 1
+          ..['changed_at'] = nowText;
+      }
+    }
   }
 
   @override

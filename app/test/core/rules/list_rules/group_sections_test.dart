@@ -33,7 +33,7 @@ List<DateRowData> _inWeek() {
 }
 
 void main() {
-  group('Q95 (5) H-d 다음 7일 묶음 (계약 5장 날짜 데이터 d1~d11, 실행일 12월 10일)', () {
+  group('§5.11.2 Q95 (5) H-d 다음 7일 묶음 (계약 5장 날짜 데이터 d1~d11, 실행일 12월 10일)', () {
     List<GroupSection> week() => groupSections(
       [
         for (final r in _inWeek())
@@ -154,7 +154,7 @@ void main() {
     });
   });
 
-  group('Q95 (4) 우선순위·태그·목록·작성 날짜 묶음', () {
+  group('§5.11.9 Q95 (4) 우선순위·태그·목록·작성 날짜 묶음', () {
     test('§4.5 Q95 (4) 우선순위 5·3·1·0 → 높음·중간·낮음·없음 (A39: d2 높음, d5 중간, d6 낮음, 나머지 없음), 빈 구간은 없다', () {
       final items = [
         const GroupItem(id: 'd1', priority: 0),

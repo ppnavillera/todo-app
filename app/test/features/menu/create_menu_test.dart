@@ -24,6 +24,15 @@ void main() {
     await tester.pump(const Duration(seconds: 1)); // 창이 닫히는 움직임
   }
 
+  /// 「목록」은 4A-2 부터 이름 한 칸 창이 아니라 「목록 추가」 화면(폭 600 미만 전체 화면, 이상 큰 창)이다: 이름을 넣고 ✓ 로 저장한다.
+  Future<void> listNameAndSave(WidgetTester tester, String name) async {
+    await tester.enterText(find.byType(TextField), name);
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.check));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1)); // 화면이 닫히는 움직임
+  }
+
   group('§5.11.12 새로 만들기 [확인]', () {
     testWidgets('§5.11.12 「추가」 → 「새로 만들기」에는 목록과 태그가 있고, 목록을 고르면 이름 한 칸 창이 열려 이름을 넣으면 메뉴에 생긴다', (tester) async {
       final semantics = tester.ensureSemantics();
@@ -41,8 +50,9 @@ void main() {
       await tester.tap(find.text('목록'));
       await settle(tester);
 
-      expect(find.byType(TextField), findsOneWidget, reason: '이름 한 칸만 받는다');
-      await nameAndSave(tester, '새 목록');
+      expect(find.byType(TextField), findsOneWidget, reason: '이름 칸 하나 (4A-2: 「목록 추가」 화면)');
+      expect(find.text('목록 추가'), findsOneWidget);
+      await listNameAndSave(tester, '새 목록');
 
       expect(hasLine('새 목록'), isTrue);
       expect(find.byType(TextField), findsNothing);
@@ -90,9 +100,12 @@ void main() {
       await tester.tap(find.text('목록'));
       await settle(tester);
 
-      await nameAndSave(tester, '   ');
-      expect(find.byType(TextField), findsOneWidget, reason: '공백뿐이면 창이 그대로다');
-      await tester.tap(find.text('취소'));
+      await tester.enterText(find.byType(TextField), '   ');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.check));
+      await settle(tester);
+      expect(find.byType(TextField), findsOneWidget, reason: '공백뿐이면 ✓ 가 눌리지 않아 화면이 그대로다');
+      await tester.tap(find.byIcon(Icons.close));
       await settle(tester);
       await tester.pump(const Duration(seconds: 1));
 
@@ -112,7 +125,11 @@ void main() {
         await openCreate(tester);
         await tester.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text(kind)));
         await settle(tester);
-        await nameAndSave(tester, label);
+        if (kind == '목록') {
+          await listNameAndSave(tester, label);
+        } else {
+          await nameAndSave(tester, label);
+        }
         await tester.pump(const Duration(milliseconds: 200));
         await settle(tester);
 
@@ -140,8 +157,13 @@ void main() {
       await openCreate(tester);
       await tester.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text('목록')));
       await settle(tester);
-      await nameAndSave(tester, '넘침');
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 500)); // 전체 화면이 올라오는 움직임
+      // 전체 화면 「목록 추가」가 닫히는 동안(약 0.3초) 거절이 와도 서랍 안 토스트(1.8초)가 닫힌 뒤에도 남아 보인다.
+      await tester.enterText(find.byType(TextField), '넘침');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.check));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
       await settle(tester);
 
       expect(hasLine('넘침'), isFalse);
@@ -157,7 +179,7 @@ void main() {
       await openCreate(tester);
       await tester.tap(find.text('목록'));
       await settle(tester);
-      await nameAndSave(tester, '남는 목록');
+      await listNameAndSave(tester, '남는 목록');
 
       expect(hasLine('남는 목록'), isTrue, reason: '서버 응답을 기다리지 않고 바로 보인다');
       final entries = await tester.runAsync(bed.harness.store.queueEntries);

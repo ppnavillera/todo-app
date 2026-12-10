@@ -68,7 +68,7 @@ void main() {
     });
   });
 
-  group('K3 방향 칩: 우선 순위·날짜·제목에만 있다 [확인: 원본 문자열]', () {
+  group('§5.11.9 K3 방향 칩: 우선 순위·날짜·제목에만 있다 [확인: 원본 문자열]', () {
     test('K3 방향이 있는 정렬 칩은 우선 순위·날짜·제목 셋뿐이다', () {
       for (final key in SortKey.values) {
         expect(
@@ -108,7 +108,7 @@ void main() {
     });
   });
 
-  group('Q95 (6) 저장 문자열: 칩 ↔ 문자열 왕복, 모르는 문자열은 기본값 (R11)', () {
+  group('§5.11.9 Q95 (6) 저장 문자열: 칩 ↔ 문자열 왕복, 모르는 문자열은 기본값 (R11)', () {
     const stored = {
       SortKey.customOrder: 'custom',
       SortKey.dueDate: 'dueDate',
