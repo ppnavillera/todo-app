@@ -1,0 +1,100 @@
+/// 행 날짜 — 목록 행 오른쪽에 보이는 날짜와 그것을 따르는 정렬·그룹 값 (spec §5.11.2 내일 [확인], §5.11.9, Q95 (1), 4A-2 계약 K2 (a)·H-a).
+///
+/// 정렬 「날짜」·그룹 「날짜」·행 글자가 모두 이 파일의 같은 함수를 쓴다 (다음 7일의 날짜 묶음만 `group_sections.dart` 의 H-d 규칙이 따로 정한다).
+/// 날짜·시각은 벽시계 값(UTC 플래그 `DateTime`, `core/rules/time/wall_clock.dart`)이다. 「오늘」은 호출하는 쪽이 앱 시간대로 구해 넘긴다.
+library;
+
+import '../policies/policies.dart';
+import '../time/wall_clock.dart';
+
+/// §5.11.2 내일 목록의 행 날짜 규칙에 쓰는 보기 종류.
+enum RowDateView {
+  /// 오늘·전체·일반 목록·태그·폴더·다음 7일 보기: 할 일 자신의 날짜.
+  general,
+
+  /// 내일 목록: 모든 행이 목록의 날, 곧 내일이다.
+  tomorrow,
+}
+
+/// 행 글자 「오늘」 — [확인: 원본 화면] (캡처 `04-today`). 이 규칙을 쓰는 모듈 안에 둔다 (CLAUDE.md §2).
+const String rowDateTodayText = '오늘';
+
+/// 행 글자 「내일」 — [확인: 원본 화면] (캡처 `05-next7`). §5.11.2 내일 [확인] 「항목마다 내일 기준 상대 날짜로 표시」.
+const String rowDateTomorrowText = '내일';
+
+/// 그 밖의 날의 행 글자 꼴 — [확인: 원본 화면] (`12월 12일`). 연도는 붙이지 않는다.
+String rowDateOtherText(DateTime day) => '${day.month}월 ${day.day}일';
+
+/// 할 일의 행 날짜(그 날 0시). 날짜가 없으면 null.
+///
+/// 마감이 있으면 마감, 없으면 시작 [추정, [rowDateUsesDueElseStart]]. 종일 기간 할 일은 마감이 마지막 날 다음 날 0시(배타적)이므로
+/// **마감 − 1ms 의 날짜**(마지막 날)다 (spec §5.12 「끝 = 마감 − 1ms」). 시간 있는 할 일은 마감의 날짜다.
+/// 마감이 시작보다 앞서는 입력(하루 종일인데 마감 = 시작 0시)은 시작 날짜로 본다.
+DateTime? rowDateOf({
+  DateTime? start,
+  DateTime? due,
+  required bool isAllDay,
+  bool usesDueElseStart = rowDateUsesDueElseStart,
+}) {
+  final startDay = start == null ? null : startOfDay(start);
+  if (!usesDueElseStart || due == null) {
+    return startDay;
+  }
+  final last = isAllDay ? due.subtract(const Duration(milliseconds: 1)) : due;
+  final lastDay = startOfDay(last);
+  if (startDay != null && lastDay.isBefore(startDay)) {
+    return startDay;
+  }
+  return lastDay;
+}
+
+/// 정렬·그룹 「날짜」가 쓰는 날(day) 단위 값. 내일 목록은 모든 행이 같은 값(내일)이다 (H-a). 날짜가 없으면 null (맨 뒤, 방향 무관).
+///
+/// 같은 날 두 할 일은 값이 같아 사용자 지정 순서로 갈린다 (§5.11.9 [확인] 「같으면 사용자 지정 순서」).
+/// [sortDateFollowsRowDate] 가 false 면 마감 시각을 그대로 쓴다 (4A-1 이전 동작).
+DateTime? dateSortValue({
+  DateTime? start,
+  DateTime? due,
+  required bool isAllDay,
+  required DateTime today,
+  RowDateView view = RowDateView.general,
+  bool followsRowDate = sortDateFollowsRowDate,
+}) {
+  if (!followsRowDate) {
+    return due;
+  }
+  final own = rowDateOf(start: start, due: due, isAllDay: isAllDay);
+  if (own == null) {
+    return null;
+  }
+  return view == RowDateView.tomorrow ? addDays(startOfDay(today), 1) : own;
+}
+
+/// 행 오른쪽 글자: 오늘 「오늘」, 내일 「내일」, 그 밖 `M월 d일`. 내일 목록은 모든 행이 「내일」. 날짜가 없으면 null (글자 없음).
+String? taskDateLabel({
+  DateTime? start,
+  DateTime? due,
+  required bool isAllDay,
+  required DateTime today,
+  RowDateView view = RowDateView.general,
+}) {
+  final day = dateSortValue(
+    start: start,
+    due: due,
+    isAllDay: isAllDay,
+    today: today,
+    view: view,
+    followsRowDate: true,
+  );
+  if (day == null) {
+    return null;
+  }
+  final base = startOfDay(today);
+  if (day == base) {
+    return rowDateTodayText;
+  }
+  if (day == addDays(base, 1)) {
+    return rowDateTomorrowText;
+  }
+  return rowDateOtherText(day);
+}
