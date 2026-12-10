@@ -1,6 +1,6 @@
 // 스프린트 4A-1 웹 E2E 검사 (평가자 작성). 계약 harness/contracts/sprint-4A-1.md 4장의 자동 기준 가운데 웹 화면·REST 로 판정하는 것.
 //
-// 기본 실행(run-all.sh): 기존 계정 TEST_EMAIL 만 쓴다 — A4·A11·A12·A13·A14·A16·A17·A18·A19·A21·A22·A23(키 없음)·A23b·A25·A26.
+// 기본 실행(run-all.sh): 기존 계정 TEST_EMAIL 만 쓴다 — A4·A11·A55h(3회차, 로그인 칸 안내 글)·A12·A13·A14·A16·A17·A18·A19·A21·A22·A23(키 없음)·A23b·A25·A26.
 // SPRINT4A1_FULL=1: 새 계정이 필요한 기준과 메일 쪽 요청을 더한다 — A6·A7·A8·A10·A13b·A23(새 계정)·A24·A26(서버 거절)과
 //   원본 비교용 화면 찍기(artifacts/sprint-4A-1-shot-*.png). 새 계정은 한 번에 3개(A8·A10·A24, 계약 5장 상한 4).
 //   run-all 이 돌 때마다 가입이 쌓이지 않게(인증 횟수 제한, 계약 5장 R1) 기본 실행에서는 돌지 않는다(sprint-1.mjs 의 SPRINT1_SIGNUP 과 같은 방식).
@@ -349,6 +349,92 @@ try {
       `REST 토큰 요청 없는 이메일·틀린 비밀번호 모두 ${none.status} ${code(none)} 같은 문구; 맞는 비밀번호 → 기본함(목록 불러옴)`;
   }, main);
   if (!STATE) throw new Error('TEST_EMAIL 로그인이 안 돼 나머지 기준을 돌릴 수 없음');
+
+  // =========================== A55h (3회차) 로그인 칸 안내 글이 포커스 상태의 빈 칸에도 그려지는가 =================
+  // 원본(s1-01-email·s1-02-signup-password)은 자판이 올라온(포커스) 상태에서도 빈 칸에 안내 글이 보인다(2회차 실패 사유 1).
+  // 글자는 캔버스에 그려지므로 DOM 이 아니라 칸 상자 화면의 안내 글 회색 픽셀 수로 본다: 포커스·빈 칸 ≈ 포커스 없음·빈 칸,
+  // 그리고 한 글자를 넣으면 크게 줄어야 한다(측정이 안내 글을 보는지 확인하는 대조). INPUT 자신의 이름과 감싼 노드 이름도 본다.
+  const ctxH = await browser.newContext({ viewport: { width: 411, height: 840 }, deviceScaleFactor: 2.625 });
+  const ph = await ctxH.newPage();
+  track(ph, 'a55h');
+  await check('A55h', async () => {
+    const grayIn = async (box, tag) => {
+      const buf = await ph.screenshot({ clip: box, path: join(ART, `sprint-4A-1-a55h-${tag}.png`) });
+      return ph.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = 'data:image/png;base64,' + b64;
+        await img.decode();
+        const c = new OffscreenCanvas(img.width, img.height);
+        const x = c.getContext('2d');
+        x.drawImage(img, 0, 0);
+        const d = x.getImageData(0, 0, img.width, img.height).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          if (Math.max(r, g, b) - Math.min(r, g, b) < 12 && r >= 165 && r <= 215) n++; // 안내 글 회색(#BDBDBD 근처)과 그 가장자리
+        }
+        return n;
+      }, buf.toString('base64'));
+    };
+    const fieldState = async (group, hint) => {
+      const g = ph.getByRole('group', { name: group, exact: true });
+      await g.waitFor({ timeout: STEP_LIMIT });
+      const input = g.getByRole('textbox');
+      const isFocused = async () => input.evaluate((el) => el === document.activeElement).catch(() => false);
+      // 웹에서는 「다음」·Enter 로 넘어온 화면의 자동 포커스가 DOM INPUT 으로 가지 않는다(3회차 관찰, 권장으로 적음).
+      // 판정 대상은 「포커스 상태의 빈 칸에 안내 글」이므로, 자동 포커스가 없으면 칸을 눌러 포커스를 준 뒤 잰다.
+      const auto = (await until(isFocused, 3000, 100)).ok;
+      if (!auto) await input.click();
+      const ok = auto || (await until(isFocused, 5000, 100)).ok;
+      const aria = await input.getAttribute('aria-label').catch(() => null);
+      const byName = await ph.getByRole('textbox', { name: hint, exact: true }).count();
+      return { g, input, focused: ok, auto, aria, byName };
+    };
+    const rows = [];
+    const probe = async (group, hint, tag, { control = false } = {}) => {
+      const f = await fieldState(group, hint);
+      await sleep(800);
+      const b0 = await f.g.boundingBox();
+      const box = { x: b0.x, y: b0.y, width: Math.round(b0.width * 0.6), height: b0.height }; // 오른쪽 「비밀번호 표시」 아이콘은 뺀다
+      const focusedN = await grayIn(box, `${tag}-focused`);
+      let typedN = null;
+      if (control) {
+        await ph.keyboard.type('m', { delay: 15 });
+        await sleep(500);
+        typedN = await grayIn(box, `${tag}-typed`);
+        await ph.keyboard.press('Backspace');
+        await sleep(400);
+      }
+      await ph.mouse.click(200, 820); // 칸 밖 빈 곳 → 포커스를 뺀다
+      await sleep(900);
+      const blurN = await grayIn(box, `${tag}-blurred`);
+      const bad = [];
+      if (!f.focused) bad.push('칸에 포커스를 줄 수 없음');
+      if (f.aria !== hint || f.byName !== 1) bad.push(`INPUT 이름 「${f.aria}」(textbox 이름 「${hint}」 ${f.byName}개)`);
+      if (!(focusedN > 100 && focusedN >= 0.7 * blurN)) bad.push(`포커스·빈 칸 안내 글 픽셀 ${focusedN} (포커스 없음 ${blurN})`);
+      if (control && !(typedN < 0.3 * focusedN)) bad.push(`대조 실패: 한 글자 넣은 뒤 ${typedN}`);
+      rows.push(`${tag}: 포커스 ${f.focused}(자동 ${f.auto}), INPUT 「${f.aria}」, 감싼 노드 「${group}」, 안내 픽셀 포커스 ${focusedN}/포커스 없음 ${blurN}` + (control ? `/한 글자 ${typedN}` : ''));
+      if (bad.length) throw new Error(`${tag}: ${bad.join('; ')} → artifacts/sprint-4A-1-a55h-${tag}-*.png`);
+      // 다음 단계 입력을 위해 칸을 다시 누른다
+      await f.input.click();
+      await sleep(300);
+    };
+    await openFlutter(ph, APP_URL, { limitMs: LOAD_LIMIT });
+    await SEL.emailStart(ph).waitFor({ timeout: LOAD_LIMIT });
+    await SEL.emailStart(ph).click();
+    await probe('로그인 이메일', '이메일', 'email', { control: true });
+    // 가입 화면: 없는 이메일(계정은 만들지 않는다 — 「회원가입」을 누르지 않음)
+    await typeInto(ph, SEL.email(ph), '이메일', `h${String(stamp % 1e6).padStart(6, '0')}@example.com`);
+    await SEL.next(ph).click();
+    await probe('가입 비밀번호', '비밀번호 설정: 8~64자', 'signup');
+    await SEL.back(ph).click();
+    await SEL.email(ph).waitFor({ timeout: STEP_LIMIT });
+    await typeInto(ph, SEL.email(ph), '이메일', E.email);
+    await SEL.next(ph).click();
+    await probe('로그인 비밀번호', '비밀번호', 'password');
+    return rows.join(' | ') + ' (411×840 ×2.625, 화면 artifacts/sprint-4A-1-a55h-*.png)';
+  }, ph);
+  await ctxH.close();
   const serverInbox = ((await rest(tokA, `tasks?select=title&list_id=eq.${inbox.id}&deleted_at=is.null&status=eq.open&parent_id=is.null&order=sort_order,created_at&limit=5`)).json ?? []).map((t) => t.title);
 
   // =========================== A12 가입 여부 확인 실패 → 이메일 화면에 남음 ================================
@@ -1099,7 +1185,8 @@ async function captureShots(token, signedCtx) {
   await SEL.email(q).waitFor();
   await sleep(1000);
   await q.screenshot({ path: join(ART, 'sprint-4A-1-shot-s1-01-email.png') });
-  await typeInto(q, SEL.email(q), '이메일', `harness-s4a1-shot-${stamp}@example.com`);
+  // 3회차: 원본 캡처의 이메일(19자)과 같은 길이의 없는 이메일 — 안내 줄이 원본처럼 한 줄이 되게(계정은 만들지 않는다).
+  await typeInto(q, SEL.email(q), '이메일', `h${String(stamp % 1e6).padStart(6, '0')}@example.com`);
   await SEL.next(q).click();
   await SEL.signUpPasswordGroup(q).waitFor({ timeout: STEP_LIMIT });
   await sleep(1000);

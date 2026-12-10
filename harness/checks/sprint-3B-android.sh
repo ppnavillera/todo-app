@@ -461,10 +461,21 @@ try:
         tap(b)
         nodes = wait_screen(lambda n: has(n, '제목 수정') and has(n, '저장'), 30)
         if not has(nodes, '제목 수정'): raise AssertionError('수정 대화상자(제목 수정)가 안 열림')
-        adb('shell', 'input', 'text', new)
-        nodes = wait_screen(lambda n: any(x[0] == 'EditText' and x[2] == new for x in n), 20)
-        if not any(x[0] == 'EditText' and x[2] == new for x in nodes or []):
-            raise AssertionError('수정 칸 값이 친 글과 다름')
+        # 4A-1 검수 3회차(사람 결정 2026-12-10 ③): android-login.sh 처럼 4글자씩 나눠 보내고 칸 값이 친 글과 같은지 확인,
+        # 다르면 지우고 다시(최대 3번). 3번 모두 다르면 기기 입력 누락(환경)으로 보고 확인 불가로 멈춘다.
+        for t_ in range(1, 4):
+            if t_ > 1:
+                e_ = next((x for x in nodes or [] if x[0] == 'EditText'), None)
+                if e_: tap(e_); time.sleep(0.4)
+            adb('shell', 'input', 'keyevent', '123', *(['67'] * (len(new) + len(current) + 20))); time.sleep(0.3)
+            for i_ in range(0, len(new), 4):
+                adb('shell', 'input', 'text', new[i_:i_ + 4]); time.sleep(0.2)
+            nodes = wait_screen(lambda n: any(x[0] == 'EditText' and x[2] == new for x in n), 8 if t_ < 3 else 20)
+            if any(x[0] == 'EditText' and x[2] == new for x in nodes or []): break
+            step(f'수정 칸 입력 {t_}/3 값 다름 — 지우고 다시')
+        else:
+            out('INFO INPUT 수정 칸 입력이 3번 모두 친 글과 다름 (기기 입력 누락, 확인 불가로 볼 수 있음)')
+            raise EnvStop
         s = find(nodes, '저장')
         if not s: raise AssertionError('대화상자의 「저장」 이 uiautomator content-desc 에 없음')
         if not SAVE_NODE_SAVED:
@@ -509,6 +520,8 @@ try:
             pass
         else:
             PASS('B12', f'비행기 모드(기기 안 도달 불가 확인) → 대화상자로 두 번 고침: (가) 두 번째 저장 → 로컬 DB 값2 {local_ms}ms(≤{LOCAL_LIMIT}), (나) 화면에 값2, (다) {SIGNAL_LIMIT}ms 뒤 서버 제목·version({xv0["version"]}) 그대로 [화면 {b12_shot}]')
+    except EnvStop:
+        raise  # 4A-1 3회차: 기기 입력 누락(환경)은 기준 실패가 아니라 확인 불가로 멈춘다
     except Exception as ex:
         FAIL('B12', f'{str(ex).splitlines()[0]} → {screencap("b12-fail")}')
 
@@ -562,6 +575,8 @@ try:
             (FAIL_E11 if ch2 else FAIL)('B13', f'(다) 끈 뒤 ~ T0+{PULL_LIMIT}ms 사이 「{MARK}」 없음(그 뒤에는 있음)' + (f' (확인 불가 E11: {net_desc(ch2, T0)})' if ch2 else '') + f' — {rec}')
         else:
             PASS('B13', f'끊긴 동안 웹(REST)에서 W 수정 → 비행기 모드 끔, T0(호스트 이름 nc 첫 성공)=끈 뒤 {T0 - t_off}ms: (가) 서버 X = 값2·version +2 (T0{srv_ok - T0:+d}ms, 값2 뒤 값1 없음), (나) W 웹 수정이 로컬 DB 에 (T0{w_ok - T0:+d}ms)·화면에 보임, (다) 복구 표지 {len(marks)}번 ({order}); {rec}')
+    except EnvStop:
+        raise  # 4A-1 3회차: 기기 입력 누락(환경)은 기준 실패가 아니라 확인 불가로 멈춘다
     except Exception as ex:
         FAIL('B13', f'{str(ex).splitlines()[0]} → {screencap("b13-fail")}')
 
@@ -605,6 +620,8 @@ try:
             (FAIL_E11 if ch2 else FAIL)('B13(보류 없음)', f'(다) 끈 뒤 ~ T0+{PULL_LIMIT}ms 사이 복구 표지 없음(그 뒤에는 있음)' + (f' (확인 불가 E11: {net_desc(ch2, T0)})' if ch2 else '') + f' — {rec}')
         else:
             PASS('B13(보류 없음)', f'대기열 0 인 채 끊고 웹에서 W 수정(끊긴 동안 로컬에 없음 확인) → 끔, T0=끈 뒤 {T0 - t_off}ms: (나) 로컬 DB 에 T0{w_ok - T0:+d}ms·화면에 보임, (다) 복구 표지 {len(marks)}번 (표지 T0{marks[0] - T0:+d}ms, 기록만); {rec}')
+    except EnvStop:
+        raise  # 4A-1 3회차: 기기 입력 누락(환경)은 기준 실패가 아니라 확인 불가로 멈춘다
     except Exception as ex:
         FAIL('B13(보류 없음)', f'{str(ex).splitlines()[0]} → {screencap("b13n-fail")}')
 
@@ -674,6 +691,8 @@ try:
             (FAIL_E11 if ch2 else FAIL)('B14', f'(마) 끈 뒤 ~ T0+{PULL_LIMIT}ms 사이 복구 표지 없음(그 뒤에는 있음)' + (f' (확인 불가 E11: {net_desc(ch2, T0)})' if ch2 else '') + f' — {rec}')
         else:
             PASS('B14', f'끊긴 채 X 두 번 고침·Y 삭제 → 토큰 유효(exp 미래) → force-stop(pid 없음) → 끊긴 채 am start: (가) 받은편지함·X 값2·Y 없음 [{b14_shot}], (나) {SIGNAL_LIMIT}ms 동안 서버 X·Y 그대로, (다) write_queue = update_row X·update_row X·trash_tasks Y 순서·pending (복사 파일 {names}), (라) 끈 뒤 T0={T0 - t_off}ms, T0{ok_t - T0:+d}ms 에 서버 X 값2·version +2·Y deleted_at, (마) 복구 표지 {len(marks)}번 (T0{marks[0] - T0:+d}ms); {rec}')
+    except EnvStop:
+        raise  # 4A-1 3회차: 기기 입력 누락(환경)은 기준 실패가 아니라 확인 불가로 멈춘다
     except Exception as ex:
         FAIL('B14', f'{str(ex).splitlines()[0]} → {screencap("b14-fail")}')
 

@@ -5,6 +5,7 @@
 #   A58 의 비밀번호 칸 확인에는 이 실행에서 REST 로 가입한 일회용 계정(harness-s4a1-and-<시각>@example.com)의 이메일만 친다.
 # - REST 준비·확인은 anon 키 + 사용자 토큰(TEST_EMAIL 은 REST 토큰만). 값은 출력하지 않는다.
 # - 미리 할 일: flutter build apk --debug --dart-define-from-file=.env.test (계약 7장 1, 평가자가 따로 부르고 로그를 남긴다).
+# - 3회차: 시작 때 sprint-4A-1-android-prep.sh(다른 앱 force-stop·load 기록), 입력은 4글자씩 + 값 확인 + 최대 3번(type_checked).
 # 출력: 기준 하나당 `PASS|FAIL <기준#> <사유>`. 하나라도 FAIL 이면 종료 코드 1.
 set -uo pipefail
 
@@ -22,6 +23,9 @@ mkdir -p "$ART"
 "$HERE/guard.sh" >/dev/null || { echo "FAIL E0 guard.sh 가 중단시킴 (확인 불가)"; exit 2; }
 APK="$ROOT/app/build/app/outputs/flutter-apk/app-debug.apk"
 [ -f "$APK" ] || { echo "FAIL A57 디버그 apk 가 없음 — flutter build apk --debug --dart-define-from-file=.env.test 먼저 (확인 불가)"; exit 2; }
+
+# 3회차(사람 결정 2026-12-10 ④): 검사 전에 다른 앱 force-stop, 호스트·에뮬레이터 load 기록.
+bash "$HERE/sprint-4A-1-android-prep.sh" a57 || true
 
 SUPA_URL="$(env_value "$ROOT/app/.env.test" SUPABASE_URL)" \
 SUPA_ANON="$(env_value "$ROOT/app/.env.test" SUPABASE_ANON_KEY)" \
@@ -110,6 +114,31 @@ def jobs():
     _, o, _ = adb('shell', 'dumpsys', 'jobscheduler', PKG, timeout=60)
     return len(re.findall(r'^\s*JOB androidx\.work\.systemjobscheduler:u0a\d+/(\d+): \S+ @androidx\.work\.systemjobscheduler@' + re.escape(PKG) + '/', o, re.M))
 
+# 3회차(사람 결정 2026-12-10 ③): adb 입력은 android-login.sh 처럼 4글자씩 나눠 보내고, 칸 값이 친 글과 **정확히 같은지** 확인해
+# 다르면 지우고 다시 넣는다(최대 3번). 글자 수가 아니라 값으로 비교한다(hintText 로 바뀐 뒤 빈 칸·일부 칸의 text 에 안내 글이
+# 섞여 보일 수 있어 길이 비교는 거짓 통과가 된다). 여기서 치는 값은 일회용 이메일·검사 제목뿐이라 값을 비교해도 된다(계정 값 아님).
+def edit_node(nodes): return next((x for x in nodes or [] if x[0] == 'EditText'), None)
+def type_checked(value, what):
+    got = None
+    for t in range(1, 4):
+        e = edit_node(dump())
+        if not e: step(f'입력 {what}: {t}/3 칸(EditText) 없음'); return False
+        tap(e); time.sleep(0.5)
+        adb('shell', 'input', 'keyevent', '123', *(['67'] * (len(value) + 40))); time.sleep(0.3)
+        if t == 1:
+            e0 = edit_node(dump())
+            step(f'입력 {what}: 지운 뒤 빈 칸의 text 길이 {len(e0[2]) if e0 else "-"}' + (f' 「{e0[2]}」' if e0 and e0[2] and '@' not in e0[2] else ''))
+        for i in range(0, len(value), 4):
+            adb('shell', 'input', 'text', value[i:i + 4]); time.sleep(0.2)
+        time.sleep(0.5)
+        e = edit_node(dump())
+        got = e[2] if e else None
+        if got == value:
+            step(f'입력 {what}: {t}번째에 값 같음({len(value)}자)'); return True
+        step(f'입력 {what}: {t}/3 값 다름(읽은 길이 {len(got) if got is not None else "-"}/{len(value)}) — 지우고 다시')
+    out(f'INFO INPUT {what} 입력이 3번 모두 친 글과 다름 (기기 부하 확인, 확인 불가로 볼 수 있음)')
+    return False
+
 tok = None
 made_lists, made_titles = [], []
 try:
@@ -143,9 +172,7 @@ try:
     tap(find(nodes, '이메일로 로그인'))
     nodes = wait_screen(lambda n: any(x[0] == 'EditText' for x in n), 30)
     a58 = {'email': has(nodes, '로그인 이메일')}
-    edit = next(x for x in nodes if x[0] == 'EditText')
-    tap(edit); time.sleep(0.8)
-    adb('shell', 'input', 'text', other_email)
+    if not type_checked(other_email, '일회용 이메일'): raise RuntimeError('일회용 이메일 입력이 3번 모두 빠짐 (확인 불가)')
     hide_ime(); time.sleep(0.5)
     nodes = dump()
     nxt = find(nodes, '다음')
@@ -160,9 +187,7 @@ try:
     nodes = wait_screen(lambda n: any(x[0] == 'EditText' for x in n) and has(n, '다음'), 20)
     edit = next((x for x in nodes or [] if x[0] == 'EditText'), None)
     if edit:
-        tap(edit); time.sleep(0.6)
-        adb('shell', 'input', 'keyevent', '123', *(['67'] * 60)); time.sleep(0.3)
-        adb('shell', 'input', 'text', f'harness-s4a1-none-{STAMP}@example.com')
+        if not type_checked(f'harness-s4a1-none-{STAMP}@example.com', '없는 이메일'): raise RuntimeError('없는 이메일 입력이 3번 모두 빠짐 (확인 불가)')
         hide_ime(); time.sleep(0.5)
         nodes = dump(); tap(find(nodes, '다음'))
         nodes = wait_screen(lambda n: has(n, '가입 비밀번호'), 30)
@@ -209,7 +234,7 @@ try:
         tap(qa)
         nodes = wait_screen(lambda n: any(x[0] == 'EditText' for x in n), 20)
         time.sleep(0.8)
-        adb('shell', 'input', 'text', t_add)
+        typed_ok = type_checked(t_add, '빠른 추가 제목')
         time.sleep(0.5)
         nodes = dump()
         add = find(nodes, '할 일 추가')
