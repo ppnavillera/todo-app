@@ -98,6 +98,13 @@
 
 ## 기록
 
+### 2026-12-11 스프린트 4A-2 단계 0 순수 규칙 + 단계 1 목록·폴더·태그 (generator, 구현 일부) — 커밋 `2661435`~`5b22df3`
+- 한 일: (1) 순수 규칙 `list_rules/` 의 `task_date_label`·`group_sections`·`custom_order`·`complete_children`·`sort_choices`·`tag_name` 과 계약 5장 d1~d11 데이터로 단위 테스트(H-a·H-d·K3 포함, `priorityGroupNames` 는 `screen_strings.dart` [확인: 원본 화면], `newTaskAtTop` 은 `custom_order.dart`). (2) 단계 1(ITEM-124~131): 동기화 엔진에 `createListWith`·`archiveList`·`deleteList`·폴더 만들기·이름 바꾸기·`renameTag`(R12 + 고정이면 R13 다시 저장, Q88)·`deleteTag`, 화면은 `features/list_edit/`(목록 추가·편집 화면, 폴더 고르기, 보관·삭제 확인)와 메뉴의 대상별 길게 누르기 메뉴, 태그 중복 막기. (3) 계약 7·15줄: 7줄은 낡지 않았고 15줄과 §4.10·§5.5·§4.5 추적 줄, 새 값 표의 두 줄을 고쳤다.
+- `[임시, Q84]` 문구(H2 원본 캡처가 없어 임시): 새 폴더·폴더 이름 바꾸기·태그 이름 바꾸기 창 제목, 폴더 고르기 창의 「폴더」·「폴더 없음」·「폴더 추가」, 「이미 있는 태그 이름입니다.」, 보관·삭제 확인 창(「목록 보관」·삭제 질문·안내 한 줄·「확인」), 길게 누르기 메뉴의 「편집」·「보관」·「삭제」·「이름 바꾸기」.
+- 확인: `flutter analyze` 0, VM 1864 통과, Chrome `test/core` 1079 통과, 뉴욕 시간대 core 통과. `sprint-4A-1.sh` 는 `harness/checks/artifacts/sprint-4A-2-s1-4A1.log`.
+- 이견·알림: `sprint-4A-1.mjs` 의 A26 흐름은 목록이 이름 한 칸 창 대신 「목록 추가」 화면(✓ 저장)으로 바뀌고 태그 중복이 막혀서 깨진다. 평가자 파일(10.1)이라 고치지 않았다.
+- 남은 것: 단계 2 이후(행 날짜·묶음·정렬 화면, 부모 완료, 사용자 지정 순서 끌기 화면)는 만들지 않았다. 웹 직접 조작(A27~A34 의 오프라인 A28b, 안내 줄·토스트 자리), 안드로이드 확인은 평가자 몫. 목록 한도의 로컬 사전 차단은 없고 서버 `LIMIT_EXCEEDED` 되돌림 경로를 쓴다.
+
 ### 2026-12-11 스프린트 4A-2 단계 0 (generator, 구현 일부) — 커밋 `4472e89`~`b85ebfd`
 - 한 일: 정책 상수·화면 문구 바탕(계약 8장 새 값 표, V3 `showChecklistItemsInSmartLists`, V4 `defaultShowCompleted` 표시 `[미확인]` 하나), 4A-1 권장 수정 6건 (웹 가입 칸 포커스, 메뉴 글자 크기 13, 이름 칸 접근성 이름, 거절 코드 → 문구 표, `auth_link_state` 의 `lib/dev` 의존 제거(K7 (가)), 안드로이드 가로 상태 표시줄 띠), 계약 8·170줄을 37ef339 적용 사실에 맞춤.
 - 웹 포커스 증거: `harness/checks/artifacts/sprint-4A-2-s0-focus-probe-before.log`(고치기 전 FAIL: 이메일→가입·「←」·「다음」 클릭에서 FLUTTER-VIEW) / `-after.log`(모두 INPUT, 클릭 없이 친 키가 칸에 들어감). VM 위젯 테스트는 옛 코드에서도 통과하므로 DOM 확인이 증거다.
