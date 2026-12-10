@@ -569,7 +569,7 @@ class _TaskList extends ConsumerWidget {
             onToggleFold: (row) => unawaited(_toggleFold(engine, row)),
             onReorder: reorderListId == null
                 ? null
-                : (movedId, ids) => unawaited(_saveOrder(engine, input, reorderListId, movedId, ids)),
+                : (movedId, ids) => unawaited(_saveOrder(engine, input, reorderListId, movedId, ids, view)),
           ),
         ),
         // 그 목록의 로컬 데이터를 읽은 **뒤에만** 있다 (계약 3장). `받은편지함 화면` 은 불러오는 중에도 있어 완료 판정에 쓰지 않는다.
@@ -590,9 +590,19 @@ class _TaskList extends ConsumerWidget {
 
   /// 끌어 놓은 뒤: 그 목록(`list:{listId}`)의 같은 단계 줄들의 새 위치 값을 `sort_orders` 에 한 번에 저장한다 (00 §8.4, ITEM-137).
   /// 호출이 던진 오류는 오류 줄로 보인다 (Q61).
-  Future<void> _saveOrder(SyncEngine engine, MenuInputs input, String listId, String movedId, List<String> ids) async {
+  Future<void> _saveOrder(SyncEngine engine, MenuInputs input, String listId, String movedId, List<String> ids, ListViewModel view) async {
     try {
-      final values = sortOrdersAfterDrop(input: input, siblingIdsInNewOrder: ids, movedId: movedId);
+      final values = sortOrdersAfterDrop(
+        input: input,
+        siblingIdsInNewOrder: ids,
+        movedId: movedId,
+        // 보이는 줄 전부(하위 할 일 포함)의 값을 한 요청으로 저장한다.
+        visibleIds: [
+          for (final section in view.sections)
+            for (final row in section.rows)
+              if (row.task != null) row.task!.id,
+        ],
+      );
       await engine.saveSortOrders(listViewKey(listId), values);
     } on Object {
       onActionError();

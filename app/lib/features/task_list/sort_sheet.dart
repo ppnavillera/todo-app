@@ -8,20 +8,24 @@ import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/list_rules.dart';
 import '../menu/menu_data.dart';
 
-/// 정렬·그룹 칩의 글자 (캡처 `09b-sort-panel`, 칩 이름은 캡처 글자 그대로 — 「우선 순위」는 띄어 쓴다).
-/// 특수·태그·폴더 보기의 「목록」 칩만 캡처에 없어 임시다 (`[임시, Q84]`).
-String sortChipName(SortKey key) => switch (key) {
-  SortKey.customOrder => str.chipCustom,
-  SortKey.dueDate || SortKey.startDate => str.chipDate,
-  SortKey.createdAt => str.chipCreated,
-  SortKey.modifiedAt => str.chipModified,
-  SortKey.title => str.chipTitle,
-  SortKey.tag => str.chipTag,
-  SortKey.priority => str.chipPriority,
-  SortKey.none => str.chipNone,
-  SortKey.list => str.chipList,
-  _ => key.name,
-};
+/// 정렬·그룹 칩의 글자. 일반 목록은 캡처 `09b-sort-panel` 글자 그대로(「우선 순위」는 띄어 쓰고 「제목」)이고,
+/// 캡처가 없는 특수·태그·폴더 보기는 spec §5.11.9 [확인] 낱말(「우선순위」·「사전순」, 마감일은 「날짜」로 통일)이다.
+/// 「목록」 칩만 캡처가 없어 임시다 (`[임시, Q84]`).
+String sortChipName(SortKey key, SortViewKind kind) {
+  final general = kind == SortViewKind.list;
+  return switch (key) {
+    SortKey.customOrder => str.chipCustom,
+    SortKey.dueDate || SortKey.startDate => str.chipDate,
+    SortKey.createdAt => str.chipCreated,
+    SortKey.modifiedAt => str.chipModified,
+    SortKey.title => general ? str.chipTitle : str.chipSpecialTitle,
+    SortKey.tag => str.chipTag,
+    SortKey.priority => general ? str.chipPriority : str.chipSpecialPriority,
+    SortKey.none => str.chipNone,
+    SortKey.list => str.chipList,
+    _ => key.name,
+  };
+}
 
 /// 「그룹 및 정렬」 창 (spec §5.11.9, 4A-2 계약 단계 3, 캡처 `09b-sort-panel`).
 /// 좁은 화면(폭 600 미만)은 아래에서 올라오는 창, 넓은 화면은 가운데 창이다. 「관리 ›」는 만들지 않는다.
@@ -129,8 +133,8 @@ class _SortPanelState extends State<_SortPanel> {
                       for (final key in groups)
                         _ChipSpec(
                           chipKey: Key('group-chip-${key.name}'),
-                          name: sortChipName(key),
-                          label: str.a11yGroupChip(sortChipName(key)),
+                          name: sortChipName(key, kind),
+                          label: str.a11yGroupChip(sortChipName(key, kind)),
                           selected: current.chipGroup == key,
                           onTap: () => unawaited(
                             _apply(settingsAfterGroupChip(current, key)),
@@ -142,7 +146,9 @@ class _SortPanelState extends State<_SortPanel> {
                   const _SectionTitle(str.sortPanelSortTitle),
                   const SizedBox(height: 12),
                   _ChipGrid(
-                    chips: [for (final key in sorts) _sortChip(key, current)],
+                    chips: [
+                      for (final key in sorts) _sortChip(key, current, kind),
+                    ],
                   ),
                 ],
               ),
@@ -154,13 +160,13 @@ class _SortPanelState extends State<_SortPanel> {
   }
 
   /// 정렬 칩 한 개. 방향이 있는 칩(우선 순위·날짜·제목)을 고른 상태에서는 ↑/↓ 와 접근성 값(「오름차순」·「내림차순」)이 붙는다 (K3).
-  _ChipSpec _sortChip(SortKey key, ListViewSettings current) {
+  _ChipSpec _sortChip(SortKey key, ListViewSettings current, SortViewKind kind) {
     final selected = current.sort == key;
     final showsDirection = selected && sortChipHasDirection(key);
     return _ChipSpec(
       chipKey: Key('sort-chip-${key.name}'),
-      name: sortChipName(key),
-      label: str.a11ySortChip(sortChipName(key)),
+      name: sortChipName(key, kind),
+      label: str.a11ySortChip(sortChipName(key, kind)),
       selected: selected,
       directionDescending: showsDirection ? current.descending : null,
       onTap: () => unawaited(_apply(settingsAfterSortChip(current, key))),

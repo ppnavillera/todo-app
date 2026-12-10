@@ -145,23 +145,38 @@ List<ViewBlock> viewBlocksOf(List<ViewRow> rows) {
   return build(0, rows.length, 0);
 }
 
-/// 끌어 놓은 뒤 저장할 `sort_orders` 값 (`list:{[listId]}`). [siblingIdsInNewOrder] 는 놓은 뒤의 같은 단계 줄들의 할 일 ID,
-/// [movedId] 는 끌린 줄. 현재 값은 `sort_orders` 가 이기고 없으면 `tasks.sort_order` 다 (§4.10 값 합치기).
+/// 끌어 놓은 뒤 저장할 `sort_orders` 값 (`list:{listId}`, 한 요청 — 계약 2장 단계 3: 그 목록의 **보이는 줄 전부**의 새 위치 값).
+///
+/// [siblingIdsInNewOrder] 는 놓은 뒤의 같은 단계 줄들의 할 일 ID, [movedId] 는 끌린 줄, [visibleIds] 는 그 목록에 보이는 할 일 줄 전부
+/// (하위 할 일 포함)다. 같은 단계 줄의 새 값은 `orderAfterDrop` 이 정하고(이웃 사이 값 하나 또는 다시 매김), 나머지 보이는 줄은 지금 값
+/// 그대로 담는다. 현재 값은 `sort_orders` 가 이기고 없으면 `tasks.sort_order` 다 (§4.10 값 합치기).
 Map<String, double> sortOrdersAfterDrop({
   required MenuInputs input,
   required List<String> siblingIdsInNewOrder,
   required String movedId,
+  required Iterable<String> visibleIds,
 }) {
   final byId = {for (final t in input.tasks) t.id: t};
   final current = <String, double>{
     for (final id in siblingIdsInNewOrder)
       if (byId[id] != null) id: taskOrderOf(byId[id]!, input),
   };
-  return orderAfterDrop(
+  final dropped = orderAfterDrop(
     idsInNewOrder: siblingIdsInNewOrder,
     current: current,
     movedId: movedId,
   );
+  if (dropped.isEmpty) {
+    return const {};
+  }
+  return {
+    for (final id in visibleIds)
+      if (dropped[id] != null)
+        id: dropped[id]!
+      else if (byId[id] != null)
+        id: taskOrderOf(byId[id]!, input),
+    ...dropped,
+  };
 }
 
 /// 이 보기에서 줄을 끌 수 있는가 (A41): 기본함·일반 목록이고, 정렬이 사용자 설정이고, 그룹이 없음·사용자 설정일 때만.

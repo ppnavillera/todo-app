@@ -257,6 +257,11 @@ const String chipTag = '태그';
 const String chipPriority = '우선 순위';
 const String chipNone = '없음';
 
+/// [확인] spec §5.11.9 — 오늘·전체·내일·다음 7일·태그·폴더 보기의 기본 묶음 낱말 (이 보기들에는 캡처가 없다): 우선순위(붙여 씀)·사전순.
+/// 칩 「날짜」는 마감일 대신 이 이름으로 통일한다 (계약 K2·H-b).
+const String chipSpecialPriority = '우선순위';
+const String chipSpecialTitle = '사전순';
+
 /// [임시, Q84] 특수·태그·폴더 보기의 그룹 칩 「목록」 (캡처 `07-tag`·`08-group` 의 머리글이 소속 목록 이름이라 그 뜻을 칩 이름으로 쓴다).
 const String chipList = '목록';
 
