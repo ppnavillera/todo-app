@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/menu/menu_data.dart';
@@ -68,10 +69,22 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       builder: (context, constraints) {
         final wide = isWideLayout(constraints.maxWidth);
         if (wide) {
-          return Row(
+          final statusBar = MediaQuery.paddingOf(context).top;
+          final row = Row(
             children: [
               SizedBox(width: menuPanelWidth, child: _panel(wide: true)),
               Expanded(child: InboxScreen(model: _model, wide: true)),
+            ],
+          );
+          if (statusBar <= 0) {
+            return row; // 웹·데스크톱: 상태 표시줄이 없다.
+          }
+          // 안드로이드 가로: 상태 표시줄 글자색은 하나뿐이라 남색 메뉴와 밝은 목록 바탕 위에서 함께 읽히지 않는다 (4A-1 권장 수정 6, A66).
+          // 상태 표시줄 높이만큼의 윗부분을 남색 띠로 통일하고 글자를 밝게 하며, 그 아래에 메뉴와 목록을 둔다 (윗 여백은 띠가 이미 채웠다).
+          return Column(
+            children: [
+              _StatusBarBand(height: statusBar),
+              Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: row)),
             ],
           );
         }
@@ -86,6 +99,30 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           body: InboxScreen(model: _model, wide: false, onOpenMenu: () => _scaffoldKey.currentState?.openDrawer()),
         );
       },
+    );
+  }
+}
+
+/// 안드로이드 가로(2단)에서 상태 표시줄 뒤를 남색으로 칠하고 상태 표시줄 글자를 밝게 한다 (4A-2 권장 수정 6, 계약 A66).
+class _StatusBarBand extends StatelessWidget {
+  const _StatusBarBand({required this.height});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light, // 안드로이드: 밝은 글자
+        statusBarBrightness: Brightness.dark, // iOS 쪽 표현 (밝은 글자)
+      ),
+      child: SizedBox(
+        key: const Key('status-bar-band'),
+        height: height,
+        width: double.infinity,
+        child: const ColoredBox(color: menuBackground),
+      ),
     );
   }
 }
