@@ -103,7 +103,7 @@
 
 ## 남은 단계 (사람 결정 ④ 순서)
 - **(나) 지금 멈춤**: 사람이 에뮬레이터 `Pixel_6a` 를 **cold boot** 한다(원본 앱의 「응답하지 않음」 창이 뜨면 닫는다). 끝났다고 알려 주면 이어 간다.
-- (다) cold boot 뒤: 평가자가 HEAD APK 설치 → 준비 스크립트(force-stop·load) → H5 를 **웹 → 안드로이드 순서로 한 번에, 한 시간 안에**(2회차 「H5 이어가기」 순서). 그때 사람 일을 한 번에 알리고 멈춘다.
+- (다) cold boot 뒤: 평가자가 HEAD APK 설치 → 준비 스크립트(force-stop·load) → **바로 `sprint-4A-1-android-input.sh`(앱/환경 구분, cold boot 직후라야 근거가 된다. 메일을 쓰지 않고 로그아웃 상태로 끝나 H5 시작 상태와 맞다)** → H5 전 점검(웹 200·첫 화면, 안드로이드 `pm clear` 뒤 첫 화면, 재설정 앱 링크 등록) → H5 를 **웹 → 안드로이드 순서로 한 번에, 한 시간 안에**(2회차 「H5 이어가기」 순서). 그때 사람 일을 한 번에 알리고 멈춘다.
 - (라) H5 완료 뒤: A15 반영 → `sprint-4A-1-android-input.sh`(앱/환경 구분) → `sprint-4A-1-android.sh`(A58·A57·A16b) → `SPRINT3B_ANDROID=1 SPRINT3B_RUN=4A1-r3-a60 bash sprint-3B-android.sh`(A60). 로그인은 `android-login.sh` 로만. 같은 환경 문제 2회 연속이면 멈춘다.
 - (마) sweep 0건(특히 `sprint-3B-android.sh` 끝정리 가림), 판정, `features.json`.
 
