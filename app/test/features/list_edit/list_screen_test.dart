@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
+import 'package:todo_app/features/list_edit/list_edit_screen.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/menu_steps.dart';
@@ -45,7 +46,8 @@ void main() {
       expect(find.text('목록 추가'), findsOneWidget);
       expect(find.byIcon(Icons.close), findsOneWidget);
       expect(find.byIcon(Icons.check), findsOneWidget);
-      expect(find.byIcon(Icons.more_vert), findsNothing, reason: '⋮ 는 편집 화면에만');
+      // 뒤의 목록 화면에도 ⋮(목록 옵션)가 있어 편집 화면 안에서만 센다.
+      expect(find.descendant(of: find.byType(ListEditScreen), matching: find.byIcon(Icons.more_vert)), findsNothing, reason: '⋮ 는 편집 화면에만');
       expect(find.text('목록 색상'), findsOneWidget);
       expect(find.text('더 보기'), findsOneWidget);
       expect(find.text('폴더'), findsNothing, reason: '「더 보기」를 누르기 전에는 접혀 있다');
@@ -121,7 +123,7 @@ void main() {
     expect(find.text('목록 편집'), findsOneWidget);
     expect(find.byIcon(Icons.close), findsOneWidget);
     expect(find.byIcon(Icons.check), findsOneWidget);
-    expect(find.byIcon(Icons.more_vert), findsOneWidget);
+    expect(find.descendant(of: find.byType(ListEditScreen), matching: find.byIcon(Icons.more_vert)), findsOneWidget);
     expect(find.text('Work'), findsWidgets);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Work');
     expect(find.text('폴더'), findsOneWidget);
