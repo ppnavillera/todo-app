@@ -67,4 +67,123 @@ void main() {
       expect(newTaskShortcutKey, 'n');
     });
   });
+
+  group('4A-2 정책 상수 바탕 (계약 8장 새 값 표)', () {
+    test(
+      '§5.5 Q85 새로 정함: 부모 완료는 미완료 자손 전부를 닫는다 (closeAllDescendants 는 completeChildrenWithParent 와 함께)',
+      () {
+        expect(completeChildrenWithParent, true);
+        expect(closeAllDescendants, true);
+      },
+    );
+
+    test(
+      '§5.11.9 Q95 (1)(2)(3) K2: 행 날짜·날짜 정렬 갈래, 그룹 「사용자 설정」은 「없음」처럼, 특수 보기 기본값',
+      () {
+        expect(rowDateUsesDueElseStart, true);
+        expect(sortDateFollowsRowDate, true);
+        expect(groupCustomBehavesAsNone, true);
+        expect(specialViewDefaults.keys, [
+          'today',
+          'all',
+          'tomorrow',
+          'week',
+          'tag',
+          'group',
+        ]);
+        for (final k in ['today', 'all', 'tomorrow']) {
+          expect(specialViewDefaults[k], {
+            'groupBy': 'none',
+            'sortBy': 'priority',
+          }, reason: '§5.11.9 K2 (c) 오늘·전체·내일');
+        }
+        expect(specialViewDefaults['week'], {
+          'groupBy': 'dueDate',
+          'sortBy': 'priority',
+        }, reason: '§5.11.2 다음 7일은 날짜 그룹');
+        for (final k in ['tag', 'group']) {
+          expect(specialViewDefaults[k], {
+            'groupBy': 'list',
+            'sortBy': 'priority',
+          }, reason: '§5.11.9 K2 (c) 태그·폴더 보기');
+        }
+      },
+    );
+
+    test(
+      '§5.11.9 Q95 (6) 저장 문자열: 칩 ↔ 문자열이 00 §2.2 의 custom·none·asc 와 맞고, 특수 보기 기본값은 모두 이 문자열이다',
+      () {
+        expect(sortGroupStoredValues['customOrder'], 'custom');
+        expect(sortGroupStoredValues['none'], 'none');
+        expect(sortGroupStoredValues['ascending'], 'asc');
+        expect(sortGroupStoredValues['descending'], 'desc');
+        expect(sortGroupStoredValues.keys.toSet(), {
+          'customOrder',
+          'dueDate',
+          'createdAt',
+          'modifiedAt',
+          'title',
+          'tag',
+          'priority',
+          'list',
+          'none',
+          'ascending',
+          'descending',
+        });
+        expect(
+          sortGroupStoredValues.values.toSet().length,
+          sortGroupStoredValues.length,
+          reason: '저장 문자열은 서로 달라야 되읽을 수 있다',
+        );
+        final stored = sortGroupStoredValues.values.toSet();
+        for (final defaults in specialViewDefaults.values) {
+          expect(stored, containsAll(defaults.values));
+        }
+      },
+    );
+
+    test('§5.11.2 Q95 (5) H-d: 다음 7일 묶음 갈래 둘', () {
+      expect(weekOverdueGroupedTogether, true);
+      expect(weekSpanningGroupDay, true);
+    });
+
+    test(
+      '§5.11.10 §5.11.2 Q87 V3·V4: 완료 항목 보이기와 오늘 목록 「하위 할 일 보이기」 기본은 보이기',
+      () {
+        expect(defaultShowCompleted, true);
+        expect(showChecklistItemsInSmartLists, true);
+      },
+    );
+
+    test('§4.5 Q96: 우선순위 5·3·1·0 색은 정수 ARGB(불투명)이고 서로 다르다', () {
+      expect(priorityColors.keys, [5, 3, 1, 0]);
+      for (final argb in priorityColors.values) {
+        expect(argb >> 24, 0xFF, reason: '불투명');
+      }
+      expect(priorityColors.values.toSet().length, 4);
+    });
+
+    test(
+      '§4.2 Q96: 목록 색 칩 여섯 개(없음은 색을 비우는 칩이라 표에 없음)의 저장 값은 #RRGGBB 이고 순서가 칩 순서다',
+      () {
+        expect(listColorChoices.keys, ['빨강', '주황', '노랑', '연두', '초록', '파랑']);
+        for (final hex in listColorChoices.values) {
+          expect(RegExp(r'^#[0-9A-F]{6}$').hasMatch(hex), isTrue, reason: hex);
+        }
+        expect(listColorChoices.values.toSet().length, 6);
+      },
+    );
+
+    test(
+      '§5.11.9 Q95 (4) [추정] 문구: 완료 안내 본문·「기한 초과」·「날짜 없음」·「태그 없음」과 머리글 꼴',
+      () {
+        expect(taskCompletedNoticeText, '작업이 완료되었습니다.');
+        expect(groupHeaderOverdueText, '기한 초과');
+        expect(groupHeaderNoDateText, '날짜 없음');
+        expect(groupHeaderNoTagText, '태그 없음');
+        expect(groupHeaderDatePattern, '{요일}, {M}월 {d}일');
+        expect(groupHeaderCreatedPattern, '{M}월 {d}일');
+      },
+    );
+  });
 }
