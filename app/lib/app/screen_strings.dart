@@ -139,3 +139,129 @@ const String saveFailedNotice = '저장하지 못했습니다';
 const String inboxLoading = '불러오는 중…';
 const String inboxLoadFailed = '목록을 불러오지 못했습니다.';
 const String inboxRetryButton = '다시 시도';
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 4A-2 (계약 2장 「단계 0」, 8장 새 값 표). 표시는 줄마다 하나다.
+// [확인: 원본 화면] = 캡처·spec 문구 그대로, [임시, Q84] = 캡처도 명세 문구도 없어 지은 것, (새로 정함) = 문서에 적힌 대로.
+// `[추정]` 표시인 문구(「기한 초과」·「날짜 없음」·「태그 없음」·완료 안내 본문 등)는 `policies.dart` 에 있고 여기서 다시 적지 않는다.
+// ════════════════════════════════════════════════════════════════════
+
+// ── 접근성 이름 (계약 3장 「새로」) ──────────────────────────────────────
+
+const String a11yClose = '닫기';
+const String a11yListSave = '목록 저장';
+const String a11yListOptions = '목록 옵션';
+const String a11yFolderPick = '폴더 선택';
+const String a11yFolderNone = '폴더 없음';
+const String a11yFolderAdd = '폴더 추가';
+const String a11ySmartListRow = '스마트 목록에 표시';
+const String a11yAllTasks = '모든 작업';
+const String a11yHideTasks = '표시하지 않음';
+const String a11yArchive = '보관';
+const String a11yDelete = '삭제';
+const String a11yEdit = '편집';
+const String a11yRename = '이름 바꾸기';
+const String a11yGroupAndSort = '그룹 및 정렬';
+const String a11yHideCompleted = '완료된 할일 숨기기';
+const String a11yShowCompleted = '완료된 할일 보이기';
+const String a11yCompletedSection = '완료 칸';
+const String a11yLoadMore = '더 불러오기';
+const String a11yCompleteNotice = '완료 안내';
+const String a11yUndo = '되돌리기';
+const String a11yConfirm = '확인';
+const String a11yCancel = '취소';
+const String a11yAscending = '오름차순';
+const String a11yDescending = '내림차순';
+
+/// 색 칩의 접근성 이름 `색상 {이름}` (없음·빨강·주황·노랑·연두·초록·파랑).
+String a11yColorChip(String name) => '색상 $name';
+String a11yFolderRow(String name) => '폴더 $name';
+String a11yGroupChip(String name) => '그룹 $name';
+String a11ySortChip(String name) => '정렬 $name';
+
+/// 행의 체크 상자 `{제목} 완료`, 완료 칸의 체크 상자 `{제목} 완료 해제`, 접기 표시 `{제목} 접기`·`{제목} 펼치기`.
+String a11yTaskComplete(String title) => '$title 완료';
+String a11yTaskUncomplete(String title) => '$title 완료 해제';
+String a11yTaskCollapse(String title) => '$title 접기';
+String a11yTaskExpand(String title) => '$title 펼치기';
+
+/// 묶음 머리글의 접기 `{머리글} 접기`·`{머리글} 펼치기`.
+String a11yHeaderCollapse(String header) => '$header 접기';
+String a11yHeaderExpand(String header) => '$header 펼치기';
+
+// ── 목록 추가·편집 화면 (캡처 `20-list-new`·`21-list-edit`·`21b-list-smart-option`) ──
+
+/// [확인: 원본 화면]
+const String listAddTitle = '목록 추가';
+const String listEditTitle = '목록 편집';
+const String listColorTitle = '목록 색상';
+const String listMoreToggle = '더 보기';
+const String listFolderRow = '폴더';
+const String listSmartRow = '스마트 목록에 표시';
+const String listColorNone = '없음';
+const String smartOptionTitle = '스마트 목록에 표시';
+const String smartOptionAllTasks = '모든 작업';
+const String smartOptionHidden = '표시하지 않음';
+
+/// [확인: 원본 화면 `21b`] 큰따옴표(U+201C·U+201D)를 쓴 설명 (spec §5.11.12, 수정안 D-13).
+const String smartOptionGuide =
+    '“모두”, “오늘”, “내일”, “최근 7일”과 같은 스마트 목록에 표시할 작업을 선택하세요.';
+
+/// [확인: spec §5.11.12 L1144 원본 문구] 보관 확인 창의 설명. 곧은 작은따옴표 `'모두'`, 끝 마침표 없음 — 글자 그대로.
+const String archiveConfirmGuide =
+    "보관된 경우 이 목록은 왼쪽 패널에 표시되지 않는다. 이 목록에 있는 작업과 노트는 '모두' 및 기타 스마트 목록에 표시되지 않는다";
+
+/// [확인: spec §5.11.12 L1144 원본 문구] 기본 목록을 보관하려 할 때의 안내.
+const String archiveInboxNotice = '기본 목록은 보관할 수 없습니다';
+
+// ── 메뉴 줄 길게 누르기·편집 ⋮ 항목, 폴더·태그 [임시, Q84] ───────────────
+
+const String menuItemEdit = '편집';
+const String menuItemArchive = '보관';
+const String menuItemDelete = '삭제';
+const String menuItemRename = '이름 바꾸기';
+
+// ── 그룹 및 정렬 창 (캡처 `09b-sort-panel`) [확인: 원본 화면] ──────────────
+
+const String sortPanelGroupTitle = '그룹화하기';
+const String sortPanelSortTitle = '정렬';
+const String chipCustom = '사용자 설정';
+const String chipDate = '날짜';
+const String chipCreated = '작성 날짜';
+const String chipModified = '수정된 날짜';
+const String chipTitle = '제목';
+const String chipTag = '태그';
+const String chipPriority = '우선 순위';
+const String chipNone = '없음';
+
+/// [임시, Q84] 특수·태그·폴더 보기의 그룹 칩 「목록」 (캡처 `07-tag`·`08-group` 의 머리글이 소속 목록 이름이라 그 뜻을 칩 이름으로 쓴다).
+const String chipList = '목록';
+
+/// [확인: 원본 화면 `16-priority`, 수정안 D-24] 우선순위 묶음 머리글 (값 5·3·1·0). `priorityColors` 의 키와 같은 순서.
+const Map<int, String> priorityGroupNames = {
+  5: '높음',
+  3: '중간',
+  1: '낮음',
+  0: '없음',
+};
+
+// ── 묶음 머리글 [확인: 원본 화면 `05-next7`] ────────────────────────────
+
+/// 「{요일}, 오늘」·「{요일}, 내일」. 요일 글자는 호출하는 쪽이 정한다 (날짜 글자는 `intl` 을 직접 쓰지 않고 만든다).
+String groupHeaderToday(String weekday) => '$weekday, 오늘';
+String groupHeaderTomorrow(String weekday) => '$weekday, 내일';
+
+// ── 완료 [임시, Q84]·(새로 정함) ─────────────────────────────────────────
+
+/// [임시, Q84] 완료 칸의 머리글.
+const String completedSectionTitle = '완료됨';
+
+/// [임시, Q84] ⋮ 메뉴 「완료된 할일 숨기기」와 켜져 있을 때의 문구.
+const String menuHideCompleted = '완료된 할일 숨기기';
+const String menuShowCompleted = '완료된 할일 보이기';
+
+/// (새로 정함, ITEM-185) 완료 안내 줄의 단추. 본문은 `policies.dart` 의 `taskCompletedNoticeText`.
+const String undoButton = '되돌리기';
+
+/// [임시, Q84] 완료 칸의 「더 불러오기」.
+const String completedLoadMore = '더 불러오기';

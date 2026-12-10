@@ -9,7 +9,7 @@
 /// ## 00 §10 행 ↔ 상수 이름 (표의 줄 순서. §11.8 로 바뀐 줄은 바뀐 값)
 ///
 /// 1. 저장 전 검증(빈 제목, 길이) → [validateTitleBeforeSave]
-/// 2. 부모 완료 때 하위 할 일 → [completeChildrenWithParent]
+/// 2. 부모 완료 때 하위 할 일 → [completeChildrenWithParent], 4A-2 의 [closeAllDescendants]
 /// 3. 빠른 지정 고급 모드 계산, S9-2 화면 → [quickDateAdvancedSameAsBasic], [quickDateS92Simple]
 /// 4. 지난 요일 처리 → [pastWeekdayAdjust]
 /// 5. 빠른 지정 선택 상태 되살리기 → [quickDateRestoreSelection]
@@ -39,7 +39,7 @@
 /// 29. 강제 종료·탭 닫기 때 삭제 대기 → [confirmPendingDeleteOnForceClose]
 /// 30. 고정 관련 판정 → [pinnableTrashAbandonedCompleted]
 /// 31. 오늘 목록 완료 칸 → [todayCompletedSectionIncludesAbandoned]
-/// 32. 정렬·그룹 기본값, 방향, 비교 규칙 → [defaultSortIsCustomOrder], [defaultGroupIsNone], Q41 의 [sortDescendingKeys] 외
+/// 32. 정렬·그룹 기본값, 방향, 비교 규칙 → [defaultSortIsCustomOrder], [defaultGroupIsNone], Q41 의 [sortDescendingKeys] 외, 4A-2 의 [rowDateUsesDueElseStart], [sortDateFollowsRowDate], [groupCustomBehavesAsNone], [specialViewDefaults], [sortGroupStoredValues]
 /// 33. 메뉴 항목 순서 → [menuItemOrder]
 /// 34. 완료됨 필터 유지, 더 불러오기 개수 → [completedFilterKeptWhileRunning], [completedLoadMoreCount]
 /// 35. 예정 목록 정렬·묶기, 아젠다 표시 순서, 주/월 저장값 → [upcomingGroupedByDate], [agendaDisplayOrder], [agendaWeekMonthStoredValuesAsGuessed]
@@ -57,6 +57,9 @@
 ///
 /// 표에 없는 새 갈래(새로 정함): Q39 [defaultWeekStartDay], Q41 정렬 방향 상수들, Q44 [chipBottomTrimAppliedOnce],
 /// Q45 [creationModifiedTimeChoicesEnabled], §5.11.2 [추정] 갈래 [smartListUnknownModeShown]·[smartListMode3HiddenForSoloUse].
+/// 스프린트 4A-2: Q87 [defaultShowCompleted]·[showChecklistItemsInSmartLists], Q95 (5) [weekOverdueGroupedTogether]·[weekSpanningGroupDay],
+/// Q96 [priorityColors]·[listColorChoices], Q95 (4)·ITEM-185 의 [추정] 문구 [taskCompletedNoticeText]·[groupHeaderOverdueText]·[groupHeaderNoDateText]·
+/// [groupHeaderNoTagText]·[groupHeaderDatePattern]·[groupHeaderCreatedPattern].
 library;
 
 // ── 저장 (spec.md §5.2) ──────────────────────────────────────────────
@@ -428,3 +431,116 @@ const int periodicPullIntervalMs = 900000;
 
 /// B-flutter §4.3 로컬 DB, 00 §8.1 (새로 정함) 〔바뀔 수 있음〕 — 본체와 백그라운드가 같은 SQLite 파일을 열 때 잠금을 기다리는 시간. 사람 결정(O3, 2026-12-04). Q71.
 const int sqliteBusyTimeoutMs = 5000;
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 4A-2: 목록 화면·정렬·그룹·완료 (계약 8장 새 값 표). 모두 〔바뀔 수 있음〕. 값마다 표시는 하나다.
+// ════════════════════════════════════════════════════════════════════
+
+// ── 2. 부모 완료 범위 (spec.md §5.5, Q85) ────────────────────────────
+
+/// §5.5 부모 완료 때 함께 닫는 하위 할 일의 범위 = 미완료 자손 전부(손자까지) — (새로 정함, Q85). 00 §10 행 2.
+/// 「되돌리기」는 부모만 미완료로 돌린다(Q85 (1)). [completeChildrenWithParent] 가 true 일 때만 이 값이 범위를 정한다. false 면 바로 아래 자식만.
+const bool closeAllDescendants = true;
+
+// ── 32. 행 날짜와 정렬·그룹 (spec.md §5.11.2, §5.11.9, Q95) ───────────
+
+/// §5.11.2·§5.11.9 목록 행 오른쪽에 보이는 날짜(행 날짜)의 갈래: 마감이 있으면 마감, 없으면 시작, 종일 기간 할 일은 마감 − 1ms 의 날짜(마지막 날) — [추정].
+/// spec 에 행 날짜를 정한 § 가 없어 가장 가까운 근거(spec-ext §12.4, spec §4.5·§5.12)에서 이었다. Q95 (1), 4A-2 계약 K2 (a). 00 §10 행 32.
+/// 내일 목록은 이 상수와 무관하게 모든 행이 「내일」이다(§5.11.2 [확인] 「항목마다 내일 기준 상대 날짜로 표시」, 모듈 안 규칙).
+const bool rowDateUsesDueElseStart = true;
+
+/// §5.11.9 정렬 칩 「날짜」(원본 리소스 이름 `sort_due_date`)는 화면에 보이는 행 날짜의 날(day) 단위로 정렬·그룹한다 — [추정]. Q95 (1), K2 (a), H-a. 00 §10 행 32.
+/// false 면 마감 시각(`dueAt`)만 본다(4A-1 이전 동작).
+const bool sortDateFollowsRowDate = true;
+
+/// §5.11.9 그룹 칩 「사용자 설정」은 머리글 없이 사용자 지정 순서로 그리고 「없음」과 같게 동작한다 — [추정] (spec 은 새 목록의 기본 그룹을 [미확인]으로 `none` 으로 둔다).
+/// 두 칩은 저장값(`custom`·`none`)으로 구분하고 그리기만 같다. Q95 (2), K2 (b). 00 §10 행 32 의 [defaultGroupIsNone] 과 함께 쓴다.
+const bool groupCustomBehavesAsNone = true;
+
+/// §5.11.9 특수·태그·폴더 보기(`lists` 행이 없는 보기)의 정렬·그룹 기본값 — [추정] (spec 은 [미확인]). Q95 (3), K2 (c). 00 §10 행 32.
+/// 오늘·전체·내일 = 그룹 없음·정렬 우선순위, 다음 7일 = 그룹 날짜·정렬 우선순위, 태그·폴더 보기 = 그룹 목록·정렬 우선순위.
+/// 값은 [sortGroupStoredValues] 의 저장 문자열이다. 키는 보기 종류(`today`·`all`·`tomorrow`·`week`·`tag`·`group`).
+const Map<String, Map<String, String>> specialViewDefaults = {
+  'today': {'groupBy': 'none', 'sortBy': 'priority'},
+  'all': {'groupBy': 'none', 'sortBy': 'priority'},
+  'tomorrow': {'groupBy': 'none', 'sortBy': 'priority'},
+  'week': {'groupBy': 'dueDate', 'sortBy': 'priority'},
+  'tag': {'groupBy': 'list', 'sortBy': 'priority'},
+  'group': {'groupBy': 'list', 'sortBy': 'priority'},
+};
+
+/// §5.11.9·00 §2.2 정렬·그룹 칩이 `lists.sort_by`·`group_by`·`sort_dir` 와 `user_settings.data.listView.views.*` 에 저장되는 문자열 — (새로 정함). 00 §2.2 는 `custom`·`none`·`asc` 만 정한다.
+/// Q95 (6), 4A-2 계약 N4 (다른 클라이언트와 맞출 값이라 사람이 확정해야 한다). 키는 정렬·그룹 기준 이름(`SortKey` 의 `name`, 방향은 `ascending`·`descending`).
+const Map<String, String> sortGroupStoredValues = {
+  'customOrder': 'custom',
+  'dueDate': 'dueDate',
+  'createdAt': 'createdAt',
+  'modifiedAt': 'modifiedAt',
+  'title': 'title',
+  'tag': 'tag',
+  'priority': 'priority',
+  'list': 'list',
+  'none': 'none',
+  'ascending': 'asc',
+  'descending': 'desc',
+};
+
+// ── 다음 7일 날짜 묶음 (spec.md §5.11.2, Q95 (5)) ─────────────────────
+
+/// §5.11.2 「다음 7일」에서 지난 미완료(마지막 날이 오늘보다 앞)는 머리글 「기한 초과」 하나로 모아 맨 앞에 둔다 — [추정] (원본 문자열 `overdue`). Q95 (5), H-d.
+const bool weekOverdueGroupedTogether = true;
+
+/// §5.11.2 「다음 7일」에서 여러 날에 걸친 할 일은 시작이 7일 창 안이면 시작 날짜 머리글, 이미 시작했고 아직 안 끝났으면 오늘 머리글에 둔다(창 밖 날짜 머리글은 없음) — [추정]. Q95 (5), H-d.
+const bool weekSpanningGroupDay = true;
+
+// ── 34. 완료 칸·오늘 목록 기본값 (spec.md §5.11.10, §5.11.2, Q87) ────
+
+/// §5.11.10 완료 항목 보이기의 기본값 = 보이기 — [미확인]. spec §7.4 의 `user_settings.data.showCompleted` 키는 있고 기본값이 없다 (원본 ⋮ 메뉴가 「완료된 할일 숨기기」). Q87 (1), 4A 임시.
+/// 00 §10 행 34 는 「완료됨 필터 유지·더 불러오기 개수」라 다른 값이다.
+const bool defaultShowCompleted = true;
+
+/// §5.11.2 오늘 목록의 「하위 할 일 보이기」 기본값 = 보이기(오늘 날짜의 체크리스트 항목도 함께 넣음) — [미확인]. spec 에 기본값이 없다. Q87 (2), 4A 임시.
+/// 규칙 함수(`smart_lists.dart` 의 `showSubtasks`)는 인자를 그대로 받고, 화면이 이 값으로 채운다. 체크리스트 항목의 체크는 4B 까지 비활성이다.
+const bool showChecklistItemsInSmartLists = true;
+
+// ── 색 (spec.md §4.2, §4.5, Q96) ──────────────────────────────────────
+
+/// §4.5 우선순위 값(5·3·1·0) → 체크 상자 색(정수 ARGB, `Color` 가 아니다 — `core/rules` 순수성) — [추정]. spec 에 색 값이 없다.
+/// 캡처 `16-priority`(깃발)·`03-inbox`(회색 체크 상자)에서 읽은 근사값이다: 5 높음 빨강, 3 중간 노랑, 1 낮음 파랑, 0 없음 회색. Q96, 4A 임시. 다른 클라이언트와 값을 맞추려면 사람이 확정해야 한다.
+const Map<int, int> priorityColors = {
+  5: 0xFFE23C36,
+  3: 0xFFFFB200,
+  1: 0xFF4573FA,
+  0: 0xFFABADAD,
+};
+
+/// §4.2 목록 색 칩의 이름 → `lists.color` 에 저장하는 hex 문자열 — [추정]. spec 에 `lists.color` 값이 없다.
+/// 캡처 `20-list-new` 의 칩에서 읽은 근사값이다. 「없음」 칩은 색을 비우는 것(`color` null)이라 이 표에 없다. 순서가 칩 순서다. Q96, 4A 임시.
+const Map<String, String> listColorChoices = {
+  '빨강': '#FF6161',
+  '주황': '#FFAE35',
+  '노랑': '#FFD41F',
+  '연두': '#E7EB47',
+  '초록': '#32D971',
+  '파랑': '#4BA2FF',
+};
+
+// ── [추정] 화면 문구 (screen_strings.dart 가 가져다 쓴다, Q95 (4)) ────
+
+/// §5.11.6 ITEM-185 완료 직후 안내 줄의 본문 — [추정] (Q7 결정 2026-11-08). 단추 「되돌리기」는 (새로 정함)이라 `screen_strings.dart` 에 있다.
+const String taskCompletedNoticeText = '작업이 완료되었습니다.';
+
+/// §5.11.2 「다음 7일」 지난 미완료 묶음의 머리글 — [추정] (원본 문자열 `overdue` 「기한 초과」). Q95 (4)(5).
+const String groupHeaderOverdueText = '기한 초과';
+
+/// §5.11.9 날짜 그룹에서 날짜가 없는 할 일의 머리글(맨 뒤) — [추정]. Q95 (4).
+const String groupHeaderNoDateText = '날짜 없음';
+
+/// §5.11.9 태그 그룹에서 태그가 없는 할 일의 머리글(맨 뒤) — [추정]. Q95 (4).
+const String groupHeaderNoTagText = '태그 없음';
+
+/// §5.11.9 날짜 그룹의 머리글 꼴(오늘·내일은 `screen_strings.dart` 의 「{요일}, 오늘」·「{요일}, 내일」) — [추정]. `{요일}`·`{M}`·`{d}` 자리를 바꿔 쓴다. Q95 (4).
+const String groupHeaderDatePattern = '{요일}, {M}월 {d}일';
+
+/// §5.11.9 작성 날짜 그룹의 머리글 꼴 — [추정]. `{M}`·`{d}` 자리를 바꿔 쓴다. Q95 (4).
+const String groupHeaderCreatedPattern = '{M}월 {d}일';
