@@ -98,6 +98,13 @@
 
 ## 기록
 
+### 2026-12-11 스프린트 4A-2 단계 0 (generator, 구현 일부) — 커밋 `4472e89`~`b85ebfd`
+- 한 일: 정책 상수·화면 문구 바탕(계약 8장 새 값 표, V3 `showChecklistItemsInSmartLists`, V4 `defaultShowCompleted` 표시 `[미확인]` 하나), 4A-1 권장 수정 6건 (웹 가입 칸 포커스, 메뉴 글자 크기 13, 이름 칸 접근성 이름, 거절 코드 → 문구 표, `auth_link_state` 의 `lib/dev` 의존 제거(K7 (가)), 안드로이드 가로 상태 표시줄 띠), 계약 8·170줄을 37ef339 적용 사실에 맞춤.
+- 웹 포커스 증거: `harness/checks/artifacts/sprint-4A-2-s0-focus-probe-before.log`(고치기 전 FAIL: 이메일→가입·「←」·「다음」 클릭에서 FLUTTER-VIEW) / `-after.log`(모두 INPUT, 클릭 없이 친 키가 칸에 들어감). VM 위젯 테스트는 옛 코드에서도 통과하므로 DOM 확인이 증거다.
+- 확인: `flutter analyze` 0, VM 1719 통과, Chrome `test/core` 983 통과, `sprint-4A-1.sh` 정적 검사 모두 PASS(A1·A2·A3·A59 포함).
+- 남은 것(단계 0 의 순수 규칙, 이번 호출 범위 밖으로 두었다): `list_rules/` 의 `group_sections`·`task_date_label`·`custom_order`·`complete_children`·`sort_choices` 와 테스트. `newTaskAtTop`·`priorityGroupNames` 는 지금 docs 표시가 `[추정]` 이라 정책 자리에 두는 것이 계약 표와 맞는지 단계 1 에서 다시 본다.
+- 다음 세션: 안드로이드 기기 확인(A61·A63·A66)은 평가자 몫이다. 계약 7·15줄에 적용 전 표현이 남아 있다(고치지 않고 보고만 함).
+
 ### 2026-12-10 스프린트 4A-2 문구 수정안 적용 (generator, 구현 아님, 사람 지시) — 커밋 `37ef339`
 - 한 일: 사람이 승인한 D-13·D-18·D-20·D-24·D-25·D-33↔D-33b·D-34·D-35·D-36↔D-51·D-37↔D-53·D-38↔D-54·D-42·D-48·D-49·D-50·D-52·D-56 을 `docs/spec.md`·`docs/spec-ext.md`·`harness/features.json` 에 적용했다(D-55 는 기록용이라 적용하지 않음). D-24 는 원본 캡처 `16-priority.png` 로 `[확인: 원본 화면]`, D-13 은 큰따옴표(U+201C·U+201D). D-48 로 Q89 를 닫았다. `features.json` 은 20줄만 바뀌었다(항목 522·passes true 123 불변). 수정안 파일에 「적용됨」 표시.
 - 남은 문제: 적용 뒤 남은 낡은 줄(spec §5.5 의 [추정]·[미확인] 줄, §5.9.7 5번의 괄호 삭제, §5.11.9 의 [미확인] 줄)을 `open-questions.md` Q99 에 적었다. 계약 `sprint-4A-2.md` 8행(「어느 것도 아직 적용하지 않았다」)·170행(「이미 적용됨: D-12·…」)은 이제 낡았다(평가자가 계약을 고칠 때 맞출 것, 이번에는 계약 본문을 건드리지 않았다).
