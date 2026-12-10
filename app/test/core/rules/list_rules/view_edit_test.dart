@@ -172,19 +172,37 @@ void main() {
 
     MenuTaskRow task(String id, double order) => MenuTaskRow(id: id, listId: 'inbox', sortOrder: order);
 
-    test('§4.10 A41 끌어 놓은 값은 sort_orders 값이 있으면 그것을, 없으면 tasks.sort_order 를 현재 값으로 본다 (이웃 사이 한 값)', () {
+    test('§4.10 A41 끌어 놓은 뒤 저장은 보이는 줄 전부의 값이다: 바뀐 줄은 이웃 사이 값, 나머지는 현재 값 그대로 (sort_orders 값이 tasks.sort_order 를 이긴다)', () {
       final input = inputs(
         tasks: [task('a', 10), task('b', 20), task('c', 30)],
         sortOrders: {'list:inbox': {'c': 5}}, // c 는 override 로 가장 앞: 현재 순서 c(5) a(10) b(20)
       );
       // c 를 b 뒤로: 새 순서 a b c → c 의 이웃은 b(20) 뒤라 20 + 1.
-      final values = sortOrdersAfterDrop(input: input, siblingIdsInNewOrder: ['a', 'b', 'c'], movedId: 'c');
-      expect(values, {'c': 21.0});
+      final values = sortOrdersAfterDrop(
+        input: input,
+        siblingIdsInNewOrder: ['a', 'b', 'c'],
+        movedId: 'c',
+        visibleIds: ['a', 'b', 'c'],
+      );
+      expect(values, {'a': 10.0, 'b': 20.0, 'c': 21.0});
+    });
+
+    test('§4.10 A41 같은 단계 밖의 보이는 줄(하위 할 일)도 현재 값으로 함께 저장한다', () {
+      final input = inputs(tasks: [task('a', 1), task('a1', 5), task('b', 2), task('c', 3)]);
+      final values = sortOrdersAfterDrop(
+        input: input,
+        siblingIdsInNewOrder: ['c', 'a', 'b'],
+        movedId: 'c',
+        visibleIds: ['a', 'a1', 'b', 'c'],
+      );
+      expect(values.keys.toSet(), {'a', 'a1', 'b', 'c'});
+      expect(values['a1'], 5.0);
+      expect(values['c'], 0.0, reason: '맨 위로 끌면 가장 앞 줄 값 − 1');
     });
 
     test('§4.10 A41 값이 같은 줄들(기본 0 이 여럿)이면 위에서 아래로 1, 2, 3 … 으로 다시 매긴다', () {
       final input = inputs(tasks: [task('a', 0), task('b', 0), task('c', 0)]);
-      final values = sortOrdersAfterDrop(input: input, siblingIdsInNewOrder: ['c', 'a', 'b'], movedId: 'c');
+      final values = sortOrdersAfterDrop(input: input, siblingIdsInNewOrder: ['c', 'a', 'b'], movedId: 'c', visibleIds: ['a', 'b', 'c']);
       expect(values, {'c': 1.0, 'a': 2.0, 'b': 3.0});
     });
 

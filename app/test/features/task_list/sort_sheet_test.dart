@@ -251,7 +251,7 @@ void main() {
   });
 
   group('§5.11.9 K1 K3 특수 보기(오늘)의 선택지와 저장', () {
-    testWidgets('§5.11.9 A40 오늘: 선택지에 진행률·완료 시각·사용자 설정이 없고 정렬은 우선순위·태그·제목·날짜, 그룹은 없음·우선순위·태그·날짜·목록', (tester) async {
+    testWidgets('§5.11.9 A40 오늘: 선택지에 진행률·완료 시각·사용자 설정이 없고 정렬은 우선순위·태그·사전순·날짜, 그룹은 없음·우선순위·태그·날짜·목록', (tester) async {
       final bed = await openApp(tester, size: const Size(900, 1200));
       await tester.tap(menuLine('오늘'));
       await settle(tester);
@@ -267,6 +267,23 @@ void main() {
       await closeApp(tester, bed);
     });
 
+    testWidgets('§5.11.9 A40b 오늘의 칩 이름은 §5.11.9 말 그대로다: 그룹 없음·우선순위·태그·날짜·목록, 정렬 우선순위·태그·사전순·날짜', (tester) async {
+      final bed = await openApp(tester, size: const Size(900, 1200));
+      await tester.tap(menuLine('오늘'));
+      await settle(tester);
+      await openPanel(tester);
+
+      for (final name in ['없음', '우선순위', '태그', '날짜', '목록']) {
+        expect(find.bySemanticsLabel('그룹 $name'), findsOneWidget, reason: '그룹 $name');
+      }
+      for (final name in ['우선순위', '태그', '사전순', '날짜']) {
+        expect(find.bySemanticsLabel('정렬 $name'), findsOneWidget, reason: '정렬 $name');
+      }
+      expect(find.bySemanticsLabel('정렬 우선 순위'), findsNothing);
+      expect(find.bySemanticsLabel('정렬 제목'), findsNothing);
+      await closeApp(tester, bed);
+    });
+
     testWidgets('§5.11.9 K1 A40 오늘에서 고른 값은 lists 가 아니라 user_settings.data.listView.views[smart:today] 에 저장되고 서버에도 간다', (tester) async {
       final bed = await openMenuApp(
         tester,
@@ -279,9 +296,9 @@ void main() {
       await tester.tap(menuLine('오늘'));
       await settle(tester);
       await openPanel(tester);
-      await tapChip(tester, '정렬 제목');
-      await tapChip(tester, '정렬 제목');
-      await tapChip(tester, '그룹 우선 순위');
+      await tapChip(tester, '정렬 사전순');
+      await tapChip(tester, '정렬 사전순');
+      await tapChip(tester, '그룹 우선순위');
 
       final settings = await tester.runAsync(() => bed.harness.store.getRow('user_settings', 's1'));
       final views = ((settings!['data']! as Map)['listView']! as Map)['views']! as Map;
@@ -295,7 +312,7 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    testWidgets('§5.11.9 K3 오늘에서는 「태그」가 고정이고 「우선 순위」·「날짜」·「제목」이 방향 칩이다', (tester) async {
+    testWidgets('§5.11.9 K3 오늘에서는 「태그」가 고정이고 「우선순위」·「날짜」·「사전순」이 방향 칩이다', (tester) async {
       final bed = await openApp(tester, size: const Size(900, 1200));
       await tester.tap(menuLine('오늘'));
       await settle(tester);

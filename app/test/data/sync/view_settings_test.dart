@@ -138,6 +138,7 @@ void main() {
         ),
         siblingIdsInNewOrder: ['c', 'a', 'b'],
         movedId: 'c',
+        visibleIds: ['a', 'b', 'c'],
       );
 
       await h.engine.saveSortOrders(listViewKey(SyncHarness.inboxId), values);
@@ -145,7 +146,7 @@ void main() {
 
       final call = h.remote.upsertCallsLog.single;
       expect(call.table, 'sort_orders');
-      expect(call.rows, hasLength(3), reason: '값이 모두 같아 다시 매긴다');
+      expect(call.rows, hasLength(3), reason: '보이는 줄 전부가 한 요청이다 (값이 모두 같아 다시 매긴다)');
       expect({for (final r in call.rows) r['view_key']}, {'list:${SyncHarness.inboxId}'});
       final byTask = {for (final r in call.rows) r['task_id']: r['sort_order']};
       expect(byTask, {'c': 1.0, 'a': 2.0, 'b': 3.0});

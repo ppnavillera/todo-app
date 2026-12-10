@@ -69,8 +69,9 @@ void main() {
         expect(titles(tester), ['C', 'A', 'A1', 'A2', 'B'], reason: '끌린 줄이 맨 위, 하위 할 일은 부모를 따라간다');
         final rows = await savedOrders(tester, bed);
         expect({for (final r in rows) r['view_key']}, {'list:${SyncHarness.inboxId}'});
-        expect({for (final r in rows) r['task_id']}, containsAll(['t-c']));
+        expect({for (final r in rows) r['task_id']}, {'t-a', 't-a1', 't-a2', 't-b', 't-c'}, reason: '보이는 줄 전부의 값이 한 번에 저장된다');
         await settle(tester, rounds: 12);
+        expect(bed.harness.remote.upsertCallsLog.where((c) => c.table == 'sort_orders'), hasLength(1), reason: '요청 한 번');
         final server = bed.harness.remote.tables['sort_orders']!;
         expect({for (final r in server) r['view_key']}, {'list:${SyncHarness.inboxId}'}, reason: '서버에도 같은 보기 키');
         await closeApp(tester, bed);
