@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../core/clock/clock.dart';
 import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_codes.dart';
+import '../../core/rules/list_rules/custom_order.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
 import '../local/local_store.dart';
@@ -309,7 +310,10 @@ class SyncEngine {
 
   /// 목록에 제목만 있는 할 일을 만든다. 한 번의 로컬 트랜잭션으로 행과 대기열 `insert_task` 1건을 넣고
   /// 서버를 기다리지 않는다. [listId] 를 주지 않으면 받은편지함에 넣고, 받은편지함 행이 로컬에 아직 없으면 만들지 않고 null.
-  Future<String?> createTask(String title, {String? listId}) async {
+  /// [atTop] 이면 그 목록 보이는 줄들의 순서 값(`sort_orders` 의 `list:{id}` 값이 있으면 그것, 없으면 `tasks.sort_order`)의 최솟값보다 작은 값을
+  /// `tasks.sort_order` 로 함께 넣는다 — 새 할 일은 목록 맨 위 (`custom_order.dart` 의 `newTaskOrderAtTop`, Q83 4·D-20). 같은 로컬 트랜잭션에서 읽어
+  /// 바로 앞에 넣은 할 일도 센다. 끄면 서버 기본값(0)이다.
+  Future<String?> createTask(String title, {String? listId, bool atTop = false}) async {
     final targetListId = listId ?? (await _store.inboxList())?.id;
     if (targetListId == null) {
       return null;
@@ -317,6 +321,7 @@ class SyncEngine {
     final id = _newId();
     final now = _nowText();
     await _store.transaction(() async {
+      final sortOrder = atTop ? await _topSortOrder(targetListId) : null;
       await _store.putRow('tasks', {
         'id': id,
         'user_id': userId,
@@ -328,16 +333,34 @@ class SyncEngine {
         'title': title,
         'status': 'open',
         'deleted_at': null,
+        'sort_order': ?sortOrder,
       });
       // 서버로 보내는 내용: ID 는 클라이언트가 만든 것, user_id 는 보내지 않는다 (서버 기본값 = 로그인 사용자).
       await _store.enqueue(
         kind: queueInsertTask,
         rowIds: [id],
-        payload: {'id': id, 'list_id': targetListId, 'title': title, 'status': 'open'},
+        payload: {'id': id, 'list_id': targetListId, 'title': title, 'status': 'open', 'sort_order': ?sortOrder},
       );
     });
     _afterWrite();
     return id;
+  }
+
+  /// 그 목록 맨 위에 넣을 순서 값 (열린 미완료·지워지지 않은 할 일만 센다, 사용자 지정 순서 값 합치기 §4.10).
+  Future<double> _topSortOrder(String listId) async {
+    final overrides = <String, double>{};
+    for (final row in await _store.allRows('sort_orders')) {
+      if (row['view_key'] == listViewKey(listId) && row['task_id'] is String) {
+        overrides[row['task_id']! as String] = (row['sort_order'] as num?)?.toDouble() ?? 0;
+      }
+    }
+    final existing = <double>[];
+    for (final row in await _store.allRows('tasks')) {
+      if (row['list_id'] == listId && row['status'] == 'open' && row['deleted_at'] == null) {
+        existing.add(effectiveOrder(row['id']! as String, (row['sort_order'] as num?)?.toDouble() ?? 0, overrides));
+      }
+    }
+    return newTaskOrderAtTop(existing);
   }
 
   /// 삭제 버튼 (**1T 임시**: spec §5.11.7 과 달리 되돌리기 대기 없이 바로 R4. 6단계에서 00 §8.5 로 바꾼다).
@@ -391,6 +414,9 @@ class SyncEngine {
   /// 화면에서 부르는 곳은 3B 의 수정 UI 이다.
   Future<void> updateTask(String id, Map<String, Object?> changes, {bool autosave = false}) =>
       updateRow('tasks', id, changes, autosave: autosave);
+
+  /// 하위 할 일 접기·펼치기 (ITEM-138): `tasks.is_collapsed` 만 바꾼다. 서버 T1 이 이 열만 바뀐 쓰기에는 `updated_at` 을 그대로 둔다 (00 §3).
+  Future<void> setTaskCollapsed(String id, {required bool collapsed}) => updateRow('tasks', id, {'is_collapsed': collapsed});
 
   /// [updateTask] 의 일반형 (모든 사용자 테이블).
   Future<void> updateRow(String table, String id, Map<String, Object?> changes, {bool autosave = false}) async {

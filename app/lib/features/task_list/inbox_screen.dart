@@ -15,6 +15,7 @@ import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
+import 'list_body.dart';
 import 'rejection_text.dart';
 
 /// 목록 화면 (1T 받은편지함 최소 화면에서 일반화, 문구는 Q30·Q84 임시). 메뉴에서 고른 줄의 제목과 그 줄의 미완료 할 일을
@@ -81,7 +82,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     final target = widget.model.selected;
     // 앞뒤를 자르지 않고 그대로 저장한다. 저장소 오류는 잡히지 않는 예외로 번지지 않게 오류 줄로 보인다 (Q61).
     try {
-      final id = await ref.read(syncSessionProvider).engine.createTask(text, listId: target.isList ? target.id : null);
+      // 새 할 일은 목록 **맨 위** (Q83 4, D-20): 엔진이 같은 트랜잭션에서 보이는 줄의 가장 작은 순서 값보다 작게 정한다.
+      final id = await ref.read(syncSessionProvider).engine.createTask(text, listId: target.isList ? target.id : null, atTop: true);
       if (id != null && mounted) {
         _actionFailed.value = false;
       }
@@ -420,9 +422,6 @@ class _SyncErrorLine extends StatelessWidget {
   }
 }
 
-/// 목록 줄에 그릴 한 건: 행의 ID 와 제목뿐이다 (평평한 바탕).
-typedef _RowData = ({String id, String title});
-
 class _TaskList extends ConsumerWidget {
   const _TaskList({required this.inbox, required this.model, required this.target, required this.input, required this.onActionError});
 
@@ -441,50 +440,60 @@ class _TaskList extends ConsumerWidget {
     if (list == null) {
       return _FirstPullFrame(engine: session.engine);
     }
-    final single = target == MenuTarget.inbox || target.isList;
-    if (!single) {
-      // 폴더·태그·스마트 목록: 메뉴와 같은 데이터에서 규칙으로 고른다.
-      return _rows([for (final t in tasksOfTarget(target, input)) (id: t.id, title: t.title)], loaded: model.loaded);
-    }
-    final listId = target == MenuTarget.inbox ? list.id : target.id!;
-    return StreamBuilder<List<LocalTask>>(
-      stream: session.store.watchTasks(listId),
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const Align(alignment: Alignment.topLeft, child: _StorageErrorLine());
-        }
-        // spec §5.11.2 공통 조건 「삭제 표시가 없고」 — 삭제 표시가 켜진 할 일은 뺀다 (원래 순서 유지). 4A-1 은 미완료만 보인다.
-        final tasks = withoutDeleted(snapshot.data ?? const <LocalTask>[], (t) => t.deletedAt).where((t) => t.status == 'open');
-        return _rows([for (final t in tasks) (id: t.id, title: t.title)], loaded: snapshot.hasData);
-      },
-    );
-  }
-
-  Widget _rows(List<_RowData> tasks, {required bool loaded}) {
-    return Stack(
+    // 화면 데이터는 메뉴와 같은 로컬 데이터다 (개수와 화면의 할 일이 같은 데이터에서 나온다). 보기 종류에 따라 정렬·묶음·하위 할 일 펼침이 다르다.
+    final view = buildListView(input: input, target: target, dateTexts: rowDateTexts, inboxName: str.inboxTitle);
+    final engine = session.engine;
+    final body = Stack(
       children: [
         Semantics(
           label: '할 일 목록',
           container: true,
           explicitChildNodes: true,
-          child: ListView.builder(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            itemCount: tasks.length,
-            itemBuilder: (context, index) => _TaskRow(task: tasks[index], onActionError: onActionError),
+          child: TaskListBody(
+            // 보기가 바뀌면 접은 구간 상태를 새로 시작한다.
+            key: ValueKey(target.key),
+            view: view,
+            today: input.today,
+            showListStrip: !(target == MenuTarget.inbox || target.isList),
+            trailingOf: (row) => row.task == null ? const SizedBox.shrink() : _TaskRowActions(task: row.task!, onActionError: onActionError),
+            onToggleFold: (row) => unawaited(_toggleFold(engine, row)),
           ),
         ),
         // 그 목록의 로컬 데이터를 읽은 **뒤에만** 있다 (계약 3장). `받은편지함 화면` 은 불러오는 중에도 있어 완료 판정에 쓰지 않는다.
-        if (loaded)
-          Positioned(left: 0, top: 0, child: Semantics(label: str.a11yListLoaded, container: true, child: const SizedBox(width: 1, height: 1))),
+        if (model.loaded) Positioned(left: 0, top: 0, child: Semantics(label: str.a11yListLoaded, container: true, child: const SizedBox(width: 1, height: 1))),
       ],
     );
+    if (!(target == MenuTarget.inbox || target.isList)) {
+      return body;
+    }
+    // 한 목록을 여는 화면은 1T 이래 그 목록의 읽기 스트림 오류도 저장 오류 줄로 알린다 (스프린트 3 단계 1, 1T 권장 수정 1).
+    // 줄 내용은 위 [view] 가 만들고, 이 스트림은 읽기 오류를 알아채는 데만 쓴다.
+    final listId = target == MenuTarget.inbox ? list.id : target.id!;
+    return StreamBuilder<List<LocalTask>>(
+      stream: session.store.watchTasks(listId),
+      builder: (context, snapshot) => snapshot.hasError ? const Align(alignment: Alignment.topLeft, child: _StorageErrorLine()) : body,
+    );
+  }
+
+  /// 접기 표시 (ITEM-138): `tasks.is_collapsed` 만 바꾼다. 호출이 던진 오류는 오류 줄로 보인다 (Q61).
+  Future<void> _toggleFold(SyncEngine engine, ViewRow row) async {
+    final task = row.task;
+    if (task == null) {
+      return;
+    }
+    try {
+      await engine.setTaskCollapsed(task.id, collapsed: !task.isCollapsed);
+    } on Object {
+      onActionError();
+    }
   }
 }
 
-class _TaskRow extends ConsumerWidget {
-  const _TaskRow({required this.task, required this.onActionError});
+/// 행 오른쪽 끝의 임시 수정·삭제 단추 (원본에는 없다 — 4A-2 계약 단계 2 「임시 조작 유지」, 상세는 4B, 휴지통은 6).
+class _TaskRowActions extends ConsumerWidget {
+  const _TaskRowActions({required this.task, required this.onActionError});
 
-  final _RowData task;
+  final MenuTaskRow task;
   final VoidCallback onActionError;
 
   /// 삭제 호출이 던진 오류는 오류 줄로 보인다 (Q61).
@@ -515,48 +524,35 @@ class _TaskRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // 제목 노드와 삭제 버튼 노드가 하나로 합쳐지지 않게 행을 경계로 두고 각각 따로 둔다.
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        child: Row(
-          children: [
-            // 행 본문의 접근성 이름 = 제목 그대로 (제목만 든 노드). 수정·삭제 버튼은 별도 노드.
-            Expanded(
-              child: Semantics(
-                container: true,
-                label: task.title,
-                excludeSemantics: true,
-                child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(task.title)),
-              ),
-            ),
-            Semantics(
-              container: true,
-              label: '${task.title} 수정',
-              button: true,
-              onTap: () => unawaited(_edit(context, ref)),
-              excludeSemantics: true,
-              child: IconButton(
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () => unawaited(_edit(context, ref)),
-              ),
-            ),
-            Semantics(
-              container: true,
-              label: '${task.title} 삭제',
-              button: true,
-              onTap: () => unawaited(_delete(ref)),
-              excludeSemantics: true,
-              child: IconButton(
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () => unawaited(_delete(ref)),
-              ),
-            ),
-          ],
+    // 제목 노드와 삭제 버튼 노드가 하나로 합쳐지지 않게 각각 따로 둔다.
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          container: true,
+          label: '${task.title} 수정',
+          button: true,
+          onTap: () => unawaited(_edit(context, ref)),
+          excludeSemantics: true,
+          child: IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.edit_outlined, size: 20),
+            onPressed: () => unawaited(_edit(context, ref)),
+          ),
         ),
-      ),
+        Semantics(
+          container: true,
+          label: '${task.title} 삭제',
+          button: true,
+          onTap: () => unawaited(_delete(ref)),
+          excludeSemantics: true,
+          child: IconButton(
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.delete_outline, size: 20),
+            onPressed: () => unawaited(_delete(ref)),
+          ),
+        ),
+      ],
     );
   }
 }

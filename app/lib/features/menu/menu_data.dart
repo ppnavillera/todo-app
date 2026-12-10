@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/clock/clock.dart';
 import '../../core/rules/list_rules/list_rules.dart';
+import '../../core/rules/policies/policies.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
@@ -36,6 +37,8 @@ class MenuModel extends ChangeNotifier {
     'pins',
     'tasks',
     'user_settings',
+    'checklist_items',
+    'sort_orders',
   ];
 
   final Map<String, List<JsonRow>> _rows = {};
@@ -134,6 +137,12 @@ class MenuModel extends ChangeNotifier {
       tasks: [
         for (final row in _rows['tasks'] ?? const <JsonRow>[]) _taskOf(row),
       ],
+      checklistItems: [
+        for (final row in _rows['checklist_items'] ?? const <JsonRow>[]) _checklistOf(row),
+      ],
+      sortOrders: _sortOrdersOf(_rows['sort_orders'] ?? const <JsonRow>[]),
+      viewSettings: _viewSettingsOf(_rows['user_settings'] ?? const <JsonRow>[]),
+      showChecklistItems: showChecklistItemsInSmartLists,
       today: today,
       me: me,
     );
@@ -171,6 +180,10 @@ class MenuModel extends ChangeNotifier {
     smartListMode: (row['smart_list_mode'] as num?)?.toInt() ?? 1,
     sortOrder: _number(row['sort_order']),
     createdAt: _text(row['created_at']),
+    color: row['color'] as String?,
+    groupBy: row['group_by'] as String?,
+    sortBy: row['sort_by'] as String?,
+    sortDir: row['sort_dir'] as String?,
   );
 
   static MenuGroupRow _groupOf(JsonRow row) => MenuGroupRow(
@@ -246,6 +259,71 @@ class MenuModel extends ChangeNotifier {
       due: _wall(row['due_local']),
       sortOrder: _number(row['sort_order']),
       createdAt: _text(row['created_at']),
+      modifiedAt: _text(row['updated_at']),
+      createdAtWall: _instantWall(row['created_at']),
+      modifiedAtWall: _instantWall(row['updated_at']),
+      priority: (row['priority'] as num?)?.toInt() ?? 0,
+      isAllDay: row['is_all_day'] == true,
+      hasContent: _text(row['content']).isNotEmpty,
+      isCollapsed: row['is_collapsed'] == true,
+      hasRepeat: _text(row['repeat_rule']).isNotEmpty,
     );
+  }
+
+  /// 시점 글자(`2026-11-10T08:00:00+00:00`) → 기기 시간대의 벽시계 값. 읽지 못하면 null. (규칙 폴더 밖이라 기기 시간대를 쓴다 — 앱 시간대 = 기기 시간대, Q92.)
+  static DateTime? _instantWall(Object? value) {
+    if (value is! String) {
+      return null;
+    }
+    final instant = DateTime.tryParse(value);
+    if (instant == null) {
+      return null;
+    }
+    final local = instant.toLocal();
+    return DateTime.utc(local.year, local.month, local.day, local.hour, local.minute, local.second, local.millisecond);
+  }
+
+  static MenuChecklistRow _checklistOf(JsonRow row) => MenuChecklistRow(
+    id: _text(row['id']),
+    taskId: _text(row['task_id']),
+    title: _text(row['title']),
+    isChecked: row['is_checked'] == true,
+    start: _wall(row['start_local']),
+    isAllDay: row['is_all_day'] == true,
+    sortOrder: _number(row['sort_order']),
+    deleted: row['deleted_at'] != null,
+  );
+
+  /// `sort_orders` 행들 → 보기 키 → 할 일 ID → 값.
+  static Map<String, Map<String, double>> _sortOrdersOf(List<JsonRow> rows) {
+    final result = <String, Map<String, double>>{};
+    for (final row in rows) {
+      final view = row['view_key'];
+      final task = row['task_id'];
+      if (view is String && task is String) {
+        result.putIfAbsent(view, () => {})[task] = _number(row['sort_order']);
+      }
+    }
+    return result;
+  }
+
+  /// `user_settings.data.listView.views` (보기 키 → `groupBy`·`sortBy`·`sortDir` 글자). 없으면 빈 맵.
+  static Map<String, Map<String, String>> _viewSettingsOf(List<JsonRow> rows) {
+    for (final row in rows) {
+      final data = row['data'];
+      final listView = data is Map ? data['listView'] : null;
+      final views = listView is Map ? listView['views'] : null;
+      if (views is Map) {
+        return {
+          for (final entry in views.entries)
+            if (entry.key is String && entry.value is Map)
+              entry.key as String: {
+                for (final inner in (entry.value as Map).entries)
+                  if (inner.key is String && inner.value is String) inner.key as String: inner.value as String,
+              },
+        };
+      }
+    }
+    return const {};
   }
 }
