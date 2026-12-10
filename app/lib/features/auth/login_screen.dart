@@ -29,6 +29,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _password = TextEditingController();
   _Step _step = _Step.landing;
 
+  /// 단계마다 새 입력 칸을 만들고, 그 칸으로 포커스를 옮기는 데 쓴다 ([_focusField]).
+  final _fieldFocus = FocusNode(debugLabel: 'login-field');
+
   /// 「다음」을 눌렀을 때의 정리한 이메일 (가입·비밀번호·재설정 화면이 이것을 쓴다).
   String _target = '';
   String? _error;
@@ -52,6 +55,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _fieldFocus.dispose();
     super.dispose();
   }
 
@@ -66,6 +70,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _step = step;
       _error = null;
       _obscure = true;
+    });
+    _focusField();
+  }
+
+  /// 단계를 바꾼 뒤 새 입력 칸에 포커스를 옮긴다.
+  /// 웹에서는 이메일 칸이 가입 비밀번호 칸으로 바뀔 때(`obscureText` 가 바뀌어 입력 요소가 다시 만들어진다) `autofocus` 만으로는
+  /// 브라우저 포커스가 [FLUTTER-VIEW] 에 남아 글자가 들어가지 않는다. 그려진 뒤 한 번 더, 입력 요소가 생긴 뒤 한 번 더 요청한다.
+  void _focusField() {
+    if (_step == _Step.landing || _step == _Step.resetSent) {
+      return;
+    }
+    void request() {
+      if (mounted && !_fieldFocus.hasPrimaryFocus) {
+        _fieldFocus.requestFocus();
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      request();
+      WidgetsBinding.instance.addPostFrameCallback((_) => request());
     });
   }
 
@@ -477,6 +501,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       container: true,
       explicitChildNodes: true,
       child: TextField(
+        key: ValueKey('login-field-${_step.name}'),
+        focusNode: _fieldFocus,
         controller: controller,
         obscureText: hidden,
         autocorrect: false,
