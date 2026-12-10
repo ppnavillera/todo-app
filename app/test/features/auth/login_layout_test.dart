@@ -60,5 +60,45 @@ void main() {
       expect(input.top, greaterThan(guide.bottom));
       await closeApp(tester, bed);
     });
+
+    double hintOpacity(WidgetTester tester, String hint) => tester
+        .widget<AnimatedOpacity>(find.ancestor(of: find.text(hint), matching: find.byType(AnimatedOpacity)).first)
+        .opacity;
+
+    testWidgets('§6 S1 이메일 칸은 자동 포커스 상태에서도 빈 칸에 안내 글 「이메일」이 보이고, 글을 넣으면 사라진다 (원본 `s1-01-email`, A55)', (tester) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openLogin(tester);
+      await toEmailScreen(tester);
+
+      final editable = tester.widget<EditableText>(find.byType(EditableText));
+      expect(editable.focusNode.hasFocus, isTrue, reason: '화면이 열리면 칸에 포커스가 있다');
+      expect(hintOpacity(tester, '이메일'), 1.0);
+      final fieldNode = tester.getSemantics(find.descendant(of: find.byType(TextField), matching: find.byType(EditableText)));
+      expect(fieldNode.label, contains('이메일'), reason: '웹 INPUT 자신의 이름 (getByRole textbox)');
+      expect(semantics('로그인 이메일'), findsOneWidget, reason: '안드로이드 content-desc 용 감싼 노드는 그대로');
+
+      await tester.enterText(find.byType(TextField), 'a@b.com');
+      await tester.pump();
+      expect(hintOpacity(tester, '이메일'), 0.0);
+      handle.dispose();
+      await closeApp(tester, bed);
+    });
+
+    testWidgets('§6 S1 가입·비밀번호 화면도 포커스 상태에서 안내 글(「비밀번호 설정: 8~64자」·「비밀번호」)이 보인다 (A55)', (tester) async {
+      final bed = await openLogin(tester);
+      await toEmailScreen(tester);
+      await submitEmail(tester, 'a@b.com');
+      expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+      expect(hintOpacity(tester, '비밀번호 설정: 8~64자'), 1.0);
+      await closeApp(tester, bed);
+
+      final bed2 = await openLogin(tester);
+      bed2.auth.emailExistsResult = true;
+      await toEmailScreen(tester);
+      await submitEmail(tester, 'a@b.com');
+      expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+      expect(hintOpacity(tester, '비밀번호'), 1.0);
+      await closeApp(tester, bed2);
+    });
   });
 }
