@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/screen_strings.dart' as str;
+import '../common/name_text_field.dart';
 
 /// 「추가」 → 「새로 만들기」에서 고르는 것 (계약 단계 3, Q-a (가)). 폴더·필터 같은 나머지는 4A-2 이후.
 enum NewItemKind { list, tag }
@@ -73,18 +74,7 @@ class _NameDialogState extends State<_NameDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title),
-      content: Semantics(
-        label: str.a11yNameField,
-        container: true,
-        explicitChildNodes: true,
-        child: TextField(
-          controller: _controller,
-          autofocus: true,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _save(),
-          decoration: const InputDecoration(label: ExcludeSemantics(child: Text(str.nameFieldLabel)), border: OutlineInputBorder()),
-        ),
-      ),
+      content: NameTextField(controller: _controller, onSubmitted: _save),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text(str.dialogCancel)),
         // 3B 의 수정 창과 같은 이유로 container 노드로 둔다 (이름 `저장`).
