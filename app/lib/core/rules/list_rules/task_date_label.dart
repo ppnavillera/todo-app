@@ -16,14 +16,17 @@ enum RowDateView {
   tomorrow,
 }
 
-/// 행 글자 「오늘」 — [확인: 원본 화면] (캡처 `04-today`). 이 규칙을 쓰는 모듈 안에 둔다 (CLAUDE.md §2).
-const String rowDateTodayText = '오늘';
+/// 행 오른쪽 글자에 쓰는, 화면 쪽(`screen_strings.dart`)에 있는 캡처 근거 문구 [확인: 원본 화면] (`04-today`·`05-next7`).
+class RowDateTexts {
+  const RowDateTexts({required this.today, required this.tomorrow, required this.other});
 
-/// 행 글자 「내일」 — [확인: 원본 화면] (캡처 `05-next7`). §5.11.2 내일 [확인] 「항목마다 내일 기준 상대 날짜로 표시」.
-const String rowDateTomorrowText = '내일';
+  /// 「오늘」·「내일」.
+  final String today;
+  final String tomorrow;
 
-/// 그 밖의 날의 행 글자 꼴 — [확인: 원본 화면] (`12월 12일`). 연도는 붙이지 않는다.
-String rowDateOtherText(DateTime day) => '${day.month}월 ${day.day}일';
+  /// 그 밖의 날: 「12월 12일」 꼴. 연도는 붙이지 않는다.
+  final String Function(int month, int day) other;
+}
 
 /// 할 일의 행 날짜(그 날 0시). 날짜가 없으면 null.
 ///
@@ -71,11 +74,13 @@ DateTime? dateSortValue({
 }
 
 /// 행 오른쪽 글자: 오늘 「오늘」, 내일 「내일」, 그 밖 `M월 d일`. 내일 목록은 모든 행이 「내일」. 날짜가 없으면 null (글자 없음).
+/// 글자 자체는 [texts] 로 받는다 (화면 글자는 `screen_strings.dart` 한 곳).
 String? taskDateLabel({
   DateTime? start,
   DateTime? due,
   required bool isAllDay,
   required DateTime today,
+  required RowDateTexts texts,
   RowDateView view = RowDateView.general,
 }) {
   final day = dateSortValue(
@@ -91,10 +96,10 @@ String? taskDateLabel({
   }
   final base = startOfDay(today);
   if (day == base) {
-    return rowDateTodayText;
+    return texts.today;
   }
   if (day == addDays(base, 1)) {
-    return rowDateTomorrowText;
+    return texts.tomorrow;
   }
-  return rowDateOtherText(day);
+  return texts.other(day.month, day.day);
 }

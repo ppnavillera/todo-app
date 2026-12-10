@@ -62,5 +62,12 @@ void main() {
       expect(taskCompletedNoticeText, '작업이 완료되었습니다.');
       expect(str.undoButton, '되돌리기');
     });
+    test('§5.11.2 [확인: 원본 화면 05-next7] 요일은 한 글자(2026-12-10 은 목요일 → 「목」), 행 날짜 글자는 「오늘」·「내일」·「12월 12일」', () {
+      expect(str.weekdayShortNames, ['월', '화', '수', '목', '금', '토', '일']);
+      expect(str.weekdayShortName(DateTime.utc(2026, 12, 10).weekday), '목');
+      expect(str.weekdayShortName(DateTime.utc(2026, 12, 9).weekday), '수', reason: '캡처 05-next7 의 「수, 오늘」');
+      expect([str.rowDateToday, str.rowDateTomorrow, str.rowDateOther(12, 12)], ['오늘', '내일', '12월 12일']);
+      expect(str.groupHeaderToday(str.weekdayShortName(3)), '수, 오늘');
+    });
   });
 }

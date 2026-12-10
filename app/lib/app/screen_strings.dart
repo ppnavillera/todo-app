@@ -249,6 +249,15 @@ const Map<int, String> priorityGroupNames = {
 
 // ── 묶음 머리글 [확인: 원본 화면 `05-next7`] ────────────────────────────
 
+/// 요일 한 글자 이름, `DateTime.weekday`(월 1 … 일 7) 순서 — [확인: 원본 화면 `05-next7`] (「수, 오늘」). 날짜 글자는 `intl` 을 쓰지 않고 만든다 (`sprint-2.sh` A42).
+const List<String> weekdayShortNames = ['월', '화', '수', '목', '금', '토', '일'];
+String weekdayShortName(int weekday) => weekdayShortNames[weekday - 1];
+
+/// 행 오른쪽 날짜 글자 — [확인: 원본 화면 `04-today`·`05-next7`] 「오늘」·「내일」·「12월 12일」 (연도 없음).
+const String rowDateToday = '오늘';
+const String rowDateTomorrow = '내일';
+String rowDateOther(int month, int day) => '$month월 $day일';
+
 /// 「{요일}, 오늘」·「{요일}, 내일」. 요일 글자는 호출하는 쪽이 정한다 (날짜 글자는 `intl` 을 직접 쓰지 않고 만든다).
 String groupHeaderToday(String weekday) => '$weekday, 오늘';
 String groupHeaderTomorrow(String weekday) => '$weekday, 내일';

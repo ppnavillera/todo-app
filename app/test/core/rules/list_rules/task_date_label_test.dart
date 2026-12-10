@@ -3,6 +3,9 @@ import 'package:todo_app/core/rules/list_rules/task_date_label.dart';
 
 import 'date_data.dart';
 
+/// 계약 5장 날짜 데이터 표의 글자 (기대값은 표에서 가져온다).
+final _texts = RowDateTexts(today: '오늘', tomorrow: '내일', other: (m, d) => '$m월 $d일');
+
 void main() {
   group('§5.11.2 행 날짜 글자: 계약 5장 날짜 데이터 표(H-a) 일반 보기(오늘·다음 7일·일반 목록)', () {
     for (final r in dateRows) {
@@ -12,7 +15,7 @@ void main() {
       }
       test('§5.11.2 ${r.name} 일반 보기 → 「$expected」', () {
         expect(
-          taskDateLabel(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today),
+          taskDateLabel(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today, texts: _texts),
           expected,
         );
       });
@@ -21,7 +24,7 @@ void main() {
     test('§5.11.2 오늘 목록 행 d1~d8 의 글자는 표와 같다 (d5·d6 「12월 12일」, d7 「내일」, d8 「12월 8일」)', () {
       for (final r in dateRows.where((r) => r.todayLabel != null)) {
         expect(
-          taskDateLabel(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today),
+          taskDateLabel(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today, texts: _texts),
           r.todayLabel,
           reason: r.name,
         );
@@ -40,6 +43,7 @@ void main() {
             due: r.due,
             isAllDay: r.isAllDay,
             today: today,
+            texts: _texts,
             view: RowDateView.tomorrow,
           ),
           '내일',
@@ -52,7 +56,7 @@ void main() {
     test('§5.11.2 같은 d5·d6·d7 이 일반 보기에서는 「12월 12일」·「12월 12일」·「내일」이라 두 규칙이 구별된다', () {
       String? general(String n) {
         final r = dateRows.firstWhere((r) => r.name == n);
-        return taskDateLabel(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today);
+        return taskDateLabel(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today, texts: _texts);
       }
 
       expect([general('d5'), general('d6'), general('d7')], ['12월 12일', '12월 12일', '내일']);
@@ -60,7 +64,7 @@ void main() {
 
     test('§5.11.2 날짜가 없는 할 일은 내일 목록에서도 글자가 없다', () {
       expect(
-        taskDateLabel(isAllDay: false, today: today, view: RowDateView.tomorrow),
+        taskDateLabel(isAllDay: false, today: today, texts: _texts, view: RowDateView.tomorrow),
         isNull,
       );
     });

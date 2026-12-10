@@ -82,7 +82,7 @@ void main() {
       expect([for (final s in sections) s.count], [2, 4, 2, 1, 2]);
     });
 
-    test('Q95 (5) 머리글 글자: 「기한 초과」·「목, 오늘」·「금, 내일」·「토, 12월 15일」 꼴', () {
+    test('Q95 (5) 머리글 글자: 「기한 초과」·「목, 오늘」·「금, 내일」·「화, 12월 15일」 꼴', () {
       final texts = [for (final s in week()) sectionHeaderText(s.header, _texts, today: today)];
       expect(texts, ['기한 초과', '목, 오늘', '금, 내일', '화, 12월 15일', '수, 12월 16일']);
     });
