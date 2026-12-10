@@ -206,6 +206,7 @@ class FakeRemote implements Remote {
             title: row['title']! as String,
             userId: userId,
             createdAt: now,
+            sortOrder: (row['sort_order'] as num?)?.toDouble() ?? 0,
           ),
         );
       }
