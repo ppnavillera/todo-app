@@ -418,6 +418,44 @@ class SyncEngine {
   /// 하위 할 일 접기·펼치기 (ITEM-138): `tasks.is_collapsed` 만 바꾼다. 서버 T1 이 이 열만 바뀐 쓰기에는 `updated_at` 을 그대로 둔다 (00 §3).
   Future<void> setTaskCollapsed(String id, {required bool collapsed}) => updateRow('tasks', id, {'is_collapsed': collapsed});
 
+  /// 일반 목록(기본함 포함)의 정렬·그룹·방향 저장 (ITEM-136, K1): `lists.group_by`·`sort_by`·`sort_dir` 만 바꾼다.
+  /// 값은 `sort_choices.dart` 의 저장 문자열(N4)이다. 같은 값이면 아무것도 보내지 않는다.
+  Future<void> setListViewSettings(String listId, {required String groupBy, required String sortBy, required String sortDir}) =>
+      updateRow('lists', listId, {'group_by': groupBy, 'sort_by': sortBy, 'sort_dir': sortDir});
+
+  /// 일반 목록이 아닌 보기의 정렬·그룹·방향 저장 (K1 (가)): `user_settings.data.listView.views.{viewKey}` 를 바꾼다.
+  /// `data` 는 한 열이라 로컬 `data` 전체를 읽어 그 보기 항목만 바꾼 값을 보낸다. 다른 기기가 같은 때에 `data` 를 바꿨으면
+  /// 기존 충돌 규칙(U1~U3)을 따른다.
+  Future<void> setViewSettings(String viewKey, {required String groupBy, required String sortBy, required String sortDir}) =>
+      _changeUserSettingsData((data) {
+        final listView = _asMap(data['listView']);
+        final views = _asMap(listView['views']);
+        views[viewKey] = {'groupBy': groupBy, 'sortBy': sortBy, 'sortDir': sortDir};
+        listView['views'] = views;
+        data['listView'] = listView;
+      });
+
+  /// ⋮ 「완료된 할일 숨기기」·「완료된 할일 보이기」 (Q87): `user_settings.data.showCompleted` 를 바꾼다. 모든 목록이 같은 설정을 쓴다.
+  Future<void> setShowCompleted({required bool show}) => _changeUserSettingsData((data) => data['showCompleted'] = show);
+
+  /// 로컬 `user_settings` 행(사용자당 한 행)의 `data` 를 복사해 [change] 로 고친 뒤 한 번 쓴다. 행이 아직 없으면 새로 넣는다.
+  Future<void> _changeUserSettingsData(void Function(Map<String, Object?> data) change) async {
+    final rows = await _store.allRows('user_settings');
+    final row = rows.isEmpty ? null : rows.first;
+    final data = _asMap(row?['data']);
+    change(data);
+    if (row == null) {
+      await createRow('user_settings', {'data': data});
+    } else {
+      await updateRow('user_settings', keyOf('user_settings', row), {'data': data});
+    }
+  }
+
+  /// JSON 객체를 깊이 복사한다 (바꾸는 쪽이 로컬 행의 원본 맵을 건드리지 않게). 객체가 아니면 빈 맵.
+  static Map<String, Object?> _asMap(Object? value) => value is Map
+      ? {for (final entry in value.entries) entry.key as String: entry.value is Map ? _asMap(entry.value) : entry.value}
+      : <String, Object?>{};
+
   /// [updateTask] 의 일반형 (모든 사용자 테이블).
   Future<void> updateRow(String table, String id, Map<String, Object?> changes, {bool autosave = false}) async {
     var queued = false;

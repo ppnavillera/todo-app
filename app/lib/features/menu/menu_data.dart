@@ -143,6 +143,7 @@ class MenuModel extends ChangeNotifier {
       sortOrders: _sortOrdersOf(_rows['sort_orders'] ?? const <JsonRow>[]),
       viewSettings: _viewSettingsOf(_rows['user_settings'] ?? const <JsonRow>[]),
       showChecklistItems: showChecklistItemsInSmartLists,
+      showCompleted: _showCompletedOf(_rows['user_settings'] ?? const <JsonRow>[]),
       today: today,
       me: me,
     );
@@ -305,6 +306,18 @@ class MenuModel extends ChangeNotifier {
       }
     }
     return result;
+  }
+
+  /// `user_settings.data.showCompleted` (완료한 할 일 보이기). 키가 없으면 [defaultShowCompleted].
+  static bool _showCompletedOf(List<JsonRow> rows) {
+    for (final row in rows) {
+      final data = row['data'];
+      final value = data is Map ? data['showCompleted'] : null;
+      if (value is bool) {
+        return value;
+      }
+    }
+    return defaultShowCompleted;
   }
 
   /// `user_settings.data.listView.views` (보기 키 → `groupBy`·`sortBy`·`sortDir` 글자). 없으면 빈 맵.
