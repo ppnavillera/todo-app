@@ -406,7 +406,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   /// 화면 제목: 위쪽 왼쪽 정렬, 큰 글자 (원본 캡처에서 글자 높이로 잰 크기).
   TextStyle _titleStyle(TextTheme textTheme) =>
       (textTheme.headlineSmall ?? const TextStyle()).copyWith(
-        fontSize: 24,
+        fontSize: 22,
         color: const Color(0xFF333333),
       );
 
@@ -445,7 +445,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             fontFamily: appFontFamily,
           ),
         ),
-        child: Text(text),
+        // 첫 화면 단추에는 원본처럼 편지 아이콘이 있다 (`01-login`, Material 아이콘).
+        child: large
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.mail, size: 22),
+                  const SizedBox(width: 14),
+                  Text(text),
+                ],
+              )
+            : Text(text),
       ),
     ),
   );
@@ -476,16 +486,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => onSubmitted(),
         decoration: InputDecoration(
-          labelText: label,
-          // 원본: 연한 회색으로 채운 칸, 테두리 없음, 이름표는 칸 안의 안내 글(글을 넣으면 사라짐).
-          floatingLabelBehavior: FloatingLabelBehavior.never,
+          // 원본: 연한 회색으로 채운 칸, 테두리 없음, 안내 글은 칸이 비어 있으면 포커스와 관계없이 보인다(`hintText`).
+          // `hintText` 는 입력 칸의 접근성 이름이기도 해서 웹 INPUT 이 `getByRole('textbox', {name})` 으로 이름을 가진다.
+          hintText: label,
+          hintStyle: const TextStyle(color: Color(0xFFBDBDBD), fontSize: 16),
           filled: true,
           fillColor: const Color(0xFFF7F7F7),
-          labelStyle: const TextStyle(color: Color(0xFFBDBDBD), fontSize: 16),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 14,
-          ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
             borderSide: BorderSide.none,
