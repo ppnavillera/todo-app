@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../dev/auth_probe.dart';
 import '../dev/auth_probe_auth.dart';
 import '../dev/probe_home.dart';
+import '../features/auth/auth_link_events.dart';
 import '../features/auth/reset_link.dart';
 import '../features/auth/reset_password_screen.dart';
 import '../platform/auth_redirect/auth_redirect.dart';
@@ -61,7 +62,7 @@ class _TodoAppState extends State<TodoApp> {
     _controller = controller;
     if (widget.services != null) {
       // 정식 앱: 재설정 링크 결과는 정식 재설정 화면이 받는다. 확인 화면 컨트롤러는 화면을 열지 않는다.
-      final link = AuthLinkState(auth);
+      final link = AuthLinkState(_ProbeAuthLinkEvents(auth));
       _link = link;
       if (link.hadLinkResult) {
         _openResetPage();
@@ -147,6 +148,25 @@ class _TodoAppState extends State<TodoApp> {
       child: app,
     );
   }
+}
+
+/// 0단계 확인용 인증 호출(`ProbeAuth.events`)을 정식 쪽의 링크 결과 이벤트(`AuthLinkEvents`)로 바꾸는 얇은 어댑터 (4A-2 K7 (가)).
+/// 이 이벤트 변환이 `lib/dev` 와 정식 화면 사이의 유일한 이음매다. `events` 를 부를 때마다 원본 스트림을 그대로 이어 붙여(느긋한 `expand`),
+/// 처음 듣는 쪽에게 이번 실행의 링크 결과를 다시 보내 주는 원본 성질을 그대로 이어받는다. 일반 로그인(`ProbeSignedIn`)은 링크 결과가 아니라 걸러 낸다.
+class _ProbeAuthLinkEvents implements AuthLinkEvents {
+  _ProbeAuthLinkEvents(this._auth);
+
+  final ProbeAuth _auth;
+
+  @override
+  Stream<AuthLinkEvent> get events => _auth.events.expand(_convert);
+
+  static Iterable<AuthLinkEvent> _convert(ProbeAuthEvent event) => switch (event) {
+    ProbeSignedIn() => const <AuthLinkEvent>[],
+    ProbeSignedOut() => const [AuthLinkSignedOut()],
+    ProbePasswordRecovery() || ProbeCodeExchangeSucceeded() => const [AuthLinkRecoveryCaught()],
+    ProbeCodeExchangeFailed(:final message) => [AuthLinkCodeFailed(message)],
+  };
 }
 
 /// `/reset-password` 경로가 열려 있는지 센다 (웹은 처음 주소로 이미 열려 있을 수 있어, 링크 결과가 와도 또 열지 않으려고).
