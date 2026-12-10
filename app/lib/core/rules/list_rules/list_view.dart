@@ -23,10 +23,14 @@ class ListViewSettings {
     required this.group,
     required this.sort,
     required this.descending,
-  });
+    SortKey? chipGroup,
+  }) : chipGroup = chipGroup ?? group;
 
-  /// 그룹 기준. [SortKey.none] 이면 묶지 않는다 (「사용자 설정」 그룹도 같다, [groupCustomBehavesAsNone]).
+  /// 그룹 기준 (그리는 쪽). [SortKey.none] 이면 묶지 않는다 (「사용자 설정」 그룹도 같다, [groupCustomBehavesAsNone]).
   final SortKey group;
+
+  /// 저장된 그룹 기준 그대로 (창에서 강조할 칩). 「사용자 설정」은 그리기만 「없음」과 같고 저장값은 `custom` 이다 (K2 (b)).
+  final SortKey chipGroup;
   final SortKey sort;
   final bool descending;
 
@@ -34,15 +38,16 @@ class ListViewSettings {
   bool operator ==(Object other) =>
       other is ListViewSettings &&
       other.group == group &&
+      other.chipGroup == chipGroup &&
       other.sort == sort &&
       other.descending == descending;
 
   @override
-  int get hashCode => Object.hash(group, sort, descending);
+  int get hashCode => Object.hash(group, chipGroup, sort, descending);
 
   @override
   String toString() =>
-      'ListViewSettings(${group.name}, ${sort.name}, ${descending ? 'desc' : 'asc'})';
+      'ListViewSettings(${chipGroup.name}, ${sort.name}, ${descending ? 'desc' : 'asc'})';
 }
 
 /// 보기 종류를 가리키는 키 글자 (`specialViewDefaults` 의 키): 오늘·전체·내일·다음 7일·태그·폴더. 일반 목록은 null.
@@ -100,6 +105,7 @@ ListViewSettings viewSettingsOf(MenuTarget target, MenuInputs input) {
     final group = sortKeyFromStored(list?.groupBy, fallback: SortKey.none);
     return ListViewSettings(
       group: _drawnGroup(group),
+      chipGroup: group,
       sort: sort,
       descending: descendingFromStored(
         list?.sortDir,
@@ -113,15 +119,16 @@ ListViewSettings viewSettingsOf(MenuTarget target, MenuInputs input) {
   if (stored == null) {
     return ListViewSettings(
       group: _drawnGroup(defaults.group),
+      chipGroup: defaults.group,
       sort: defaults.sort.key,
       descending: defaults.sort.descending,
     );
   }
   final sort = sortKeyFromStored(stored['sortBy'], fallback: defaults.sort.key);
+  final group = sortKeyFromStored(stored['groupBy'], fallback: defaults.group);
   return ListViewSettings(
-    group: _drawnGroup(
-      sortKeyFromStored(stored['groupBy'], fallback: defaults.group),
-    ),
+    group: _drawnGroup(group),
+    chipGroup: group,
     sort: sort,
     descending: descendingFromStored(
       stored['sortDir'],
@@ -263,7 +270,7 @@ ListViewModel buildListView({
   for (final list in children.values) {
     list.sort(
       (MenuTaskRow a, MenuTaskRow b) =>
-          _orderOf(a, input).compareTo(_orderOf(b, input)),
+          taskOrderOf(a, input).compareTo(taskOrderOf(b, input)),
     );
   }
 
@@ -294,7 +301,7 @@ ListViewModel buildListView({
         ),
         createdAt: t.createdAtWall,
         modifiedAt: t.modifiedAtWall,
-        sortOrder: _orderOf(t, input),
+        sortOrder: taskOrderOf(t, input),
         listName: listNameOf(t),
       ),
   ];
@@ -470,7 +477,8 @@ bool _isRoot(
       !byId.containsKey(parent);
 }
 
-double _orderOf(MenuTaskRow t, MenuInputs input) => effectiveOrder(
+/// 한 할 일의 실제 사용자 지정 순서 값: 그 목록 보기(`list:{listId}`)의 `sort_orders` 값이 있으면 그것, 없으면 `tasks.sort_order` (§4.10).
+double taskOrderOf(MenuTaskRow t, MenuInputs input) => effectiveOrder(
   t.id,
   t.sortOrder,
   input.sortOrders[listViewKey(t.listId)] ?? const {},

@@ -210,6 +210,7 @@ class MenuInputs {
     this.sortOrders = const {},
     this.viewSettings = const {},
     this.showChecklistItems = false,
+    this.showCompleted = defaultShowCompleted,
     required this.today,
     this.me = '',
   });
@@ -232,6 +233,9 @@ class MenuInputs {
 
   /// 오늘 목록에 오늘 날짜의 체크리스트 항목 행을 넣는가 (「하위 할 일 보이기」, Q87).
   final bool showChecklistItems;
+
+  /// `user_settings.data.showCompleted` — 완료한 할 일을 보이는가 (⋮ 「완료된 할일 숨기기」, Q87). 키가 없으면 [defaultShowCompleted].
+  final bool showCompleted;
 
   /// 앱 시간대의 오늘 0시 (벽시계).
   final DateTime today;
