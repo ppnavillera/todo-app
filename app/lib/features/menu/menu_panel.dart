@@ -425,7 +425,7 @@ class _MenuPanelState extends State<MenuPanel> {
                             color: iconColor ?? menuTextColor,
                             size: 24,
                           ),
-                          const SizedBox(width: 16),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: ExcludeSemantics(
                               child: Text(
@@ -495,7 +495,8 @@ class _MenuPanelState extends State<MenuPanel> {
 
   Widget _addRow(BuildContext context, MenuTree tree) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      // 원본의 「추가」 줄은 우리보다 약 8dp 아래에 있다 (평가 2회차 권장).
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
       child: Semantics(
         label: str.a11yAdd,
         button: true,
@@ -509,7 +510,7 @@ class _MenuPanelState extends State<MenuPanel> {
             child: Row(
               children: [
                 Icon(Icons.add_box_outlined, color: menuTextColor, size: 24),
-                SizedBox(width: 16),
+                SizedBox(width: 8),
                 Text(
                   str.menuAddButton,
                   style: TextStyle(
