@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
+import '../../core/errors/error_messages.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
@@ -54,7 +55,8 @@ class _MenuPanelState extends State<MenuPanel> {
     // 서버가 만들기를 거절해 엔진이 로컬 행을 되돌렸을 때(예: 목록 수 한도) 서랍이 열려 있어도 보이게 메뉴 안에서도 알린다.
     _noticeSubscription = widget.engine.notices.listen((notice) {
       if (widget.toastSaveFailedNotice && notice.kind == SyncNoticeKind.saveFailed && mounted) {
-        _showToast(str.saveFailedNotice);
+        // 서버가 거절한 코드가 있으면 문구 표의 글자(목록 한도 → Q6 문구), 없으면 「저장하지 못했습니다」 (4A-2 권장 수정 4).
+        _showToast(serverRejectionText(notice.code, target: rejectedTargetOfTable(notice.table)));
       }
     });
   }

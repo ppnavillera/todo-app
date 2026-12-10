@@ -87,6 +87,21 @@ class QueueEntry {
   final int attempts;
 
   bool get isPending => status == queuePending;
+
+  /// 이 항목이 쓰려던 테이블 (화면 문구가 대상을 가리는 데 쓴다, 4A-2 권장 수정 4). 모르면 null.
+  /// 할 일 넣기·휴지통은 `tasks`, 행 넣기·수정·지우기·여러 행 upsert 는 내용의 `table`, RPC 는 대상 행의 테이블이다.
+  String? get rejectedTable {
+    switch (kind) {
+      case queueInsertTask || queueTrashTasks:
+        return 'tasks';
+      case queueRpc:
+        final target = payload['target'];
+        return target is Map ? target['table'] as String? : null;
+      default:
+        final table = payload['table'];
+        return table is String ? table : null;
+    }
+  }
 }
 
 abstract interface class LocalStore {

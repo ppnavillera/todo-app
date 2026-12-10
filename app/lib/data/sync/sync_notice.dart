@@ -12,7 +12,7 @@ enum SyncNoticeKind {
 
 /// 안내 하나.
 class SyncNotice {
-  const SyncNotice(this.kind, {this.table, this.rowId});
+  const SyncNotice(this.kind, {this.table, this.rowId, this.code});
 
   final SyncNoticeKind kind;
 
@@ -20,6 +20,10 @@ class SyncNotice {
   final String? table;
   final String? rowId;
 
+  /// 서버가 쓰기를 영구히 거절한 코드(spec §7.1, 예: `LIMIT_EXCEEDED`). 화면은 코드를 글자로 보이지 않고 문구 표(`core/errors/error_messages.dart`)로 바꾼다.
+  /// 서버 거절이 아닌 안내(네트워크 실패로 되돌림 등)는 null.
+  final String? code;
+
   @override
-  String toString() => 'SyncNotice($kind, $table, $rowId)';
+  String toString() => 'SyncNotice($kind, $table, $rowId, $code)';
 }

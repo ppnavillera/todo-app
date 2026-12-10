@@ -141,19 +141,52 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('00 §8.1 영구 오류가 나면 동기화 오류 줄에 서버 오류 코드가 보이고 없으면 안 보인다', (tester) async {
-    final bed = await openInbox(tester);
+  testWidgets('§7.1 Q7 영구 오류(할 일 한도)가 나면 동기화 오류 줄에 「…최대 {읽은 Pro 한도}개…」 문구가 보이고 코드 글자는 없으며, 오류가 없으면 줄이 없다', (tester) async {
+    final bed = await openInbox(tester, seed: (bed) {
+      // Pro 한도는 읽은 plan_limits 값이다 (코드에 999 를 적지 않으므로 일부러 다른 값으로 둔다).
+      bed.harness.remote.tables['plan_limits']!.add(tableRow('plan_limits', 'pro', changedAt: '2026-11-10T08:00:05.000000+00:00', extra: {'max_tasks_per_list': 500}));
+    });
     expect(find.byKey(const Key('sync-error')), findsNothing);
     expect(semanticsStarting('동기화 오류'), findsNothing);
 
     bed.harness.remote.insertErrors.add(const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'));
     await openQuickAdd(tester);
     await typeAndSend(tester, '한도 초과');
+    await settle(tester);
 
-    expect(find.text('LIMIT_EXCEEDED'), findsOneWidget);
-    expect(semanticsStarting('동기화 오류'), findsOneWidget);
+    expect(find.text('죄송합니다. 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 최대 500개의 할 일을 추가하세요.'), findsOneWidget);
+    expect(find.text('LIMIT_EXCEEDED'), findsNothing, reason: '코드가 화면 글자에 없다');
+    expect(semanticsStarting('동기화 오류'), findsOneWidget, reason: '접근성 이름은 그대로');
     expect(find.text('한도 초과'), findsOneWidget, reason: '사용자가 만든 글은 그대로 보인다');
     await closeApp(tester, bed);
+  });
+
+  testWidgets('§7.1 Q61 영구 오류 중 결정된 문구가 없는 코드(VALIDATION)는 동기화 오류 줄에 「저장하지 못했습니다」가 보이고 코드 글자는 없다', (tester) async {
+    final bed = await openInbox(tester);
+    bed.harness.remote.insertErrors.add(const RemoteException(status: 400, message: 'VALIDATION'));
+    await openQuickAdd(tester);
+    await typeAndSend(tester, '검증 실패');
+    await settle(tester);
+
+    expect(find.byKey(const Key('sync-error')), findsOneWidget);
+    expect(find.text('저장하지 못했습니다'), findsOneWidget);
+    expect(find.text('VALIDATION'), findsNothing);
+    expect(semanticsStarting('동기화 오류'), findsOneWidget);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§7.1 Q7 영구 오류(보관된 목록)는 「보관된 목록의 작업은 편집할 수 없습니다.」, 휴지통은 「휴지통의 작업은 …」', (tester) async {
+    for (final (code, text) in [('LIST_CLOSED', '보관된 목록의 작업은 편집할 수 없습니다.'), ('IN_TRASH', '휴지통의 작업은 편집할 수 없습니다.')]) {
+      final bed = await openInbox(tester);
+      bed.harness.remote.insertErrors.add(RemoteException(status: 403, message: code));
+      await openQuickAdd(tester);
+      await typeAndSend(tester, '거절 $code');
+      await settle(tester);
+
+      expect(find.text(text), findsOneWidget, reason: code);
+      expect(find.text(code), findsNothing);
+      await closeApp(tester, bed);
+    }
   });
 
   testWidgets('00 §8.1 · criteria.md 웹 테스트 준비: 받은편지함 접근성 이름들', (tester) async {

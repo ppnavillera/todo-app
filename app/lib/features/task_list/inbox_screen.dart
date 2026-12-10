@@ -15,6 +15,7 @@ import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
+import 'rejection_text.dart';
 
 /// 목록 화면 (1T 받은편지함 최소 화면에서 일반화, 문구는 Q30·Q84 임시). 메뉴에서 고른 줄의 제목과 그 줄의 미완료 할 일을
 /// **평평하게** 보여 주는 바탕이다 (4A-1 계약 Q-b (가): 체크 상자·우선순위 색·정렬·묶음·접기·완료 칸은 4A-2). 파일 이름은 1T 때 그대로 둔다.
@@ -42,7 +43,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   final _actionFailed = ValueNotifier<bool>(false);
 
   /// 엔진이 알린 가장 최근 안내 (「다른 기기에서 바뀜」·「저장 못 함」, Q61 임시 줄). 다음 안내가 오면 바뀐다.
-  final _notice = ValueNotifier<SyncNoticeKind?>(null);
+  final _notice = ValueNotifier<SyncNotice?>(null);
   StreamSubscription<SyncNotice>? _noticeSubscription;
 
   @override
@@ -52,7 +53,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         final engine = ref.read(syncSessionProvider).engine;
-        _noticeSubscription = engine.notices.listen((notice) => _notice.value = notice.kind);
+        _noticeSubscription = engine.notices.listen((notice) => _notice.value = notice);
         engine.screenEntered();
       }
     });
@@ -183,9 +184,10 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                 ],
                               ),
                             ),
-                            ValueListenableBuilder<SyncNoticeKind?>(
+                            ValueListenableBuilder<SyncNotice?>(
                               valueListenable: _notice,
-                              builder: (context, kind, _) => kind == null ? const SizedBox.shrink() : _SyncNoticeLine(kind: kind),
+                              builder: (context, notice, _) =>
+                                  notice == null ? const SizedBox.shrink() : _SyncNoticeLine(notice: notice, store: session.store),
                             ),
                             if (inboxSnapshot.hasError || model.hasError) const _StorageErrorLine(),
                             ValueListenableBuilder<bool>(
@@ -322,24 +324,35 @@ class _SendRoleMarker extends StatelessWidget {
   }
 }
 
-/// 엔진 안내 한 줄 (접근성 이름 `동기화 안내`). 「다른 기기에서 바뀜」은 00 §8.3 따옴표 문구 그대로, 「저장 못 함」은 Q61 임시 문구.
+/// 엔진 안내 한 줄 (접근성 이름 `동기화 안내`). 「다른 기기에서 바뀜」은 00 §8.3 따옴표 문구 그대로, 「저장 못 함」은 서버 거절 코드가 있으면
+/// 문구 표(Q6·Q7, `core/errors/error_messages.dart`)의 글자, 없으면 Q61 임시 문구다.
 class _SyncNoticeLine extends StatelessWidget {
-  const _SyncNoticeLine({required this.kind});
+  const _SyncNoticeLine({required this.notice, required this.store});
 
-  final SyncNoticeKind kind;
+  final SyncNotice notice;
+  final LocalStore store;
 
   @override
   Widget build(BuildContext context) {
-    final text = switch (kind) {
-      SyncNoticeKind.changedElsewhere => '다른 기기에서 바뀜',
-      SyncNoticeKind.saveFailed => '저장하지 못했습니다',
-    };
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      child: Semantics(
-        label: '동기화 안내',
-        child: Text(text, key: const Key('sync-notice'), style: TextStyle(color: Theme.of(context).colorScheme.tertiary)),
-      ),
+    return FutureBuilder<String>(
+      key: ValueKey(notice),
+      future: switch (notice.kind) {
+        SyncNoticeKind.changedElsewhere => Future.value('다른 기기에서 바뀜'),
+        SyncNoticeKind.saveFailed => rejectionTextFor(store, code: notice.code, table: notice.table, rowId: notice.rowId),
+      },
+      builder: (context, snapshot) {
+        final text = snapshot.data;
+        if (text == null) {
+          return const SizedBox.shrink();
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+          child: Semantics(
+            label: '동기화 안내',
+            child: Text(text, key: const Key('sync-notice'), style: TextStyle(color: Theme.of(context).colorScheme.tertiary)),
+          ),
+        );
+      },
     );
   }
 }
@@ -354,16 +367,24 @@ class _StorageErrorLine extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Semantics(
         label: '저장 오류',
-        child: Text('저장하지 못했습니다', key: const Key('storage-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        child: Text(str.saveFailedNotice, key: const Key('storage-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
       ),
     );
   }
 }
 
+/// 영구 거절된 쓰기 한 줄 (접근성 이름 `동기화 오류`). 서버 오류 코드를 글자로 보이지 않고 문구 표의 글자를 보인다 (4A-2 권장 수정 4, K6).
 class _SyncErrorLine extends StatelessWidget {
   const _SyncErrorLine({required this.store});
 
   final LocalStore store;
+
+  /// 가장 앞의 실패 항목이 쓰려던 테이블·행 (문구가 대상을 가린다).
+  Future<String> _text(String code) async {
+    final entries = await store.queueEntries();
+    final failed = entries.where((e) => !e.isPending).firstOrNull;
+    return rejectionTextFor(store, code: code, table: failed?.rejectedTable, rowId: failed?.rowIds.firstOrNull);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -377,12 +398,22 @@ class _SyncErrorLine extends StatelessWidget {
         if (code == null) {
           return const SizedBox.shrink();
         }
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Semantics(
-            label: '동기화 오류',
-            child: Text(code, key: const Key('sync-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ),
+        return FutureBuilder<String>(
+          key: ValueKey(code),
+          future: _text(code),
+          builder: (context, text) {
+            final shown = text.data;
+            if (shown == null) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Semantics(
+                label: '동기화 오류',
+                child: Text(shown, key: const Key('sync-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              ),
+            );
+          },
         );
       },
     );

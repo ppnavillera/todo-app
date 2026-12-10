@@ -94,9 +94,9 @@ class SyncEngine {
   StreamSubscription<void>? _queueWatch;
   ScheduledTask? _lockCheck;
 
-  void _notice(SyncNoticeKind kind, {String? table, String? rowId}) {
+  void _notice(SyncNoticeKind kind, {String? table, String? rowId, String? code}) {
     if (!_notices.isClosed) {
-      _notices.add(SyncNotice(kind, table: table, rowId: rowId));
+      _notices.add(SyncNotice(kind, table: table, rowId: rowId, code: code));
     }
   }
 
@@ -760,7 +760,7 @@ class SyncEngine {
         }
         if (!_store.isPersistent) {
           // 메모리 DB 모드 (온라인 우선처럼, Q62): 보내기가 실패하면 항목을 지우고 로컬 변경을 되돌린 뒤 「저장 못 함」 안내.
-          await _revert(next);
+          await _revert(next, code: e.isNetwork ? null : e.message.trim());
           continue;
         }
         if (_isUniqueViolation(e) && next.kind == queueInsertRow) {
@@ -774,8 +774,9 @@ class SyncEngine {
         }
         if (_isPermanent(e) && next.kind == queueInsertRow && _menuCreatedTables.contains(next.payload['table'])) {
           // 4A-1 계약 단계 3 (Q-a): 메뉴의 「새로 만들기」(목록·태그)를 서버가 거절했다(예: 목록 수 한도 LIMIT_EXCEEDED).
-          // 목록·태그는 사용자가 쓴 글이 아니라 이름 하나뿐이므로 로컬 행을 지우고(메뉴에 유령 줄이 남지 않게) 「저장하지 못했습니다」를 알린다.
-          await _revert(next);
+          // 목록·태그는 사용자가 쓴 글이 아니라 이름 하나뿐이므로 로컬 행을 지우고(메뉴에 유령 줄이 남지 않게) 안내를 보인다.
+          // 안내에 거절 코드·대상 테이블을 실어 화면이 문구 표(목록 한도 → Q6 문구)로 바꿔 쓴다 (4A-2 권장 수정 4).
+          await _revert(next, code: e.message.trim());
           continue;
         }
         if (_isPermanent(e)) {
@@ -1029,7 +1030,7 @@ class SyncEngine {
 
   /// 메모리 DB 모드에서 보내기가 실패했다 (Q62): 항목을 지우고 로컬 변경을 되돌린다 — 넣은 행은 지우고, 바꾼 행은 서버 행으로
   /// 복원한다 (서버에 닿지 못하면 고치기 전 값 `base` 로). 그리고 「저장 못 함」 안내.
-  Future<void> _revert(QueueEntry entry) async {
+  Future<void> _revert(QueueEntry entry, {String? code}) async {
     final payload = entry.payload;
     Future<JsonRow?> tryFetch(String table, String id) async {
       try {
@@ -1091,7 +1092,7 @@ class SyncEngine {
         }
     }
     await _store.removeQueueEntry(entry.seq);
-    _notice(SyncNoticeKind.saveFailed);
+    _notice(SyncNoticeKind.saveFailed, table: entry.rejectedTable, code: code);
     unawaited(pull());
   }
 

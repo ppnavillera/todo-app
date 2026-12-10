@@ -4,6 +4,8 @@
 /// 사람이 캡처를 주면 이 파일만 바꾼다. `{앱 이름}` 은 임시로 「할일앱」 (CLAUDE.md §1).
 library;
 
+import '../core/errors/error_messages.dart';
+
 /// 앱 이름 자리 [임시].
 const String appName = '할일앱';
 
@@ -132,8 +134,8 @@ const String menuUnpin = '고정 취소';
 const String pinnedNotice = '고정됨';
 const String unpinnedNotice = '고정 취소';
 
-/// [Q61 임시] 저장 실패 줄과 같은 문구.
-const String saveFailedNotice = '저장하지 못했습니다';
+/// [Q61 임시] 저장 실패 줄과 같은 문구. 값은 서버 거절 문구 표의 「그 밖의 코드」 한 곳(`core/errors/error_messages.dart`)이다.
+const String saveFailedNotice = genericRejectionText;
 
 /// [임시, Q84·Q79] 이 기기에 기본함 행이 아직 없을 때의 줄, 첫 당겨오기 실패 안내와 단추.
 const String inboxLoading = '불러오는 중…';

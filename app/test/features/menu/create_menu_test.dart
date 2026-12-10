@@ -101,8 +101,12 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    for (final (kind, table, label) in [('목록', 'lists', '한도 목록'), ('태그', 'tags', '한도 태그')]) {
-      testWidgets('§5.11.12 서버가 새로 만들기($kind)를 한도로 거절하면 메뉴에 유령 줄이 남지 않고 「저장하지 못했습니다」가 보인다 (4A-1 계약 A26, Q-a)', (tester) async {
+    // 4A-2 K6: 목록 한도는 Q6 문구, 태그처럼 결정된 문구가 없는 것은 「저장하지 못했습니다」 (코드 글자는 어디에도 없다).
+    for (final (kind, table, label, shown) in [
+      ('목록', 'lists', '한도 목록', '무료 목록의 개수 제한에 도달했습니다.'),
+      ('태그', 'tags', '한도 태그', '저장하지 못했습니다'),
+    ]) {
+      testWidgets('§5.11.12 서버가 새로 만들기($kind)를 한도로 거절하면 메뉴에 유령 줄이 남지 않고 「$shown」가 보인다 (4A-1 계약 A26, 4A-2 K6, Q-a)', (tester) async {
         final bed = await openMenuApp(tester);
         bed.harness.remote.insertRowErrors.add(const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'));
         await openCreate(tester);
@@ -117,7 +121,7 @@ void main() {
           await settle(tester);
         }
         expect(hasLine(label), isFalse, reason: '거절된 행은 로컬에서 정리된다');
-        expect(find.text('저장하지 못했습니다'), findsWidgets, reason: '「저장하지 못했습니다」 줄');
+        expect(find.text(shown), findsWidgets, reason: '「$shown」 줄');
         expect(find.text('LIMIT_EXCEEDED'), findsNothing, reason: '코드 그대로의 「동기화 오류」 줄은 없다');
         final rows = await tester.runAsync(() => bed.harness.store.allRows(table));
         expect(rows!.where((r) => r['name'] == label), isEmpty);
@@ -127,7 +131,7 @@ void main() {
       });
     }
 
-    testWidgets('§5.11.12 좁은 화면(서랍): 서버가 새로 만들기를 거절하면 서랍 안에서 「저장하지 못했습니다」가 보이고 유령 줄이 남지 않는다 (A26)', (tester) async {
+    testWidgets('§5.11.12 좁은 화면(서랍): 서버가 새로 만들기(목록)를 한도로 거절하면 서랍 안에서 「무료 목록의 개수 제한에 도달했습니다.」가 보이고 유령 줄이 남지 않는다 (A26, 4A-2 K6)', (tester) async {
       final bed = await openMenuApp(tester, size: const Size(500, 900));
       bed.harness.remote.insertRowErrors.add(const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'));
       await tester.tap(find.byIcon(Icons.menu));
@@ -141,7 +145,8 @@ void main() {
       await settle(tester);
 
       expect(hasLine('넘침'), isFalse);
-      expect(find.descendant(of: find.byType(MenuPanel), matching: find.text('저장하지 못했습니다')), findsOneWidget);
+      expect(find.descendant(of: find.byType(MenuPanel), matching: find.text('무료 목록의 개수 제한에 도달했습니다.')), findsOneWidget);
+      expect(find.text('LIMIT_EXCEEDED'), findsNothing);
       await tester.pump(const Duration(seconds: 3));
       await closeApp(tester, bed);
     });
