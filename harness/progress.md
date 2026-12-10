@@ -99,7 +99,7 @@
 ## 기록
 
 ### 2026-12-10 스프린트 4A-2 계약 제안 (generator, 1회차, 구현 전) — ITEM-124~138·185·188·191·217
-- 쓴 것: `harness/contracts/sprint-4A-2.md`(맨 앞 「사람이 정할 것」 K1~K9, 기준 약 50개, 서버 변경·H3 없음), `harness/contracts/sprint-4A-2-doc-changes.md`(맨 앞 「이전에 남은 것」에 Q89~Q94·D-48, 새 D-49~D-55), `docs/open-questions.md` 에 Q95~Q97 와 Q28·Q41·Q84·Q86·Q87·Q88 의 「4A-2 제안」 덧붙임. 코드는 바꾸지 않았다.
+- 쓴 것: `harness/contracts/sprint-4A-2.md`(맨 앞 「사람이 정할 것」 K1~K9, 기준 47개, 서버 변경·H3 없음), `harness/contracts/sprint-4A-2-doc-changes.md`(맨 앞 「이전에 남은 것」에 Q89~Q94·D-48, 새 D-49~D-55), `docs/open-questions.md` 에 Q95~Q97 와 Q28·Q41·Q84·Q86·Q87·Q88 의 「4A-2 제안」 덧붙임. 코드는 바꾸지 않았다.
 - 범위: 사람 결정(2026-12-10)대로 ITEM-124~138·185·188·191·217 + 4A-1 평가자 권장 수정 6건(웹 포커스 A61, 메뉴 글자 크기 A62, 입력 칸 접근성 이름 A63, 서버 거절 문구 A64, `lib/dev` 의존 A65, 가로 상태 표시줄 A66).
 - 서버 변경 없음 근거: T1(`t1_touch`)이 `is_collapsed` 만 바뀐 `tasks` 행의 `updated_at` 을 그대로 둔다. 나머지는 기존 열·RPC·`user_settings.data` 키.
 - 다음 세션이 알아야 할 것: 평가자 검토 대기. 4A-1 평가 때 개편된 안드로이드 스크립트(행 노드 병합 위험)와 `sprint-4A-1.mjs` A26(목록 이름 창이 전체 화면으로 바뀜, 한도 문구가 Q6 로 바뀜)을 평가자가 계약 10.1 대로 고쳐야 한다. `.gitignore` 수정은 사람 것이라 건드리지 않았다.
