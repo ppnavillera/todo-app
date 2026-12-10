@@ -1,0 +1,143 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/rules/list_rules/task_date_label.dart';
+
+import 'date_data.dart';
+
+void main() {
+  group('§5.11.2 행 날짜 글자: 계약 5장 날짜 데이터 표(H-a) 일반 보기(오늘·다음 7일·일반 목록)', () {
+    for (final r in dateRows) {
+      final expected = r.todayLabel ?? r.weekLabel;
+      if (expected == null) {
+        continue;
+      }
+      test('§5.11.2 ${r.name} 일반 보기 → 「$expected」', () {
+        expect(
+          taskDateLabel(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today),
+          expected,
+        );
+      });
+    }
+
+    test('§5.11.2 오늘 목록 행 d1~d8 의 글자는 표와 같다 (d5·d6 「12월 12일」, d7 「내일」, d8 「12월 8일」)', () {
+      for (final r in dateRows.where((r) => r.todayLabel != null)) {
+        expect(
+          taskDateLabel(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today),
+          r.todayLabel,
+          reason: r.name,
+        );
+      }
+    });
+  });
+
+  group('§5.11.2 [확인] 내일 목록: 항목마다 내일 기준 상대 날짜 — 모든 행이 「내일」 (H-a)', () {
+    test('§5.11.2 내일 목록의 행(d3·d4·d5·d6·d7)은 모두 「내일」이다 (걸친·이미 시작한 할 일도)', () {
+      final inTomorrow = dateRows.where((r) => r.tomorrowLabel != null).toList();
+      expect([for (final r in inTomorrow) r.name], ['d3', 'd4', 'd5', 'd6', 'd7']);
+      for (final r in inTomorrow) {
+        expect(
+          taskDateLabel(
+            start: r.start,
+            due: r.due,
+            isAllDay: r.isAllDay,
+            today: today,
+            view: RowDateView.tomorrow,
+          ),
+          '내일',
+          reason: r.name,
+        );
+        expect(r.tomorrowLabel, '내일');
+      }
+    });
+
+    test('§5.11.2 같은 d5·d6·d7 이 일반 보기에서는 「12월 12일」·「12월 12일」·「내일」이라 두 규칙이 구별된다', () {
+      String? general(String n) {
+        final r = dateRows.firstWhere((r) => r.name == n);
+        return taskDateLabel(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today);
+      }
+
+      expect([general('d5'), general('d6'), general('d7')], ['12월 12일', '12월 12일', '내일']);
+    });
+
+    test('§5.11.2 날짜가 없는 할 일은 내일 목록에서도 글자가 없다', () {
+      expect(
+        taskDateLabel(isAllDay: false, today: today, view: RowDateView.tomorrow),
+        isNull,
+      );
+    });
+  });
+
+  group('§5.11.9 행 날짜(K2 (a)): 마감이 있으면 마감, 없으면 시작, 종일 기간은 마감 − 1ms 의 날짜', () {
+    test('§5.11.9 하루 종일(시작만) → 시작 날짜', () {
+      expect(rowDateOf(start: day(1), isAllDay: true), day(1));
+    });
+
+    test('§5.11.9 기간 종일(시작 오늘, 마감 3일 뒤 00:00) → 마지막 날은 2일 뒤', () {
+      expect(rowDateOf(start: day(0), due: day(3), isAllDay: true), day(2));
+    });
+
+    test('§5.11.9 시간 있음(오늘 10:00~11:00) → 마감의 날짜(오늘)', () {
+      expect(rowDateOf(start: day(0, 10), due: day(0, 11), isAllDay: false), day(0));
+    });
+
+    test('§5.11.9 시간 있는 기간(시작 오늘 10:00, 마감 모레 10:00) → 마감의 날짜(모레)', () {
+      expect(rowDateOf(start: day(0, 10), due: day(2, 10), isAllDay: false), day(2));
+    });
+
+    test('§5.11.9 날짜 없음 → null', () {
+      expect(rowDateOf(isAllDay: false), isNull);
+    });
+
+    test('§5.11.9 마감이 시작보다 앞서는 하루 종일 입력(마감 = 시작 0시)은 시작 날짜', () {
+      expect(rowDateOf(start: day(2), due: day(2), isAllDay: true), day(2));
+    });
+
+    test('§5.11.9 [추정] 갈래를 끄면 시작 날짜만 본다', () {
+      expect(rowDateOf(start: day(0), due: day(3), isAllDay: true, usesDueElseStart: false), day(0));
+    });
+
+    test('§5.11.9 Asia/Seoul 자정 경계: 마감 23:59:59.999 는 그날, 다음 날 00:00 종일 마감은 전날', () {
+      expect(rowDateOf(start: day(0), due: DateTime.utc(2026, 12, 10, 23, 59, 59, 999), isAllDay: false), day(0));
+      expect(rowDateOf(start: day(0), due: day(1), isAllDay: true), day(0));
+      expect(rowDateOf(start: day(0), due: day(1), isAllDay: false), day(1));
+    });
+  });
+
+  group('§5.11.9 날짜 정렬 값(K2 (a), H-a): 날 단위, 같은 날은 같은 값, 내일 보기는 전 행 같은 값', () {
+    DateTime? value(DateRowData r, {RowDateView view = RowDateView.general}) =>
+        dateSortValue(start: r.start, due: r.due, isAllDay: r.isAllDay, today: today, view: view);
+
+    test('§5.11.9 A40c 데이터: (마) 오늘 15:00~16:00 과 (다) 오늘 10:00~11:00 은 같은 날이라 값이 같다', () {
+      final a = dateSortValue(start: day(0, 15), due: day(0, 16), isAllDay: false, today: today);
+      final b = dateSortValue(start: day(0, 10), due: day(0, 11), isAllDay: false, today: today);
+      expect(a, b);
+      expect(a, day(0));
+    });
+
+    test('§5.11.9 A40c 데이터: (가) 내일 하루 종일 < (나) 기간 종일의 마지막 날(2일 뒤), (라) 날짜 없음은 null', () {
+      final ga = dateSortValue(start: day(1), isAllDay: true, today: today);
+      final na = dateSortValue(start: day(0), due: day(3), isAllDay: true, today: today);
+      expect(ga, day(1));
+      expect(na, day(2));
+      expect(ga!.isBefore(na!), isTrue);
+      expect(dateSortValue(isAllDay: false, today: today), isNull);
+    });
+
+    test('§5.11.2 내일 보기: d3~d7 의 정렬 값이 전부 같다(내일)', () {
+      final tomorrowRows = dateRows.where((r) => r.tomorrowLabel != null);
+      final values = {for (final r in tomorrowRows) value(r, view: RowDateView.tomorrow)};
+      expect(values, {day(1)});
+    });
+
+    test('§5.11.9 일반 보기: 같은 d3~d7 의 값은 서로 다르다 (내일 보기와 구별)', () {
+      final tomorrowRows = dateRows.where((r) => r.tomorrowLabel != null);
+      expect({for (final r in tomorrowRows) value(r)}.length, greaterThan(1));
+    });
+
+    test('§5.11.9 [추정] 따라가기를 끄면 마감 시각을 그대로 쓴다', () {
+      expect(
+        dateSortValue(start: day(0), due: day(0, 11), isAllDay: false, today: today, followsRowDate: false),
+        day(0, 11),
+      );
+    });
+  });
+}
