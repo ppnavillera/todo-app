@@ -29,6 +29,7 @@ class TaskListBody extends StatefulWidget {
     required this.showListStrip,
     required this.trailingOf,
     required this.onToggleFold,
+    this.onReorder,
   });
 
   final ListViewModel view;
@@ -41,6 +42,11 @@ class TaskListBody extends StatefulWidget {
   /// 행 오른쪽 끝의 임시 단추들. 체크리스트 항목 줄에는 단추가 없다.
   final Widget Function(ViewRow row) trailingOf;
   final void Function(ViewRow row) onToggleFold;
+
+  /// 길게 눌러 끌어 순서를 바꿀 수 있는 보기(기본함·일반 목록, 사용자 설정 정렬, 그룹 없음)에서만 넘긴다 (ITEM-137, K4).
+  /// 놓으면 끌린 할 일의 ID 와 놓은 뒤 같은 단계 줄들의 할 일 ID(위에서 아래 순서)를 알린다.
+  final void Function(String movedId, List<String> siblingIdsInNewOrder)?
+  onReorder;
 
   @override
   State<TaskListBody> createState() => _TaskListBodyState();
@@ -71,6 +77,17 @@ class _GapItem extends _Item {
 class _TaskListBodyState extends State<TaskListBody> {
   /// 접은 구간의 머리글 열쇠.
   final Set<String> _collapsed = {};
+
+  /// 끌어 놓은 직후 로컬 데이터가 돌아오기 전까지 보이는 순서 (단계 열쇠 → 줄 열쇠 순서). 화면 데이터가 바뀌면 지운다.
+  final Map<String, List<String>> _dropped = {};
+
+  @override
+  void didUpdateWidget(TaskListBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.view, widget.view)) {
+      _dropped.clear();
+    }
+  }
 
   void _toggle(String key) => setState(() {
     if (!_collapsed.remove(key)) {
@@ -108,8 +125,30 @@ class _TaskListBodyState extends State<TaskListBody> {
     return out;
   }
 
+  /// 끌기가 켜진 모양인가: 끌 수 있는 보기이고 머리글 없는 한 구간이다.
+  bool get _reorderMode =>
+      widget.onReorder != null &&
+      widget.view.sections.length == 1 &&
+      widget.view.sections.first.header == null;
+
+  /// 줄 한 개 (카드 안 내용): 제목 노드와 단추 노드가 하나로 합쳐지지 않게 행을 경계로 둔다.
+  Widget _rowWidget(ViewRow row) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    child: TaskRowTile(
+      key: ValueKey(row.key),
+      row: row,
+      showListStrip: widget.showListStrip,
+      trailing: widget.trailingOf(row),
+      onToggleFold: () => widget.onToggleFold(row),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    if (_reorderMode) {
+      return _buildReorder(context);
+    }
     final items = _flatten();
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -134,19 +173,96 @@ class _TaskListBodyState extends State<TaskListBody> {
           _RowItem(:final row) => _Card(
             radius: radius,
             // 제목 노드와 단추 노드가 하나로 합쳐지지 않게 행을 경계로 둔다.
-            child: Semantics(
-              container: true,
-              explicitChildNodes: true,
-              child: TaskRowTile(
-                key: ValueKey(row.key),
-                row: row,
-                showListStrip: widget.showListStrip,
-                trailing: widget.trailingOf(row),
-                onToggleFold: () => widget.onToggleFold(row),
-              ),
-            ),
+            child: _rowWidget(row),
           ),
         };
+      },
+    );
+  }
+  // ── 길게 눌러 끌기 (ITEM-137, K4) ─────────────────────────────────
+
+  /// [blocks] 를 끌어 놓은 직후의 순서([_dropped])대로 놓는다. 줄이 바뀌었으면(저장된 데이터가 돌아왔거나 줄이 늘고 줄었으면) 원래 순서다.
+  List<ViewBlock> _arranged(String level, List<ViewBlock> blocks) {
+    final order = _dropped[level];
+    if (order == null || order.length != blocks.length) {
+      return blocks;
+    }
+    final byKey = {for (final b in blocks) b.row.key: b};
+    if (order.any((k) => !byKey.containsKey(k))) {
+      return blocks;
+    }
+    return [for (final k in order) byKey[k]!];
+  }
+
+  /// [newIndex] 는 끌린 줄을 뺀 뒤의 놓을 자리다 (`onReorderItem`).
+  void _drop(String level, List<ViewBlock> blocks, int oldIndex, int newIndex) {
+    final target = newIndex;
+    if (target == oldIndex) {
+      return;
+    }
+    final next = [...blocks];
+    final moved = next.removeAt(oldIndex);
+    next.insert(target, moved);
+    final ids = [for (final b in next) b.row.task?.id];
+    if (ids.any((id) => id == null)) {
+      return;
+    }
+    setState(() => _dropped[level] = [for (final b in next) b.row.key]);
+    widget.onReorder!(moved.row.task!.id, [for (final id in ids) id!]);
+  }
+
+  Widget _buildReorder(BuildContext context) {
+    final blocks = viewBlocksOf(widget.view.sections.first.rows);
+    return _level(
+      level: 'root',
+      blocks: blocks,
+      root: true,
+    );
+  }
+
+  /// 같은 단계 줄들의 끌기 목록. 맨 위 단계는 화면 전체가 스크롤이고, 하위 단계는 부모 줄 아래에 펼쳐진다 (스크롤 없음).
+  Widget _level({
+    required String level,
+    required List<ViewBlock> blocks,
+    required bool root,
+  }) {
+    final shown = _arranged(level, blocks);
+    return ReorderableListView.builder(
+      padding: root ? const EdgeInsets.fromLTRB(16, 8, 16, 96) : EdgeInsets.zero,
+      shrinkWrap: !root,
+      primary: root ? null : false,
+      physics: root ? null : const NeverScrollableScrollPhysics(),
+      buildDefaultDragHandles: false,
+      itemCount: shown.length,
+      onReorderItem: (oldIndex, newIndex) => _drop(level, shown, oldIndex, newIndex),
+      proxyDecorator: (child, index, animation) =>
+          Material(color: Colors.white, elevation: 4, borderRadius: BorderRadius.circular(12), child: child),
+      itemBuilder: (context, index) {
+        final block = shown[index];
+        final radius = root
+            ? BorderRadius.vertical(
+                top: index == 0 ? const Radius.circular(16) : Radius.zero,
+                bottom: index == shown.length - 1 ? const Radius.circular(16) : Radius.zero,
+              )
+            : BorderRadius.zero;
+        return KeyedSubtree(
+          key: ValueKey('block:${block.row.key}'),
+          child: _Card(
+            radius: radius,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ReorderableDelayedDragStartListener(
+                  index: index,
+                  child: _rowWidget(block.row),
+                ),
+                if (block.children.isNotEmpty)
+                  _level(level: block.row.key, blocks: block.children, root: false),
+              ],
+            ),
+          ),
+        );
       },
     );
   }

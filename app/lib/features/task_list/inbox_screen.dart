@@ -17,6 +17,7 @@ import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
 import 'list_body.dart';
 import 'rejection_text.dart';
+import 'sort_sheet.dart';
 
 /// 목록 화면 (1T 받은편지함 최소 화면에서 일반화, 문구는 Q30·Q84 임시). 메뉴에서 고른 줄의 제목과 그 줄의 미완료 할 일을
 /// **평평하게** 보여 주는 바탕이다 (4A-1 계약 Q-b (가): 체크 상자·우선순위 색·정렬·묶음·접기·완료 칸은 4A-2). 파일 이름은 1T 때 그대로 둔다.
@@ -183,6 +184,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                   _OfflineUnavailableBadge(store: session.store),
                                   _SendRoleMarker(session: session),
                                   const Spacer(),
+                                  _ListOptionsButton(
+                                    model: model,
+                                    target: effectiveTarget(model.selected, input),
+                                    wide: widget.wide,
+                                    onActionError: () => _actionFailed.value = true,
+                                  ),
                                 ],
                               ),
                             ),
@@ -216,6 +223,107 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
             },
           );
         },
+      ),
+    );
+  }
+}
+
+/// 목록 화면 오른쪽 위 ⋮ (접근성 이름 「목록 옵션」): 「그룹 및 정렬」과 「완료된 할일 숨기기」(켜져 있으면 「완료된 할일 보이기」) 둘만 둔다
+/// (spec §5.11.9, 4A-2 계약 단계 3, 캡처 `09-sort-menu` 의 나머지 항목은 만들지 않는다).
+class _ListOptionsButton extends ConsumerStatefulWidget {
+  const _ListOptionsButton({required this.model, required this.target, required this.wide, required this.onActionError});
+
+  final MenuModel model;
+
+  /// 실제로 보여 주는 보기 (숨김 설정인 특수 목록은 기본함으로 바뀐 것).
+  final MenuTarget target;
+  final bool wide;
+  final VoidCallback onActionError;
+
+  @override
+  ConsumerState<_ListOptionsButton> createState() => _ListOptionsButtonState();
+}
+
+enum _ListOption { groupAndSort, toggleCompleted }
+
+class _ListOptionsButtonState extends ConsumerState<_ListOptionsButton> {
+  final _menuKey = GlobalKey<PopupMenuButtonState<_ListOption>>();
+
+  void _open() => _menuKey.currentState?.showButtonMenu();
+
+  Future<void> _selected(_ListOption option) async {
+    final engine = ref.read(syncSessionProvider).engine;
+    switch (option) {
+      case _ListOption.groupAndSort:
+        await showSortPanel(
+          context,
+          model: widget.model,
+          target: widget.target,
+          wide: widget.wide,
+          onChange: (next) => _saveSettings(engine, next),
+        );
+      case _ListOption.toggleCompleted:
+        try {
+          await engine.setShowCompleted(show: !widget.model.inputs.showCompleted);
+        } on Object {
+          widget.onActionError();
+        }
+    }
+  }
+
+  /// 칩을 눌렀을 때: 일반 목록은 `lists` 의 `group_by`·`sort_by`·`sort_dir`, 그 밖의 보기는 `user_settings` 에 저장한다 (K1).
+  Future<void> _saveSettings(SyncEngine engine, ListViewSettings next) async {
+    final write = viewSettingsWriteOf(widget.target, widget.model.inputs, next);
+    if (write == null) {
+      return;
+    }
+    try {
+      final listId = write.listId;
+      if (listId != null) {
+        await engine.setListViewSettings(listId, groupBy: write.groupBy, sortBy: write.sortBy, sortDir: write.sortDir);
+      } else {
+        await engine.setViewSettings(write.viewKey!, groupBy: write.groupBy, sortBy: write.sortBy, sortDir: write.sortDir);
+      }
+    } on Object {
+      widget.onActionError();
+      rethrow;
+    }
+  }
+
+  /// 메뉴 항목 한 줄: 앞 그림 + 글자 (캡처 `09-sort-menu` 의 모양, 그림은 기본 아이콘).
+  PopupMenuItem<_ListOption> _optionItem(_ListOption value, IconData icon, String text) => PopupMenuItem<_ListOption>(
+    value: value,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ExcludeSemantics(child: Icon(icon, size: 22, color: const Color(0xFF222222))),
+        const SizedBox(width: 14),
+        Text(text),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: str.a11yListOptions,
+      button: true,
+      onTap: _open,
+      excludeSemantics: true,
+      child: PopupMenuButton<_ListOption>(
+        key: _menuKey,
+        icon: const Icon(Icons.more_vert),
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        onSelected: (option) => unawaited(_selected(option)),
+        itemBuilder: (_) => [
+          _optionItem(_ListOption.groupAndSort, Icons.swap_vert, str.a11yGroupAndSort),
+          _optionItem(
+            _ListOption.toggleCompleted,
+            Icons.check_box_outlined,
+            widget.model.inputs.showCompleted ? str.menuHideCompleted : str.menuShowCompleted,
+          ),
+        ],
       ),
     );
   }
@@ -443,6 +551,8 @@ class _TaskList extends ConsumerWidget {
     // 화면 데이터는 메뉴와 같은 로컬 데이터다 (개수와 화면의 할 일이 같은 데이터에서 나온다). 보기 종류에 따라 정렬·묶음·하위 할 일 펼침이 다르다.
     final view = buildListView(input: input, target: target, dateTexts: rowDateTexts, inboxName: str.inboxTitle);
     final engine = session.engine;
+    // 길게 눌러 끌기는 사용자 설정 정렬·그룹 없음인 기본함·일반 목록에서만 켠다 (ITEM-137). 그 밖의 보기는 끌어도 순서가 바뀌지 않는다.
+    final reorderListId = dragAllowedIn(target, view.settings) ? dragListIdOf(target, input) : null;
     final body = Stack(
       children: [
         Semantics(
@@ -457,6 +567,9 @@ class _TaskList extends ConsumerWidget {
             showListStrip: !(target == MenuTarget.inbox || target.isList),
             trailingOf: (row) => row.task == null ? const SizedBox.shrink() : _TaskRowActions(task: row.task!, onActionError: onActionError),
             onToggleFold: (row) => unawaited(_toggleFold(engine, row)),
+            onReorder: reorderListId == null
+                ? null
+                : (movedId, ids) => unawaited(_saveOrder(engine, input, reorderListId, movedId, ids)),
           ),
         ),
         // 그 목록의 로컬 데이터를 읽은 **뒤에만** 있다 (계약 3장). `받은편지함 화면` 은 불러오는 중에도 있어 완료 판정에 쓰지 않는다.
@@ -473,6 +586,17 @@ class _TaskList extends ConsumerWidget {
       stream: session.store.watchTasks(listId),
       builder: (context, snapshot) => snapshot.hasError ? const Align(alignment: Alignment.topLeft, child: _StorageErrorLine()) : body,
     );
+  }
+
+  /// 끌어 놓은 뒤: 그 목록(`list:{listId}`)의 같은 단계 줄들의 새 위치 값을 `sort_orders` 에 한 번에 저장한다 (00 §8.4, ITEM-137).
+  /// 호출이 던진 오류는 오류 줄로 보인다 (Q61).
+  Future<void> _saveOrder(SyncEngine engine, MenuInputs input, String listId, String movedId, List<String> ids) async {
+    try {
+      final values = sortOrdersAfterDrop(input: input, siblingIdsInNewOrder: ids, movedId: movedId);
+      await engine.saveSortOrders(listViewKey(listId), values);
+    } on Object {
+      onActionError();
+    }
   }
 
   /// 접기 표시 (ITEM-138): `tasks.is_collapsed` 만 바꾼다. 호출이 던진 오류는 오류 줄로 보인다 (Q61).
