@@ -16,6 +16,11 @@ const Color menuSelectedBackground = Color(0xFF293565);
 const Color menuTextColor = Colors.white;
 const Color menuCountColor = Color(0xFF7B809A);
 
+/// 메뉴 줄(기본함·Personal·「추가」 등) 글자 크기. 4A-1 3회차에 우리 글자가 원본 캡처(`02-menu`)보다 약 15~25% 컸다
+/// (「기본함」 폭 58 vs 49, 「Personal」 90 vs 71, 반 크기 그림) — 16 의 0.845 배(0.92~1.08 안으로 들어오는 위쪽)와 0.789 배 사이인 13 으로 줄였다.
+/// 줄 높이(아이콘 24 + 위아래 여백)·아이콘·개수 글자(15)·글자 시작 x 는 그대로다 (4A-2 권장 수정 2, 계약 A62).
+const double menuLineFontSize = 13;
+
 /// 앱 테마 (원본의 파랑, 메뉴는 남색).
 ThemeData buildAppTheme() {
   final scheme = ColorScheme.fromSeed(seedColor: appPrimaryColor).copyWith(primary: appPrimaryColor);

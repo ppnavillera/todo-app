@@ -434,7 +434,7 @@ class _MenuPanelState extends State<MenuPanel> {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: menuTextColor,
-                                  fontSize: 16,
+                                  fontSize: menuLineFontSize,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -515,7 +515,7 @@ class _MenuPanelState extends State<MenuPanel> {
                   str.menuAddButton,
                   style: TextStyle(
                     color: menuTextColor,
-                    fontSize: 16,
+                    fontSize: menuLineFontSize,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
