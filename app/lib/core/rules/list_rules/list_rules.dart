@@ -12,6 +12,7 @@ export 'editable.dart';
 export 'group_sections.dart';
 export 'limits.dart';
 export 'list_kind.dart';
+export 'list_view.dart';
 export 'menu.dart';
 export 'menu_model.dart';
 export 'smart_lists.dart';

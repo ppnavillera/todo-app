@@ -62,6 +62,10 @@ class MenuListRow {
     this.smartListMode = 1,
     this.sortOrder = 0,
     this.createdAt = '',
+    this.color,
+    this.groupBy,
+    this.sortBy,
+    this.sortDir,
   });
 
   final String id;
@@ -72,6 +76,14 @@ class MenuListRow {
   final int smartListMode;
   final double sortOrder;
   final String createdAt;
+
+  /// `lists.color` (hex 글자 또는 없음). 행 왼쪽 색 띠에 쓴다.
+  final String? color;
+
+  /// `lists.group_by`·`sort_by`·`sort_dir` 의 저장 글자 (`sort_choices.dart` 의 [storedValueOf] 꼴).
+  final String? groupBy;
+  final String? sortBy;
+  final String? sortDir;
 }
 
 class MenuGroupRow {
@@ -116,6 +128,14 @@ class MenuTaskRow {
     this.due,
     this.sortOrder = 0,
     this.createdAt = '',
+    this.modifiedAt = '',
+    this.createdAtWall,
+    this.modifiedAtWall,
+    this.priority = 0,
+    this.isAllDay = false,
+    this.hasContent = false,
+    this.isCollapsed = false,
+    this.hasRepeat = false,
   });
 
   final String id;
@@ -132,6 +152,49 @@ class MenuTaskRow {
   final DateTime? due;
   final double sortOrder;
   final String createdAt;
+
+  /// `tasks.updated_at` (정렬 「수정된 날짜」).
+  final String modifiedAt;
+
+  /// 만든·고친 시각을 앱 시간대의 벽시계 값으로 바꾼 것 (작성 날짜 그룹·정렬에 쓴다). 읽지 못하면 null.
+  final DateTime? createdAtWall;
+  final DateTime? modifiedAtWall;
+
+  /// 0·1·3·5 (spec §4.5).
+  final int priority;
+  final bool isAllDay;
+
+  /// 본문(`tasks.content`)이 있는가 (행의 본문 아이콘).
+  final bool hasContent;
+
+  /// 하위 할 일을 접어 두었는가 (`tasks.is_collapsed`, spec §4.5).
+  final bool isCollapsed;
+
+  /// 반복 규칙이 있는가 (체크 상자는 6단계까지 비활성).
+  final bool hasRepeat;
+}
+
+/// 체크리스트 항목 한 줄 (`checklist_items`, spec §4.6). 오늘 목록에 오늘 날짜의 항목이 행으로 보인다 (§5.11.2).
+class MenuChecklistRow {
+  const MenuChecklistRow({
+    required this.id,
+    required this.taskId,
+    this.title = '',
+    this.isChecked = false,
+    this.start,
+    this.isAllDay = false,
+    this.sortOrder = 0,
+    this.deleted = false,
+  });
+
+  final String id;
+  final String taskId;
+  final String title;
+  final bool isChecked;
+  final DateTime? start;
+  final bool isAllDay;
+  final double sortOrder;
+  final bool deleted;
 }
 
 /// [buildMenu] 와 [tasksOfTarget] 의 입력.
@@ -143,6 +206,10 @@ class MenuInputs {
     this.pins = const [],
     this.visibility = const {},
     this.tasks = const [],
+    this.checklistItems = const [],
+    this.sortOrders = const {},
+    this.viewSettings = const {},
+    this.showChecklistItems = false,
     required this.today,
     this.me = '',
   });
@@ -155,6 +222,16 @@ class MenuInputs {
   /// `user_settings.data.smartListVisibility` 의 값(`all`·`today`·`tomorrow`·`week`·`tags` → `show`/`hide`/`auto`). 없는 키는 보이기.
   final Map<String, String> visibility;
   final List<MenuTaskRow> tasks;
+  final List<MenuChecklistRow> checklistItems;
+
+  /// 보기별 사용자 지정 순서 값 (`sort_orders`): 보기 키(`list:{id}`) → 할 일 ID → 값. 이 값이 있으면 `tasks.sort_order` 를 이긴다 (§4.10).
+  final Map<String, Map<String, double>> sortOrders;
+
+  /// `user_settings.data.listView.views.{보기 키}` 의 `groupBy`·`sortBy`·`sortDir` (일반 목록이 아닌 보기, K1).
+  final Map<String, Map<String, String>> viewSettings;
+
+  /// 오늘 목록에 오늘 날짜의 체크리스트 항목 행을 넣는가 (「하위 할 일 보이기」, Q87).
+  final bool showChecklistItems;
 
   /// 앱 시간대의 오늘 0시 (벽시계).
   final DateTime today;
