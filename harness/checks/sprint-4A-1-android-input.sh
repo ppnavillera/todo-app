@@ -80,7 +80,11 @@ def type_once(kind, i):
     ok = got == WANT
     h = os.getloadavg()[0]
     rows.append((kind, ok))
-    out(f'INFO INPUT {kind} {i}: +{t - T0:.1f}s 같음={ok} 길이={len(got) if got is not None else "-"}/20 (호스트 load {h:.1f}, 에뮬레이터 load {emu_load()})')
+    # 빠짐(키 누락)과 바뀜(앱이 글을 고침)을 가르려고 읽은 값과 「친 글의 부분열인가」를 적는다(시험 글이라 값을 적어도 된다).
+    def subseq(a, b):
+        it = iter(b); return all(c in it for c in a)
+    sub = got is not None and subseq(got, WANT)
+    out(f'INFO INPUT {kind} {i}: +{t - T0:.1f}s 같음={ok} 길이={len(got) if got is not None else "-"}/20 읽은 값 「{got}」 부분열={sub} (호스트 load {h:.1f}, 에뮬레이터 load {emu_load()})')
     adb('shell', 'input', 'keyevent', '123', *(['67'] * 40)); time.sleep(0.3)
 try:
     ns = wait(lambda n: has(n, '이메일로 로그인') or has(n, '메뉴 열기'), 60)
