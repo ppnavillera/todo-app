@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../core/clock/clock.dart';
 import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_codes.dart';
+import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
 import '../local/local_store.dart';
 import '../local/table_keys.dart';
@@ -545,6 +546,144 @@ class SyncEngine {
   /// 이름만 있는 새 태그 (앞뒤 공백을 지운다, 00 §2.2). 같은 이름(대소문자 무시)이 이미 있으면 그 행의 ID.
   Future<String> createTag(String name) async =>
       createRow('tags', {'name': name.trim(), 'color': null, 'sort_order': await _nextSortOrder('tags')});
+
+  /// 새 일반 목록 (4A-2 「목록 추가」, ITEM-124): 이름·색·폴더·「스마트 목록에 표시」 값만 보내고 정렬 열은 서버 기본값(`custom`·`none`·`asc`)에 맡긴다.
+  /// 색과 폴더가 없으면 그 열은 보내지 않는다. 서버가 한도(`LIMIT_EXCEEDED`)로 거절하면 [_revert] 가 로컬 행을 지우고 안내를 낸다.
+  Future<String> createListWith({
+    required String name,
+    String? color,
+    String? groupId,
+    int smartListMode = 1,
+  }) async => createRow('lists', {
+    'name': name.trim(),
+    'color': ?color,
+    'group_id': ?groupId,
+    'smart_list_mode': smartListMode,
+    'sort_order': await _nextSortOrder('lists'),
+  });
+
+  /// 목록 보관 (ITEM-126): `is_closed` 를 켠다. 보관 해제 화면은 E3 에 있다.
+  Future<void> archiveList(String id) => updateRow('lists', id, {'is_closed': true});
+
+  /// 목록 지우기 (R7, ITEM-127): 서버 `delete_list` 와 같은 로컬 효과를 먼저 쓴다 — 안의 할 일은 부모 연결을 끊고(`parent_id` 비움)
+  /// 휴지통으로 가고(`deleted_at`), 목록 행은 지워진다 (받은편지함으로 옮기지 않는다). 받은편지함은 지울 수 없다.
+  Future<void> deleteList(String id) async {
+    final list = await _store.getRow('lists', id);
+    if (list == null || list['is_inbox'] == true) {
+      return;
+    }
+    final now = _nowText();
+    final updates = <({String table, JsonRow row})>[];
+    for (final task in await _store.allRows('tasks')) {
+      if (task['list_id'] != id) {
+        continue;
+      }
+      final changed = {...task, 'parent_id': null};
+      if (task['deleted_at'] == null) {
+        changed['deleted_at'] = now;
+      }
+      updates.add((table: 'tasks', row: changed));
+    }
+    await applyRpc(
+      Rpc.deleteList(listId: id, expectedVersion: (list['version'] as num?)?.toInt()),
+      targetTable: 'lists',
+      targetId: id,
+      effect: LocalEffect(updates: updates, deletes: [(table: 'lists', id: id)]),
+    );
+  }
+
+  /// 새 폴더(`list_groups`, ITEM-128). 정렬 순서는 맨 뒤. 폴더 안에 폴더는 없다 (00 §2.2).
+  Future<String> createListGroup(String name) async =>
+      createRow('list_groups', {'name': name.trim(), 'sort_order': await _nextSortOrder('list_groups')});
+
+  /// 폴더 이름 바꾸기.
+  Future<void> renameListGroup(String id, String name) => updateRow('list_groups', id, {'name': name.trim()});
+
+  /// 태그 이름 바꾸기 (R12, ITEM-130): 태그 행 이름과 모든 로컬 할 일의 태그 배열을 먼저 바꾸고 `rename_tag` 를 대기열에 넣는다.
+  /// 이름 바꾸기가 `pins` 를 고치지 않으므로(Q88) 그 태그가 고정돼 있었으면 이어서 새 이름으로 R13 을 저장한다 (K5 (가), 임시).
+  /// [newName] 은 호출하는 쪽이 `checkTagName` 으로 검증한 정리된 이름이다.
+  Future<void> renameTag(String oldName, String newName) async {
+    final tag = await _tagRowOf(oldName);
+    if (tag == null) {
+      return;
+    }
+    final tagId = keyOf('tags', tag);
+    final pins = await _store.allRows('pins');
+    final pinned = pins.any((p) => p['type'] == 'tag' && p['ref_id'] == tag['name']);
+    final updates = <({String table, JsonRow row})>[
+      (table: 'tags', row: {...tag, 'name': newName}),
+      for (final task in await _store.allRows('tasks'))
+        if (task['tags'] is List && _hasTag(task['tags']! as List<Object?>, oldName))
+          (
+            table: 'tasks',
+            row: {...task, 'tags': renameTagInList(_strings(task['tags']! as List<Object?>), oldName, newName)},
+          ),
+    ];
+    await applyRpc(
+      Rpc.renameTag(name: oldName, newName: newName),
+      targetTable: 'tags',
+      targetId: tagId,
+      effect: LocalEffect(updates: updates),
+    );
+    if (pinned) {
+      final items = [
+        for (final p in [...pins]..sort((a, b) => ((a['position'] as num?) ?? 0).compareTo((b['position'] as num?) ?? 0)))
+          (
+            type: p['type']! as String,
+            id: p['type'] == 'tag' && p['ref_id'] == tag['name'] ? newName : p['ref_id']! as String,
+          ),
+      ];
+      await savePins(items);
+    }
+  }
+
+  /// 태그 지우기 (R12, ITEM-130): 태그 행을 지우고 모든 로컬 할 일의 태그 배열에서 뺀다. 고정돼 있었으면 고정에서도 뺀다.
+  Future<void> deleteTag(String name) async {
+    final tag = await _tagRowOf(name);
+    if (tag == null) {
+      return;
+    }
+    final pins = await _store.allRows('pins');
+    final pinned = pins.any((p) => p['type'] == 'tag' && p['ref_id'] == tag['name']);
+    final updates = <({String table, JsonRow row})>[
+      for (final task in await _store.allRows('tasks'))
+        if (task['tags'] is List && _hasTag(task['tags']! as List<Object?>, name))
+          (table: 'tasks', row: {...task, 'tags': removeTagFromList(_strings(task['tags']! as List<Object?>), name)}),
+    ];
+    await applyRpc(
+      Rpc.deleteTag(name: name),
+      targetTable: 'tags',
+      targetId: keyOf('tags', tag),
+      effect: LocalEffect(updates: updates, deletes: [(table: 'tags', id: keyOf('tags', tag))]),
+    );
+    if (pinned) {
+      await savePins([
+        for (final p in [...pins]..sort((a, b) => ((a['position'] as num?) ?? 0).compareTo((b['position'] as num?) ?? 0)))
+          if (!(p['type'] == 'tag' && p['ref_id'] == tag['name'])) (type: p['type']! as String, id: p['ref_id']! as String),
+      ]);
+    }
+  }
+
+  Future<JsonRow?> _tagRowOf(String name) async {
+    final key = tagKey(name);
+    for (final row in await _store.allRows('tags')) {
+      final n = row['name'];
+      if (n is String && tagKey(n) == key) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  static bool _hasTag(List<Object?> tags, String name) {
+    final key = tagKey(name);
+    return tags.any((t) => t is String && tagKey(t) == key);
+  }
+
+  static List<String> _strings(List<Object?> values) => [
+    for (final v in values)
+      if (v is String) v,
+  ];
 
   Future<double> _nextSortOrder(String table) async {
     var highest = 0.0;
