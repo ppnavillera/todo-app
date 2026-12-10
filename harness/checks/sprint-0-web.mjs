@@ -215,6 +215,14 @@ try {
   a9dPath = new URL(page.url()).pathname;
 
   // A8 로그아웃 + A16 준비: 로그아웃 직전 저장소의 갱신 토큰 (출력하지 않음)
+  // 4A-1 검수 2회차: 정식 재설정 화면에는 「로그아웃」이 없다(1회차 개편 때 빠뜨림). /dev 확인 화면으로 돌아가 같은 세션이 보이는지 본 뒤 거기서 로그아웃한다.
+  await openFlutter(page, DEV_HOME, { limitMs: LOAD_LIMIT });
+  await page.getByRole('button', { name: /^Supabase 로그인·재설정/ }).click();
+  const back = await waitFor(async () => {
+    const cur = await status(page, '현재 사용자 이메일');
+    return { ok: cur === E.email, cur };
+  });
+  if (!back.ok) signed = { ...signed, ok: false };
   const s2 = await storedSession(page);
   if (s2?.refresh) secrets.push(s2.refresh);
   if (s2?.access) secrets.push(s2.access);

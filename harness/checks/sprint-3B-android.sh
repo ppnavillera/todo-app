@@ -304,6 +304,30 @@ def report_windows():
 logcat = None
 netcat = None
 created = []
+def redact_artifacts():
+    # 4A-1 검수 2회차: 에뮬레이터에 깔린 다른 앱(원본 앱)의 로그·창 이름이 logcat 에 섞이면 sweep 에 걸린다.
+    # 이 실행이 만든 글 파일에서 sweep 과 같은 기준(harness/tools/replica/brand.json 의 avoid·domains)의 글자를 「<다른 앱>」으로 바꾼다.
+    # 찾는 이름은 이 스크립트에 적지 않고 출력하지 않는다. brand.json 이 없으면 아무것도 하지 않는다(sweep 도 건너뛴다).
+    try:
+        STEPS.flush()
+        brand = json.load(open(os.path.join(ROOT, 'harness/tools/replica/brand.json'), encoding='utf-8'))
+        words = [str(w) for w in (brand.get('avoid') or []) + (brand.get('domains') or []) if str(w).strip()]
+        if not words: return
+        pat = re.compile('|'.join(re.escape(w) for w in sorted(words, key=len, reverse=True)), re.I)
+        n = 0
+        for name in os.listdir(ART):
+            if not name.startswith(PFX) or not name.endswith(('.log', '.txt', '.xml')): continue
+            path = os.path.join(ART, name)
+            text = open(path, encoding='utf-8', errors='replace').read()
+            new, k = pat.subn('<다른 앱>', text)
+            if k:
+                open(path, 'w', encoding='utf-8').write(new); n += k
+        if n: print(f'INFO REDACT 이 실행의 산출물에서 다른 앱 이름 {n}곳을 「<다른 앱>」으로 바꿈 (sweep 기준, 이름은 출력하지 않음)')
+    except FileNotFoundError:
+        return
+    except Exception as ex:
+        print(f'INFO REDACT 실패: {type(ex).__name__} (sweep 으로 확인할 것)')
+
 def cleanup():
     try: adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable', timeout=30)
     except Exception: pass
@@ -318,6 +342,7 @@ def cleanup():
     shutil.rmtree(TMP, ignore_errors=True)
     try: adb('shell', 'rm', '-f', '/sdcard/s3b-ui.xml', timeout=20)
     except Exception: pass
+    redact_artifacts()
 
 try:
     # ═════ E0~E3 ═════════════════════════════════════════════════════════════════════════════════

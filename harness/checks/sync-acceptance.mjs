@@ -61,9 +61,10 @@ const STEP_LIMIT = 20000;
 // 입력 칸: 감싼 그룹(「로그인 이메일」·「로그인 비밀번호」) 안의 INPUT 이 보이는 이름 「이메일」·「비밀번호」를 가진다.
 const SEL = {
   emailStart: (p) => p.getByRole('button', { name: '이메일로 로그인', exact: true }),
-  email: (p) => p.getByRole('textbox', { name: '이메일', exact: true }),
+  // 4A-1 검수 2회차: 로그인 칸을 원본 배치로 바꾼 뒤 INPUT 자체 이름(이름표 「이메일」·「비밀번호」)이 없어졌다. 계약 4A-1 3장의 칸 이름(감싼 노드)으로 찾는다.
+  email: (p) => p.getByRole('group', { name: '로그인 이메일', exact: true }).getByRole('textbox'),
   next: (p) => p.getByRole('button', { name: '다음', exact: true }),
-  password: (p) => p.getByRole('textbox', { name: '비밀번호', exact: true }),
+  password: (p) => p.getByRole('group', { name: '로그인 비밀번호', exact: true }).getByRole('textbox'),
   loginButton: (p) => p.getByRole('button', { name: '로그인 버튼', exact: true }),
   listLoaded: (p) => p.getByText('목록 불러옴', { exact: true }),
   quickAddOpen: (p) => p.getByRole('button', { name: '빠른 추가 열기', exact: true }),
@@ -78,7 +79,9 @@ const SEL = {
 async function typeInto(page, locator, label, text) {
   await locator.click();
   const start = Date.now();
-  while ((await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) !== label) {
+  // 4A-1 검수 2회차: 이름이 같거나, 포커스가 바로 그 칸(로케이터의 INPUT)이면 된다.
+  while ((await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) !== label &&
+    !(await locator.evaluate((el) => el === document.activeElement).catch(() => false))) {
     if (Date.now() - start > 5000) throw new Error(`입력칸 "${label}" 에 포커스가 가지 않음`);
     await page.waitForTimeout(100);
   }

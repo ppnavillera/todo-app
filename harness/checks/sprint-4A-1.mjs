@@ -99,13 +99,14 @@ const boxOf = async (loc) => {
 };
 const SEL = {
   emailStart: (p) => btn(p, '이메일로 로그인'),
-  email: (p) => p.getByRole('textbox', { name: '이메일', exact: true }),
+  // 2회차: 로그인 칸을 원본 배치로 바꾼 뒤 INPUT 자체의 이름(떠 있던 이름표 「이메일」 등)이 없어졌다. 계약 3장의 칸 이름(감싼 노드)으로 찾는다.
+  email: (p) => p.getByRole('group', { name: '로그인 이메일', exact: true }).getByRole('textbox'),
   next: (p) => btn(p, '다음'),
   back: (p) => btn(p, '뒤로'),
-  password: (p) => p.getByRole('textbox', { name: '비밀번호', exact: true }),
+  password: (p) => p.getByRole('group', { name: '로그인 비밀번호', exact: true }).getByRole('textbox'),
   loginButton: (p) => btn(p, '로그인 버튼'),
   signUpPasswordGroup: (p) => p.getByRole('group', { name: '가입 비밀번호', exact: true }),
-  signUpPassword: (p) => p.getByRole('textbox', { name: '비밀번호 설정: 8~64자', exact: true }),
+  signUpPassword: (p) => p.getByRole('group', { name: '가입 비밀번호', exact: true }).getByRole('textbox'),
   signUpButton: (p) => btn(p, '회원가입'),
   forgot: (p) => btn(p, '비밀번호 찾기'),
   listLoaded: (p) => p.getByText('목록 불러옴', { exact: true }),
@@ -137,7 +138,9 @@ async function lineText(page, label) {
 
 async function typeInto(page, locator, focusLabel, text) {
   await locator.click();
-  const r = await until(async () => (await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === focusLabel, 5000, 100);
+  // 2회차: 포커스가 그 칸(로케이터의 INPUT)으로 갔는지 본다(INPUT 의 aria-label 이 없어도 되게).
+  const r = await until(async () => (await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === focusLabel ||
+    (await locator.evaluate((el) => el === document.activeElement).catch(() => false)), 5000, 100);
   if (!r.ok) throw new Error(`입력칸 "${focusLabel}" 에 포커스가 가지 않음`);
   await sleep(500);
   await page.keyboard.press('ControlOrMeta+A');
@@ -962,12 +965,98 @@ async function fullChecks() {
     const field = q.getByRole('alertdialog').getByRole('textbox');
     await typeIntoAny(q, field, 'S4A1 넘침');
     await btn(q, '저장').click();
-    const errLine = await until(async () => (await q.locator('flt-semantics', { hasText: /^저장 오류/ }).count()) > 0, SYNC_WAIT);
+    // 2회차: 되돌림 안내는 기존 「저장 못 함」 경로(Q61·Q62, 접근성 이름 「동기화 안내」)로 나오고 글자는 「저장 오류」 줄과 같은 「저장하지 못했습니다」다.
+    // 어느 이름의 줄로 나왔는지 함께 적는다(평가 파일 「확인 필요」).
+    let errVia = '';
+    const errLine = await until(async () => {
+      for (const name of ['저장 오류', '동기화 안내']) {
+        const n = q.locator('flt-semantics', { hasText: new RegExp('^' + name) });
+        for (let i = 0; i < (await n.count()); i++) if (((await n.nth(i).innerText().catch(() => '')) + (await n.nth(i).getAttribute('aria-label').catch(() => '') ?? '')).includes('저장하지 못했습니다')) { errVia = name; return true; }
+      }
+      if ((await q.getByText('저장하지 못했습니다', { exact: true }).count()) > 0) { errVia = '(이름 없는 글자)'; return true; }
+      return false;
+    }, SYNC_WAIT, 100);
     const ghost = await until(async () => !(await menuRows(q)).some((r) => r.name === 'S4A1 넘침'), SYNC_WAIT);
     const srv = ((await rest(t3, `lists?select=id&name=eq.${encodeURIComponent('S4A1 넘침')}`)).json ?? []).length;
+    const codeLine = await q.locator('flt-semantics', { hasText: /동기화 오류|LIMIT_EXCEEDED/ }).count();
     await shot(q, 'a26-reject');
-    if (!errLine.ok || !ghost.ok || srv) throw new Error(`서버 거절(목록 한도 ${lim}) 때 「저장 오류」 ${errLine.ok}, 유령 줄 없음 ${ghost.ok}, 서버 행 ${srv}`);
-    return `(서버 거절) 목록 ${n}개(무료 한도 ${lim})에서 이름 창으로 하나 더 → 「저장 오류」 줄, 메뉴에 유령 줄 없음, 서버 행 0`;
+    // 2회차: 새로고침 뒤에도 유령 줄·코드 그대로의 오류 줄이 없어야 한다 (1회차 실패가 바로 이 둘)
+    await openLoggedIn(q);
+    await until(async () => (await menuRows(q)).some((r) => r.name === 'S4A1 L5'), SYNC_WAIT);
+    await sleep(2500);
+    const ghostAfter = (await menuRows(q)).filter((r) => r.name === 'S4A1 넘침').length;
+    const codeAfter = await q.locator('flt-semantics', { hasText: /동기화 오류|LIMIT_EXCEEDED/ }).count();
+    await shot(q, 'a26-reject-reload');
+    // 좁은 폭(서랍)에서도: 서랍을 연 채로 거절되면 서랍 안에서 안내가 보이고 유령 줄이 없다
+    await q.setViewportSize({ width: 411, height: 840 });
+    await sleep(1500);
+    await SEL.menuOpen(q).click();
+    await SEL.menu(q).waitFor({ timeout: 5000 });
+    await sleep(800);
+    await SEL.menuAdd(q).click();
+    await btn(q, '새로 만들기').click();
+    await until(async () => (await btn(q, '목록').count()) > 0, 5000);
+    await btn(q, '목록').click();
+    const field2 = q.getByRole('alertdialog').getByRole('textbox');
+    await typeIntoAny(q, field2, 'S4A1 넘침2');
+    await btn(q, '저장').click();
+    const narrowNotice = await until(async () => (await SEL.menu(q).count()) > 0 && (await q.getByText('저장하지 못했습니다', { exact: true }).count()) > 0, SYNC_WAIT, 100);
+    const narrowGhost = await until(async () => !(await menuRows(q)).some((r) => r.name === 'S4A1 넘침2'), SYNC_WAIT);
+    await shot(q, 'a26-reject-narrow');
+    await q.keyboard.press('Escape');
+    await q.setViewportSize({ width: 1280, height: 900 });
+    await sleep(1000);
+    if (!errLine.ok || !ghost.ok || srv || codeLine || ghostAfter || codeAfter || !narrowNotice.ok || !narrowGhost.ok)
+      throw new Error(`서버 거절(목록 한도 ${lim}) 때 「저장하지 못했습니다」 줄 ${errLine.ok}(${errVia || '없음'}), 유령 줄 없음 ${ghost.ok}, 서버 행 ${srv}, 「동기화 오류」·코드 글자 ${codeLine}, 새로고침 뒤 유령 줄 ${ghostAfter}·코드 글자 ${codeAfter}, 411 서랍 안내 ${narrowNotice.ok}·유령 줄 없음 ${narrowGhost.ok} → artifacts/sprint-4A-1-a26-reject{,-reload,-narrow}.png`);
+    return `(서버 거절) 목록 ${n}개(무료 한도 ${lim})에서 이름 창으로 하나 더 → 「저장하지 못했습니다」 줄(접근성 이름 ${errVia}), 메뉴에 유령 줄 없음, 서버 행 0, 「동기화 오류」·LIMIT_EXCEEDED 글자 0, 새로고침 뒤에도 유령 줄·코드 글자 0, 411 서랍을 연 채 거절 → 서랍 안에 「저장하지 못했습니다」·유령 줄 없음`;
+  }, q);
+  // A26 태그(2회차): 태그 수 한도는 서버에 없다(마이그레이션에 max_lists 만). 실제로 나는 거절 = 대소문자만 다른 같은 이름(유일 인덱스).
+  // 기대: 유령 줄(두 번째 태그 줄)·「동기화 오류」 없음, 새로고침 뒤에도 그 이름의 태그 줄 하나. 이어서 N3: 앞뒤 공백은 다듬고, 공백만이면 만들지 않는다.
+  await check('A26', async () => {
+    const tagRows = async (re) => {
+      if (!(await menuRows(q)).some((r) => re.test(r.name))) { await SEL.row(q, '태그').click(); await sleep(600); }
+      return (await menuRows(q)).filter((r) => re.test(r.name));
+    };
+    const dialogMake = async (name) => {
+      await SEL.menuAdd(q).click();
+      await btn(q, '새로 만들기').click();
+      await until(async () => (await btn(q, '태그').count()) > 0, 5000);
+      await btn(q, '태그').click();
+      const field = q.getByRole('alertdialog').getByRole('textbox');
+      await field.waitFor();
+      await typeIntoAny(q, field, name);
+      await btn(q, '저장').click();
+      return field;
+    };
+    await ins(t3, 'tags', { name: 'S4A1Dup', sort_order: 1 });
+    await until(async () => (await tagRows(/^S4A1Dup$/i)).length === 1, SYNC_WAIT);
+    const f1 = await dialogMake('s4a1dup');
+    await f1.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+    await sleep(SYNC_WAIT > 8000 ? 8000 : SYNC_WAIT);
+    const dupNow = (await tagRows(/^s4a1dup$/i)).map((r) => r.name);
+    const codeNow = await q.locator('flt-semantics', { hasText: /동기화 오류|23505|duplicate/i }).count();
+    await shot(q, 'a26-tag-dup');
+    await openLoggedIn(q);
+    await sleep(2500);
+    const dupAfter = (await tagRows(/^s4a1dup$/i)).map((r) => r.name);
+    const srvDup = ((await rest(t3, 'tags?select=name')).json ?? []).filter((t) => /^s4a1dup$/i.test(t.name)).map((t) => t.name);
+    // N3: 앞뒤 공백 → 다듬어 저장, 공백만 → 만들지 않음
+    const f2 = await dialogMake('  s4a1sp  ');
+    await f2.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+    const sp = await until(async () => ((await rest(t3, 'tags?select=name&name=eq.s4a1sp')).json ?? []).length === 1, SYNC_WAIT);
+    const before = ((await rest(t3, 'tags?select=id')).json ?? []).length;
+    const f3 = await dialogMake('   ');
+    await sleep(1500);
+    const blankStillOpen = (await f3.count()) > 0;
+    for (let k = 0; k < 2 && (await q.locator('flt-semantics[role="dialog"], flt-semantics[role="alertdialog"]').count()); k++) await q.keyboard.press('Escape');
+    await sleep(SYNC_WAIT > 5000 ? 5000 : SYNC_WAIT);
+    const after = ((await rest(t3, 'tags?select=id')).json ?? []).length;
+    const codeEnd = await q.locator('flt-semantics', { hasText: /동기화 오류/ }).count();
+    await shot(q, 'a26-tag-trim');
+    const res = `대소문자만 다른 태그(서버 S4A1Dup, 화면 s4a1dup) → 저장 직후 메뉴 ${JSON.stringify(dupNow)}·오류 글자 ${codeNow}, 새로고침 뒤 ${JSON.stringify(dupAfter)}, 서버 ${JSON.stringify(srvDup)}; 「  s4a1sp  」 → 서버 s4a1sp ${sp.ok}; 공백만 → 창 그대로 ${blankStillOpen}, 서버 태그 수 ${before}→${after}, 끝에 「동기화 오류」 ${codeEnd}`;
+    if (dupNow.length !== 1 || dupAfter.length !== 1 || srvDup.length !== 1 || codeNow || !sp.ok || after !== before || codeEnd)
+      throw new Error(`${res} → artifacts/sprint-4A-1-a26-tag-{dup,trim}.png`);
+    return res;
   }, q);
   await c3.close();
 }
