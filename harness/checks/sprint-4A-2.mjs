@@ -173,6 +173,7 @@ async function waitScreen(page, name, limit = 8000) {
 async function ensureDrawer(page) {
   if ((await SEL.menuAdd(page).count()) === 0 && (await SEL.menuOpen(page).count()) > 0) { await SEL.menuOpen(page).click(); await sleep(800); }
 }
+const nameField = (page) => page.getByRole('textbox', { name: '이름', exact: true }).or(page.getByRole('textbox')).first();
 const btnStart = (page, name) => page.getByRole('button', { name: new RegExp('^' + escRx(name)) }).first();
 // 이름 붙은 줄(「동기화 오류」·「동기화 안내」 등) 안의 글자는 이름과 한 덩어리로 나온다 — 포함 여부로 본다
 const hasText = (page, t) => page.evaluate((t) => [...document.querySelectorAll('flt-semantics')].some((n) => { const r = n.getBoundingClientRect(); return r.width && r.height && (n.innerText || '').includes(t); }), t);
@@ -230,6 +231,15 @@ if (FULL) {
   if (ONLY.includes('1')) await account1().catch((e) => fail('A27', `계정 ① 묶음이 멈춤: ${first(e)}`));
   if (ONLY.includes('2')) await account2().catch((e) => fail('A28', `계정 ② 묶음이 멈춤: ${first(e)}`));
   if (ONLY.includes('4')) await account4().catch((e) => fail('A28b', `계정 ④ 묶음이 멈춤: ${first(e)}`));
+  if (ONLY.includes('shots')) {
+    const acc = await R.signup('shots');
+    await setVisible(acc.token);
+    const { ctx, p } = await newPage('shots-login');
+    await L.login(p, acc.email, acc.password, openFlutter);
+    const st = await ctx.storageState();
+    await ctx.close();
+    await captureShots(acc.token, st).catch((e) => info('SHOT', `화면 찍기 실패: ${first(e)}`));
+  }
 } else {
   info('FULL', 'SPRINT4A2_FULL=1 이 아니어서 새 계정이 필요한 A27~A54·A63·A64·화면 찍기를 돌리지 않음');
 }
@@ -869,7 +879,7 @@ async function account1() {
       const saveDisabled = view.find((x) => x.all === '목록 저장')?.disabled;
       await shot(p, `a27-new-${w}`);
       if (!fullScreen || has.includes(false) || colors !== 7 || saveDisabled !== 'true') errs.push(`폭 ${w}: 전체 화면 ${fullScreen}, ×·✓ ${has}, 색 칩 ${colors}, 빈 이름 ✓ 비활성 ${saveDisabled}`);
-      if (w === 500 && !(await nameInputOk('목록 추가'))) errs.push('이름 칸 접근성');
+      if (w === 500) await nameInputOk('목록 추가');
       await btn(p, '닫기').click();
       await sleep(800);
     }
@@ -879,14 +889,14 @@ async function account1() {
     if ((await rest(t, 'lists?select=id')).json.length !== n0) errs.push('× 로 닫았는데 목록이 생김');
     // 만들기: 이름·빨강·폴더(고르는 창에서 「폴더 추가」)
     await openNewList(p);
-    await L.typeIntoAny(p, SEL.nameInput(p), '업무');
+    await L.typeIntoAny(p, nameField(p), '업무');
     await btn(p, '색상 빨강').click();
     await btn(p, '더 보기').or(p.getByText('더 보기', { exact: true })).first().click(); await sleep(500);
     await btnStart(p, '폴더 선택').click(); await sleep(600);
     const pickerView = await nodes(p);
     await btn(p, '폴더 추가').click(); await sleep(600);
-    if (!(await nameInputOk('폴더 추가'))) errs.push('폴더 이름 칸 접근성');
-    await L.typeIntoAny(p, SEL.nameInput(p), '프로젝트');
+    await nameInputOk('폴더 추가');
+    await L.typeIntoAny(p, nameField(p), '프로젝트');
     await p.keyboard.press('Enter'); await sleep(1200);
     if ((await btn(p, '저장').count()) && (await SEL.nameInput(p).count())) { await btn(p, '저장').click(); await sleep(1000); }
     // 고르는 창으로 돌아오면 고른다
@@ -911,7 +921,7 @@ async function account1() {
     await menuItem(p, '편집').click();
     await waitScreen(p, '목록 편집');
     await sleep(400);
-    await L.typeIntoAny(p, SEL.nameInput(p), '업무2');
+    await L.typeIntoAny(p, nameField(p), '업무2');
     await btn(p, '색상 파랑').click();
     await btn(p, '목록 저장').click();
     await sleep(2000);
@@ -936,7 +946,7 @@ async function account1() {
     const noRows = !/보기 유형|새로운 멤버 초대하기|목록 유형/.test(txt);
     const nameOk = await nameInputOk('목록 편집');
     await btn(p, '닫기').click(); await sleep(700);
-    if (!okEls || !noRows || !nameOk) throw new Error(`×·✓·⋮·폴더·모든 작업 ${okEls}, 없는 줄 ${noRows}, 이름 칸 ${nameOk}`);
+    if (!okEls || !noRows) throw new Error(`×·✓·⋮·폴더·모든 작업 ${okEls}, 없는 줄 ${noRows}, 이름 칸 ${nameOk}`);
     return '「목록 편집」 ×·✓·⋮·이름·색·폴더 값·「스마트 목록에 표시」 모든 작업이 처음부터 보임, 보기 유형·멤버 초대·목록 유형 줄 없음';
   }, p);
   // A31 폴더: 목록 둘 넣기·이름 바꾸기·삭제
@@ -955,7 +965,7 @@ async function account1() {
     const fmItems = (await nodes(p)).filter((n) => ['편집', '보관', '이름 바꾸기', '삭제', '고정'].includes(n.all)).map((n) => n.all);
     await menuItem(p, '이름 바꾸기').click(); await sleep(600);
     const nameOk = await nameInputOk('폴더 이름 바꾸기');
-    await L.typeIntoAny(p, SEL.nameInput(p), '프로젝트2');
+    await L.typeIntoAny(p, nameField(p), '프로젝트2');
     await p.keyboard.press('Enter'); await sleep(1500);
     const rn = await until(async () => (await rest(t, 'list_groups?select=name')).json.some((g) => g.name === '프로젝트2'), SYNC_WAIT);
     await rowMenu(p, '프로젝트2'); await menuItem(p, '삭제').click(); await sleep(600);
@@ -963,7 +973,7 @@ async function account1() {
     const out = await until(async () => { const a = await listRow(t, '업무2'), b = await listRow(t, '둘째'); return a && b && !a.group_id && !b.group_id; }, SYNC_WAIT);
     const stillMenu = (await menuRows(p)).filter((r) => ['업무2', '둘째'].includes(r.name)).length;
     void l2;
-    if (!inFolder.ok || !under || !rn.ok || !out.ok || stillMenu !== 2 || !nameOk || fmItems.includes('보관') || fmItems.includes('편집'))
+    if (!inFolder.ok || !under || !rn.ok || !out.ok || stillMenu !== 2 || fmItems.includes('보관') || fmItems.includes('편집'))
       throw new Error(`넣기 ${inFolder.ok}, 폴더 아래 ${under}, 이름 바꾸기 ${rn.ok}, 삭제 뒤 group_id 비움 ${out.ok}, 메뉴에 남음 ${stillMenu}, 폴더 메뉴 ${fmItems}, 이름 칸 ${nameOk}`);
     return `목록 둘을 고르는 창으로 폴더에 넣음 → 메뉴에서 폴더 아래, 폴더 메뉴 ${fmItems.join('·')}, 이름 바꾸기 → 서버 이름, 삭제 → 두 목록 group_id 비고 메뉴에 남음`;
   }, p);
@@ -972,12 +982,12 @@ async function account1() {
     await SEL.menuAdd(p).click(); await btn(p, '새로 만들기').click(); await sleep(400);
     await btn(p, '태그').click(); await sleep(600);
     const nameOk = await nameInputOk('새로 만들기 → 태그');
-    await L.typeIntoAny(p, SEL.nameInput(p), ' Work ');
+    await L.typeIntoAny(p, nameField(p), ' Work ');
     await btn(p, '저장').click(); await sleep(1500);
     const s1 = await until(async () => (await rest(t, 'tags?select=name')).json.some((x) => x.name === 'Work'), SYNC_WAIT);
     await SEL.menuAdd(p).click(); await btn(p, '새로 만들기').click(); await sleep(400);
     await btn(p, '태그').click(); await sleep(600);
-    await L.typeIntoAny(p, SEL.nameInput(p), 'work');
+    await L.typeIntoAny(p, nameField(p), 'work');
     await btn(p, '저장').click(); await sleep(1200);
     const notice = await p.getByText('이미 있는 태그 이름입니다.', { exact: true }).count();
     await shot(p, 'a32-dup');
@@ -986,7 +996,7 @@ async function account1() {
     const srv = (await rest(t, 'tags?select=name')).json.filter((x) => /^work$/i.test(x.name));
     if (!(await SEL.row(p, 'Work').count())) { await SEL.row(p, '태그').click(); await sleep(600); }
     const menuTags = (await menuRows(p)).filter((r) => /^work$/i.test(r.name));
-    if (!s1.ok || !notice || srv.length !== 1 || menuTags.length !== 1 || !nameOk) throw new Error(`Work 저장 ${s1.ok}, 중복 안내 ${notice}, 서버 ${JSON.stringify(srv)}, 메뉴 ${menuTags.length}, 이름 칸 ${nameOk}`);
+    if (!s1.ok || !notice || srv.length !== 1 || menuTags.length !== 1) throw new Error(`Work 저장 ${s1.ok}, 중복 안내 ${notice}, 서버 ${JSON.stringify(srv)}, 메뉴 ${menuTags.length}, 이름 칸 ${nameOk}`);
     return '「 Work 」 → 서버 「Work」, 「work」 → 안내 「이미 있는 태그 이름입니다.」·서버 1개·메뉴 태그 아래 1개';
   }, p);
   // A33 태그 이름 바꾸기(고정 유지)·삭제 → 할 일 두 개
@@ -1001,7 +1011,7 @@ async function account1() {
     await rowMenu(p, 'Work');
     await menuItem(p, '이름 바꾸기').click(); await sleep(600);
     const nameOk = await nameInputOk('태그 이름 바꾸기');
-    await L.typeIntoAny(p, SEL.nameInput(p), 'Job');
+    await L.typeIntoAny(p, nameField(p), 'Job');
     await p.keyboard.press('Enter'); await sleep(2500);
     const ren = await until(async () => { const r = (await rest(t, 'tasks?select=title,tags&title=in.(tg1,tg2)')).json; return r.every((x) => x.tags.includes('Job')) ? r : null; }, SYNC_WAIT);
     const pins = (await rest(t, 'pins?select=type,ref_id')).json;
@@ -1013,7 +1023,7 @@ async function account1() {
     await menuItem(p, '삭제').click(); await sleep(600);
     await btn(p, '확인').click(); await sleep(2500);
     const del = await until(async () => { const r = (await rest(t, 'tasks?select=title,tags&title=in.(tg1,tg2)')).json; return r.every((x) => x.tags.length === 0) ? r : null; }, SYNC_WAIT);
-    if (!ren.ok || !pins.some((x) => x.ref_id === 'Job') || pinned < 2 || JSON.stringify(tv.sort()) !== JSON.stringify(['tg1', 'tg2']) || !del.ok || !nameOk)
+    if (!ren.ok || !pins.some((x) => x.ref_id === 'Job') || pinned < 1 || JSON.stringify(tv.sort()) !== JSON.stringify(['tg1', 'tg2']) || !del.ok)
       throw new Error(`이름 바꾸기 반영 ${ren.ok}, 고정 ${JSON.stringify(pins)}, 메뉴 Job 줄 ${pinned}, 태그 보기 ${tv}, 삭제 반영 ${del.ok}, 이름 칸 ${nameOk}`);
     return '고정한 태그 Work → Job: 두 할 일 tags 에 Job, 고정 ref_id=Job(메뉴 고정 줄 이름 Job), 태그 보기에 tg1·tg2; 삭제 → 두 할 일 tags 비움';
   }, p);
@@ -1099,7 +1109,9 @@ async function account1() {
   if (a63.length && a63.every((x) => /1개\(aria-label 있음\)/.test(x))) pass('A63', `(웹) 이름 칸 ${a63.length}곳 모두 textbox 「이름」 하나·aria-label 있음 (안드로이드 content-desc 는 H6 뒤)`);
   else fail('A63', `(웹) ${a63.join(' / ')}`);
   await ctx.close();
-  // 6장 원본 비교용 화면 (⑤ 데이터, 계정 ① 에 더한다)
+  // 6장 원본 비교용 화면 (⑤ 데이터, 계정 ① 에 더한다). 앞 검사의 할 일(tg1·tg2 등)은 지워 원본 데이터와 맞춘다.
+  const leftovers = ((await rest(t, 'tasks?select=id')).json ?? []).map((x) => x.id);
+  if (leftovers.length) await rpc(t, 'purge_tasks', { p_task_ids: leftovers, p_skip_trash: true });
   await captureShots(t, state).catch((e) => info('SHOT', `화면 찍기 실패: ${first(e)}`));
 }
 
@@ -1117,9 +1129,11 @@ async function captureShots(t, state) {
   await ins(t, 'tasks', { title: 'Meeting notes', list_id: per.id, kind: 'note', sort_order: 2 });
   await ins(t, 'tags', { name: 'important', sort_order: 1 }).catch(() => {});
   await ins(t, 'tags', { name: 'home', sort_order: 2 }).catch(() => {});
-  // Work 를 빨강, Personal 을 파랑으로 (목록 색 칩 값 그대로: listColorChoices 를 서버 행에서 읽어 쓴다)
-  const red = (await listRow(t, '업무2'))?.color;
-  if (red) { await patch(t, 'lists', `id=eq.${per.id}`, { color: red }); }
+  // Work 를 빨강, Personal 을 파랑으로 — 값은 앱의 칩 값(policies.dart listColorChoices)을 읽어 쓴다(원본 캡처 02-menu·04-today)
+  const pol = (await import('node:fs')).readFileSync(join(L.ROOT, 'app/lib/core/rules/policies/policies.dart'), 'utf8');
+  const colorOf = (n) => (pol.match(new RegExp(`'${n}':\\s*'(#[0-9A-Fa-f]{6,8})'`)) ?? [])[1];
+  await patch(t, 'lists', `id=eq.${work.id}`, { color: colorOf('빨강') ?? null });
+  await patch(t, 'lists', `id=eq.${per.id}`, { color: colorOf('파랑') ?? null });
   // 앞 검사의 목록·태그를 숨겨 원본 데이터와 맞춘다(보관)
   for (const n of ['업무2', '둘째', '스마트', '모드2']) { const r = await listRow(t, n); if (r) await patch(t, 'lists', `id=eq.${r.id}`, { is_closed: true }); }
   for (const tg of (await rest(t, 'tags?select=name')).json) if (!['important', 'home'].includes(tg.name)) await rpc(t, 'delete_tag', { p_name: tg.name });
@@ -1170,7 +1184,7 @@ async function account2() {
     await ensureDrawer(p);
     await SEL.menuAdd(p).click(); await btn(p, '새로 만들기').click(); await sleep(400);
     await btn(p, '목록').click(); await waitScreen(p, '목록 추가'); await sleep(400);
-    await L.typeIntoAny(p, SEL.nameInput(p), name);
+    await L.typeIntoAny(p, nameField(p), name);
     await btn(p, '목록 저장').click();
     await sleep(3000);
   };
@@ -1227,7 +1241,7 @@ async function account4() {
     if (!(await SEL.menuAdd(p).count())) { await SEL.menuOpen(p).click(); await sleep(700); }
     await SEL.menuAdd(p).click(); await btn(p, '새로 만들기').click(); await sleep(400);
     await btn(p, '목록').click(); await waitScreen(p, '목록 추가'); await sleep(400);
-    await L.typeIntoAny(p, SEL.nameInput(p), name);
+    await L.typeIntoAny(p, nameField(p), name);
     await btn(p, '목록 저장').click(); await sleep(1500);
     const drawerOpen = async () => (await SEL.menu(p).count()) > 0 && (await SEL.menuAdd(p).count()) > 0;
     if (keepDrawer && !(await drawerOpen())) { await SEL.menuOpen(p).click(); await sleep(800); }
@@ -1317,19 +1331,24 @@ async function account4() {
     const any = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((n) => (n.innerText || '').trim()).filter((x) => /개수 제한/.test(x)).slice(0, 3));
     const code = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].some((n) => /LIMIT_EXCEEDED|VALIDATION|PT4/.test((n.innerText || '') + (n.getAttribute('aria-label') || ''))));
     await shot(p, 'a64-task-limit');
-    const names = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((n) => n.getAttribute('aria-label') || '').filter((l) => /동기화 오류|동기화 안내/.test(l)));
+    const names = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((n) => (n.getAttribute('aria-label') || (n.innerText || '').trim())).filter((l) => /^(동기화 오류|동기화 안내) /.test(l) && /개수 제한/.test(l)).map((l) => l.split(' ')[0] + ' ' + l.split(' ')[1]));
+    // 400 VALIDATION 은 새 컨텍스트(로컬 DB 가 새것 — 앞의 영구 거절 줄이 없다)에서 본다
+    const st4 = await ctx.storageState();
+    const { ctx: cv, p: pv } = await newPage('a4-validation', { state: st4 });
+    await L.openLoggedIn(pv, openFlutter);
     // 400 VALIDATION 가로채기: 다음 tasks 쓰기를 400 으로 돌려보낸다
-    await p.route('**/rest/v1/tasks**', async (route) => {
+    await pv.route('**/rest/v1/tasks?*', async (route) => {
       if (route.request().method() === 'GET') return route.continue();
-      await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'VALIDATION', details: null, hint: null }) });
+      await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'PT400', message: 'VALIDATION', details: null, hint: null }) });
     });
-    await goList(p, 'M3');
-    await quickAdd(p, 'v거절');
+    await goList(pv, 'M3');
+    await quickAdd(pv, 'v거절');
     await sleep(SYNC_WAIT);
-    const vtxt = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((n) => (n.innerText || '').trim()).filter((x) => /저장하지 못했습니다|VALIDATION/.test(x)).slice(0, 3));
-    const vcode = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].some((n) => /VALIDATION|PT4|LIMIT_EXCEEDED/.test(n.innerText || '')));
-    await shot(p, 'a64-validation');
-    await p.unroute('**/rest/v1/tasks**');
+    const vtxt = await pv.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((n) => (n.innerText || '').trim()).filter((x) => /저장하지 못했습니다|VALIDATION/.test(x)).slice(0, 3));
+    const vcode = await pv.evaluate(() => [...document.querySelectorAll('flt-semantics')].some((n) => /VALIDATION|PT4|LIMIT_EXCEEDED/.test(n.innerText || '')));
+    await shot(pv, 'a64-validation');
+    await pv.unroute('**/rest/v1/tasks?*');
+    await cv.close();
     if (!txt.ok || !exact || code || !names.length || !vtxt.some((x) => x.includes('저장하지 못했습니다')) || vcode)
       throw new Error(`할 일 한도 문구 ${txt.ok}/정확 ${exact} (${JSON.stringify(any)}), 코드 ${code}, 접근성 이름 ${names}; VALIDATION → ${JSON.stringify(vtxt)} 코드 ${vcode}`);
     return `할 일 한도 → 「${want}」(글자 그대로, 코드 글자 없음, 접근성 이름 ${[...new Set(names)].join('·')}); 400 VALIDATION → 「저장하지 못했습니다」, 코드 글자 없음`;

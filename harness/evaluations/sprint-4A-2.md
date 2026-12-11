@@ -24,3 +24,6 @@
 - 계정 ③(`artifacts/sprint-4A-2-r1-mjs-a3b.log`): PASS A36·A36b·A37·A39·A40c(오늘·일반)·A40b·A41(Playwright 1번째 시도에 성공)·A41(그룹)·A35·A42·A43·A45·A50·A46·A48·A49. A40·A38·A53 은 평가자 스크립트 문제로 고친 뒤 다시 잰다.
 - 계정 ①②④(`artifacts/sprint-4A-2-r1-mjs-a124c.log`): PASS A32·A34·A29·A30·A28·A28b·A51·A64(목록). A27·A27b·A31·A33·A63·A64(할 일) 은 조사 중(A63 은 폴더·태그 「이름 바꾸기」 칸의 INPUT 에 aria-label 이 없다 — 앱 쪽 후보).
 - N2 화면(사람 요청): `harness/checks/artifacts/sprint-4A-2-n2-week.png`(다음 7일), `-n2-today.png`, `-n2-tomorrow.png` (411×840 ×2.625, 날짜 데이터 d1~d11, 실행일 12월 11일 금).
+
+### 이어서 (사용 한도 뒤, 2026-12-11 오후)
+- `SPRINT4A2_FULL=1` 전체 실행(`artifacts/sprint-4A-2-r1-mjs-full.log`, 새 계정 4개): PASS A61·A36·A36b·A37·A39·A40·A40b·A40c(오늘·일반)·A41(Playwright 첫 시도에 길게 눌러 끌기 성공, sort_orders `list:{id}` 3행, 새로고침·두 번째 브라우저 같음)·A41(그룹)·A35·A42·A38·A43·A45·A50·A46·A48·A49·A53·A27·A27b·A31·A32·A34·A29·A30·A28·A28b·A51·A64(목록)·A4. FAIL: **A63(앱)** — 「목록 편집」 이름 칸은 textbox 「이름」이 0개, 「폴더 이름 바꾸기」·「태그 이름 바꾸기」 칸은 INPUT 에 aria-label 없음. A33·A64(할 일 한도의 VALIDATION 부분)는 평가자 스크립트를 고쳐 다시 잰다.
