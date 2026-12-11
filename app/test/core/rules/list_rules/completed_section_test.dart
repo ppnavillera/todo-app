@@ -51,8 +51,8 @@ void main() {
 
     test('§5.11.10 전체: 보관한 목록의 완료는 빠진다. 폴더·태그도 같다', () {
       final input = _inputs([_task('x'), _task('y', list: 'a'), _task('z', list: 'old'), _task('t', list: 'a', tags: ['일'])]);
-      expect([for (final t in completedTasksOf(MenuTarget.smart(SpecialList.all), input)) t.id].toSet(), {'x', 'y', 't'});
-      expect([for (final t in completedTasksOf(MenuTarget.group('g'), input)) t.id].toSet(), {'y', 't'});
+      expect({for (final t in completedTasksOf(MenuTarget.smart(SpecialList.all), input)) t.id}, {'x', 'y', 't'});
+      expect({for (final t in completedTasksOf(MenuTarget.group('g'), input)) t.id}, {'y', 't'});
       expect([for (final t in completedTasksOf(MenuTarget.tag('일'), input)) t.id], ['t']);
     });
 

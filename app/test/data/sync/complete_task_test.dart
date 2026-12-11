@@ -4,9 +4,8 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/errors/error_codes.dart';
 import 'package:todo_app/data/local/local_store.dart';
-import 'package:todo_app/data/sync/sync_engine.dart';
-import 'package:todo_app/data/sync/sync_notice.dart';
 import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/data/sync/sync_notice.dart';
 
 import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
