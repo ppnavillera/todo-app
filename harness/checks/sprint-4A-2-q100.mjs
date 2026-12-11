@@ -22,6 +22,7 @@ let code = 0;
 const pe = [];
 // 권장 6(CanvasKit 동봉): 앱 서버·Supabase 밖으로 나간 요청 호스트를 센다.
 const ext = new Map();
+const extUrls = new Set();
 const okHosts = new Set(['localhost', '127.0.0.1', new URL(E.url ?? E.supabaseUrl ?? 'http://x').hostname]);
 const made = [];
 const out = (ok, id, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${id} ${msg}`); if (!ok) code = 1; };
@@ -29,7 +30,10 @@ const out = (ok, id, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${id} ${msg}
 async function box(p, pred) {
   return p.evaluate((src) => {
     const f = new Function('n', `return (${src})(n)`);
-    const n = [...document.querySelectorAll('flt-semantics')].find((x) => f(x));
+    // 조건에 맞는 노드 가운데 가장 작은 것(감싼 큰 노드 말고 그 줄 자신)
+    const all = [...document.querySelectorAll('flt-semantics')].filter((x) => f(x));
+    const area = (x) => { const q = x.getBoundingClientRect(); return q.width * q.height || Infinity; };
+    const n = all.sort((a, b) => area(a) - area(b))[0];
     if (!n) return null;
     const r = n.getBoundingClientRect();
     const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
@@ -49,7 +53,7 @@ async function run(width, height, label) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: width < 600 ? 2.625 : 1 });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => pe.push(`${label}: ${String(e.message).split('\n')[0]}`));
-  p.on('request', (r) => { const h = new URL(r.url()).hostname; if (h && !okHosts.has(h) && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) ext.set(h, (ext.get(h) ?? 0) + 1); });
+  p.on('request', (r) => { const h = new URL(r.url()).hostname; if (h && !okHosts.has(h) && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) { ext.set(h, (ext.get(h) ?? 0) + 1); extUrls.add(r.url().split('?')[0].slice(0, 120)); } });
   await L.login(p, E.email, E.password, openFlutter);
   await L.until(async () => (await p.getByRole('checkbox', { name: `${title} 완료` }).count()) > 0, L.SYNC_WAIT);
   await p.getByRole('checkbox', { name: `${title} 완료` }).click();
@@ -97,7 +101,9 @@ try {
 } catch (e) {
   out(false, 'Q100', `진행 실패: ${String(e.message).split('\n')[0]}`);
 }
-out(ext.size === 0, 'CDN', `(권장 6) 앱 서버·Supabase 밖 요청 ${ext.size ? JSON.stringify([...ext]) : '0'}`);
+const ck = [...extUrls].filter((u) => /canvaskit/i.test(u));
+out(ck.length === 0, 'CDN', `(권장 6) CanvasKit 외부 요청 ${ck.length}; 앱 서버·Supabase 밖 요청 전체 ${ext.size ? JSON.stringify([...ext]) : '0'}`);
+if (extUrls.size) console.log(`INFO CDN 외부 주소 ${[...extUrls].join(' , ')}`);
 if (pe.length) out(false, 'PE', `페이지 예외 ${pe.length}건: ${pe.slice(0, 3).join(' | ')}`);
 else console.log('PASS PE 페이지 예외 0');
 if (made.length) await R.rpc(token, 'purge_tasks', { p_task_ids: made, p_skip_trash: true });
