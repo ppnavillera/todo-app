@@ -21,7 +21,7 @@ Color priorityColorOf(int priority) =>
 const double rowIndentStep = 24;
 
 /// 행 하나의 모양 (`03-inbox`·`04-today`·`05-next7`): 체크 상자(우선순위 색)·제목·오른쪽 날짜 글자·본문 아이콘·접기 표시.
-/// 체크 상자는 4단계(ITEM-185)까지 눌리지 않는 그림이다. 행의 임시 수정·삭제 단추(원본에는 없음, 3B·1T 검사가 쓴다)는 호출하는 쪽이 [trailing] 으로 넣는다.
+/// 체크 상자(ITEM-185)를 누르면 [onComplete] 를 부른다. 반복 할 일(6단계)·체크리스트 항목 행(4B)의 체크 상자는 눌리지 않는다. 행의 임시 수정·삭제 단추(원본에는 없음, 3B·1T 검사가 쓴다)는 호출하는 쪽이 [trailing] 으로 넣는다.
 class TaskRowTile extends StatelessWidget {
   const TaskRowTile({
     super.key,
@@ -29,6 +29,7 @@ class TaskRowTile extends StatelessWidget {
     required this.showListStrip,
     required this.trailing,
     required this.onToggleFold,
+    this.onComplete,
   });
 
   final ViewRow row;
@@ -42,6 +43,9 @@ class TaskRowTile extends StatelessWidget {
   /// 접기 표시를 눌렀다 (하위 할 일이 있는 행만).
   final VoidCallback onToggleFold;
 
+  /// 체크 상자를 눌렀다 (열린 할 일 행만). null 이면 눌러도 아무 일이 없다.
+  final VoidCallback? onComplete;
+
   @override
   Widget build(BuildContext context) {
     final task = row.task;
@@ -52,6 +56,8 @@ class TaskRowTile extends StatelessWidget {
         ? const Color(0xFFABADAD)
         : priorityColorOf(task.priority);
     final textTheme = Theme.of(context).textTheme;
+    // 방금 완료한 줄(150ms 동안 목록에 남는다)은 바로 완료 모양이다 (§5.11.6).
+    final done = task != null && (task.status != 0 || task.completing);
     return Stack(
       children: [
         if (strip != null)
@@ -68,26 +74,36 @@ class TaskRowTile extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 44),
             child: Row(
               children: [
-                // 체크 상자는 눌리지 않는 그림이다 (4단계). 노트는 체크 상자가 없다. 체크리스트 항목은 접근성 이름만 비활성으로 둔다 (4B 까지, R9).
+                // 노트는 체크 상자가 없다. 체크리스트 항목은 접근성 이름만 비활성으로 둔다 (4B 까지, R9). 반복 할 일도 6단계까지 비활성이다.
                 if (item != null)
-                  Semantics(
-                    label: str.a11yTaskComplete(title),
+                  TaskCheckBox(
+                    title: title,
+                    color: boxColor,
                     checked: false,
                     enabled: false,
-                    excludeSemantics: true,
-                    child: _CheckBox(color: boxColor),
                   )
                 else if (task!.isNote)
-                  const ExcludeSemantics(
-                    child: Icon(
-                      Icons.sticky_note_2_outlined,
-                      size: 20,
-                      color: Color(0xFF9A9CA6),
+                  const Padding(
+                    padding: EdgeInsets.only(right: 12),
+                    child: ExcludeSemantics(
+                      child: Icon(
+                        Icons.sticky_note_2_outlined,
+                        size: 20,
+                        color: Color(0xFF9A9CA6),
+                      ),
                     ),
                   )
                 else
-                  ExcludeSemantics(child: _CheckBox(color: boxColor)),
-                const SizedBox(width: 12),
+                  TaskCheckBox(
+                    title: title,
+                    color: boxColor,
+                    checked: done,
+                    enabled:
+                        !task.hasRepeat &&
+                        !task.completing &&
+                        onComplete != null,
+                    onTap: onComplete,
+                  ),
                 // 행 본문의 접근성 이름 = 제목 그대로 (제목만 든 노드).
                 Expanded(
                   child: Semantics(
@@ -100,7 +116,10 @@ class TaskRowTile extends StatelessWidget {
                         title,
                         style: textTheme.bodyLarge?.copyWith(
                           fontSize: 16,
-                          color: const Color(0xFF222222),
+                          color: done
+                              ? const Color(0xFF9A9CA6)
+                              : const Color(0xFF222222),
+                          decoration: done ? TextDecoration.lineThrough : null,
                         ),
                       ),
                     ),
@@ -206,19 +225,62 @@ class _RightColumn extends StatelessWidget {
   }
 }
 
-class _CheckBox extends StatelessWidget {
-  const _CheckBox({required this.color});
+/// 체크 상자: 우선순위 색 테두리 네모, 완료면 색으로 채우고 체크 표시. 눌리는 면은 가로 30(상자 + 제목과의 간격)·세로 44 이다.
+/// 접근성 이름은 `{제목} 완료`, 완료 칸의 줄은 [completedRow] 로 `{제목} 완료 해제`. 노드는 이 상자 하나뿐이다 (행 노드와 합쳐지지 않게 `container`).
+class TaskCheckBox extends StatelessWidget {
+  const TaskCheckBox({
+    super.key,
+    required this.title,
+    required this.color,
+    required this.checked,
+    this.enabled = true,
+    this.onTap,
+    this.completedRow = false,
+  });
 
+  final String title;
   final Color color;
+  final bool checked;
+  final bool enabled;
+  final VoidCallback? onTap;
+
+  /// 완료 칸의 줄인가 (이름이 「완료 해제」).
+  final bool completedRow;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 18,
-      height: 18,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: color, width: 1.6),
+    final tap = enabled ? onTap : null;
+    return Semantics(
+      container: true,
+      label: completedRow
+          ? str.a11yTaskUncomplete(title)
+          : str.a11yTaskComplete(title),
+      checked: checked,
+      enabled: enabled,
+      onTap: tap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: tap,
+        child: SizedBox(
+          width: 30,
+          height: 44,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                color: checked ? color : null,
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: color, width: 1.6),
+              ),
+              child: checked
+                  ? const Icon(Icons.check, size: 13, color: Colors.white)
+                  : null,
+            ),
+          ),
+        ),
       ),
     );
   }

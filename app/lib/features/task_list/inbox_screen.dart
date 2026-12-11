@@ -15,6 +15,7 @@ import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
+import 'completed_card.dart';
 import 'list_body.dart';
 import 'rejection_text.dart';
 import 'sort_sheet.dart';
@@ -61,8 +62,62 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     });
   }
 
+  /// 완료 직후 안내 줄 (「작업이 완료되었습니다.」 + 「되돌리기」): 가장 최근에 완료한 할 일 ID. 없으면 안내가 없다.
+  /// 닫는 시간은 `undoNoticeDuration` 을 이 화면의 타이머로 센다 (SnackBar 는 접근성 탐색이 켜지면 저절로 닫히지 않는다).
+  final _completeNotice = ValueNotifier<String?>(null);
+  Timer? _completeNoticeTimer;
+
+  void _closeCompleteNotice() {
+    _completeNoticeTimer?.cancel();
+    _completeNoticeTimer = null;
+    _completeNotice.value = null;
+  }
+
+  /// 체크 상자: 행을 바로 완료 모양으로 붙잡고(150ms) R1 을 로컬 먼저 보낸다. 같이 닫히는 하위 할 일도 같이 붙잡는다.
+  Future<void> _complete(String id) async {
+    final model = widget.model;
+    final engine = ref.read(syncSessionProvider).engine;
+    final ids = [
+      id,
+      ...descendantsToClose(id, [
+        for (final t in model.inputs.tasks)
+          ChildNode(id: t.id, parentId: t.parentId, status: t.status, isDeleted: t.deletedAt != null),
+      ]),
+    ];
+    model.holdCompleting(ids);
+    try {
+      final closed = await engine.completeTask(id);
+      if (closed.isEmpty) {
+        model.releaseHeld(ids);
+        return;
+      }
+    } on Object {
+      model.releaseHeld(ids);
+      _actionFailed.value = true;
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    _completeNotice.value = id;
+    _completeNoticeTimer?.cancel();
+    _completeNoticeTimer = Timer(undoNoticeDuration, _closeCompleteNotice);
+  }
+
+  /// 「되돌리기」·완료 칸의 체크 해제: 그 할 일만 미완료로 (Q85). 한도에 닿으면 아무것도 바뀌지 않는다 (안내 문구 없음, §5.11.5).
+  Future<void> _reopen(String id) async {
+    widget.model.releaseHeld([id]);
+    try {
+      await ref.read(syncSessionProvider).engine.reopenTask(id);
+    } on Object {
+      _actionFailed.value = true;
+    }
+  }
+
   @override
   void dispose() {
+    _completeNoticeTimer?.cancel();
+    _completeNotice.dispose();
     _actionFailed.dispose();
     unawaited(_noticeSubscription?.cancel());
     _notice.dispose();
@@ -161,7 +216,9 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                           ),
                         )
                       : null,
-                  body: SafeArea(
+                  body: Stack(
+                    children: [
+                      SafeArea(
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: listBodyMaxWidth),
@@ -211,12 +268,38 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                 target: effectiveTarget(model.selected, input),
                                 input: input,
                                 onActionError: () => _actionFailed.value = true,
+                                onComplete: (id) => unawaited(_complete(id)),
+                                onReopen: (id) => unawaited(_reopen(id)),
                               ),
                             ),
                           ],
                         ),
                       ),
                     ),
+                  ),
+                      // 완료 안내 줄: 아래 왼쪽, 「+」 단추 자리를 비운다. 목록 위에 뜨고 서랍(메뉴) 아래에 있다.
+                      Positioned.fill(
+                        child: SafeArea(
+                          child: Align(
+                            alignment: Alignment.bottomLeft,
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(16, 0, _canQuickAdd ? 88 : 16, 16),
+                              child: ValueListenableBuilder<String?>(
+                                valueListenable: _completeNotice,
+                                builder: (context, id, _) => id == null
+                                    ? const SizedBox.shrink()
+                                    : _CompleteNoticeLine(
+                                        onUndo: () {
+                                          _closeCompleteNotice();
+                                          unawaited(_reopen(id));
+                                        },
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -530,8 +613,59 @@ class _SyncErrorLine extends StatelessWidget {
   }
 }
 
+/// 완료 직후 안내 줄 (접근성 이름 `완료 안내`): 본문 「작업이 완료되었습니다.」 [추정] + 단추 「되돌리기」 (ITEM-185).
+class _CompleteNoticeLine extends StatelessWidget {
+  const _CompleteNoticeLine({required this.onUndo});
+
+  final VoidCallback onUndo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: str.a11yCompleteNotice,
+      container: true,
+      explicitChildNodes: true,
+      child: Material(
+        color: const Color(0xFF323232),
+        elevation: 4,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 16),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(str.taskCompletedNotice, key: const Key('complete-notice'), style: const TextStyle(color: Colors.white, fontSize: 14)),
+              ),
+              Semantics(
+                container: true,
+                label: str.a11yUndo,
+                button: true,
+                onTap: onUndo,
+                excludeSemantics: true,
+                child: TextButton(
+                  onPressed: onUndo,
+                  child: const Text(str.undoButton, style: TextStyle(color: Color(0xFF8AB4F8))),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _TaskList extends ConsumerWidget {
-  const _TaskList({required this.inbox, required this.model, required this.target, required this.input, required this.onActionError});
+  const _TaskList({
+    required this.inbox,
+    required this.model,
+    required this.target,
+    required this.input,
+    required this.onActionError,
+    required this.onComplete,
+    required this.onReopen,
+  });
 
   final LocalList? inbox;
   final MenuModel model;
@@ -540,6 +674,10 @@ class _TaskList extends ConsumerWidget {
   final MenuTarget target;
   final MenuInputs input;
   final VoidCallback onActionError;
+
+  /// 체크 상자를 눌렀다 / 완료 칸에서 체크를 풀었다 (할 일 ID).
+  final void Function(String id) onComplete;
+  final void Function(String id) onReopen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -551,6 +689,8 @@ class _TaskList extends ConsumerWidget {
     // 화면 데이터는 메뉴와 같은 로컬 데이터다 (개수와 화면의 할 일이 같은 데이터에서 나온다). 보기 종류에 따라 정렬·묶음·하위 할 일 펼침이 다르다.
     final view = buildListView(input: input, target: target, dateTexts: rowDateTexts, inboxName: str.inboxTitle);
     final engine = session.engine;
+    // 완료 칸: 「완료된 할일 숨기기」가 꺼져 있고(`showCompleted`) 이 보기에 완료 칸이 있을 때만, 완료한 것이 하나라도 있으면 보인다 (ITEM-217).
+    final completed = input.showCompleted && hasCompletedSection(target) ? completedTasksOf(target, input) : const <MenuTaskRow>[];
     // 길게 눌러 끌기는 사용자 설정 정렬·그룹 없음인 기본함·일반 목록에서만 켠다 (ITEM-137). 그 밖의 보기는 끌어도 순서가 바뀌지 않는다.
     final reorderListId = dragAllowedIn(target, view.settings) ? dragListIdOf(target, input) : null;
     final body = Stack(
@@ -567,6 +707,13 @@ class _TaskList extends ConsumerWidget {
             showListStrip: !(target == MenuTarget.inbox || target.isList),
             trailingOf: (row) => row.task == null ? const SizedBox.shrink() : _TaskRowActions(task: row.task!, onActionError: onActionError),
             onToggleFold: (row) => unawaited(_toggleFold(engine, row)),
+            onComplete: (row) {
+              final task = row.task;
+              if (task != null) {
+                onComplete(task.id);
+              }
+            },
+            footer: completed.isEmpty ? null : CompletedCard(tasks: completed, onReopen: onReopen),
             onReorder: reorderListId == null
                 ? null
                 : (movedId, ids) => unawaited(_saveOrder(engine, input, reorderListId, movedId, ids, view)),

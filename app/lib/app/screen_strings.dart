@@ -5,6 +5,7 @@
 library;
 
 import '../core/errors/error_messages.dart';
+import '../core/rules/policies/policies.dart' as policies;
 
 /// 앱 이름 자리 [임시].
 const String appName = '할일앱';
@@ -296,6 +297,9 @@ const String completedSectionTitle = '완료됨';
 /// [임시, Q84] ⋮ 메뉴 「완료된 할일 숨기기」와 켜져 있을 때의 문구.
 const String menuHideCompleted = '완료된 할일 숨기기';
 const String menuShowCompleted = '완료된 할일 보이기';
+
+/// [추정] 완료 직후 안내 줄의 본문 (ITEM-185). 글자는 `policies.dart` 한 곳에 있고 여기서는 가져다 쓴다.
+const String taskCompletedNotice = policies.taskCompletedNoticeText;
 
 /// (새로 정함, ITEM-185) 완료 안내 줄의 단추. 본문은 `policies.dart` 의 `taskCompletedNoticeText`.
 const String undoButton = '되돌리기';

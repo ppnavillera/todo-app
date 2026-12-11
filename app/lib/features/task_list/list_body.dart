@@ -30,6 +30,8 @@ class TaskListBody extends StatefulWidget {
     required this.trailingOf,
     required this.onToggleFold,
     this.onReorder,
+    this.onComplete,
+    this.footer,
   });
 
   final ListViewModel view;
@@ -42,6 +44,12 @@ class TaskListBody extends StatefulWidget {
   /// 행 오른쪽 끝의 임시 단추들. 체크리스트 항목 줄에는 단추가 없다.
   final Widget Function(ViewRow row) trailingOf;
   final void Function(ViewRow row) onToggleFold;
+
+  /// 체크 상자를 눌렀다 (열린 할 일 줄).
+  final void Function(ViewRow row)? onComplete;
+
+  /// 목록 맨 아래에 붙는 것 (완료 칸). 같은 스크롤 안에 있다.
+  final Widget? footer;
 
   /// 길게 눌러 끌어 순서를 바꿀 수 있는 보기(기본함·일반 목록, 사용자 설정 정렬, 그룹 없음)에서만 넘긴다 (ITEM-137, K4).
   /// 놓으면 끌린 할 일의 ID 와 놓은 뒤 같은 단계 줄들의 할 일 ID(위에서 아래 순서)를 알린다.
@@ -141,6 +149,7 @@ class _TaskListBodyState extends State<TaskListBody> {
       showListStrip: widget.showListStrip,
       trailing: widget.trailingOf(row),
       onToggleFold: () => widget.onToggleFold(row),
+      onComplete: widget.onComplete == null ? null : () => widget.onComplete!(row),
     ),
   );
 
@@ -152,8 +161,11 @@ class _TaskListBodyState extends State<TaskListBody> {
     final items = _flatten();
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-      itemCount: items.length,
+      itemCount: items.length + (widget.footer == null ? 0 : 1),
       itemBuilder: (context, index) {
+        if (index == items.length) {
+          return Padding(padding: EdgeInsets.only(top: items.isEmpty ? 0 : 12), child: widget.footer);
+        }
         final (item, first, last) = items[index];
         final radius = BorderRadius.vertical(
           top: first ? const Radius.circular(16) : Radius.zero,
@@ -217,6 +229,7 @@ class _TaskListBodyState extends State<TaskListBody> {
       level: 'root',
       blocks: blocks,
       root: true,
+      footer: widget.footer == null ? null : Padding(padding: const EdgeInsets.only(top: 12), child: widget.footer),
     );
   }
 
@@ -225,6 +238,7 @@ class _TaskListBodyState extends State<TaskListBody> {
     required String level,
     required List<ViewBlock> blocks,
     required bool root,
+    Widget? footer,
   }) {
     final shown = _arranged(level, blocks);
     return ReorderableListView.builder(
@@ -233,6 +247,7 @@ class _TaskListBodyState extends State<TaskListBody> {
       primary: root ? null : false,
       physics: root ? null : const NeverScrollableScrollPhysics(),
       buildDefaultDragHandles: false,
+      footer: footer,
       itemCount: shown.length,
       onReorderItem: (oldIndex, newIndex) => _drop(level, shown, oldIndex, newIndex),
       proxyDecorator: (child, index, animation) =>
