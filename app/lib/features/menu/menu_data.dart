@@ -100,6 +100,38 @@ class MenuModel extends ChangeNotifier {
     }
   }
 
+  /// 방금 완료한 할 일 ID 들: [completeRefreshDelay](150ms) 동안은 목록·메뉴 개수에서 미완료 줄 그대로(완료 모양)이고,
+  /// 지나면 실제 상태로 갱신한다 (spec §5.11.6 [확인]). 가짜 시계 대신 이 모델의 타이머를 쓰므로 위젯 테스트는 `pump(duration)` 으로 센다.
+  final Set<String> _held = {};
+  final Map<String, Timer> _holdTimers = {};
+
+  /// [ids] 를 150ms 동안 붙잡는다. 이미 붙잡힌 것은 시간을 새로 센다.
+  void holdCompleting(Iterable<String> ids) {
+    for (final id in ids) {
+      _held.add(id);
+      _holdTimers[id]?.cancel();
+      _holdTimers[id] = Timer(completeRefreshDelay, () {
+        _holdTimers.remove(id);
+        if (_held.remove(id)) {
+          _changed();
+        }
+      });
+    }
+    _changed();
+  }
+
+  /// 붙잡은 것을 바로 놓는다 (예: 곧바로 되돌렸을 때).
+  void releaseHeld(Iterable<String> ids) {
+    var any = false;
+    for (final id in ids) {
+      _holdTimers.remove(id)?.cancel();
+      any = _held.remove(id) || any;
+    }
+    if (any) {
+      _changed();
+    }
+  }
+
   void select(MenuTarget target) {
     if (selected != target) {
       selected = target;
@@ -135,7 +167,8 @@ class MenuModel extends ChangeNotifier {
       pins: [for (final row in _rows['pins'] ?? const <JsonRow>[]) _pinOf(row)],
       visibility: _visibilityOf(_rows['user_settings'] ?? const <JsonRow>[]),
       tasks: [
-        for (final row in _rows['tasks'] ?? const <JsonRow>[]) _taskOf(row),
+        for (final row in _rows['tasks'] ?? const <JsonRow>[])
+          _held.contains(row['id']) ? _taskOf(row).heldCompleting() : _taskOf(row),
       ],
       checklistItems: [
         for (final row in _rows['checklist_items'] ?? const <JsonRow>[]) _checklistOf(row),
@@ -160,6 +193,10 @@ class MenuModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    for (final timer in _holdTimers.values) {
+      timer.cancel();
+    }
+    _holdTimers.clear();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -268,6 +305,7 @@ class MenuModel extends ChangeNotifier {
       hasContent: _text(row['content']).isNotEmpty,
       isCollapsed: row['is_collapsed'] == true,
       hasRepeat: _text(row['repeat_rule']).isNotEmpty,
+      completedAtWall: _instantWall(row['completed_at']),
     );
   }
 

@@ -3,7 +3,9 @@ import 'dart:async';
 import '../../core/clock/clock.dart';
 import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_codes.dart';
+import '../../core/rules/list_rules/complete_children.dart';
 import '../../core/rules/list_rules/custom_order.dart';
+import '../../core/rules/list_rules/limits.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
 import '../local/local_store.dart';
@@ -456,6 +458,120 @@ class SyncEngine {
       ? {for (final entry in value.entries) entry.key as String: entry.value is Map ? _asMap(entry.value) : entry.value}
       : <String, Object?>{};
 
+  // ── 완료·되돌리기 (R1, 4A-2 단계 4, ITEM-185·188) ─────────────────────
+
+  /// 체크 상자로 할 일을 완료한다 (R1 `set_task_status`, 로컬 먼저). 같이 닫을 미완료 하위 할 일(자손 전부, `complete_children`)도
+  /// 같은 호출의 `p_completed_child_ids` 로 보내고 로컬에서도 함께 완료로 바꾼다. 닫은 ID 들(자기 + 자손)을 돌려준다.
+  /// 이미 열려 있지 않은 것·노트·반복 할 일(6단계)·없는 행이면 아무것도 하지 않고 빈 목록을 돌려준다.
+  Future<List<String>> completeTask(String id) async {
+    var closed = <String>[];
+    await _store.transaction(() async {
+      final row = await _store.getRow('tasks', id);
+      if (row == null || row['deleted_at'] != null || row['status'] != 'open' || row['kind'] == 'note') {
+        return;
+      }
+      if ('${row['repeat_rule'] ?? ''}'.isNotEmpty) {
+        return; // 반복 할 일 완료는 6단계
+      }
+      final all = await _store.allRows('tasks');
+      final childIds = descendantsToClose(id, [
+        for (final task in all)
+          ChildNode(
+            id: task['id']! as String,
+            parentId: task['parent_id'] as String?,
+            status: switch (task['status']) {
+              'completed' => 2,
+              'abandoned' => -1,
+              _ => 0,
+            },
+            isDeleted: task['deleted_at'] != null,
+          ),
+      ]);
+      final now = _nowText();
+      final byId = {for (final task in all) task['id']! as String: task};
+      closed = [id, ...childIds];
+      final updates = [
+        for (final taskId in closed)
+          if (byId[taskId] != null) (table: 'tasks', row: {...byId[taskId]!, 'status': 'completed', 'completed_at': now}),
+      ];
+      await _applyRpcInTransaction(
+        Rpc.setTaskStatus(
+          taskId: id,
+          expectedVersion: (row['version'] as num).toInt(),
+          newStatus: 'completed',
+          completedAt: now,
+          completedChildIds: childIds.isEmpty ? null : childIds,
+        ),
+        targetTable: 'tasks',
+        targetId: id,
+        goal: const RpcGoal.statusEquals('completed'),
+        effect: LocalEffect(updates: updates),
+      );
+    });
+    if (closed.isNotEmpty) {
+      _afterWrite();
+    }
+    return closed;
+  }
+
+  /// 「되돌리기」·완료 칸의 체크 해제: **그 할 일만** 미완료로 돌린다 (R1 `open`, Q85 (1), 같이 닫힌 하위 할 일은 완료로 남는다).
+  /// 되돌려도 목록 한도를 넘지 않는지 로컬 값으로 먼저 본다 (§5.11.5, A51): 넘으면 아무것도 하지 않고 false 를 돌려준다
+  /// (화면은 목록만 다시 그린다). 서버가 그래도 거절하면(A52) 보내기 단계가 로컬을 서버 값으로 되돌리고 안내한다.
+  Future<bool> reopenTask(String id) async {
+    var done = false;
+    await _store.transaction(() async {
+      final row = await _store.getRow('tasks', id);
+      if (row == null || row['deleted_at'] != null || row['status'] == 'open' || row['kind'] == 'note') {
+        return;
+      }
+      if (!await _reopenAllowed(row)) {
+        return;
+      }
+      await _applyRpcInTransaction(
+        Rpc.setTaskStatus(taskId: id, expectedVersion: (row['version'] as num).toInt(), newStatus: 'open'),
+        targetTable: 'tasks',
+        targetId: id,
+        goal: const RpcGoal.statusEquals('open'),
+        effect: LocalEffect(updates: [(table: 'tasks', row: {...row, 'status': 'open', 'completed_at': null})]),
+      );
+      done = true;
+    });
+    if (done) {
+      _afterWrite();
+    }
+    return done;
+  }
+
+  /// 되돌리면 그 목록의 미완료 수가 한도를 넘는가 (`uncompleteAllowed`). 한도 값은 읽어 둔 `plan_limits` 에서 온다.
+  /// 한도 값을 아직 못 읽었으면 막지 않는다 (서버가 판정한다).
+  Future<bool> _reopenAllowed(JsonRow row) async {
+    final listId = row['list_id'] as String?;
+    if (listId == null) {
+      return true;
+    }
+    final plan = (await _store.allRows('entitlements')).map((e) => e['plan']).firstWhere((p) => p != null, orElse: () => 'free');
+    final free = (await _store.getRow('plan_limits', 'free'))?['max_tasks_per_list'];
+    final pro = (await _store.getRow('plan_limits', 'pro'))?['max_tasks_per_list'];
+    if (free is! num || pro is! num) {
+      return true;
+    }
+    final list = await _store.getRow('lists', listId);
+    var openCount = 0;
+    for (final task in await _store.allRows('tasks')) {
+      if (task['list_id'] == listId && task['status'] == 'open' && task['deleted_at'] == null) {
+        openCount++;
+      }
+    }
+    return uncompleteAllowed(
+      openCount: openCount,
+      isPro: plan == 'pro',
+      isInbox: list?['is_inbox'] == true,
+      isAllView: false,
+      freeLimit: free.toInt(),
+      proLimit: pro.toInt(),
+    );
+  }
+
   /// [updateTask] 의 일반형 (모든 사용자 테이블).
   Future<void> updateRow(String table, String id, Map<String, Object?> changes, {bool autosave = false}) async {
     var queued = false;
@@ -822,35 +938,46 @@ class SyncEngine {
   }) async {
     late int seq;
     await _store.transaction(() async {
-      for (final item in effect.inserts) {
-        await _store.putRow(item.table, item.row);
-      }
-      for (final item in effect.updates) {
-        await _store.putRow(item.table, item.row);
-      }
-      for (final item in effect.deletes) {
-        await _store.deleteRow(item.table, item.id);
-      }
-      final inserted = [for (final item in effect.inserts) {'table': item.table, 'id': keyOf(item.table, item.row)}];
-      final changed = [for (final item in effect.updates) {'table': item.table, 'id': keyOf(item.table, item.row)}];
-      final deleted = [for (final item in effect.deletes) {'table': item.table, 'id': item.id}];
-      seq = await _store.enqueue(
-        kind: queueRpc,
-        rowIds: {
-          targetId,
-          for (final item in [...inserted, ...changed]) item['id']!,
-        }.toList(),
-        payload: {
-          'name': call.name,
-          'args': call.args,
-          'target': {'table': targetTable, 'id': targetId},
-          'effect': {'inserted': inserted, 'changed': changed, 'deleted': deleted},
-          if (goal != null) 'goal': goal.toJson(),
-        },
-      );
+      seq = await _applyRpcInTransaction(call, targetTable: targetTable, targetId: targetId, goal: goal, effect: effect);
     });
     _afterWrite();
     return seq;
+  }
+
+  /// [applyRpc] 의 본문 — 이미 열린 트랜잭션 안에서 로컬 효과와 대기열 항목을 쓴다.
+  Future<int> _applyRpcInTransaction(
+    RpcCall call, {
+    required String targetTable,
+    required String targetId,
+    RpcGoal? goal,
+    LocalEffect effect = const LocalEffect(),
+  }) async {
+    for (final item in effect.inserts) {
+      await _store.putRow(item.table, item.row);
+    }
+    for (final item in effect.updates) {
+      await _store.putRow(item.table, item.row);
+    }
+    for (final item in effect.deletes) {
+      await _store.deleteRow(item.table, item.id);
+    }
+    final inserted = [for (final item in effect.inserts) {'table': item.table, 'id': keyOf(item.table, item.row)}];
+    final changed = [for (final item in effect.updates) {'table': item.table, 'id': keyOf(item.table, item.row)}];
+    final deleted = [for (final item in effect.deletes) {'table': item.table, 'id': item.id}];
+    return _store.enqueue(
+      kind: queueRpc,
+      rowIds: {
+        targetId,
+        for (final item in [...inserted, ...changed]) item['id']!,
+      }.toList(),
+      payload: {
+        'name': call.name,
+        'args': call.args,
+        'target': {'table': targetTable, 'id': targetId},
+        'effect': {'inserted': inserted, 'changed': changed, 'deleted': deleted},
+        if (goal != null) 'goal': goal.toJson(),
+      },
+    );
   }
 
   String _nowText() => formatTimestampMicros(_clock.now().toUtc().microsecondsSinceEpoch);
@@ -1012,10 +1139,11 @@ class SyncEngine {
           return _remote.trashTasks(taskIds: ids, expectedVersions: versions);
         });
       case queueRpc:
-        return _sendWithRpcConflict(
-          entry,
-          () => _remote.rpc(entry.payload['name']! as String, Map<String, Object?>.from(entry.payload['args']! as Map)),
-        );
+        return _sendWithRpcConflict(entry, () async {
+          final result = await _remote.rpc(entry.payload['name']! as String, Map<String, Object?>.from(entry.payload['args']! as Map));
+          await _applyRpcResult(entry, result);
+          return result;
+        });
       case queueUpdateRow:
         return _sendUpdate(entry);
       case queueUpsertRows:
@@ -1103,6 +1231,7 @@ class SyncEngine {
           for (final other in later) {
             await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': serverVersion});
           }
+          await _bumpLaterRpcs(entry.seq, table, id, serverVersion);
           if (resolution.resend.isEmpty) {
             await _store.removeQueueEntry(entry.seq);
           } else {
@@ -1136,6 +1265,50 @@ class SyncEngine {
             other,
       ];
 
+  /// 같은 행을 대상으로 하는 뒤쪽 보류 RPC 들의 기대 version 을 [version] 으로 올린다. 앞의 쓰기(수정·다른 RPC)가 서버에서 version 을
+  /// 올렸으므로, 그대로 두면 오프라인에서 쌓인 「완료 → 되돌리기」「수정 → 완료」가 충돌로 읽힌다 (00 §8.1, 4A-2 A46).
+  Future<void> _bumpLaterRpcs(int afterSeq, String table, String id, int version) async {
+    for (final other in await _store.queueEntries()) {
+      if (other.seq <= afterSeq || !other.isPending || other.kind != queueRpc) {
+        continue;
+      }
+      final target = other.payload['target'];
+      final args = other.payload['args'];
+      if (target is Map && target['table'] == table && target['id'] == id && args is Map && args.containsKey('p_expected_version')) {
+        await _store.replaceQueueEntry(
+          other.seq,
+          payload: {
+            ...other.payload,
+            'args': {...Map<String, Object?>.from(args), 'p_expected_version': version},
+          },
+        );
+      }
+    }
+  }
+
+  /// R1 가 성공했다: 서버가 돌려준 대상 행의 version 을 뒤 보류 항목(수정·RPC)의 기대 version 으로 올리고 로컬 행의 version 도 맞춘다.
+  /// 돌려준 값에 행이 없으면(다른 RPC) 아무것도 하지 않는다.
+  Future<void> _applyRpcResult(QueueEntry entry, Object? result) async {
+    final target = entry.payload['target'];
+    final task = result is Map ? result['task'] : null;
+    if (target is! Map || task is! Map || task['version'] is! num) {
+      return;
+    }
+    final table = target['table']! as String;
+    final id = target['id']! as String;
+    final version = (task['version']! as num).toInt();
+    await _store.transaction(() async {
+      for (final other in await _laterUpdates(entry.seq, table, id)) {
+        await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': version});
+      }
+      await _bumpLaterRpcs(entry.seq, table, id, version);
+      final local = await _store.getRow(table, id);
+      if (local != null && (local['version'] as num) < version) {
+        await _store.putRow(table, {...local, 'version': version});
+      }
+    });
+  }
+
   /// 보류 수정 [updates] 의 `changes` 를 [row] 위에 순서대로 다시 입힌다 (Q60 (5), 화면이 되돌아가 보이지 않게).
   JsonRow _overlay(JsonRow row, List<QueueEntry> updates) {
     var result = row;
@@ -1155,6 +1328,7 @@ class SyncEngine {
       for (final other in later) {
         await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': version});
       }
+      await _bumpLaterRpcs(seq, table, id, version);
       final local = await _store.getRow(table, id);
       final localVersion = local == null ? 0 : (local['version']! as num).toInt();
       if (local == null || version >= localVersion) {

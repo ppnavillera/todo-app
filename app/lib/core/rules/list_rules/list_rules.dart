@@ -5,7 +5,9 @@ library;
 
 export 'checklist_progress.dart';
 export 'complete_children.dart';
+export 'complete_refresh.dart';
 export 'completed_paging.dart';
+export 'completed_section.dart';
 export 'custom_order.dart';
 export 'depth.dart';
 export 'editable.dart';

@@ -136,6 +136,8 @@ class MenuTaskRow {
     this.hasContent = false,
     this.isCollapsed = false,
     this.hasRepeat = false,
+    this.completedAtWall,
+    this.completing = false,
   });
 
   final String id;
@@ -172,6 +174,38 @@ class MenuTaskRow {
 
   /// 반복 규칙이 있는가 (체크 상자는 6단계까지 비활성).
   final bool hasRepeat;
+
+  /// 닫은(완료·포기) 시각(`tasks.completed_at`)을 앱 시간대의 벽시계 값으로 바꾼 것. 완료 칸의 정렬과 「오늘 닫힌 것」 판정에 쓴다. 없으면 null.
+  final DateTime? completedAtWall;
+
+  /// 방금 체크해 완료됐지만 150ms 동안은 목록에 그대로 두는 줄 (§5.11.6): 완료 모양으로 그린다. [heldCompleting] 이 만든다.
+  final bool completing;
+
+  /// 이 줄을 미완료 줄로 되돌려 150ms 동안 목록에 그대로 두는 복사본 (완료 모양으로 그린다, §5.11.6).
+  MenuTaskRow heldCompleting() => MenuTaskRow(
+    id: id,
+    listId: listId,
+    title: title,
+    parentId: parentId,
+    isNote: isNote,
+    status: 0,
+    deletedAt: deletedAt,
+    tags: tags,
+    start: start,
+    due: due,
+    sortOrder: sortOrder,
+    createdAt: createdAt,
+    modifiedAt: modifiedAt,
+    createdAtWall: createdAtWall,
+    modifiedAtWall: modifiedAtWall,
+    priority: priority,
+    isAllDay: isAllDay,
+    hasContent: hasContent,
+    isCollapsed: isCollapsed,
+    hasRepeat: hasRepeat,
+    completedAtWall: completedAtWall,
+    completing: true,
+  );
 }
 
 /// 체크리스트 항목 한 줄 (`checklist_items`, spec §4.6). 오늘 목록에 오늘 날짜의 항목이 행으로 보인다 (§5.11.2).
