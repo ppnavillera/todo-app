@@ -10,6 +10,10 @@ const Color appPrimaryColor = Color(0xFF4772FA);
 /// 화면 바탕.
 const Color appPageBackground = Color(0xFFF2F4F9);
 
+/// 그룹 및 정렬 창·「스마트 목록에 표시」 선택 창 뒤의 가림막. 캡처 `09b-sort-panel`·`21b-list-smart-option` 에서 바탕 (242,244,249) 이
+/// (195,196,200) 으로 보여 검정 투명도 약 19.6% 다 (Flutter 기본 가림막은 54% 라 훨씬 어둡다). 다른 창의 가림막은 캡처로 확인한 것만 바꾼다.
+const Color sortPanelScrimColor = Color(0x32000000);
+
 /// 메뉴 바탕·고른 줄·글자·개수 글자.
 const Color menuBackground = Color(0xFF232C57);
 const Color menuSelectedBackground = Color(0xFF293565);

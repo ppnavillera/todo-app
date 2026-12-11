@@ -44,6 +44,7 @@ Future<void> showSortPanel(
   if (wide) {
     return showDialog<void>(
       context: context,
+      barrierColor: sortPanelScrimColor,
       builder: (_) => Dialog(
         backgroundColor: _panelColor,
         insetPadding: const EdgeInsets.all(24),
@@ -57,6 +58,7 @@ Future<void> showSortPanel(
   }
   return showModalBottomSheet<void>(
     context: context,
+    barrierColor: sortPanelScrimColor,
     isScrollControlled: true,
     showDragHandle: false,
     backgroundColor: _panelColor,

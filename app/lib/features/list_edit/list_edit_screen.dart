@@ -118,6 +118,7 @@ class _ListEditScreenState extends State<ListEditScreen> {
   Future<void> _pickSmart() async {
     final pick = await showDialog<SmartChoice>(
       context: context,
+      barrierColor: sortPanelScrimColor,
       builder: (_) => _SmartOptionDialog(current: smartChoiceOf(_smartMode)),
     );
     if (pick != null && mounted) {
