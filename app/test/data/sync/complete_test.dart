@@ -134,6 +134,25 @@ void main() {
     });
   });
 
+  group('A46 같이 닫힌 하위 할 일의 version', () {
+    test('§5.11.6 오프라인에서 부모를 완료하고 하위를 되돌린 뒤 복구하면 하위의 되돌리기도 충돌 없이 반영된다', () async {
+      h.remote.rpcErrors.add(const RemoteException.network());
+      await h.engine.completeTask('parent');
+      await h.engine.idle();
+      expect(await h.engine.reopenTask('child'), isTrue);
+      h.remote.rpcErrors.add(const RemoteException.network()); // 두 번째 항목 전송은 아직 못 간다
+      h.scheduler.advance(const Duration(seconds: 30));
+      await h.engine.idle();
+      h.scheduler.advance(const Duration(seconds: 30));
+      await h.engine.idle();
+      expect(notices, isEmpty);
+      expect(await entries(), isEmpty);
+      expect(h.remote.serverTaskById('parent')!['status'], 'completed');
+      expect(h.remote.serverTaskById('child')!['status'], 'open');
+      expect(h.remote.serverTaskById('grand')!['status'], 'completed');
+    });
+  });
+
   group('A47 다른 기기가 먼저 바꿨다 (VERSION_CONFLICT)', () {
     test('§8.3 서버 행이 이미 완료가 아니고 version 이 달라졌으면 서버 값으로 맞추고 「다른 기기에서 바뀜」 1번', () async {
       h.remote.serverTaskById('plain')!
