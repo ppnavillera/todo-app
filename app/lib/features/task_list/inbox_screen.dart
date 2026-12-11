@@ -26,7 +26,12 @@ import 'sort_sheet.dart';
 /// 화면 데이터 = 로컬 DB (B-flutter §4.3). 제목 입력은 빠른 추가(아래 시트·가운데 대화상자)에서 받고 서버 응답을 기다리지 않고 바로 목록에 보인다.
 /// 삭제 버튼은 **1T 임시**로 되돌리기 안내 없이 바로 R4 를 보낸다 (spec §5.11.7 과 다름, 6단계에서 00 §8.5 로 교체).
 class InboxScreen extends ConsumerStatefulWidget {
-  const InboxScreen({super.key, required this.model, required this.wide, this.onOpenMenu});
+  const InboxScreen({
+    super.key,
+    required this.model,
+    required this.wide,
+    this.onOpenMenu,
+  });
 
   /// 메뉴와 같이 쓰는 데이터와 고른 줄.
   final MenuModel model;
@@ -40,6 +45,9 @@ class InboxScreen extends ConsumerStatefulWidget {
   @override
   ConsumerState<InboxScreen> createState() => _InboxScreenState();
 }
+
+/// 제목 줄 오른쪽 여백 (⋮ 가운데가 오른쪽 가장자리에서 약 25dp, 원본 `03-inbox` 캡처 ≈385dp @411).
+const double listOptionsRightInset = 2;
 
 class _InboxScreenState extends ConsumerState<InboxScreen> {
   /// 만들기·삭제 호출이 던진 오류가 있는지 (Q61 임시 오류 줄). 다음 호출이 성공하면 지운다.
@@ -56,7 +64,9 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         final engine = ref.read(syncSessionProvider).engine;
-        _noticeSubscription = engine.notices.listen((notice) => _notice.value = notice);
+        _noticeSubscription = engine.notices.listen(
+          (notice) => _notice.value = notice,
+        );
         engine.screenEntered();
       }
     });
@@ -67,10 +77,52 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   final _completeNotice = ValueNotifier<String?>(null);
   Timer? _completeNoticeTimer;
 
+  /// 안내 줄은 Overlay 에 그려 서랍과 가림막 위에 둔다 (Q100). 자리는 목록 화면 아래 왼쪽 모서리에 맞춘다.
+  final _noticePortal = OverlayPortalController();
+  final _noticeLink = LayerLink();
+
+  Widget _noticeOverlay(double bodyWidth, double bottomInset) {
+    final rightGap = _canQuickAdd ? 88.0 : 16.0;
+    return Align(
+      alignment: Alignment.topLeft,
+      child: CompositedTransformFollower(
+        link: _noticeLink,
+        showWhenUnlinked: false,
+        targetAnchor: Alignment.bottomLeft,
+        followerAnchor: Alignment.bottomLeft,
+        offset: Offset(
+          16,
+          -(16 +
+              bottomInset +
+              (widget.onOpenMenu != null ? completeNoticeNarrowLift : 0)),
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (bodyWidth - 16 - rightGap).clamp(0.0, double.infinity),
+          ),
+          child: ValueListenableBuilder<String?>(
+            valueListenable: _completeNotice,
+            builder: (context, id, _) => id == null
+                ? const SizedBox.shrink()
+                : _CompleteNoticeLine(
+                    onUndo: () {
+                      _closeCompleteNotice();
+                      unawaited(_reopen(id));
+                    },
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _closeCompleteNotice() {
     _completeNoticeTimer?.cancel();
     _completeNoticeTimer = null;
     _completeNotice.value = null;
+    if (_noticePortal.isShowing) {
+      _noticePortal.hide();
+    }
   }
 
   /// 체크 상자: 행을 바로 완료 모양으로 붙잡고(150ms) R1 을 로컬 먼저 보낸다. 같이 닫히는 하위 할 일도 같이 붙잡는다.
@@ -81,7 +133,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       id,
       ...descendantsToClose(id, [
         for (final t in model.inputs.tasks)
-          ChildNode(id: t.id, parentId: t.parentId, status: t.status, isDeleted: t.deletedAt != null),
+          ChildNode(
+            id: t.id,
+            parentId: t.parentId,
+            status: t.status,
+            isDeleted: t.deletedAt != null,
+          ),
       ]),
     ];
     model.holdCompleting(ids);
@@ -100,6 +157,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       return;
     }
     _completeNotice.value = id;
+    _noticePortal.show();
     _completeNoticeTimer?.cancel();
     _completeNoticeTimer = Timer(undoNoticeDuration, _closeCompleteNotice);
   }
@@ -125,7 +183,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   }
 
   /// 「+」가 있는 화면: 기본함·일반 목록만 (스마트·태그·폴더 보기는 4B).
-  bool get _canQuickAdd => widget.model.selected == MenuTarget.inbox || widget.model.selected.isList;
+  bool get _canQuickAdd =>
+      widget.model.selected == MenuTarget.inbox || widget.model.selected.isList;
 
   /// 빠른 추가에서 한 건 저장한다. 저장했으면 true. 빈 입력·공백만이면 만들지 않고 false (Q34), 기본함 행이 아직 없으면 글을 두고 false.
   Future<bool> _add(String text, LocalList? inbox) async {
@@ -139,7 +198,14 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     // 앞뒤를 자르지 않고 그대로 저장한다. 저장소 오류는 잡히지 않는 예외로 번지지 않게 오류 줄로 보인다 (Q61).
     try {
       // 새 할 일은 목록 **맨 위** (Q83 4, D-20): 엔진이 같은 트랜잭션에서 보이는 줄의 가장 작은 순서 값보다 작게 정한다.
-      final id = await ref.read(syncSessionProvider).engine.createTask(text, listId: target.isList ? target.id : null, atTop: true);
+      final id = await ref
+          .read(syncSessionProvider)
+          .engine
+          .createTask(
+            text,
+            listId: target.isList ? target.id : null,
+            atTop: true,
+          );
       if (id != null && mounted) {
         _actionFailed.value = false;
       }
@@ -156,7 +222,13 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     if (!_canQuickAdd || inbox == null) {
       return;
     }
-    unawaited(showQuickAdd(context, wide: widget.wide, onSubmit: (text) => _add(text, inbox)));
+    unawaited(
+      showQuickAdd(
+        context,
+        wide: widget.wide,
+        onSubmit: (text) => _add(text, inbox),
+      ),
+    );
   }
 
   /// 새 할 일 단축키 (ITEM-119, Q87): 글 칸에 포커스가 없고 「+」가 있는 화면에서만 듣는다. 글 칸에서 친 `n` 은 글자로 들어간다.
@@ -165,14 +237,17 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       return KeyEventResult.ignored;
     }
     final keyboard = HardwareKeyboard.instance;
-    if (keyboard.isControlPressed || keyboard.isMetaPressed || keyboard.isAltPressed) {
+    if (keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed) {
       return KeyEventResult.ignored;
     }
     if (event.logicalKey.keyLabel.toLowerCase() != newTaskShortcutKey) {
       return KeyEventResult.ignored;
     }
     final focused = FocusManager.instance.primaryFocus?.context;
-    if (focused != null && focused.findAncestorWidgetOfExactType<EditableText>() != null) {
+    if (focused != null &&
+        focused.findAncestorWidgetOfExactType<EditableText>() != null) {
       return KeyEventResult.ignored;
     }
     _openQuickAdd(inbox);
@@ -200,7 +275,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
               final title = model.nameOf(model.selected, input);
               return Focus(
                 autofocus: true,
-                includeSemantics: false, // 키 입력만 듣는다. 접근성 노드를 더하면 아래 화면의 노드가 하나로 합쳐진다.
+                includeSemantics:
+                    false, // 키 입력만 듣는다. 접근성 노드를 더하면 아래 화면의 노드가 하나로 합쳐진다.
                 onKeyEvent: (_, event) => _onKey(event, inbox),
                 child: Scaffold(
                   floatingActionButton: _canQuickAdd
@@ -208,10 +284,14 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                           label: str.a11yQuickAddOpen,
                           button: true,
                           enabled: inbox != null,
-                          onTap: inbox == null ? null : () => _openQuickAdd(inbox),
+                          onTap: inbox == null
+                              ? null
+                              : () => _openQuickAdd(inbox),
                           excludeSemantics: true,
                           child: FloatingActionButton(
-                            onPressed: inbox == null ? null : () => _openQuickAdd(inbox),
+                            onPressed: inbox == null
+                                ? null
+                                : () => _openQuickAdd(inbox),
                             child: const Icon(Icons.add, size: 32),
                           ),
                         )
@@ -219,83 +299,141 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                   body: Stack(
                     children: [
                       SafeArea(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: listBodyMaxWidth),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: EdgeInsets.fromLTRB(widget.onOpenMenu == null ? 16 : 4, 4, 16, 8),
-                              child: Row(
-                                children: [
-                                  if (widget.onOpenMenu != null)
-                                    Semantics(
-                                      label: str.a11yMenuOpen,
-                                      button: true,
-                                      onTap: widget.onOpenMenu,
-                                      excludeSemantics: true,
-                                      child: IconButton(icon: const Icon(Icons.menu), onPressed: widget.onOpenMenu),
-                                    ),
-                                  Flexible(child: Padding(padding: const EdgeInsets.only(left: 4), child: Text(title, style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)))),
-                                  _OfflineUnavailableBadge(store: session.store),
-                                  _SendRoleMarker(session: session),
-                                  const Spacer(),
-                                  _ListOptionsButton(
-                                    model: model,
-                                    target: effectiveTarget(model.selected, input),
-                                    wide: widget.wide,
-                                    onActionError: () => _actionFailed.value = true,
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: listBodyMaxWidth,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  // 오른쪽 끝 ⋮ 의 가운데가 원본 캡처 `03-inbox` 처럼 오른쪽 가장자리에서 약 25dp (아이콘 단추 폭의 절반 + 이 여백).
+                                  padding: EdgeInsets.fromLTRB(
+                                    widget.onOpenMenu == null ? 16 : 4,
+                                    4,
+                                    listOptionsRightInset,
+                                    8,
                                   ),
-                                ],
-                              ),
+                                  child: Row(
+                                    children: [
+                                      if (widget.onOpenMenu != null)
+                                        Semantics(
+                                          label: str.a11yMenuOpen,
+                                          button: true,
+                                          onTap: widget.onOpenMenu,
+                                          excludeSemantics: true,
+                                          child: IconButton(
+                                            icon: const Icon(Icons.menu),
+                                            onPressed: widget.onOpenMenu,
+                                          ),
+                                        ),
+                                      Expanded(
+                                        child: Row(
+                                          children: [
+                                            Flexible(
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(
+                                                  left: 4,
+                                                ),
+                                                child: Text(
+                                                  title,
+                                                  style: textTheme.headlineSmall
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                ),
+                                              ),
+                                            ),
+                                            _OfflineUnavailableBadge(
+                                              store: session.store,
+                                            ),
+                                            _SendRoleMarker(session: session),
+                                          ],
+                                        ),
+                                      ),
+                                      _ListOptionsButton(
+                                        model: model,
+                                        target: effectiveTarget(
+                                          model.selected,
+                                          input,
+                                        ),
+                                        wide: widget.wide,
+                                        onActionError: () =>
+                                            _actionFailed.value = true,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                ValueListenableBuilder<SyncNotice?>(
+                                  valueListenable: _notice,
+                                  builder: (context, notice, _) =>
+                                      notice == null
+                                      ? const SizedBox.shrink()
+                                      : _SyncNoticeLine(
+                                          notice: notice,
+                                          store: session.store,
+                                        ),
+                                ),
+                                if (inboxSnapshot.hasError || model.hasError)
+                                  const _StorageErrorLine(),
+                                ValueListenableBuilder<bool>(
+                                  valueListenable: _actionFailed,
+                                  builder: (context, failed, _) => failed
+                                      ? const _StorageErrorLine()
+                                      : const SizedBox.shrink(),
+                                ),
+                                _SyncErrorLine(store: session.store),
+                                Expanded(
+                                  child: _TaskList(
+                                    inbox: inbox,
+                                    model: model,
+                                    target: effectiveTarget(
+                                      model.selected,
+                                      input,
+                                    ),
+                                    input: input,
+                                    onActionError: () =>
+                                        _actionFailed.value = true,
+                                    onComplete: (id) =>
+                                        unawaited(_complete(id)),
+                                    onReopen: (id) => unawaited(_reopen(id)),
+                                  ),
+                                ),
+                              ],
                             ),
-                            ValueListenableBuilder<SyncNotice?>(
-                              valueListenable: _notice,
-                              builder: (context, notice, _) =>
-                                  notice == null ? const SizedBox.shrink() : _SyncNoticeLine(notice: notice, store: session.store),
-                            ),
-                            if (inboxSnapshot.hasError || model.hasError) const _StorageErrorLine(),
-                            ValueListenableBuilder<bool>(
-                              valueListenable: _actionFailed,
-                              builder: (context, failed, _) => failed ? const _StorageErrorLine() : const SizedBox.shrink(),
-                            ),
-                            _SyncErrorLine(store: session.store),
-                            Expanded(
-                              child: _TaskList(
-                                inbox: inbox,
-                                model: model,
-                                target: effectiveTarget(model.selected, input),
-                                input: input,
-                                onActionError: () => _actionFailed.value = true,
-                                onComplete: (id) => unawaited(_complete(id)),
-                                onReopen: (id) => unawaited(_reopen(id)),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                      // 완료 안내 줄: 아래 왼쪽, 「+」 단추 자리를 비운다. 목록 위에 뜨고 서랍(메뉴) 아래에 있다.
+                      // 완료 안내 줄: 아래 왼쪽, 「+」 단추 자리를 비운다. 서랍(메뉴)과 그 가림막 **위**에 뜬다 (Overlay 에 그린다,
+                      // 4A-2 검수 1회차 필수 수정 2, 계약 단계 4 「서랍은 목록 화면 안내를 가리지 않는다」). 목록 화면 아래 왼쪽 모서리에 붙여 둔다.
+                      // 자리 기준(Target)과 Overlay 로 올리는 쪽(Portal)은 크기가 0 인 별도 자식이다: 화면 전체 크기의 접근성 노드가
+                      // 생겨 아래 화면의 클릭을 가로채면 안 된다.
                       Positioned.fill(
-                        child: SafeArea(
-                          child: Align(
-                            alignment: Alignment.bottomLeft,
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(16, 0, _canQuickAdd ? 88 : 16, 16),
-                              child: ValueListenableBuilder<String?>(
-                                valueListenable: _completeNotice,
-                                builder: (context, id, _) => id == null
-                                    ? const SizedBox.shrink()
-                                    : _CompleteNoticeLine(
-                                        onUndo: () {
-                                          _closeCompleteNotice();
-                                          unawaited(_reopen(id));
-                                        },
-                                      ),
+                        child: LayoutBuilder(
+                          builder: (context, box) => Stack(
+                            children: [
+                              IgnorePointer(
+                                child: ExcludeSemantics(
+                                  child: CompositedTransformTarget(
+                                    link: _noticeLink,
+                                    child: SizedBox(
+                                      width: box.maxWidth,
+                                      height: box.maxHeight,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                              OverlayPortal(
+                                controller: _noticePortal,
+                                overlayChildBuilder: (_) => _noticeOverlay(
+                                  box.maxWidth,
+                                  MediaQuery.paddingOf(context).bottom,
+                                ),
+                                child: const SizedBox.shrink(),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -314,7 +452,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
 /// 목록 화면 오른쪽 위 ⋮ (접근성 이름 「목록 옵션」): 「그룹 및 정렬」과 「완료된 할일 숨기기」(켜져 있으면 「완료된 할일 보이기」) 둘만 둔다
 /// (spec §5.11.9, 4A-2 계약 단계 3, 캡처 `09-sort-menu` 의 나머지 항목은 만들지 않는다).
 class _ListOptionsButton extends ConsumerStatefulWidget {
-  const _ListOptionsButton({required this.model, required this.target, required this.wide, required this.onActionError});
+  const _ListOptionsButton({
+    required this.model,
+    required this.target,
+    required this.wide,
+    required this.onActionError,
+  });
 
   final MenuModel model;
 
@@ -347,7 +490,9 @@ class _ListOptionsButtonState extends ConsumerState<_ListOptionsButton> {
         );
       case _ListOption.toggleCompleted:
         try {
-          await engine.setShowCompleted(show: !widget.model.inputs.showCompleted);
+          await engine.setShowCompleted(
+            show: !widget.model.inputs.showCompleted,
+          );
         } on Object {
           widget.onActionError();
         }
@@ -363,9 +508,19 @@ class _ListOptionsButtonState extends ConsumerState<_ListOptionsButton> {
     try {
       final listId = write.listId;
       if (listId != null) {
-        await engine.setListViewSettings(listId, groupBy: write.groupBy, sortBy: write.sortBy, sortDir: write.sortDir);
+        await engine.setListViewSettings(
+          listId,
+          groupBy: write.groupBy,
+          sortBy: write.sortBy,
+          sortDir: write.sortDir,
+        );
       } else {
-        await engine.setViewSettings(write.viewKey!, groupBy: write.groupBy, sortBy: write.sortBy, sortDir: write.sortDir);
+        await engine.setViewSettings(
+          write.viewKey!,
+          groupBy: write.groupBy,
+          sortBy: write.sortBy,
+          sortDir: write.sortDir,
+        );
       }
     } on Object {
       widget.onActionError();
@@ -374,12 +529,18 @@ class _ListOptionsButtonState extends ConsumerState<_ListOptionsButton> {
   }
 
   /// 메뉴 항목 한 줄: 앞 그림 + 글자 (캡처 `09-sort-menu` 의 모양, 그림은 기본 아이콘).
-  PopupMenuItem<_ListOption> _optionItem(_ListOption value, IconData icon, String text) => PopupMenuItem<_ListOption>(
+  PopupMenuItem<_ListOption> _optionItem(
+    _ListOption value,
+    IconData icon,
+    String text,
+  ) => PopupMenuItem<_ListOption>(
     value: value,
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ExcludeSemantics(child: Icon(icon, size: 22, color: const Color(0xFF222222))),
+        ExcludeSemantics(
+          child: Icon(icon, size: 22, color: const Color(0xFF222222)),
+        ),
         const SizedBox(width: 14),
         Text(text),
       ],
@@ -400,11 +561,17 @@ class _ListOptionsButtonState extends ConsumerState<_ListOptionsButton> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         onSelected: (option) => unawaited(_selected(option)),
         itemBuilder: (_) => [
-          _optionItem(_ListOption.groupAndSort, Icons.swap_vert, str.a11yGroupAndSort),
+          _optionItem(
+            _ListOption.groupAndSort,
+            Icons.swap_vert,
+            str.a11yGroupAndSort,
+          ),
           _optionItem(
             _ListOption.toggleCompleted,
             Icons.check_box_outlined,
-            widget.model.inputs.showCompleted ? str.menuHideCompleted : str.menuShowCompleted,
+            widget.model.inputs.showCompleted
+                ? str.menuHideCompleted
+                : str.menuShowCompleted,
           ),
         ],
       ),
@@ -430,16 +597,24 @@ class _FirstPullFrame extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (!failed) const Text(str.inboxLoading, key: Key('inbox-loading')),
+              if (!failed)
+                const Text(str.inboxLoading, key: Key('inbox-loading')),
               if (failed) ...[
-                Text(str.inboxLoadFailed, key: const Key('first-pull-failed'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                Text(
+                  str.inboxLoadFailed,
+                  key: const Key('first-pull-failed'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
                 const SizedBox(height: 12),
                 Semantics(
                   label: str.a11yRetry,
                   button: true,
                   onTap: () => unawaited(engine.pull()),
                   excludeSemantics: true,
-                  child: OutlinedButton(onPressed: () => unawaited(engine.pull()), child: const Text(str.inboxRetryButton)),
+                  child: OutlinedButton(
+                    onPressed: () => unawaited(engine.pull()),
+                    child: const Text(str.inboxRetryButton),
+                  ),
                 ),
               ],
             ],
@@ -474,7 +649,9 @@ class _OfflineUnavailableBadge extends StatelessWidget {
               child: Text(
                 '오프라인 사용 불가',
                 key: const Key('offline-unavailable'),
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.error),
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
               ),
             ),
           ),
@@ -531,7 +708,12 @@ class _SyncNoticeLine extends StatelessWidget {
       key: ValueKey(notice),
       future: switch (notice.kind) {
         SyncNoticeKind.changedElsewhere => Future.value('다른 기기에서 바뀜'),
-        SyncNoticeKind.saveFailed => rejectionTextFor(store, code: notice.code, table: notice.table, rowId: notice.rowId),
+        SyncNoticeKind.saveFailed => rejectionTextFor(
+          store,
+          code: notice.code,
+          table: notice.table,
+          rowId: notice.rowId,
+        ),
       },
       builder: (context, snapshot) {
         final text = snapshot.data;
@@ -542,7 +724,11 @@ class _SyncNoticeLine extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
           child: Semantics(
             label: '동기화 안내',
-            child: Text(text, key: const Key('sync-notice'), style: TextStyle(color: Theme.of(context).colorScheme.tertiary)),
+            child: Text(
+              text,
+              key: const Key('sync-notice'),
+              style: TextStyle(color: Theme.of(context).colorScheme.tertiary),
+            ),
           ),
         );
       },
@@ -560,7 +746,11 @@ class _StorageErrorLine extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Semantics(
         label: '저장 오류',
-        child: Text(str.saveFailedNotice, key: const Key('storage-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        child: Text(
+          str.saveFailedNotice,
+          key: const Key('storage-error'),
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
       ),
     );
   }
@@ -576,7 +766,12 @@ class _SyncErrorLine extends StatelessWidget {
   Future<String> _text(String code) async {
     final entries = await store.queueEntries();
     final failed = entries.where((e) => !e.isPending).firstOrNull;
-    return rejectionTextFor(store, code: code, table: failed?.rejectedTable, rowId: failed?.rowIds.firstOrNull);
+    return rejectionTextFor(
+      store,
+      code: code,
+      table: failed?.rejectedTable,
+      rowId: failed?.rowIds.firstOrNull,
+    );
   }
 
   @override
@@ -603,7 +798,11 @@ class _SyncErrorLine extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Semantics(
                 label: '동기화 오류',
-                child: Text(shown, key: const Key('sync-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                child: Text(
+                  shown,
+                  key: const Key('sync-error'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
             );
           },
@@ -635,7 +834,11 @@ class _CompleteNoticeLine extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
-                child: Text(str.taskCompletedNotice, key: const Key('complete-notice'), style: const TextStyle(color: Colors.white, fontSize: 14)),
+                child: Text(
+                  str.taskCompletedNotice,
+                  key: const Key('complete-notice'),
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                ),
               ),
               Semantics(
                 container: true,
@@ -645,7 +848,10 @@ class _CompleteNoticeLine extends StatelessWidget {
                 excludeSemantics: true,
                 child: TextButton(
                   onPressed: onUndo,
-                  child: const Text(str.undoButton, style: TextStyle(color: Color(0xFF8AB4F8))),
+                  child: const Text(
+                    str.undoButton,
+                    style: TextStyle(color: Color(0xFF8AB4F8)),
+                  ),
                 ),
               ),
             ],
@@ -687,12 +893,21 @@ class _TaskList extends ConsumerWidget {
       return _FirstPullFrame(engine: session.engine);
     }
     // 화면 데이터는 메뉴와 같은 로컬 데이터다 (개수와 화면의 할 일이 같은 데이터에서 나온다). 보기 종류에 따라 정렬·묶음·하위 할 일 펼침이 다르다.
-    final view = buildListView(input: input, target: target, dateTexts: rowDateTexts, inboxName: str.inboxTitle);
+    final view = buildListView(
+      input: input,
+      target: target,
+      dateTexts: rowDateTexts,
+      inboxName: str.inboxTitle,
+    );
     final engine = session.engine;
     // 완료 칸: 「완료된 할일 숨기기」가 꺼져 있고(`showCompleted`) 이 보기에 완료 칸이 있을 때만, 완료한 것이 하나라도 있으면 보인다 (ITEM-217).
-    final completed = input.showCompleted && hasCompletedSection(target) ? completedTasksOf(target, input) : const <MenuTaskRow>[];
+    final completed = input.showCompleted && hasCompletedSection(target)
+        ? completedTasksOf(target, input)
+        : const <MenuTaskRow>[];
     // 길게 눌러 끌기는 사용자 설정 정렬·그룹 없음인 기본함·일반 목록에서만 켠다 (ITEM-137). 그 밖의 보기는 끌어도 순서가 바뀌지 않는다.
-    final reorderListId = dragAllowedIn(target, view.settings) ? dragListIdOf(target, input) : null;
+    final reorderListId = dragAllowedIn(target, view.settings)
+        ? dragListIdOf(target, input)
+        : null;
     final body = Stack(
       children: [
         Semantics(
@@ -705,7 +920,12 @@ class _TaskList extends ConsumerWidget {
             view: view,
             today: input.today,
             showListStrip: !(target == MenuTarget.inbox || target.isList),
-            trailingOf: (row) => row.task == null ? const SizedBox.shrink() : _TaskRowActions(task: row.task!, onActionError: onActionError),
+            trailingOf: (row) => row.task == null
+                ? const SizedBox.shrink()
+                : _TaskRowActions(
+                    task: row.task!,
+                    onActionError: onActionError,
+                  ),
             onToggleFold: (row) => unawaited(_toggleFold(engine, row)),
             onComplete: (row) {
               final task = row.task;
@@ -713,14 +933,34 @@ class _TaskList extends ConsumerWidget {
                 onComplete(task.id);
               }
             },
-            footer: completed.isEmpty ? null : CompletedCard(tasks: completed, onReopen: onReopen),
+            footer: completed.isEmpty
+                ? null
+                : CompletedCard(tasks: completed, onReopen: onReopen),
             onReorder: reorderListId == null
                 ? null
-                : (movedId, ids) => unawaited(_saveOrder(engine, input, reorderListId, movedId, ids, view)),
+                : (movedId, ids) => unawaited(
+                    _saveOrder(
+                      engine,
+                      input,
+                      reorderListId,
+                      movedId,
+                      ids,
+                      view,
+                    ),
+                  ),
           ),
         ),
         // 그 목록의 로컬 데이터를 읽은 **뒤에만** 있다 (계약 3장). `받은편지함 화면` 은 불러오는 중에도 있어 완료 판정에 쓰지 않는다.
-        if (model.loaded) Positioned(left: 0, top: 0, child: Semantics(label: str.a11yListLoaded, container: true, child: const SizedBox(width: 1, height: 1))),
+        if (model.loaded)
+          Positioned(
+            left: 0,
+            top: 0,
+            child: Semantics(
+              label: str.a11yListLoaded,
+              container: true,
+              child: const SizedBox(width: 1, height: 1),
+            ),
+          ),
       ],
     );
     if (!(target == MenuTarget.inbox || target.isList)) {
@@ -731,13 +971,25 @@ class _TaskList extends ConsumerWidget {
     final listId = target == MenuTarget.inbox ? list.id : target.id!;
     return StreamBuilder<List<LocalTask>>(
       stream: session.store.watchTasks(listId),
-      builder: (context, snapshot) => snapshot.hasError ? const Align(alignment: Alignment.topLeft, child: _StorageErrorLine()) : body,
+      builder: (context, snapshot) => snapshot.hasError
+          ? const Align(
+              alignment: Alignment.topLeft,
+              child: _StorageErrorLine(),
+            )
+          : body,
     );
   }
 
   /// 끌어 놓은 뒤: 그 목록(`list:{listId}`)의 같은 단계 줄들의 새 위치 값을 `sort_orders` 에 한 번에 저장한다 (00 §8.4, ITEM-137).
   /// 호출이 던진 오류는 오류 줄로 보인다 (Q61).
-  Future<void> _saveOrder(SyncEngine engine, MenuInputs input, String listId, String movedId, List<String> ids, ListViewModel view) async {
+  Future<void> _saveOrder(
+    SyncEngine engine,
+    MenuInputs input,
+    String listId,
+    String movedId,
+    List<String> ids,
+    ListViewModel view,
+  ) async {
     try {
       final values = sortOrdersAfterDrop(
         input: input,
@@ -792,7 +1044,10 @@ class _TaskRowActions extends ConsumerWidget {
   Future<void> _edit(BuildContext context, WidgetRef ref) async {
     // 대화상자를 기다리는 동안 행이 다시 그려지거나 사라질 수 있어 엔진을 먼저 잡아 둔다.
     final engine = ref.read(syncSessionProvider).engine;
-    final title = await showDialog<String>(context: context, builder: (_) => const _EditTitleDialog());
+    final title = await showDialog<String>(
+      context: context,
+      builder: (_) => const _EditTitleDialog(),
+    );
     if (title == null || title.trim().isEmpty || title == task.title) {
       return;
     }
