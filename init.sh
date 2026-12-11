@@ -69,7 +69,11 @@ fi
 cd "$ROOT/app"
 flutter pub get >"$LOG_FILE" 2>&1
 
+# --no-web-resources-cdn: CanvasKit 을 외부 CDN(gstatic)이 아니라 앱과 함께 내보낸다 (4A-2 검수 1회차 권장 6).
+# 새 패키지·도구 설치가 아니라 설치된 Flutter 도구의 기존 플래그라 CLAUDE.md §8 「먼저 묻기」 대상이 아니다.
+# 배포용 빌드도 같은 플래그를 단다: flutter build web --no-web-resources-cdn --dart-define-from-file=...
 nohup flutter run -d web-server \
+  --no-web-resources-cdn \
   --web-port "$PORT" \
   --web-hostname localhost \
   --dart-define-from-file="$define_file" \
