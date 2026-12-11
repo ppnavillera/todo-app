@@ -170,6 +170,55 @@ void main() {
     }
   });
 
+  group('§5.11.6 Q100 서랍은 완료 안내 줄을 가리지 않는다 (4A-2 검수 1회차 필수 수정 2)', () {
+    testWidgets(
+      '§5.11.6 Q100 폭 411 에서 안내가 떠 있을 때 서랍(메뉴)을 열어도 안내 줄이 서랍·가림막 위에 있어 「되돌리기」가 눌린다',
+      (tester) async {
+        final bed = await openApp(tester, size: const Size(411, 840));
+        await tapBox(tester, box('A'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text(str.taskCompletedNotice), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.menu));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400)); // 서랍이 다 열린다
+        expect(find.text('기본함'), findsWidgets, reason: '서랍이 열렸다');
+        expect(
+          find.text(str.taskCompletedNotice),
+          findsOneWidget,
+          reason: '서랍이 열려도 안내가 남아 있다',
+        );
+
+        // 안내 줄은 서랍 맨 아래 「추가」 줄을 덮지 않는다 (서랍 위로 올라온 안내가 단추를 가로채지 않게).
+        final noticeRect = tester.getRect(
+          find
+              .ancestor(
+                of: find.byKey(const Key('complete-notice')),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        final addRect = tester.getRect(find.text('추가').last);
+        expect(
+          noticeRect.overlaps(addRect),
+          isFalse,
+          reason: '안내 $noticeRect 가 서랍의 「추가」 $addRect 를 덮는다',
+        );
+
+        final undo = find.text('되돌리기');
+        await tester.tap(undo, warnIfMissed: false);
+        await settle(tester);
+        expect(
+          find.text(str.taskCompletedNotice),
+          findsNothing,
+          reason: '되돌리면 안내가 닫힌다',
+        );
+        expect(await serverStatus(tester, bed, 't-a'), 'open');
+        await closeApp(tester, bed);
+      },
+    );
+  });
+
   group('§5.5 A48 부모와 하위 할 일', () {
     testWidgets(
       '§5.5 A48 하위 둘(+손자 하나)이 있는 부모를 완료하면 서버에서 모두 completed, 「되돌리기」는 부모만 open 이다',
