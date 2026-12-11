@@ -44,7 +44,7 @@ K1~K9 와 같이 **확정**이라 뒤집지 않고 그대로 넣었다.
 | # | 무엇 | 이 계약의 임시 처리 | 적은 곳 |
 |---|---|---|---|
 | N1 | H-d 는 다음 7일만 말한다. **오늘·전체·태그·폴더 보기에서 그룹 「날짜」를 고르면** 지난 할 일도 「기한 초과」로 모을지 | 모으지 않는다. 행 날짜로 묶어 지난 날짜 머리글(「{요일}, M월 d일」)이 생긴다(A40c 기준) | Q95 (7) |
-| N2 | 다음 7일에서 **머리글의 날(묶는 날)과 행 글자의 날(행 날짜)이 다를 수 있다**(예: 「오늘」 머리글 아래 「12월 12일」) — H-a·H-d 를 둘 다 따른 결과 | 그대로 둔다 | Q95 (7) |
+| N2 | 다음 7일에서 **머리글의 날(묶는 날)과 행 글자의 날(행 날짜)이 다를 수 있다**(예: 「오늘」 머리글 아래 「12월 12일」) — H-a·H-d 를 둘 다 따른 결과 | ~~그대로 둔다~~ → **사람 결정 2026-12-11: 머리글 날과 같게 고친다**(아래 5장 N2 문단) | Q95 (7) ② |
 | N3 | 되돌리기·완료 해제가 서버 한도(`LIMIT_EXCEEDED`)로 거절될 때 Q7 할 일 한도 문구를 보일지(spec §5.11.5 「안내 문구 없음」은 로컬 사전 판정 경로의 말) | 서버가 거절하면 K6 표 그대로 문구를 보인다. 로컬 사전 판정으로 되돌리지 않을 때만 안내 없음(A52, 1회차 R6) | Q98 |
 | N4 | `lists.group_by`·`sort_by`·`listView.views` 의 값 문자열(8장). 00 §2.2 는 `custom`·`none`·`asc` 만 정한다 | 8장 새 값 표의 `sortGroupStoredValues` | Q95 (6) |
 
@@ -327,13 +327,15 @@ K1~K9 와 같이 **확정**이라 뒤집지 않고 그대로 넣었다.
   | d2 오늘 | D 종일, 마감 없음. 우선순위 5. 체크리스트 항목 둘(날짜 오늘·내일) | 있음 「오늘」 (+ 오늘 날짜 체크리스트 항목 행, A36b) | 없음 | 「{요일}, 오늘」 → 「오늘」 |
   | d3 내일 종일 | D+1 종일, 마감 없음 | 없음 | 있음 「내일」 | 「{요일}, 내일」 → 「내일」 |
   | d4 내일 시간 | D+1 10:00 → 11:00. 태그 `home` | 없음 | 있음 「내일」 | 「{요일}, 내일」 → 「내일」 |
-  | d5 걸친 종일 | D 종일 → D+3 00:00(마지막 날 D+2). 우선순위 3 | 있음 「12월 12일」 | 있음 「내일」 | 「{요일}, 오늘」 → 「12월 12일」 |
-  | d6 걸친 시간 | D 10:00 → D+2 10:00. 우선순위 1 | 있음 「12월 12일」 | 있음 「내일」 | 「{요일}, 오늘」 → 「12월 12일」 |
-  | d7 진행 중 | D−2 종일 → D+2 00:00(마지막 날 D+1) | 있음 「내일」 | 있음 「내일」 | 「{요일}, 오늘」 → 「내일」 |
+  | d5 걸친 종일 | D 종일 → D+3 00:00(마지막 날 D+2). 우선순위 3 | 있음 「12월 12일」 | 있음 「내일」 | 「{요일}, 오늘」 → 「오늘」 |
+  | d6 걸친 시간 | D 10:00 → D+2 10:00. 우선순위 1 | 있음 「12월 12일」 | 있음 「내일」 | 「{요일}, 오늘」 → 「오늘」 |
+  | d7 진행 중 | D−2 종일 → D+2 00:00(마지막 날 D+1) | 있음 「내일」 | 있음 「내일」 | 「{요일}, 오늘」 → 「오늘」 |
   | d8 지난 기간 | D−3 종일 → D−1 00:00(마지막 날 D−2) | 있음 「12월 8일」 | 없음 | 「기한 초과」 → 「12월 8일」 |
   | d9 6일 뒤 | D+6 종일, 마감 없음. 하위 할 일 1개(시작·마감 없음, 부모 d9 의 `is_collapsed=true`) | 없음 | 없음 | 「{요일}, 12월 16일」 → 「12월 16일」 |
   | d10 8일 뒤 | D+8 종일, 마감 없음 | 없음 | 없음 | 없음 |
-  | d11 창 안에서 시작·창 밖에서 끝 | D+5 종일 → D+10 00:00(마지막 날 D+9) | 없음 | 없음 | 「{요일}, 12월 15일」 → 「12월 19일」 |
+  | d11 창 안에서 시작·창 밖에서 끝 | D+5 종일 → D+10 00:00(마지막 날 D+9) | 없음 | 없음 | 「{요일}, 12월 15일」 → 「12월 15일」 |
+
+  **N2 (사람 결정 2026-12-11, 검수 1회차 뒤 수정)**: 다음 7일에서 행 날짜 글자는 그 행이 놓인 머리글의 날짜와 같다(오늘 머리글 아래 「오늘」, 내일 머리글 아래 「내일」, 그 밖은 그 머리글의 날짜). 「기한 초과」 줄만 자기 날짜를 보인다. 그룹이 날짜가 아니어도 같은 묶는 날을 보이고, 날짜 정렬도 보이는 글자의 날을 따른다(글자·정렬·머리글이 한 값). 위 표의 「다음 7일」 열이 이 해석으로 바뀐 값이다(오늘·내일·일반 목록의 열은 그대로). 그 밖 날짜 글자(「오늘」·「내일」이 아닌 것)는 파랑이 아니라 보조 글자색이다(`rowDateOtherColor`).
 
   다음 7일 머리글 순서·개수: 「기한 초과」 2(d1·d8)·「{요일}, 오늘」 4(d2·d5·d6·d7)·「{요일}, 내일」 2(d3·d4)·「{요일}, 12월 15일」 1(d11)·「{요일}, 12월 16일」 2(d9 + 접힌 하위). 날짜 없는 하위 할 일은 자기 날짜가 없어 목록의 독립 행으로는 안 나오고(§5.11.2 는 날짜 있는 할 일만) 부모 아래 접힌 채 머리글 개수에만 센다(Q83 10). **d8·d1 은 둘 다 「기한 초과」 하나로 모이고, d7·d5·d6 은 이미 시작했고 안 끝났으므로 오늘 머리글, d11 은 시작 날짜 머리글이며 12월 19일 머리글은 없고, d10 은 목록에 없다**(H-d 의 네 갈래를 한 번씩 밟는다). 같은 데이터가 일반 보기 규칙과 내일 보기 규칙을 구별한다(d5·d6·d7 이 오늘 목록에서는 「12월 12일」·「12월 12일」·「내일」, 내일 목록에서는 모두 「내일」).
 - **⑤ 원본과 맞출 데이터(6장)**: 새 계정에 `harness/reference/README.md` 의 「맞출 데이터」 그대로: 기본함 Groceries(우선순위 높음·오늘·본문 "milk, eggs")·Return book(내일)·Workout(태그 home), 화면 순서 위에서부터 Workout·Return book·Groceries / 폴더 Project 안 Work(빨강: Write report 중간·오늘, 하위 Research) / Personal(파랑: Trip prep 체크리스트·태그 important, 노트 Meeting notes) / 태그 important·home. 날짜는 실행일 기준이라 요일 글자는 가린다. 이 데이터는 A62 의 메뉴 글자 폭 비교(`02-menu`)에도 쓴다. **생성자는 계정 없이** 위젯 테스트로 A62 목표를 맞추고, 실제 비교는 평가자가 한다.
@@ -372,7 +374,7 @@ K1~K9 와 같이 **확정**이라 뒤집지 않고 그대로 넣었다.
 | §5.11.9 날짜 정렬(K2 (a), H-a) | 칩 「날짜」(`sort_due_date`) = **화면에 보이는 행 날짜의 날(day) 단위**: 하루 종일(시작만)·기간 종일(마감 − 1ms 의 날짜)·시간 있음(마감)·날짜 없음(맨 뒤, 방향 무관), **같은 날 두 할 일은 값이 같아 사용자 지정 순서**(R3), 내일 보기는 전 행이 같은 값, 날짜 그룹 머리글도 같은 값, `Asia/Seoul` 자정 경계 | `core/rules/list_rules/task_date_label_test.dart`(새, 행 날짜), `sort_group_test.dart`(기존 + `dueDate` 가 행 날짜로 정렬하는 케이스·같은 날 케이스·내일 보기 케이스 추가), `group_sections_test.dart` | `rowDateUsesDueElseStart`(`[추정]`, Q95 (1)), `sortDateFollowsRowDate`(`[추정]`, 근거에 `sort_due_date`) |
 | §5.11.9 방향(K3) | 「우선 순위」·「날짜」·「제목」 칩만 다시 누르면 뒤집힘(기본 방향: 우선순위 내림·날짜 오름·제목 오름), 「작성 날짜」·「수정된 날짜」·「태그」·「사용자 설정」 칩은 다시 눌러도 불변·방향 표시 없음, 다른 칩으로 옮기면 그 칩의 기본 방향으로 저장, 특수 보기에서는 우선순위·날짜·사전순만 | `sort_choices_test.dart`, `features/task_list/sort_sheet_test.dart`(새) | `sortDirectionChoiceKeys`(**`sort_choices.dart` 안**, `[확인: 원본 문자열]`, H-c — `policies.dart` 에 두지 않는다), 기존 `sortDescendingKeys`(Q41 `[추정]`)와 함께 씀. 다시 누르기 조작(새로 정함)은 상수 없이 모듈 규칙 |
 | Q41 4A-2 처리 | 묶음 구간·머리글(날짜·작성 날짜·우선순위·태그·목록, 없음 칸, 개수에 접힌 하위 포함). **다음 7일 묶음(H-d)**: (가) 지난 하루 할 일(d1)·이미 끝난 기간 할 일(d8) → 「기한 초과」 하나(맨 앞) (나) 시작했고 안 끝난 기간(d5·d6·d7) → 오늘 머리글, 창 안에서 시작해 창 밖에서 끝나는 기간(d11) → 시작 날짜 머리글 (다) 8일 뒤(d10)는 목록에 없고 **창 밖 날짜 머리글 0개**. 일반 목록·오늘의 그룹 「날짜」는 지난 날짜도 그 날짜 머리글(N1) | `core/rules/list_rules/group_sections_test.dart`(새: 위 (가)(나)(다)를 각각) | `weekOverdueGroupedTogether`·`weekSpanningGroupDay`(`[추정]`, H-d), 머리글 글자 상수는 아래 새 값 표 |
-| §4.10·§7.6 | `list:{id}`, 값 합치기(`sort_orders` 우선), 새 할 일 맨 위, 끌어 놓은 뒤 값 다시 매김, 이웃 사이 | `core/rules/list_rules/custom_order_test.dart`(새), `data/sync/sort_orders_test.dart`(새) | `newTaskAtTop` 은 상수가 아니다: spec-ext L720 이 D-20 적용(`37ef339`)으로 「목록 맨 위에 넣기 [확인: 원본 화면]」이 되어 `custom_order.dart` 안 규칙이다(새 값 표) |
+| §4.10·§7.6 | `list:{id}`, 값 합치기(`sort_orders` 우선), 새 할 일 맨 위, 끌어 놓은 뒤 값 다시 매김, 이웃 사이 | `core/rules/list_rules/custom_order_test.dart`(새), `data/sync/view_settings_test.dart`(새, 여러 행 upsert 를 여기서 본다 — 검수 1회차 권장 3 에서 파일 이름을 실제에 맞춤) | `newTaskAtTop` 은 상수가 아니다: spec-ext L720 이 D-20 적용(`37ef339`)으로 「목록 맨 위에 넣기 [확인: 원본 화면]」이 되어 `custom_order.dart` 안 규칙이다(새 값 표) |
 | §4.5 | 접기는 `updated_at` 불변(서버 T1 은 기존 SQL 테스트) | `data/sync/collapse_test.dart`(새) | — |
 | §5.11.5 | 98+1 과 99, 97+1, 「목록이 없으면 목록만 갱신」 | `limits_test.dart`(기존), `data/sync/complete_test.dart`(새) | — |
 | §5.11.6 | 150ms, 안내 닫힘, 접근성 켠 변형 | `features/task_list/complete_test.dart`(새) | `undoNoticeDuration`(기존, 150ms 는 모듈 상수) |
@@ -388,7 +390,7 @@ K1~K9 와 같이 **확정**이라 뒤집지 않고 그대로 넣었다.
 | §4.5 우선순위 | 0/1/3/5 → 체크 상자 색, 정렬은 큰 값 먼저, 머리글 이름 높음·중간·낮음·없음 | `features/task_list/row_test.dart` | `priorityColors`(`[추정]`, Q96 근사값 전부), `priorityGroupNames` 는 상수가 아니다: spec §4.5 L262 가 D-24 적용(`37ef339`)으로 「높음·중간·낮음·없음 [확인: 원본 화면]」이 되어 `screen_strings.dart` 에 있다(새 값 표) |
 | §4.2 색 | 목록 색 칩 7개의 저장 값 | `features/list_edit/color_test.dart`(새) | `listColorChoices`(`[추정]`, 캡처에서 읽은 근사값, Q96) |
 | 저장 문자열 (R11, Q95 (6)) | 정렬·그룹 칩 → `lists.sort_by`·`group_by`·`listView.views.*.sortBy·groupBy` 글자: 사용자 설정 `custom`, 날짜 `dueDate`, 작성 날짜 `createdAt`, 수정된 날짜 `modifiedAt`, 제목 `title`, 태그 `tag`, 우선 순위 `priority`, 목록 `list`, 없음 `none`(그룹만), 방향 `asc`·`desc`(00 §2.2 의 `asc` 에 맞춤) | `core/rules/list_rules/sort_choices_test.dart`(칩 ↔ 문자열 왕복, 모르는 문자열은 기본값) | `sortGroupStoredValues`(새로 정함, Q95 (6), N4) |
-| 권장 수정 1·2·5·6 | 웹 포커스, 메뉴 글자 폭, 어댑터 경계, 상태 표시줄 대비 | `features/auth/login_focus_test.dart`(새), `features/menu/menu_text_size_test.dart`(새), `app/auth_link_state_test.dart`(새) | — |
+| 권장 수정 1·2·5·6 | 웹 포커스, 메뉴 글자 폭, 어댑터 경계, 상태 표시줄 대비 | `features/auth/login_screen_test.dart`·`login_layout_test.dart`(웹 포커스, 검수 1회차 권장 3 에서 파일 이름을 실제에 맞춤), `features/menu/menu_text_size_test.dart`(새), `app/auth_link_state_test.dart`(새) | — |
 
 ### 새 값 표 (C5, A3 판정 기준)
 
@@ -402,6 +404,9 @@ K1~K9 와 같이 **확정**이라 뒤집지 않고 그대로 넣었다.
 | `specialViewDefaults` | `policies.dart` | §5.11.9 [미확인] → `[추정]` | K2 (c), 행 32 | `defaultSortIsCustomOrder`·`defaultGroupIsNone` 은 일반 목록용, 이 값은 비일반 보기용(겹치지 않음) |
 | `weekOverdueGroupedTogether` | `policies.dart` | docs 에 없음(Q41 「4단계 계약에서 정함」) → D-18 뒤 `[추정]` | H-d, Q95 (5) | 새 갈래(표에 없는 새 갈래 줄) |
 | `weekSpanningGroupDay` | `policies.dart` | 〃 | H-d, Q95 (5) | 〃 |
+| `weekRowDateFollowsHeader` | `policies.dart` | docs 에 없음 → D-56 수정안(N2) 뒤 `[추정]` | N2(사람 결정 2026-12-11), Q95 (7) ② | 새 갈래(검수 1회차 수정에서 더함) |
+| `rowDateOtherColor` | `policies.dart` | docs 에 없음 → `[추정]` (「오늘」·「내일」의 파랑은 `[확인: 원본 화면]` 이라 `app_theme.dart` 의 `appPrimaryColor`) | 사람 결정 2026-12-11, Q95 (7) ③ | 새 값(검수 1회차 수정에서 더함, 캡처에 그 밖 날짜가 없어 가장 가까운 보조 글자 회색) |
+| `sortPanelScrimColor` | `app_theme.dart` | `[확인: 원본 화면]` 캡처 `09b`·`21b` (바탕 242,244,249 → 195,196,200, 검정 약 19.6%) | 사람 결정 2026-12-11 | 정렬 창·「스마트 목록에 표시」 창만 (다른 창의 가림막은 캡처로 확인한 것만 바꾼다) |
 | `sortGroupStoredValues` | `policies.dart` | 00 §2.2 는 `custom`·`none`·`asc` 만 → (새로 정함) | N4, Q95 (6), 행 32 | 00 §2.2 의 기본값과 같은 글자를 쓴다 |
 | `closeAllDescendants` | `policies.dart` | §5.5 L460 `[추정]` → D-53 뒤 (새로 정함, Q85) | Q85, 행 2 | `completeChildrenWithParent`(행 2)와 **함께**: 그 값이 true 일 때만 이 값이 범위(손자까지)를 정한다 |
 | `defaultShowCompleted` | `policies.dart` | spec §7.4 `showCompleted` 키는 있고 기본값은 없음 → `[미확인]` (V4: 코드 주석·이 표·Q87 이 모두 `[미확인]` 하나. Q87 의 `[추정]` 을 맞췄다) | Q87, 표에 없는 새 갈래(행 34 는 「완료됨 필터 유지·더 불러오기 개수」라 다른 값) | `completedFilterKeptWhileRunning`·`completedLoadMoreCount` 와 함께, 대신하지 않음 |
