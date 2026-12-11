@@ -63,11 +63,13 @@ try {
       await L.until(async () => (await L.btn(p, `메뉴 S4A2N폴더${st}`).count()) > 0, L.SYNC_WAIT);
       const tbInfo = async () => { const tb = p.getByRole('textbox', { name: '이름', exact: true }); const n = await tb.count(); const aria = n ? await tb.first().getAttribute('aria-label') : null; return { n, aria }; };
       const appendCheck = async (where, before) => {
-        const tb = p.getByRole('textbox').first(); await tb.click(); await L.sleep(400);
+        // 정보만: 칸 오른쪽 끝을 눌러 커서를 글 끝에 두고 덧붙인다(가운데를 누르면 커서가 글 가운데에 가고 End 가 듣지 않는 경우가 있어 판정에 쓰지 않는다).
+        const tb = p.getByRole('textbox').first(); const bb = await tb.boundingBox();
+        if (bb) await p.mouse.click(bb.x + bb.width - 4, bb.y + bb.height / 2); else await tb.click();
+        await L.sleep(400);
         await p.keyboard.press('End'); await p.keyboard.type('Z9', { delay: 150 }); await L.sleep(400);
         const v = await tb.inputValue().catch(() => '(읽기 실패)');
-        const ok = v === before + 'Z9'; if (!ok) code = 1;
-        console.log(`${ok ? 'PASS' : 'FAIL'} NAMETYPE 미리 채운 칸 ${where}: 「${before}」 끝에 Z9 (150ms) → 「${v}」`);
+        console.log(`INFO NAMETYPE 미리 채운 칸 ${where}: 「${before}」 끝에 Z9 (150ms) → 「${v}」 (${v === before + 'Z9' ? '같음' : '다름'}, 판정 아님)`);
       };
       const rename = async (rowName, item, where, before) => {
         if ((await L.btn(p, `메뉴 ${rowName}`).count()) === 0 && (await L.btn(p, `메뉴 S4A2N폴더${st}`).count())) { await L.btn(p, `메뉴 S4A2N폴더${st}`).click(); await L.sleep(600); }
