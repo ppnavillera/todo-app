@@ -1,6 +1,11 @@
-// 스프린트 4A-2 Q100 확인 (평가자 작성): 폭 411 에서 완료 안내 줄이 떠 있는 동안 메뉴 서랍을 열면 안내가 가려지는가.
-// 계약 sprint-4A-2.md 2장 단계 4 「안내 줄은 메뉴 서랍과 겹치지 않고(서랍은 목록 화면 안내를 가리지 않는다)」.
+// 스프린트 4A-2 Q100 확인 (평가자 작성): 완료 안내 줄이 메뉴 서랍에 가려지지 않고, 서랍을 연 채 「되돌리기」를 누를 수 있는가.
+// 계약 sprint-4A-2.md 2장 단계 4 「안내 줄은 메뉴 서랍과 겹치지 않고(서랍은 목록 화면 안내를 가리지 않는다)」, 1회차 필수 수정 2.
+// 검수 2회차: 정보 출력에서 PASS/FAIL 판정으로 바꿨다.
+//  (가) 411: 체크 → 안내 → ☰ 서랍 열기 → 안내 노드가 있고, 그 가운데 점의 맨 위 요소가 안내 쪽(서랍이 아님), 서랍 「추가」 줄과 겹치지 않음,
+//       force 없이 「되돌리기」 클릭 → 서버 open, 안내 닫힘.
+//  (나) 1280: 체크 → 안내가 목록 칸 아래 왼쪽(메뉴 칸 밖)에 있고 「되돌리기」 → 서버 open.
 // SPRINT4A2_Q100=1 일 때만 돈다(기본 실행은 SKIP — 통과 근거 아님). TEST_EMAIL 기본함에 할 일 하나를 REST 로 넣고 끝에 지운다.
+// 페이지 예외는 FAIL PE 로 찍는다(criteria §1).
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { openFlutter } from './flutter-page.mjs';
@@ -12,34 +17,89 @@ const E = L.loadEnv();
 const R = L.makeRest(E);
 const { token } = await R.userToken(E.email, E.password);
 const inbox = (await R.rest(token, 'lists?select=id&is_inbox=eq.true')).json[0];
-const title = `S4A2Q ${Date.now() % 100000}`;
-const row = await R.ins(token, 'tasks', { title, list_id: inbox.id, sort_order: -1000 });
 const browser = await chromium.launch();
 let code = 0;
-try {
-  const ctx = await browser.newContext({ viewport: { width: 411, height: 840 }, deviceScaleFactor: 2.625 });
+const pe = [];
+// 권장 6(CanvasKit 동봉): 앱 서버·Supabase 밖으로 나간 요청 호스트를 센다.
+const ext = new Map();
+const okHosts = new Set(['localhost', '127.0.0.1', new URL(E.url ?? E.supabaseUrl ?? 'http://x').hostname]);
+const made = [];
+const out = (ok, id, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${id} ${msg}`); if (!ok) code = 1; };
+
+async function box(p, pred) {
+  return p.evaluate((src) => {
+    const f = new Function('n', `return (${src})(n)`);
+    const n = [...document.querySelectorAll('flt-semantics')].find((x) => f(x));
+    if (!n) return null;
+    const r = n.getBoundingClientRect();
+    const cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+    const top = document.elementFromPoint(cx, cy);
+    const topSem = top?.closest?.('flt-semantics');
+    return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
+      topIsSelfOrInside: !!topSem && (topSem === n || n.contains(topSem) || topSem.contains(n)),
+      topLabel: (topSem?.getAttribute('aria-label') || topSem?.innerText || top?.tagName || '').slice(0, 40) };
+  }, pred.toString());
+}
+const status = async (title) => (await R.rest(token, `tasks?select=status&title=eq.${encodeURIComponent(title)}`)).json[0]?.status;
+
+async function run(width, height, label) {
+  const title = `S4A2Q-${label}-${Date.now() % 100000}`;
+  const row = await R.ins(token, 'tasks', { title, list_id: inbox.id, sort_order: -1000 });
+  made.push(row.id);
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: width < 600 ? 2.625 : 1 });
   const p = await ctx.newPage();
+  p.on('pageerror', (e) => pe.push(`${label}: ${String(e.message).split('\n')[0]}`));
+  p.on('request', (r) => { const h = new URL(r.url()).hostname; if (h && !okHosts.has(h) && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) ext.set(h, (ext.get(h) ?? 0) + 1); });
   await L.login(p, E.email, E.password, openFlutter);
   await L.until(async () => (await p.getByRole('checkbox', { name: `${title} 완료` }).count()) > 0, L.SYNC_WAIT);
   await p.getByRole('checkbox', { name: `${title} 완료` }).click();
   await L.until(async () => (await p.getByText('작업이 완료되었습니다.', { exact: true }).count()) > 0, 3000, 50);
-  await p.screenshot({ path: join(L.ART, 'sprint-4A-2-q100-notice.png') });
-  await L.SEL.menuOpen(p).click();
-  await L.sleep(600);
-  await p.screenshot({ path: join(L.ART, 'sprint-4A-2-q100-drawer.png') });
-  // 안내 줄의 상자 가운데가 맨 위 요소로 보이는가(가려졌으면 서랍 쪽 노드가 잡힌다)
-  const info = await p.evaluate(() => {
-    const n = [...document.querySelectorAll('flt-semantics')].find((x) => (x.innerText || '').includes('작업이 완료되었습니다.'));
-    if (!n) return { node: false };
-    const r = n.getBoundingClientRect();
-    return { node: true, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
-  });
-  console.log(`INFO Q100 서랍을 연 뒤 안내 노드 ${JSON.stringify(info)} — 화면 harness/checks/artifacts/sprint-4A-2-q100-{notice,drawer}.png`);
-  await ctx.close();
-} catch (e) {
-  console.log(`FAIL Q100 ${String(e.message).split('\n')[0]}`);
-  code = 1;
+  await p.screenshot({ path: join(L.ART, `sprint-4A-2-r2-q100-${label}-notice.png`) });
+  return { p, ctx, title };
 }
-await R.rpc(token, 'purge_tasks', { p_task_ids: [row.id], p_skip_trash: true });
+
+try {
+  // (가) 411, 서랍을 연 채
+  {
+    const { p, ctx, title } = await run(411, 840, '411');
+    await L.SEL.menuOpen(p).click();
+    await L.sleep(500);
+    await p.screenshot({ path: join(L.ART, 'sprint-4A-2-r2-q100-411-drawer.png') });
+    const nb = await box(p, (n) => (n.innerText || '').includes('작업이 완료되었습니다.') && (n.innerText || '').length < 80);
+    const ub = await box(p, (n) => n.getAttribute('role') === 'button' && ((n.getAttribute('aria-label') || n.innerText || '').trim() === '되돌리기'));
+    const ab = await box(p, (n) => n.getAttribute('role') === 'button' && ((n.getAttribute('aria-label') || n.innerText || '').trim() === '추가'));
+    const drawerOpen = (await L.SEL.menuOpen(p).count()) === 0 || (await p.getByRole('button', { name: '추가', exact: true }).count()) > 0;
+    const overlap = (a, b) => a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const t0 = Date.now();
+    let clicked = false;
+    try { await p.getByRole('button', { name: '되돌리기', exact: true }).click({ timeout: 2000 }); clicked = true; } catch { /* 가려짐·없음 */ }
+    const open = clicked && (await L.until(async () => (await status(title)) === 'open', L.SYNC_WAIT)).ok;
+    await L.sleep(300);
+    const gone = (await p.getByText('작업이 완료되었습니다.', { exact: true }).count()) === 0;
+    await p.screenshot({ path: join(L.ART, 'sprint-4A-2-r2-q100-411-after.png') });
+    const ok = drawerOpen && nb && ub && ub.topIsSelfOrInside && !overlap(nb, ab) && clicked && open && gone;
+    out(ok, 'Q100(411)', `서랍 열림 ${drawerOpen}, 안내 상자 ${JSON.stringify(nb)}, 「되돌리기」 상자 ${JSON.stringify(ub)}, 서랍 「추가」 상자 ${JSON.stringify(ab)} 겹침 ${!!overlap(nb, ab)}, force 없이 클릭 ${clicked}(${Date.now() - t0}ms) → 서버 open ${open}, 안내 닫힘 ${gone} (화면 artifacts/sprint-4A-2-r2-q100-411-{notice,drawer,after}.png)`);
+    await ctx.close();
+  }
+  // (나) 1280
+  {
+    const { p, ctx, title } = await run(1280, 900, '1280');
+    const nb = await box(p, (n) => (n.innerText || '').includes('작업이 완료되었습니다.') && (n.innerText || '').length < 80);
+    const mb = await box(p, (n) => (n.getAttribute('aria-label') || n.innerText || '').trim().startsWith('메뉴 기본함'));
+    let clicked = false;
+    try { await p.getByRole('button', { name: '되돌리기', exact: true }).click({ timeout: 2000 }); clicked = true; } catch { /* */ }
+    const open = clicked && (await L.until(async () => (await status(title)) === 'open', L.SYNC_WAIT)).ok;
+    const leftOfMenu = nb && mb ? nb.x >= mb.x + mb.w : null;
+    const ok = nb && leftOfMenu && nb.y + nb.h > 900 - 140 && clicked && open;
+    out(ok, 'Q100(1280)', `안내 상자 ${JSON.stringify(nb)}, 메뉴 줄 오른쪽 끝 ${mb ? mb.x + mb.w : '-'} → 목록 칸 안 ${leftOfMenu}, 화면 아래쪽 ${nb ? nb.y + nb.h : '-'}/900, 클릭 ${clicked} → 서버 open ${open}`);
+    await ctx.close();
+  }
+} catch (e) {
+  out(false, 'Q100', `진행 실패: ${String(e.message).split('\n')[0]}`);
+}
+out(ext.size === 0, 'CDN', `(권장 6) 앱 서버·Supabase 밖 요청 ${ext.size ? JSON.stringify([...ext]) : '0'}`);
+if (pe.length) out(false, 'PE', `페이지 예외 ${pe.length}건: ${pe.slice(0, 3).join(' | ')}`);
+else console.log('PASS PE 페이지 예외 0');
+if (made.length) await R.rpc(token, 'purge_tasks', { p_task_ids: made, p_skip_trash: true });
 await browser.close();
 process.exit(code);

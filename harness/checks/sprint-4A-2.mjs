@@ -334,7 +334,9 @@ async function account3() {
     const r2 = await waitRows(p, (rows) => rows.some((x) => x.title.startsWith('d11')));
     const wk = (r2.value ?? []).filter((x) => /^d\d+ /.test(x.title));
     const wkIds = wk.map((x) => x.title.split(' ')[0]).sort();
-    const wkWant = { d1: md(dayOf(-1)), d2: '오늘', d3: '내일', d4: '내일', d5: md(dayOf(2)), d6: md(dayOf(2)), d7: '내일', d8: md(dayOf(-2)), d9: md(dayOf(6)), d11: md(dayOf(9)) };
+    // 검수 2회차: 사람 결정 N2(2026-12-11) — 다음 7일 행 글자 = 그 행이 놓인 머리글의 날, 「기한 초과」 행만 자기 날짜 (계약 5장 표 「다음 7일」 열 갱신).
+    // 1회차 기대(바뀌기 전): d5·d6 md(dayOf(2)), d7 '내일', d11 md(dayOf(9)).
+    const wkWant = { d1: md(dayOf(-1)), d2: '오늘', d3: '내일', d4: '내일', d5: '오늘', d6: '오늘', d7: '오늘', d8: md(dayOf(-2)), d9: md(dayOf(6)), d11: md(dayOf(5)) };
     const wkBad = wk.filter((x) => wkWant[x.title.split(' ')[0]] !== x.date).map((x) => `${x.title}=${x.date}`);
     await shot(p, 'a37-week');
     const e1 = JSON.stringify(tomIds) !== JSON.stringify(['d3', 'd4', 'd5', 'd6', 'd7']);
@@ -1115,6 +1117,13 @@ async function account1() {
   await captureShots(t, state).catch((e) => info('SHOT', `화면 찍기 실패: ${first(e)}`));
 }
 
+// 검수 2회차: A55 ⋮ 위치를 잰다(목록 옵션 단추 상자의 가운데 x, 화면 폭 대비). 원본 03-inbox 의 ⋮ 가운데 ≈385dp(411 폭).
+const optPos = [];
+async function measureOpt(p, where) {
+  const b = await btn(p, '목록 옵션').first().boundingBox().catch(() => null);
+  const vw = p.viewportSize().width;
+  optPos.push(`${where} ${b ? `가운데 x ${Math.round(b.x + b.width / 2)}/${vw}, 오른쪽 여백 ${Math.round(vw - b.x - b.width)}` : '없음'}`);
+}
 async function captureShots(t, state) {
   const per = await ins(t, 'lists', { name: 'Personal', sort_order: 1, color: null });
   const g = await ins(t, 'list_groups', { name: 'Project', sort_order: 2 });
@@ -1143,6 +1152,7 @@ async function captureShots(t, state) {
   await waitRows(p, (r) => r.some((x) => x.title === 'Groceries'), SYNC_WAIT);
   await sleep(1500);
   await shot(p, 'shot-03-inbox');
+  await measureOpt(p, '411 기본함');
   await SEL.menuOpen(p).click(); await sleep(1200);
   await shot(p, 'shot-02-menu');
   writeFileSync(join(ART, 'sprint-4A-2-shot-02-menu-rows.json'), JSON.stringify(await menuRows(p)));
@@ -1152,11 +1162,12 @@ async function captureShots(t, state) {
   await btn(p, '그룹 및 정렬').or(p.getByRole('menuitem', { name: '그룹 및 정렬' })).first().click(); await sleep(1200);
   await shot(p, 'shot-09b-sort-panel');
   await closeSheet(p);
-  for (const [name, file] of [['오늘', '04-today'], ['다음 7일', '05-next7']]) { await goList(p, name); await sleep(2000); await shot(p, `shot-${file}`); }
-  await goList(p, '태그'); await sleep(500); await SEL.row(p, 'home').first().click(); await sleep(2000); await shot(p, 'shot-07-tag');
+  for (const [name, file] of [['오늘', '04-today'], ['다음 7일', '05-next7']]) { await goList(p, name); await sleep(2000); await shot(p, `shot-${file}`); await measureOpt(p, `411 ${name}`); }
+  await goList(p, '태그'); await sleep(500); await SEL.row(p, 'home').first().click(); await sleep(2000); await shot(p, 'shot-07-tag'); await measureOpt(p, '411 태그 home');
   await goList(p, 'Project'); await sleep(1000);
   if ((await btn(p, 'Write report 펼치기').count())) { await btn(p, 'Write report 펼치기').click(); await sleep(800); }
   await shot(p, 'shot-08-group');
+  await measureOpt(p, '411 폴더 Project');
   await SEL.menuOpen(p).click(); await sleep(600);
   await SEL.menuAdd(p).click(); await btn(p, '새로 만들기').click(); await sleep(400); await btn(p, '목록').click(); await sleep(1500);
   await shot(p, 'shot-20-list-new');
@@ -1168,6 +1179,16 @@ async function captureShots(t, state) {
   await btnStart(p, '스마트 목록에 표시').click(); await sleep(1200);
   await shot(p, 'shot-21b-list-smart-option');
   await ctx.close();
+  {
+    const { ctx: c3, p: w } = await newPage('opt-1280', { w: 1280, h: 900, dpr: 1, state });
+    await L.openLoggedIn(w, openFlutter);
+    await goList(w, '기본함'); await sleep(1500);
+    await measureOpt(w, '1280 기본함');
+    await shot(w, 'r2-a55-1280-inbox');
+    await c3.close();
+  }
+  info('A55', `⋮ 위치: ${optPos.join(' / ')} (원본 03-inbox ≈385/411)`);
+  await ctx.close().catch(() => {});
   info('SHOT', 'artifacts/sprint-4A-2-shot-{02-menu,03-inbox,04-today,05-next7,07-tag,08-group,09-sort-menu,09b-sort-panel,20-list-new,21-list-edit,21b-list-smart-option}.png');
 }
 
