@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/app/app_theme.dart';
 import 'package:todo_app/features/list_edit/smart_mode.dart';
 
 import '../../support/app_harness.dart';
@@ -34,22 +35,62 @@ void main() {
   }
 
   group('§5.11.12 A34 「스마트 목록에 표시」 창', () {
-    testWidgets('§5.11.12 A34 창에 원본 설명(큰따옴표 “모두”, “오늘”, “내일”, “최근 7일”)과 두 선택지와 「취소」가 있다', (tester) async {
-      final bed = await openMenuApp(tester, seed: (bed) => bed.harness.remote.addList(listRow('l1', 'Work')));
-      await openEdit(tester, 'Work');
-      await tester.tap(find.text('스마트 목록에 표시'));
-      await settle(tester);
-      await tester.pump(const Duration(milliseconds: 400));
+    testWidgets(
+      '§5.11.12 A34 창에 원본 설명(큰따옴표 “모두”, “오늘”, “내일”, “최근 7일”)과 두 선택지와 「취소」가 있다',
+      (tester) async {
+        final bed = await openMenuApp(
+          tester,
+          seed: (bed) => bed.harness.remote.addList(listRow('l1', 'Work')),
+        );
+        await openEdit(tester, 'Work');
+        await tester.tap(find.text('스마트 목록에 표시'));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.text('“모두”, “오늘”, “내일”, “최근 7일”과 같은 스마트 목록에 표시할 작업을 선택하세요.'), findsOneWidget);
-      expect(find.bySemanticsLabel('모든 작업'), findsWidgets);
-      expect(find.bySemanticsLabel('표시하지 않음'), findsOneWidget);
-      expect(find.text('취소'), findsOneWidget);
-      await closeApp(tester, bed);
-    });
+        expect(
+          find.text('“모두”, “오늘”, “내일”, “최근 7일”과 같은 스마트 목록에 표시할 작업을 선택하세요.'),
+          findsOneWidget,
+        );
+        expect(find.bySemanticsLabel('모든 작업'), findsWidgets);
+        expect(find.bySemanticsLabel('표시하지 않음'), findsOneWidget);
+        expect(find.text('취소'), findsOneWidget);
+        await closeApp(tester, bed);
+      },
+    );
 
-    testWidgets('§4.2 A34 「표시하지 않음」 → ✓ → 서버 smart_list_mode=3, 「모든 작업」 → 1', (tester) async {
-      final bed = await openMenuApp(tester, seed: (bed) => bed.harness.remote.addList(listRow('l1', 'Work')));
+    testWidgets(
+      '§5.11.12 A34 창 뒤의 가림막은 원본 캡처 21b 의 약 20% 검정이다 (기본 54% 가 아니다)',
+      (tester) async {
+        final bed = await openMenuApp(
+          tester,
+          seed: (bed) => bed.harness.remote.addList(listRow('l1', 'Work')),
+        );
+        await openEdit(tester, 'Work');
+        await tester.tap(find.text('스마트 목록에 표시'));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+
+        final barriers = tester
+            .widgetList<ModalBarrier>(find.byType(ModalBarrier))
+            .where((b) => b.color != null && b.color!.a > 0)
+            .toList();
+        expect(barriers.last.color, sortPanelScrimColor);
+        expect(
+          sortPanelScrimColor.a,
+          closeTo(0.196, 0.005),
+          reason: '캡처 바탕 (242,244,249) → (195,196,200)',
+        );
+        await closeApp(tester, bed);
+      },
+    );
+
+    testWidgets('§4.2 A34 「표시하지 않음」 → ✓ → 서버 smart_list_mode=3, 「모든 작업」 → 1', (
+      tester,
+    ) async {
+      final bed = await openMenuApp(
+        tester,
+        seed: (bed) => bed.harness.remote.addList(listRow('l1', 'Work')),
+      );
       Future<void> pick(String label) async {
         await openEdit(tester, 'Work');
         await tester.tap(find.text('스마트 목록에 표시'));
@@ -64,7 +105,9 @@ void main() {
         await settle(tester);
       }
 
-      Object? server() => bed.harness.remote.tables['lists']!.firstWhere((r) => r['id'] == 'l1')['smart_list_mode'];
+      Object? server() => bed.harness.remote.tables['lists']!.firstWhere(
+        (r) => r['id'] == 'l1',
+      )['smart_list_mode'];
       await pick('표시하지 않음');
       expect(server(), 3);
       await pick('모든 작업');
@@ -72,24 +115,35 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    testWidgets('§4.2 A34 저장값 2 인 목록은 「모든 작업」으로 보이고 창을 열었다 취소해도, 그대로 ✓ 해도 2 다', (tester) async {
-      final bed = await openMenuApp(tester, seed: (bed) => bed.harness.remote.addList({...listRow('l1', 'Work'), 'smart_list_mode': 2}));
-      await openEdit(tester, 'Work');
-      expect(find.text('모든 작업'), findsOneWidget, reason: '줄의 값');
-      await tester.tap(find.text('스마트 목록에 표시'));
-      await settle(tester);
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.text('취소'));
-      await settle(tester);
-      await tester.pump(const Duration(milliseconds: 400));
-      await tester.tap(find.byIcon(Icons.check));
-      await settle(tester);
-      await tester.pump(const Duration(seconds: 1));
-      await settle(tester);
+    testWidgets(
+      '§4.2 A34 저장값 2 인 목록은 「모든 작업」으로 보이고 창을 열었다 취소해도, 그대로 ✓ 해도 2 다',
+      (tester) async {
+        final bed = await openMenuApp(
+          tester,
+          seed: (bed) => bed.harness.remote.addList({
+            ...listRow('l1', 'Work'),
+            'smart_list_mode': 2,
+          }),
+        );
+        await openEdit(tester, 'Work');
+        expect(find.text('모든 작업'), findsOneWidget, reason: '줄의 값');
+        await tester.tap(find.text('스마트 목록에 표시'));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.text('취소'));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byIcon(Icons.check));
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
 
-      final server = bed.harness.remote.tables['lists']!.firstWhere((r) => r['id'] == 'l1');
-      expect(server['smart_list_mode'], 2);
-      await closeApp(tester, bed);
-    });
+        final server = bed.harness.remote.tables['lists']!.firstWhere(
+          (r) => r['id'] == 'l1',
+        );
+        expect(server['smart_list_mode'], 2);
+        await closeApp(tester, bed);
+      },
+    );
   });
 }
