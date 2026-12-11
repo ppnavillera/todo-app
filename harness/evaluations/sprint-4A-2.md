@@ -165,13 +165,14 @@ layout 은 모두 75 미만이다. 원인은 ① 예외 요소(아래 탭 막대
   - 첫 adb 확인(18:38, 기기 가동 4분): 포커스 창이 런처(`NexusLauncherActivity`)였다. **원본 앱의 「응답하지 않음」 창은 없었다.**
 - 디버그 apk 를 다시 빌드했다(`flutter build apk --debug --dart-define-from-file=.env.test`, `artifacts/sprint-4A-2-r1-apk-build.log`, 성공 = 계약 7장 1). 설치했다.
 - prep(`sprint-4A-1-android-prep.sh a42-r1`): 다른 앱 1개 force-stop. 호스트 load 3.61, 에뮬레이터 load 0.93.
-- 입력 구분 검사(`sprint-4A-1-android-input.sh`, `artifacts/sprint-4A-2-r1-android-input.log`, **진행 중**):
+- 입력 구분 검사(`sprint-4A-1-android-input.sh`, `artifacts/sprint-4A-2-r1-android-input.log`, **끝남 — 환경, 확인 불가**). 결과는 「두 칸 모두 빠짐(이메일 0/2, 빠른 추가 0/2, 320초)」이고 호스트 load 는 14~16 이었다:
   - 빠른 추가 칸 2회와 로그인 이메일 칸 1회 모두 20자 중 9~12자만 들어갔다. 둘 다 앞부분이 그대로 남는 부분열이다.
   - 그때 호스트 load 는 14~15 였다. 가장 큰 CPU 사용은 에뮬레이터 qemu(150%)였다.
   - 웹 서버(`init.sh`)는 끄고 계속 지켜본다.
   - 앱 칸과 로그인 칸에서 똑같이 빠지므로 지금까지는 **환경 탓(H5 1회째)** 으로 본다.
 - 새 평가자 스크립트 `harness/checks/sprint-4A-2-android.sh`(`SPRINT4A2_ANDROID=1`) — 계약 7장 2~8, A57·A58·A63(안드로이드)·행 content-desc·A66 대비 측정. 아직 돌리지 않았다.
-- 남은 것: 입력 구분 결과 → (환경이면 부하가 내려간 뒤 다시) → `sprint-4A-2-android.sh` → `SPRINT3B_ANDROID=1 sprint-3B-android.sh` 단독(A60, P6).
+- `app/test/tmp_capture/capture_test.dart`(12-11 00:58)가 여전히 작업 트리에 있다(사람이 지웠다고 전달받았으나 남아 있음).
+- 남은 것: 부하가 내려간 뒤 입력 구분 검사를 다시 한다(또 환경이면 H5 2회 연속이라 멈춤) → `sprint-4A-2-android.sh` → `SPRINT3B_ANDROID=1 sprint-3B-android.sh` 단독(A60, P6).
 
 ## 사람 결정 반영 (2026-12-11, 웹 단계 보고 뒤)
 - Q100: 계약대로 고친다(완료 안내가 서랍에 가려지지 않게). 필수 수정 2 를 유지한다.
