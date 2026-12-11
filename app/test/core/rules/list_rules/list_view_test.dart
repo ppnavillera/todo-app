@@ -23,6 +23,7 @@ MenuTaskRow _task(
   int priority = 0,
   List<String> tags = const [],
   bool collapsed = false,
+  double sortOrder = 0,
 }) => MenuTaskRow(
   id: d.name,
   listId: 'inbox',
@@ -33,6 +34,7 @@ MenuTaskRow _task(
   priority: priority,
   tags: tags,
   isCollapsed: collapsed,
+  sortOrder: sortOrder,
 );
 
 MenuInputs _inputs({
@@ -213,32 +215,123 @@ void main() {
     });
 
     test(
-      '§5.11.2 N2 머리글의 날과 행 글자의 날이 다를 수 있다: d11 머리글 12월 15일, 행 글자 12월 19일',
+      '§5.11.2 N2 다음 7일의 행 글자는 머리글의 날과 같다: d11 머리글 12월 15일 → 행 글자도 12월 15일 (자기 날짜 12월 19일이 아니다)',
       () {
         final row = view.sections
             .expand((s) => s.rows)
             .firstWhere((r) => r.task!.title == 'd11');
-        expect(row.dateLabel, '12월 19일');
+        expect(row.dateLabel, '12월 15일');
       },
     );
 
     test(
-      '§5.11.2 행 글자는 표의 「다음 7일」 열 그대로 (d1 12월 9일 · d2 오늘 · d3·d4 내일 · d5·d6 12월 12일 · d7 내일 · d8 12월 8일 · d9 12월 16일 · d11 12월 19일)',
+      '§5.11.2 N2 「기한 초과」 줄만 자기 날짜를 보인다 (d1 12월 9일·d8 12월 8일), 같은 데이터가 오늘 목록에서는 자기 날짜 그대로다',
+      () {
+        final overdue = view.sections.first.rows;
+        expect(
+          {for (final r in overdue) r.task!.title: r.dateLabel},
+          {'d1': '12월 9일', 'd8': '12월 8일'},
+        );
+        final todayView = _build(
+          _inputs(tasks: tasks),
+          MenuTarget.smart(SpecialList.today),
+        );
+        final todayLabels = {
+          for (final r in todayView.sections.expand((s) => s.rows))
+            r.task?.title: r.dateLabel,
+        };
+        expect(todayLabels['d5'], '12월 12일');
+        expect(todayLabels['d7'], '내일');
+      },
+    );
+
+    test(
+      '§5.11.2 N2 행 날짜는 그룹을 없음으로 바꿔도 같다: 다음 7일 행은 머리글이 있을 자리의 날을 보인다 (정렬·글자·머리글이 한 값)',
+      () {
+        final settings = viewSettingsOf(
+          MenuTarget.smart(SpecialList.week),
+          _inputs(tasks: tasks),
+        );
+        final none = buildListView(
+          input: _inputs(tasks: tasks),
+          target: MenuTarget.smart(SpecialList.week),
+          dateTexts: _texts,
+          settings: ListViewSettings(
+            sort: settings.sort,
+            group: SortKey.none,
+            descending: settings.descending,
+          ),
+        );
+        final labels = {
+          for (final r in none.sections.expand((s) => s.rows))
+            r.task!.title: r.dateLabel,
+        };
+        expect(labels['d5'], '오늘');
+        expect(labels['d11'], '12월 15일');
+        expect(labels['d1'], '12월 9일', reason: '기한 초과 줄은 자기 날짜');
+      },
+    );
+
+    test(
+      '§5.11.2 N2 날짜 정렬은 화면에 보이는 날을 따른다: 다음 7일에서 「오늘」로 보이는 d2·d5·d6·d7 은 같은 날이라 사용자 지정 순서로 갈린다 (d7 의 자기 날짜는 내일이어도 d5 앞)',
+      () {
+        const orders = {'d7': 1.0, 'd5': 2.0, 'd6': 3.0, 'd2': 4.0};
+        final custom = [
+          for (final d in dateRows) _task(d, sortOrder: orders[d.name] ?? 9),
+        ];
+        final v = buildListView(
+          input: _inputs(tasks: custom),
+          target: MenuTarget.smart(SpecialList.week),
+          dateTexts: _texts,
+          settings: const ListViewSettings(
+            sort: SortKey.dueDate,
+            group: SortKey.dueDate,
+            descending: false,
+          ),
+        );
+        final todaySection = v.sections.firstWhere(
+          (s) => s.rows.length == 4 && s.rows.every((r) => r.dateLabel == '오늘'),
+        );
+        expect(_titles(todaySection), ['d7', 'd5', 'd6', 'd2']);
+      },
+    );
+
+    test(
+      '§5.11.2 N2 행 글자는 표의 「다음 7일」 열 그대로 (d1 12월 9일 · d2·d5·d6·d7 오늘 · d3·d4 내일 · d8 12월 8일 · d9 12월 16일 · d11 12월 15일)',
       () {
         final labels = {
           for (final r in view.sections.expand((s) => s.rows))
             r.task!.title: r.dateLabel,
         };
+        for (final d in dateRows.where((d) => d.weekLabel != null)) {
+          expect(labels[d.name], d.weekLabel, reason: d.name);
+        }
         expect(labels['d1'], '12월 9일');
         expect(labels['d2'], '오늘');
         expect(labels['d3'], '내일');
         expect(labels['d4'], '내일');
-        expect(labels['d5'], '12월 12일');
-        expect(labels['d6'], '12월 12일');
-        expect(labels['d7'], '내일');
+        expect(labels['d5'], '오늘');
+        expect(labels['d6'], '오늘');
+        expect(labels['d7'], '오늘');
         expect(labels['d8'], '12월 8일');
         expect(labels['d9'], '12월 16일');
-        expect(labels['d11'], '12월 19일');
+        expect(labels['d11'], '12월 15일');
+      },
+    );
+
+    test(
+      '§5.11.2 N2 날짜 글자 색 구분: 「오늘」·「내일」인 줄만 dateIsRelative (d2·d5·d6·d7·d3·d4), 그 밖(d1·d8·d9·d11)은 아니다',
+      () {
+        final rel = {
+          for (final r in view.sections.expand((s) => s.rows))
+            r.task!.title: r.dateIsRelative,
+        };
+        for (final n in ['d2', 'd3', 'd4', 'd5', 'd6', 'd7']) {
+          expect(rel[n], isTrue, reason: n);
+        }
+        for (final n in ['d1', 'd8', 'd9', 'd11']) {
+          expect(rel[n], isFalse, reason: n);
+        }
       },
     );
 
@@ -650,7 +743,12 @@ void main() {
         ],
         today: today,
       );
-      final view = buildListView(input: input, target: MenuTarget.tag('important'), dateTexts: _texts, inboxName: '기본함');
+      final view = buildListView(
+        input: input,
+        target: MenuTarget.tag('important'),
+        dateTexts: _texts,
+        inboxName: '기본함',
+      );
       expect([for (final s in view.sections) _headerText(s)], ['기본함', 'Work']);
     });
   });

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/app/app_theme.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/features/task_list/list_body.dart';
@@ -203,8 +204,24 @@ void main() {
           isFalse,
           reason: '날짜 없는 하위 할 일은 독립 행이 아니고 접힌 부모의 개수에만 센다',
         );
-        // N2: 「오늘」 머리글 아래 d5·d6 은 「11월 12일」, d11 은 머리글 11월 15일 아래 행 글자 11월 19일.
-        expect(inBody(find.text('11월 19일')), findsOneWidget);
+        // N2 (사람 결정 2026-12-11): 날짜 머리글 아래 행 글자는 그 머리글의 날짜와 같다. 「오늘」 머리글 아래 d2·d5·d6·d7 모두 「오늘」,
+        // 「내일」 머리글 아래 d3·d4 「내일」, d11 은 머리글 11월 15일 아래 행 글자 11월 15일 (자기 날짜 11월 19일은 보이지 않는다).
+        expect(inBody(find.text('오늘')), findsNWidgets(4));
+        expect(inBody(find.text('내일')), findsNWidgets(2));
+        expect(inBody(find.text('11월 12일')), findsNothing);
+        expect(inBody(find.text('11월 19일')), findsNothing);
+        expect(inBody(find.text('11월 15일')), findsOneWidget);
+        // 「기한 초과」 줄만 자기 날짜: d1 11월 9일, d8 11월 8일.
+        expect(inBody(find.text('11월 9일')), findsOneWidget);
+        expect(inBody(find.text('11월 8일')), findsOneWidget);
+        // 4A-2 검수 1회차: 「오늘」·「내일」만 앱 파랑, 그 밖의 날짜(지난 날짜 포함)는 보조 글자색.
+        Color? colorOf(String text) =>
+            tester.widget<Text>(inBody(find.text(text)).first).style?.color;
+        expect(colorOf('오늘'), appPrimaryColor);
+        expect(colorOf('내일'), appPrimaryColor);
+        expect(colorOf('11월 15일'), const Color(rowDateOtherColor));
+        expect(colorOf('11월 9일'), const Color(rowDateOtherColor));
+        expect(colorOf('11월 16일'), const Color(rowDateOtherColor));
         await closeApp(tester, bed);
       },
     );
@@ -447,7 +464,7 @@ void main() {
           for (final t in tester.widgetList<Text>(inBody(find.byType(Text))))
             t.data,
         ];
-      expect(titles.indexOf('둘째'), lessThan(titles.indexOf('첫째')));
+        expect(titles.indexOf('둘째'), lessThan(titles.indexOf('첫째')));
         expect(
           bed.harness.remote.insertedPayloads
               .map((p) => p['sort_order'])

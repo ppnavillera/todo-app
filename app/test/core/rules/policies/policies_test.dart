@@ -33,20 +33,26 @@ void main() {
       expect(occurrenceExpandIncludesBothEnds, true);
     });
 
-    test('§5.11.9 §11.8 00 §10 값이 정해진 행: 되돌리기 3000ms(Q10), 칩 24시간 이상 1470, 완료 불러오기 50, 15분 단위', () {
-      expect(undoNoticeDuration, const Duration(milliseconds: 3000));
-      expect(chipOver24hBottomMinute, 1470);
-      expect(completedLoadMoreCount, 50);
-      expect(dragSnapMinutes, const Duration(minutes: 15));
-      expect(dateTimeUntilMargin, const Duration(seconds: 1));
-      expect(editScopeChoiceLabels, ['현재 반복', '지금부터 모든 반복', '모든 반복']);
-    });
+    test(
+      '§5.11.9 §11.8 00 §10 값이 정해진 행: 되돌리기 3000ms(Q10), 칩 24시간 이상 1470, 완료 불러오기 50, 15분 단위',
+      () {
+        expect(undoNoticeDuration, const Duration(milliseconds: 3000));
+        expect(chipOver24hBottomMinute, 1470);
+        expect(completedLoadMoreCount, 50);
+        expect(dragSnapMinutes, const Duration(minutes: 15));
+        expect(dateTimeUntilMargin, const Duration(seconds: 1));
+        expect(editScopeChoiceLabels, ['현재 반복', '지금부터 모든 반복', '모든 반복']);
+      },
+    );
 
-    test('§5.14.4 §11.8 바뀐 줄: 무료 배경음은 none·v4_bg_sound_clock 만, 집중 기록 직접 추가 30일(수정 30일은 [확인]이라 정책이 아님)', () {
-      expect(freeBackgroundSounds, ['none', 'v4_bg_sound_clock']);
-      expect(focusRecordAddWithinDays, 30);
-      expect(quickAddNaturalLanguageMode, 'spec-ext-13.2-first-patterns');
-    });
+    test(
+      '§5.14.4 §11.8 바뀐 줄: 무료 배경음은 none·v4_bg_sound_clock 만, 집중 기록 직접 추가 30일(수정 30일은 [확인]이라 정책이 아님)',
+      () {
+        expect(freeBackgroundSounds, ['none', 'v4_bg_sound_clock']);
+        expect(focusRecordAddWithinDays, 30);
+        expect(quickAddNaturalLanguageMode, 'spec-ext-13.2-first-patterns');
+      },
+    );
 
     test('§5.11.9 Q41 Q45 Q44 새로 정한 갈래의 기본값', () {
       expect(sortDescendingKeys, {'priority'});
@@ -145,6 +151,10 @@ void main() {
     test('§5.11.2 Q95 (5) H-d: 다음 7일 묶음 갈래 둘', () {
       expect(weekOverdueGroupedTogether, true);
       expect(weekSpanningGroupDay, true);
+    });
+
+    test('§5.11.2 Q95 (7) ② N2: 다음 7일의 행 글자가 날짜 머리글을 따르는 갈래 [추정]', () {
+      expect(weekRowDateFollowsHeader, true);
     });
 
     test(
