@@ -162,6 +162,46 @@ class FakeRemote implements Remote {
 
   void addDeletion(JsonRow row) => tables['deletions']!.add(row);
 
+  /// 서버 R1 `set_task_status` 를 흉내 낸다: 기대 version 이 다르면 VERSION_CONFLICT(현재 행 포함), 맞으면 status·completed_at 을 바꾸고
+  /// `p_completed_child_ids` 의 미완료 행도 닫은 뒤 `{task, completedChildIds}` 를 돌려준다. 열기(`open`)는 하위 할 일을 건드리지 않는다.
+  /// [limitPerList] 가 있으면 되돌릴 때(서버 T5) 그 목록의 미완료 수가 한도 이상이면 `LIMIT_EXCEEDED` 로 거절한다.
+  void installSetTaskStatus({int? limitPerList}) {
+    rpcHandlers['set_task_status'] = (args) {
+      final row = serverTaskById(args['p_task_id']! as String);
+      if (row == null) {
+        throw const RemoteException(status: 404, message: 'NOT_FOUND');
+      }
+      if (row['version'] != args['p_expected_version']) {
+        throw RemoteException(status: 409, message: 'VERSION_CONFLICT', details: jsonEncode(row));
+      }
+      final status = args['p_new_status']! as String;
+      if (status == 'open' && limitPerList != null) {
+        final open = tables['tasks']!.where((t) => t['list_id'] == row['list_id'] && t['status'] == 'open' && t['deleted_at'] == null).length;
+        if (open >= limitPerList) {
+          throw const RemoteException(status: 400, message: 'LIMIT_EXCEEDED');
+        }
+      }
+      final now = nowText;
+      row
+        ..['status'] = status
+        ..['completed_at'] = status == 'open' ? null : (args['p_completed_at'] ?? now)
+        ..['version'] = (row['version']! as int) + 1
+        ..['changed_at'] = now;
+      final children = [for (final id in (args['p_completed_child_ids'] as List?) ?? const []) id as String];
+      for (final id in children) {
+        final child = serverTaskById(id);
+        if (child != null && child['status'] == 'open') {
+          child
+            ..['status'] = 'completed'
+            ..['completed_at'] = args['p_completed_at'] ?? now
+            ..['version'] = (child['version']! as int) + 1
+            ..['changed_at'] = now;
+        }
+      }
+      return {'task': Map<String, Object?>.from(row), 'completedChildIds': children};
+    };
+  }
+
   JsonRow? serverTaskById(String id) {
     for (final row in tables['tasks']!) {
       if (row['id'] == id) {
