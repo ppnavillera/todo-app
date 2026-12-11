@@ -57,7 +57,7 @@
 ///
 /// 표에 없는 새 갈래(새로 정함): Q39 [defaultWeekStartDay], Q41 정렬 방향 상수들, Q44 [chipBottomTrimAppliedOnce],
 /// Q45 [creationModifiedTimeChoicesEnabled], §5.11.2 [추정] 갈래 [smartListUnknownModeShown]·[smartListMode3HiddenForSoloUse].
-/// 스프린트 4A-2: Q87 [defaultShowCompleted]·[showChecklistItemsInSmartLists], Q95 (5) [weekOverdueGroupedTogether]·[weekSpanningGroupDay],
+/// 스프린트 4A-2: Q87 [defaultShowCompleted]·[showChecklistItemsInSmartLists], Q95 (5) [weekOverdueGroupedTogether]·[weekSpanningGroupDay]·[weekRowDateFollowsHeader]·[rowDateOtherColor],
 /// Q96 [priorityColors]·[listColorChoices], Q95 (4)·ITEM-185 의 [추정] 문구 [taskCompletedNoticeText]·[groupHeaderOverdueText]·[groupHeaderNoDateText]·
 /// [groupHeaderNoTagText]·[groupHeaderDatePattern]·[groupHeaderCreatedPattern].
 library;
@@ -492,6 +492,16 @@ const bool weekOverdueGroupedTogether = true;
 
 /// §5.11.2 「다음 7일」에서 여러 날에 걸친 할 일은 시작이 7일 창 안이면 시작 날짜 머리글, 이미 시작했고 아직 안 끝났으면 오늘 머리글에 둔다(창 밖 날짜 머리글은 없음) — [추정]. Q95 (5), H-d.
 const bool weekSpanningGroupDay = true;
+
+/// §5.11.2 「다음 7일」의 행 날짜(글자·날짜 정렬 값)는 그 행이 놓이는 날짜 머리글의 날과 같다: 「오늘」 머리글 아래 「오늘」, 「내일」 머리글 아래 「내일」,
+/// 그 밖은 그 머리글의 날짜. 「기한 초과」 줄만 자기 날짜를 보인다 — [추정] (H-a 와 같은 원리, 정렬·글자·머리글이 한 값을 쓴다). Q95 (7) ②, 사람 결정 2026-12-11 (N2).
+const bool weekRowDateFollowsHeader = true;
+
+/// §5.11.2 행 오른쪽 날짜 글자 색 (ARGB 정수, 순수 규칙이라 `Color` 가 아니다): 「오늘」·「내일」은 앱 파랑(`appPrimaryColor`, 캡처 `03-inbox`·`04-today`·`05-next7`
+/// 의 「오늘」·「내일」이 같은 파랑) [확인: 원본 화면]이고, **그 밖의 날짜(지난 날짜 포함)** 는 보조 글자 회색 — [추정]. 원본 캡처에 「오늘」·「내일」이 아닌 날짜 글자가
+/// 보이는 것이 없어 색을 확인하지 못했다(기한 초과 날짜가 다른 색인지도 모른다). 가장 가까운 값으로 캡처의 보조 글자 회색을 쓴다: `05-next7` 의 머리글 개수 「3」 글자 가장 진한 픽셀 (162,163,163) = #A2A3A3 (같은 캡처의 「오늘」 글자는 (69,115,250) 으로 `appPrimaryColor` (71,114,250) 와 같다).
+/// Q95 (7) ③, 사람 결정 2026-12-11. 값은 `[추정]` 이라 `app_theme.dart` 가 아니라 이 파일(CLAUDE.md §2)에 둔다.
+const int rowDateOtherColor = 0xFFA2A3A3;
 
 // ── 34. 완료 칸·오늘 목록 기본값 (spec.md §5.11.10, §5.11.2, Q87) ────
 

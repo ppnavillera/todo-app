@@ -186,7 +186,13 @@ class _RightColumn extends StatelessWidget {
             excludeSemantics: true,
             child: Text(
               row.dateLabel!,
-              style: const TextStyle(fontSize: 12, color: appPrimaryColor),
+              style: TextStyle(
+                fontSize: 12,
+                // 「오늘」·「내일」만 앱 파랑 [확인: 원본 화면], 그 밖의 날짜는 보조 글자색 [추정].
+                color: row.dateIsRelative
+                    ? appPrimaryColor
+                    : const Color(rowDateOtherColor),
+              ),
             ),
           ),
         if ((task?.hasContent ?? false) || row.childCount > 0)

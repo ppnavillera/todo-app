@@ -162,6 +162,7 @@ class ViewRow {
     this.childCount = 0,
     this.collapsed = false,
     this.dateLabel,
+    this.dateIsRelative = false,
     this.listId = '',
     this.listColor,
     this.listName = '',
@@ -183,6 +184,9 @@ class ViewRow {
 
   /// 행 오른쪽 날짜 글자 (없으면 null).
   final String? dateLabel;
+
+  /// 날짜 글자가 「오늘」·「내일」인가 (앱 파랑). 그 밖의 날짜는 보조 글자색이다 (`rowDateOtherColor`).
+  final bool dateIsRelative;
 
   final String listId;
 
@@ -238,9 +242,11 @@ ListViewModel buildListView({
 }) {
   final config = settings ?? viewSettingsOf(target, input);
   final today = startOfDay(input.today);
-  final rowView = target.smart == SpecialList.tomorrow
-      ? RowDateView.tomorrow
-      : RowDateView.general;
+  final rowView = switch (target.smart) {
+    SpecialList.tomorrow => RowDateView.tomorrow,
+    SpecialList.week => RowDateView.week,
+    _ => RowDateView.general,
+  };
   final groupView = switch (target.smart) {
     SpecialList.tomorrow => GroupView.tomorrow,
     SpecialList.week => GroupView.week,
@@ -350,6 +356,13 @@ ListViewModel buildListView({
         texts: dateTexts,
         view: rowView,
       ),
+      dateIsRelative: _dateIsRelative(
+        start: t.start,
+        due: t.due,
+        isAllDay: t.isAllDay,
+        today: today,
+        view: rowView,
+      ),
       listId: t.listId,
       listColor: list?.color,
       listName: list?.name ?? '',
@@ -367,6 +380,12 @@ ListViewModel buildListView({
               isAllDay: item.isAllDay,
               today: today,
               texts: dateTexts,
+              view: rowView,
+            ),
+            dateIsRelative: _dateIsRelative(
+              start: item.start,
+              isAllDay: item.isAllDay,
+              today: today,
               view: rowView,
             ),
             listId: t.listId,
@@ -466,6 +485,25 @@ ListViewModel buildListView({
   );
 }
 
+/// 행 날짜 글자가 「오늘」·「내일」인가 (날짜가 없으면 아니다).
+bool _dateIsRelative({
+  DateTime? start,
+  DateTime? due,
+  required bool isAllDay,
+  required DateTime today,
+  required RowDateView view,
+}) {
+  final day = dateSortValue(
+    start: start,
+    due: due,
+    isAllDay: isAllDay,
+    today: today,
+    view: view,
+    followsRowDate: true,
+  );
+  return day != null && isTodayOrTomorrow(day, today: today);
+}
+
 bool _isRoot(
   MenuTaskRow t,
   Set<String> foundIds,
@@ -556,6 +594,12 @@ void _attachOrphanChecklistItems(
             isAllDay: item.isAllDay,
             today: today,
             texts: texts,
+            view: rowView,
+          ),
+          dateIsRelative: _dateIsRelative(
+            start: item.start,
+            isAllDay: item.isAllDay,
+            today: today,
             view: rowView,
           ),
           listId: parent.listId,

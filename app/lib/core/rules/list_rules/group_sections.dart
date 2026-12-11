@@ -242,13 +242,12 @@ DateTime _weekDay(
   DateTime rowDate,
   DateTime today,
   bool spanningAtToday,
-) {
-  final start = item.startAt == null ? null : startOfDay(item.startAt!);
-  if (!spanningAtToday || start == null) {
-    return rowDate;
-  }
-  return start.isBefore(today) && !rowDate.isBefore(today) ? today : start;
-}
+) => weekGroupDay(
+  start: item.startAt,
+  rowDate: rowDate,
+  today: today,
+  spanningAtToday: spanningAtToday,
+);
 
 List<GroupSection> _byCreated(List<GroupItem> items, bool descending) {
   final noDate = <GroupItem>[];

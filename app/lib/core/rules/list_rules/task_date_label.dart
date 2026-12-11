@@ -14,11 +14,18 @@ enum RowDateView {
 
   /// 내일 목록: 모든 행이 목록의 날, 곧 내일이다.
   tomorrow,
+
+  /// 다음 7일 목록: 행 날짜는 그 행이 놓이는 날짜 머리글의 날이다 (「기한 초과」 줄만 자기 날짜, N2, [weekRowDateFollowsHeader]).
+  week,
 }
 
 /// 행 오른쪽 글자에 쓰는, 화면 쪽(`screen_strings.dart`)에 있는 캡처 근거 문구 [확인: 원본 화면] (`04-today`·`05-next7`).
 class RowDateTexts {
-  const RowDateTexts({required this.today, required this.tomorrow, required this.other});
+  const RowDateTexts({
+    required this.today,
+    required this.tomorrow,
+    required this.other,
+  });
 
   /// 「오늘」·「내일」.
   final String today;
@@ -70,7 +77,48 @@ DateTime? dateSortValue({
   if (own == null) {
     return null;
   }
+  if (view == RowDateView.week && weekRowDateFollowsHeader) {
+    return weekRowDayOf(start: start, own: own, today: today);
+  }
   return view == RowDateView.tomorrow ? addDays(startOfDay(today), 1) : own;
+}
+
+/// 다음 7일에서 날짜 머리글이 묶는 날 (H-d): 이미 시작했고 아직 안 끝난 할 일은 오늘, 시작이 오늘 이후면 시작 날짜. 시작이 없으면 [rowDate].
+/// 지난 미완료를 한데 모으지 않는 갈래([spanningAtToday] 와 별개로 `weekOverdueGroupedTogether` false)면 행 날짜가 오늘보다 앞이어도 그 날짜 그대로다.
+/// `group_sections.dart` 의 머리글과 이 파일의 행 날짜가 같은 함수를 쓴다.
+DateTime weekGroupDay({
+  DateTime? start,
+  required DateTime rowDate,
+  required DateTime today,
+  bool spanningAtToday = weekSpanningGroupDay,
+}) {
+  final startDay = start == null ? null : startOfDay(start);
+  if (!spanningAtToday || startDay == null) {
+    return rowDate;
+  }
+  return startDay.isBefore(today) && !rowDate.isBefore(today)
+      ? today
+      : startDay;
+}
+
+/// 다음 7일의 행 날짜 (N2): 지난 미완료(「기한 초과」, [own] 이 오늘보다 앞)는 자기 날짜, 그 밖은 놓이는 날짜 머리글의 날.
+DateTime weekRowDayOf({
+  DateTime? start,
+  required DateTime own,
+  required DateTime today,
+  bool overdueTogether = weekOverdueGroupedTogether,
+  bool spanningAtToday = weekSpanningGroupDay,
+}) {
+  final base = startOfDay(today);
+  if (overdueTogether && own.isBefore(base)) {
+    return own;
+  }
+  return weekGroupDay(
+    start: start,
+    rowDate: own,
+    today: base,
+    spanningAtToday: spanningAtToday,
+  );
 }
 
 /// 행 오른쪽 글자: 오늘 「오늘」, 내일 「내일」, 그 밖 `M월 d일`. 내일 목록은 모든 행이 「내일」. 날짜가 없으면 null (글자 없음).
@@ -94,6 +142,21 @@ String? taskDateLabel({
   if (day == null) {
     return null;
   }
+  return dayLabelOf(day, today: today, texts: texts);
+}
+
+/// 그 날이 오늘 또는 내일인가 (행 날짜 글자를 앱 파랑으로 그릴지, [rowDateOtherColor] 로 그릴지 정한다).
+bool isTodayOrTomorrow(DateTime day, {required DateTime today}) {
+  final base = startOfDay(today);
+  return day == base || day == addDays(base, 1);
+}
+
+/// 날(day) 하나의 글자: 오늘 「오늘」, 내일 「내일」, 그 밖 `M월 d일`. 행 글자와 「다음 7일」에서 머리글을 따라가는 행 글자가 같이 쓴다.
+String dayLabelOf(
+  DateTime day, {
+  required DateTime today,
+  required RowDateTexts texts,
+}) {
   final base = startOfDay(today);
   if (day == base) {
     return texts.today;
