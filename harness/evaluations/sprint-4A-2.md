@@ -168,7 +168,7 @@ layout 은 모두 75 미만이다. 원인은 ① 예외 요소(아래 탭 막대
    - 확인한 것: 설치된 Flutter 도구(`/opt/homebrew/share/flutter`, Dart 3.13.7)의 `flutter run`·`flutter build web` 은 `--[no-]web-resources-cdn` 기본 켬 플래그를 받는다(`flutter_tools/lib/src/runner/flutter_command.dart` 811~817·1489~1496행, `commands/run.dart` 41행·`build_web.dart` 59행). `--no-web-resources-cdn` 이면 CanvasKit 을 앱과 함께 내보낸다(`useLocalCanvasKit`).
    - 새 패키지·도구 설치가 아니라 기존 도구의 빌드 플래그라 CLAUDE.md §8 의 「먼저 묻기」 대상이 아니다. 다만 바꿀 곳이 `init.sh` 의 `flutter run -d web-server …`(72행) 줄이고, `init.sh` 는 평가자가 쓰는 파일이 아니므로 생성자(또는 사람)가 고친다. 배포용 `flutter build web` 에도 같은 플래그를 단다.
 
-## 안드로이드 단계 (H6 뒤, 진행 중)
+## 안드로이드 단계 1차 시도 (H6 뒤, 재부팅 전 — 이전 세션)
 - H6: 사람이 Pixel_6a 를 cold boot 했고 `app/test/tmp_capture/` 를 지웠다.
   - 첫 adb 확인(18:38, 기기 가동 4분): 포커스 창이 런처(`NexusLauncherActivity`)였다. **원본 앱의 「응답하지 않음」 창은 없었다.**
 - 디버그 apk 를 다시 빌드했다(`flutter build apk --debug --dart-define-from-file=.env.test`, `artifacts/sprint-4A-2-r1-apk-build.log`, 성공 = 계약 7장 1). 설치했다.
@@ -244,4 +244,4 @@ layout 은 모두 75 미만이다. 원인은 ① 예외 요소(아래 탭 막대
 - (사람 결정 2, 권장) CanvasKit 을 외부 CDN(gstatic) 이 아니라 앱과 함께 배포한다. 이 항목은 안드로이드 단계 끝에 「권장 수정」 6 으로 옮겨 적는다.
 
 ## features.json 변경
-- 이번 회차에는 바꾸지 않는다(스프린트 실패, 안드로이드 미완).
+- 이번 회차에는 바꾸지 않는다(스프린트 실패). 안드로이드 기준은 모두 통과했으나 필수 수정 3건과 품질 기준 두 개가 합격선 아래다.
