@@ -1307,6 +1307,36 @@ class SyncEngine {
         await _store.putRow(table, {...local, 'version': version});
       }
     });
+    // 같이 닫힌 하위 할 일: 서버가 그 version 도 올렸다. 뒤에 그 행의 보류 쓰기가 있으면(오프라인에서 완료 칸의 체크를 푼 경우 등)
+    // 새 version 을 다시 읽어 맞춘다. 읽기가 실패하면 그대로 두고, 그 쓰기가 충돌로 돌아오면 충돌 처리가 맡는다.
+    final children = result is Map ? result['completedChildIds'] : null;
+    for (final child in children is List ? children : const []) {
+      if (child is! String) {
+        continue;
+      }
+      final pending = [
+        ...await _laterUpdates(entry.seq, table, child),
+        for (final other in await _store.queueEntries())
+          if (other.seq > entry.seq && other.isPending && other.kind == queueRpc && (other.payload['target'] as Map?)?['id'] == child) other,
+      ];
+      if (pending.isEmpty) {
+        continue;
+      }
+      try {
+        final row = await _remote.fetchRow(table, child);
+        final childVersion = row?['version'];
+        if (childVersion is num) {
+          await _store.transaction(() async {
+            for (final other in await _laterUpdates(entry.seq, table, child)) {
+              await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': childVersion.toInt()});
+            }
+            await _bumpLaterRpcs(entry.seq, table, child, childVersion.toInt());
+          });
+        }
+      } on RemoteException {
+        // 네트워크 오류 등: 위 설명대로 그대로 둔다.
+      }
+    }
   }
 
   /// 보류 수정 [updates] 의 `changes` 를 [row] 위에 순서대로 다시 입힌다 (Q60 (5), 화면이 되돌아가 보이지 않게).
