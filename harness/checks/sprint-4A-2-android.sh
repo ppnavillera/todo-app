@@ -7,6 +7,8 @@
 # - REST 준비·확인은 anon 키 + 사용자 토큰(TEST_EMAIL 은 REST 토큰만). 값은 출력하지 않는다.
 # - 미리 할 일: flutter build apk --debug --dart-define-from-file=.env.test (계약 7장 1, 평가자가 따로 부르고 로그를 남긴다).
 # - 3회차: 시작 때 sprint-4A-1-android-prep.sh(다른 앱 force-stop·load 기록), 입력은 4글자씩 + 값 확인 + 최대 3번(type_checked).
+# - 2차 시도(재부팅 뒤, 첫 실행 전 보강): A63 에 폴더 추가(목록 편집 → 폴더 선택 → 폴더 추가)·폴더 이름 바꾸기 칸을 더함,
+#   4는 행이 이미 있는 정렬 목록에 더해 새 행 y 가 기존 행보다 위인지 봄, 5는 되돌리기 뒤 6초 기다려 REST open·행 미완료(version 은 INFO).
 # 출력: 기준 하나당 `PASS|FAIL <기준#> <사유>`. 하나라도 FAIL 이면 종료 코드 1.
 set -uo pipefail
 
@@ -207,6 +209,13 @@ try:
     SL = j[0]; made_lists.append(SL['id'])
     for t, p, so in (('S4A2A p0', 0, 1), ('S4A2A p5', 5, 2), ('S4A2A p3', 3, 3)):
         http('POST', '/rest/v1/tasks', {'title': t, 'list_id': SL['id'], 'priority': p, 'sort_order': so}, tok); made_titles.append(t)
+    fname = f'S4A2A 폴더 {STAMP[-4:]}'
+    st, j = http('POST', '/rest/v1/list_groups', {'name': fname, 'sort_order': 901}, tok, 'return=representation')
+    FG = j[0] if j else None
+    if FG:
+        st, j = http('POST', '/rest/v1/lists', {'name': f'S4A2A 폴더안 {STAMP[-4:]}', 'sort_order': 902, 'group_id': FG['id']}, tok, 'return=representation')
+        if j: made_lists.append(j[0]['id'])
+    step(f'폴더 준비 {bool(FG)}')
     tagname = f's4a2tag{STAMP[-5:]}'
     http('POST', '/rest/v1/tags', {'name': tagname, 'sort_order': 900}, tok); made_tags.append(tagname)
     other_email = f'harness-s4a2-and-{STAMP}@example.com'
@@ -245,7 +254,7 @@ try:
     # ── 3. 서랍 → 추가 → 새로 만들기 → 목록 → 이름·색 → ✓ ──
     a63 = {}
     s3 = False
-    newname = f'S4A2A 새목록 {STAMP[-4:]}'
+    newname = f'S4A2A-new-{STAMP[-4:]}'  # adb input text 는 한글·빈칸을 못 친다(1번째 실행에서 7/14 자만 들어감)
     if tap_desc(nodes, '메뉴 열기'):
         nodes = wait_screen(lambda n: has(n, '추가'), 20); tap_desc(nodes, '추가')
         nodes = wait_screen(lambda n: has(n, '새로 만들기'), 15); tap_desc(nodes, '새로 만들기')
@@ -272,7 +281,23 @@ try:
             if e:
                 tap(e); nodes = wait_screen(lambda n: edit_node(n) is not None, 20)
                 a63['목록 편집'] = edit_desc(nodes); shot('list-edit')
-                tap_desc(nodes, '닫기'); time.sleep(1)
+                hide_ime(); time.sleep(0.5); nodes = dump()
+                if not any(x[1].startswith('폴더 선택') for x in nodes or []):
+                    mt = next((x for x in nodes or [] if x[1] == '더 보기' or x[2] == '더 보기' or x[1].startswith('더 보기')), None)
+                    if mt: tap(mt); time.sleep(0.6); nodes = dump()
+                fp = next((x for x in nodes or [] if x[1].startswith('폴더 선택')), None)
+                if fp:
+                    tap(fp); nodes = wait_screen(lambda n: has(n, '폴더 추가'), 10)
+                    if tap_desc(nodes, '폴더 추가'):
+                        nodes = wait_screen(lambda n: edit_node(n) is not None, 15)
+                        a63['폴더 추가'] = edit_desc(nodes); shot('folder-add')
+                else:
+                    step('목록 편집: 「폴더 선택」 줄을 찾지 못함')
+                for _ in range(4):
+                    nodes = dump()
+                    if has(nodes, '닫기') and has(nodes, '목록 저장') and edit_node(nodes) is not None and not has(nodes, '폴더 추가'): break
+                    adb('shell', 'input', 'keyevent', '111'); time.sleep(0.8)
+                tap_desc(dump(), '닫기'); time.sleep(1)
         # A63: 새 태그(빈 칸)·태그 이름 바꾸기(미리 채운 칸)
         nodes = wait_screen(lambda n: has(n, '추가') or has(n, '메뉴 열기'), 10)
         if not has(nodes, '추가'): tap_desc(nodes, '메뉴 열기'); nodes = wait_screen(lambda n: has(n, '추가'), 10)
@@ -295,13 +320,29 @@ try:
                 tap(e); nodes = wait_screen(lambda n: edit_node(n) is not None, 15)
                 a63['태그 이름 바꾸기'] = edit_desc(nodes); shot('tag-rename')
                 adb('shell', 'input', 'keyevent', '111'); time.sleep(0.6); hide_ime(); adb('shell', 'input', 'keyevent', '111'); time.sleep(1)
+    nodes = wait_screen(lambda n: has(n, '추가') or has(n, '메뉴 열기'), 10)
+    if not has(nodes, '추가'): tap_desc(nodes, '메뉴 열기'); nodes = wait_screen(lambda n: has(n, '추가'), 10)
+    fr = find(nodes, f'메뉴 {fname}')
+    if not fr:
+        adb('shell', 'input', 'swipe', '400', '1700', '400', '700', '400'); time.sleep(1); nodes = dump(); fr = find(nodes, f'메뉴 {fname}')
+    if fr:
+        long_press(fr); nodes = wait_screen(lambda n: has_text(n, '이름 바꾸기'), 10)
+        e = next((x for x in nodes or [] if x[1] == '이름 바꾸기' or x[2] == '이름 바꾸기'), None)
+        if e:
+            tap(e); nodes = wait_screen(lambda n: edit_node(n) is not None, 15)
+            a63['폴더 이름 바꾸기'] = edit_desc(nodes); shot('folder-rename')
+            adb('shell', 'input', 'keyevent', '111'); time.sleep(0.6); hide_ime(); adb('shell', 'input', 'keyevent', '111'); time.sleep(1)
+    else:
+        step('폴더 줄을 메뉴에서 찾지 못함'); a63['폴더 이름 바꾸기'] = None
+    for k in ('폴더 추가', '폴더 이름 바꾸기'): a63.setdefault(k, None)
     step(f'A63 {a63}')
     # ── 4. 「+」 → 맨 위, REST ──
     nodes = wait_screen(lambda n: has(n, '메뉴 열기') or has(n, '빠른 추가 열기'), 15)
     if has(nodes, '메뉴 열기') and not has(nodes, '빠른 추가 열기'): pass
-    if not has(nodes, f'메뉴 {newname}'):
-        tap_desc(nodes, '메뉴 열기'); nodes = wait_screen(lambda n: has(n, f'메뉴 {newname}'), 10)
-    tap_desc(nodes, f'메뉴 {newname}'); time.sleep(1.5)
+    if not has(nodes, f'메뉴 {SL["name"]}'):
+        tap_desc(nodes, '메뉴 열기'); nodes = wait_screen(lambda n: has(n, f'메뉴 {SL["name"]}'), 10)
+    tap_desc(nodes, f'메뉴 {SL["name"]}')
+    wait_screen(lambda n: has(n, 'S4A2A p5 수정'), 15)
     t_add = f'S4A2A-quick-{STAMP[-6:]}'; made_titles.append(t_add)
     s4 = False; rowinfo = {}
     nodes = dump()
@@ -316,7 +357,10 @@ try:
             time.sleep(0.5)
         hide_ime(); time.sleep(0.4); adb('shell', 'input', 'keyevent', '111'); time.sleep(1)
         nodes = wait_screen(lambda n: has(n, f'{t_add} 수정'), 15)
-        s4 = s4 and has(nodes, f'{t_add} 수정')
+        me = find(nodes, f'{t_add} 수정'); others = [x[4] for x in nodes or [] if x[1].startswith('S4A2A p') and x[1].endswith(' 수정')]
+        top = bool(me) and len(others) == 3 and all(me[4] < y for y in others)
+        step(f'4 새 행 y {me[4] if me else None}, 기존 행 y {sorted(others)} → 맨 위 {top}')
+        s4 = s4 and top
         # 행 content-desc: 제목 노드가 따로(제목 글자 그대로) 있고 체크 상자·수정·삭제가 따로
         rowinfo = {'제목 노드': any(x[1] == t_add or x[2] == t_add for x in nodes or []),
                    '체크 상자': has(nodes, f'{t_add} 완료'), '수정': has(nodes, f'{t_add} 수정'), '삭제': has(nodes, f'{t_add} 삭제'),
@@ -327,17 +371,24 @@ try:
     s5 = False
     nodes = dump(); cb = find(nodes, f'{t_add} 완료')
     if cb:
-        tap(cb)
-        nodes = wait_screen(lambda n: has_text(n, '작업이 완료되었습니다.') or has(n, '되돌리기'), 5)
+        tap(cb); t_cb = time.time()
+        # 안내는 약 3초 뒤 닫힌다. 덤프가 1~2초 걸리므로 「되돌리기」를 찾으면 화면 찍기 전에 바로 누른다(1번째 실행은 늦게 눌러 빗나감).
+        u = None; nodes = None
+        while time.time() - t_cb < 6 and not u:
+            nodes = dump(); u = find(nodes, '되돌리기')
         notice = has_text(nodes, '작업이 완료되었습니다.') or any('작업이 완료되었습니다.' in x[1] for x in nodes or [])
-        shot('notice')
-        u = find(nodes, '되돌리기')
-        if u: tap(u)
-        end = time.time() + 20
-        while time.time() < end:
-            _, r = http('GET', f'/rest/v1/tasks?select=status,version&title=eq.{urllib.request.quote(t_add)}', None, tok)
-            if r and r[0]['status'] == 'open' and r[0]['version'] > 1: s5 = notice and bool(u); break
-            time.sleep(0.5)
+        seen = []
+        if u:
+            tap(u); step(f'5 체크 → 되돌리기 누름까지 {time.time() - t_cb:.1f}초')
+            shot('notice')
+            for _ in range(12):
+                _, r = http('GET', f'/rest/v1/tasks?select=status,version&title=eq.{urllib.request.quote(t_add)}', None, tok)
+                if r: seen.append((r[0]['status'], r[0]['version']))
+                time.sleep(0.5)
+        nodes = dump()
+        row_open = has(nodes, f'{t_add} 완료')
+        step(f'5 안내 {notice}, 되돌리기 {bool(u)}, 되돌리기 뒤 6초 REST (status,version) {seen}, 행 체크 상자 미완료 이름 {row_open}')
+        s5 = notice and bool(u) and bool(seen) and seen[-1][0] == 'open' and row_open
     # ── 6. 정렬 우선 순위 → 강제 종료 → 다시 켜기 ──
     s6 = False; order = []
     nodes = dump()
@@ -412,6 +463,8 @@ finally:
         for x in r or []: http('POST', '/rest/v1/rpc/delete_list', {'p_list_id': x['id']}, tok)
         _, r = http('GET', '/rest/v1/tasks?select=id&title=like.S4A2A*', None, tok)
         if r: http('POST', '/rest/v1/rpc/purge_tasks', {'p_task_ids': [x['id'] for x in r], 'p_skip_trash': True}, tok)
+        _, r = http('GET', '/rest/v1/list_groups?select=id&name=like.S4A2A*', None, tok)
+        for x in r or []: http('DELETE', f'/rest/v1/list_groups?id=eq.{x["id"]}', None, tok)
         _, r = http('GET', '/rest/v1/tags?select=name&name=like.s4a2tag*', None, tok)
         for x in r or []: http('POST', '/rest/v1/rpc/delete_tag', {'p_name': x['name']}, tok)
 sys.exit(1 if failed else 0)
