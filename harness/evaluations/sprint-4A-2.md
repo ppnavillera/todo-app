@@ -55,13 +55,19 @@
   - **PASS 39 / FAIL 1(A63)** + A4 를 따로 본다.
   - 실패 회차의 예전 로그는 평가자 스크립트를 보정하던 회차다(칩 이름의 방향 글자, 「목록 추가」 화면 찾기, 계정 ③ 목록 수 등). 앱 동작은 바꾸지 않았다.
 - **`sprint-4A-2-q100.mjs`(평가자, `SPRINT4A2_Q100=1`)**: 서랍을 열면 완료 안내 줄이 가려진다(아래 필수 수정 2).
-- `run-all.sh` 갱신 뒤: **진행 중** — 결과는 아래 「회귀」 에 덧붙인다.
+- `run-all.sh` 갱신 뒤(`artifacts/sprint-4A-2-r1-runall-after.log`): **종료 1.**
+  - SWEEP 0.
+  - FAIL 은 두 곳이다.
+    - `sprint-1.sh` A47: 위와 같은 `app/test/tmp_capture/`(필수 수정 4).
+    - `sync-acceptance.mjs` S9 정리: 「fetch failed」 5ms, 평가자 Node 의 REST 요청이 네트워크에서 실패했다. 단독으로 다시 돌리니 **7/0**(S1~S5·S9·PE, `artifacts/sprint-4A-2-r1-sync-rerun.log`).
+  - OK: 0-web 6·0.sh 13·1.mjs 30·1T.mjs 6·1T.sh 11·2.sh 21·3.mjs 10·3.sh 40·3B.mjs 6·3B.sh 20·3C.sh 18·**4A-1.mjs 17**·4A-1.sh 13·4A-2.mjs 2(기본 A61·A4)·4A-2.sh 10. 안드로이드 스크립트는 SKIP 이다.
+  - 갱신 전과 비교하면 4A-1.mjs 가 14 → 17 로 늘고 나머지 수는 같다. `tmp_capture` 가 지워진 뒤 run-all 을 다시 돌려야 종료 0 을 확인할 수 있다.
 - `guard.sh`: 통과.
 
 ## 동기화 (`harness/sync-contract.md`, 이번 스프린트까지)
 | 수단 | 시나리오 | 결과 | 근거 |
 |---|---|---|---|
-| E2E | S1~S5 | 갱신 전 run-all 에서 `sync-acceptance.mjs` 7/0 | 갱신 뒤 run-all 결과로 다시 적는다 |
+| E2E | S1~S5 | 통과 | 갱신 전 run-all 7/0, 갱신 뒤 run-all 은 S9 정리 한 줄이 네트워크(fetch failed)로 실패, 단독 재실행 7/0 |
 | 에뮬레이터 | A1~A3 (A60) | **확인 불가(H6 대기)** | 안드로이드 단계 |
 | 단위 | U1~U7 + 이번 새 위험 (1)~(5) | VM 2015 통과. `data/sync/complete_test.dart`(A46·A47·A52), `view_settings_test.dart`, `list_group_test.dart`, `tag_rename_pin_test.dart` | 있음 |
 | 웹 | A46 끊긴 동안 연속 쓰기 | PASS | 서버 c3 open·c오프 completed·c1수정 completed, 다른 기기 안내·동기화 오류 없음 |
