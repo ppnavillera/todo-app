@@ -286,6 +286,10 @@ try:
                     mt = next((x for x in nodes or [] if x[1] == '더 보기' or x[2] == '더 보기' or x[1].startswith('더 보기')), None)
                     if mt: tap(mt); time.sleep(0.6); nodes = dump()
                 fp = next((x for x in nodes or [] if x[1].startswith('폴더 선택')), None)
+                if not fp:
+                    step('목록 편집 노드(content-desc|text): ' + ' / '.join(f'{x[0]}「{x[1][:40]}」|「{x[2][:20]}」' for x in nodes or [] if x[1] or x[2]))
+                    fp = next((x for x in nodes or [] if '폴더 없음' in x[1] or x[2] == '폴더 없음'), None)
+                    if fp: step(f'「폴더 선택」 이름 없이 「폴더 없음」 글자 노드로 엶 (content-desc 「{fp[1][:40]}」)')
                 if fp:
                     tap(fp); nodes = wait_screen(lambda n: has(n, '폴더 추가'), 10)
                     if tap_desc(nodes, '폴더 추가'):
@@ -371,20 +375,40 @@ try:
     s5 = False
     nodes = dump(); cb = find(nodes, f'{t_add} 완료')
     if cb:
+        # 안내는 3000ms(undoNoticeDuration) 뒤 닫히는데 uiautomator 덤프가 1.5~3초 걸려, 덤프로 찾고 누르면 늦는다(1·2번째 실행: 6.0초·3.1초에 눌러 빗나감).
+        # 그래서 (가) 한 번 체크해 덤프로 「되돌리기」 자리를 알아 두고, 완료 칸의 「완료 해제」로 다시 연 뒤 (나) 다시 체크하고 약 1.2초 뒤 그 자리를 바로 누른다.
         tap(cb); t_cb = time.time()
-        # 안내는 약 3초 뒤 닫힌다. 덤프가 1~2초 걸리므로 「되돌리기」를 찾으면 화면 찍기 전에 바로 누른다(1번째 실행은 늦게 눌러 빗나감).
         u = None; nodes = None
         while time.time() - t_cb < 6 and not u:
             nodes = dump(); u = find(nodes, '되돌리기')
         notice = has_text(nodes, '작업이 완료되었습니다.') or any('작업이 완료되었습니다.' in x[1] for x in nodes or [])
+        step(f'5(가) 안내 {notice}, 「되돌리기」 자리 {u[3:5] if u else None}, 덤프까지 {time.time() - t_cb:.1f}초')
         seen = []
         if u:
-            tap(u); step(f'5 체크 → 되돌리기 누름까지 {time.time() - t_cb:.1f}초')
-            shot('notice')
-            for _ in range(12):
-                _, r = http('GET', f'/rest/v1/tasks?select=status,version&title=eq.{urllib.request.quote(t_add)}', None, tok)
-                if r: seen.append((r[0]['status'], r[0]['version']))
+            time.sleep(3.5)
+            nodes = wait_screen(lambda n: has(n, f'{t_add} 완료 해제'), 10)
+            rc_ = find(nodes, f'{t_add} 완료 해제')
+            if rc_: tap(rc_)
+            end = time.time() + 15
+            while time.time() < end:
+                _, r = http('GET', f'/rest/v1/tasks?select=status&title=eq.{urllib.request.quote(t_add)}', None, tok)
+                if r and r[0]['status'] == 'open': break
                 time.sleep(0.5)
+            nodes = wait_screen(lambda n: has(n, f'{t_add} 완료'), 10)
+            cb2 = find(nodes, f'{t_add} 완료')
+            step(f'5 완료 해제 {bool(rc_)} → 다시 열림(행) {bool(cb2)}')
+            if cb2:
+                tap(cb2); t2 = time.time()
+                time.sleep(0.6)
+                sc = subprocess.Popen(A + ['exec-out', 'screencap', '-p'], stdout=subprocess.PIPE)
+                time.sleep(0.6)
+                tap(u); step(f'5(나) 체크 → 되돌리기 자리 누름까지 {time.time() - t2:.1f}초')
+                png = sc.communicate(timeout=30)[0]
+                open(os.path.join(ART, 'sprint-4A-2-android-notice.png'), 'wb').write(png)
+                for _ in range(12):
+                    _, r = http('GET', f'/rest/v1/tasks?select=status,version&title=eq.{urllib.request.quote(t_add)}', None, tok)
+                    if r: seen.append((r[0]['status'], r[0]['version']))
+                    time.sleep(0.5)
         nodes = dump()
         row_open = has(nodes, f'{t_add} 완료')
         step(f'5 안내 {notice}, 되돌리기 {bool(u)}, 되돌리기 뒤 6초 REST (status,version) {seen}, 행 체크 상자 미완료 이름 {row_open}')
