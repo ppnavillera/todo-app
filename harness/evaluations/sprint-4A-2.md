@@ -1,4 +1,57 @@
-# 스프린트 4A-2 검수 (1회차)
+# 스프린트 4A-2 검수 (2회차 위, 1회차 아래)
+
+# 2회차 (진행 중 — 웹·정적)
+
+- 평가자: evaluator, 실제로 돈 모델 **Opus 5.5 (`claude-opus-5-5`)**. 2026-12-11 23:33~ (KST).
+- 대상: 앱 HEAD `00586f0` (생성자 수정 커밋 `f5fd87a`~`00586f0`). 1회차 판정 실패, 실패 횟수 1/3 (이번이 실패면 2/3).
+- load 기록: `artifacts/sprint-4A-2-r2-load.log` (시작 23:33 호스트 3.07).
+
+## 판정: (웹·정적 진행 중) — 지금까지 새 필수 수정 1건(빈 이름 칸 입력이 사라짐, 회귀)
+
+## 정적 검사와 단위 테스트
+- `flutter analyze`: 이슈 0 (`artifacts/sprint-4A-2-r2-analyze.log`)
+- `flutter test` (VM): 통과 2040 / 실패 0
+- `flutter test --platform chrome test/core`: 통과 1155 / 실패 0
+- `TZ=America/New_York flutter test test/core`: 통과 1155 / 실패 0
+- `sprint-4A-2.sh` PASS 10 / FAIL 0 (§ 없는 이름 0), `sprint-4A-1.sh` PASS 13 / FAIL 0.
+- 정책 값 검사(`artifacts/sprint-4A-2-r2-policy-literals.log`): 바뀐 lib 파일의 후보는 1회차와 같은 `group_sections.dart` 우선순위 0/1/3/5(우연히 같은 숫자) 6개뿐, 위반 0.
+  - 새 값: `weekRowDateFollowsHeader`(§5.11.2 [추정], N2)·`rowDateOtherColor`(0xFFA2A3A3, [추정])는 `policies.dart` 에 § 와 표시가 있고 `task_date_label.dart`·`task_row.dart` 가 가져다 쓴다(값을 다시 적은 곳 0). `sortPanelScrimColor`(0x32000000, `[확인: 원본 화면]` 캡처 09b·21b 측정, 242→195 = 19.4% ≈ 0x32/255 = 19.6%)는 `app_theme.dart` 에 있고 `sort_sheet.dart`·`list_edit_screen.dart` 가 가져다 쓴다. `sprint-4A-2.sh` A3 의 고정 목록에는 이 셋이 없어 손으로 대조했다.
+
+## 명세 추적 (새 변경)
+| 변경 | 값 | 테스트 | 결과 |
+|---|---|---|---|
+| N2 다음 7일 행 날짜 | 계약 5장 표 「다음 7일」 열(d5·d6·d7 「오늘」, d11 「12월 15일」, 기한 초과 d1·d8 자기 날짜) | `test/core/rules/list_rules/date_data.dart` weekLabel·`task_date_label_test.dart` 「§5.11.2 N2 …」(d1~d11 각각, 정렬 값) | 있음, 값이 계약 표와 같다 |
+| 날짜 글자 색 | 오늘·내일만 파랑 | `task_date_label_test.dart` 「§5.11.2 N2 isTodayOrTomorrow」(D·D+1 참, D+2·D−1 거짓) | 있음 |
+| 가림막 | 약 20% 검정 | `sort_sheet_test.dart` 「§5.11.9 A40 …가림막…」, `smart_mode_test.dart` 「§5.11.12 A34 …가림막…」 | 있음 |
+| Q100 | 서랍 위 안내 | `complete_test.dart` group 「§5.11.6 Q100 …」 | 있음 |
+| A55 | ⋮ 위치 | `list_header_test.dart` 「§5.11.9 A55 폭 411·1280」 | 있음 |
+
+## 웹 검증 (진행 중)
+- `sprint-4A-2-q100.mjs`(2회차에 PASS/FAIL 판정으로 고침, `artifacts/sprint-4A-2-r2-q100.log`): **Q100(411) PASS** — 서랍을 연 채 안내 상자(32,742)·「되돌리기」 상자의 가운데 점 맨 위 요소가 그 노드 자신, 서랍 「추가」 줄(y 788~836)과 겹침 없음, force 없이 클릭 → 서버 open, 안내 닫힘(화면 `sprint-4A-2-r2-q100-411-drawer.png`: 안내가 서랍 위, 「추가」 줄 위). **Q100(1280) PASS** — 안내가 메뉴 칸(오른쪽 끝 308) 밖 목록 칸 아래 왼쪽(x 352, 아래 878/900), 클릭 → open. PE 0.
+- **CDN(권장 6) PASS**: `init.sh` 가 `--no-web-resources-cdn` 으로 뜨고 `/canvaskit/canvaskit.js` 가 앱 서버에서 200, CanvasKit 외부 요청 0. 다만 **`fonts.gstatic.com` 의 Roboto 글꼴(woff2) 요청은 남는다**(Flutter 웹이 기본 글꼴을 CDN 에서 받음). 권장으로 적는다.
+- `sprint-4A-2.mjs` 기본: A61·A4 PASS(`artifacts/sprint-4A-2-r2-mjs-basic.log`).
+- `sprint-4A-2.mjs` FULL(`artifacts/sprint-4A-2-r2-mjs-full.log`, 23:3x~23:5x, 계정 4개 새로): PASS 25 / FAIL 7.
+  - 계정 ③(날짜·정렬·완료) 모두 PASS: **A37(N2 기대로 갱신) PASS** — 다음 7일 d5·d6·d7 「오늘」, d11 「12월 16일」(D+5, 실행일 12/11), d1·d8 기한 초과 자기 날짜, d9 「12월 17일」. A36·A36b·A39·A40·A40b·A40c·A41·A35·A42·A38·A43·A45·A50·A46·A48·A49·A53 PASS.
+  - **스크립트 기대 갱신 전후**: 1회차 FULL 은 A37 을 옛 기대(d5·d6 D+2, d7 내일, d11 D+9)로 PASS. 2회차 기대(N2)로 고친 뒤 A37 PASS. 옛 기대로는 지금 앱이 FAIL 이 된다(그 사이 앱 동작이 사람 결정대로 바뀜).
+  - FAIL A27·A28·A28b: **「입력칸 값이 친 글과 다름」**(2자 중 1, 2자 중 1, 4자 중 3). A27b·A31·A32·A33 은 A27 이 연 창이 남아 이어진 시간 초과다. → 아래 필수 수정 1.
+  - A29·A30·A34·A51·A64·A63(목록 추가 1곳)·A4(PE 0) PASS. 화면 찍기는 평가자 스크립트 잘못(`optPos` 선언 위치)으로 실패 → 고쳐 계정 ① 만 다시 돌림.
+
+## 필수 수정 (지금까지)
+1. **빈 이름 칸에 친 글이 사라진다 (웹, 회귀 — A27·A28·A28b·A32 실패, 기능성).**
+   - 재현(`SPRINT4A2_NAMETYPE=1 node harness/checks/sprint-4A-2-name-typing.mjs`, `artifacts/sprint-4A-2-r2-nametype.log`): 폭 1280·411 에서 「추가 → 새로 만들기 → 목록」(목록 추가) 또는 「→ 태그」 창의 빈 이름 칸을 누르고 `ab12` 를 친다. 글자 간격 15ms 면 칸 값 「b12」(첫 글자 빠짐), **150ms·400ms(사람 속도)면 칸이 비어 있다**. 12번 모두 실패. 화면에도 칸이 빈 채 「이름」 안내 글과 커서만 보인다(`artifacts/sprint-4A-2-r2-nametype-1280-list-150.png`, 한 글자씩 친 `-step-a.png`·`-step-b.png`, 다시 눌러 친 `-step-xy.png`). 포커스는 INPUT 그대로다.
+   - 1회차(HEAD `06e7e7d`)에는 같은 입력 도우미(15ms)로 A27·A28·A28b 가 통과했다. 바뀐 곳은 `f5fd87a` 의 `features/common/name_text_field.dart` — 칸 값이 비었다/안 비었다에 따라 입력 칸을 `Semantics(label)` 로 감싸는 겹이 생겼다 사라지는 구조다(첫 글자에서 접근성 트리가 바뀐다). 원인 추정이며 고치는 것은 생성자 몫이다.
+   - 미리 채운 칸(목록 편집)에 덧붙이는 입력은 된다. 위젯 테스트(`name_field_test.dart`)는 `enterText` 로 값을 한 번에 넣어 이 회귀를 잡지 못한다.
+   - 기대: 계약 A27(이름·색·폴더를 정해 ✓ → 메뉴에 보임)·A28·A32, 4A-1 새로 만들기 → 태그. 사용자가 새 목록·태그·폴더 이름을 칠 수 있어야 한다.
+
+## 1회차 필수 수정 다시 확인 (웹)
+- A63 웹: **해결** — 목록 편집·폴더 이름 바꾸기·태그 이름 바꾸기 모두 textbox 「이름」 1개, `aria-label="이름"`(`sprint-4A-2-name-typing.mjs` 1280). 목록 추가(빈 칸)도 1개·aria-label 있음(FULL A63).
+- Q100 웹: **해결** — 위 Q100(411)·(1280) PASS.
+- A55 웹: 측정 중(계정 ① 다시 돌림).
+
+
+---
+
+# 1회차
 
 - 평가자: evaluator, 실제로 돈 모델 **Opus 5.5 (`claude-opus-5-5`)**. 2026-12-11 (KST). 사용 한도(429)로 한 번 끊겼다가 이어 했다.
 - 대상: 앱 코드 = 생성자 마지막 커밋 `06e7e7d`(구현 `4472e89`~`d351a6a`, 문구 수정안 적용 `37ef339`). 비교 기준 BASE = `19f81a0`(계약 머리). 평가자 커밋: `d860cab`, `c75f402`, 이 파일의 커밋.
