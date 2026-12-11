@@ -19,6 +19,7 @@ const E = L.loadEnv();
 const R = L.makeRest(E);
 const { rest, ins, patch, rpc } = R;
 const FULL = process.env.SPRINT4A2_FULL === '1';
+const optPos = [];
 const ONLY = (process.env.SPRINT4A2_ONLY ?? '1,2,3,4').split(',');
 
 let failed = 0;
@@ -1117,8 +1118,7 @@ async function account1() {
   await captureShots(t, state).catch((e) => info('SHOT', `화면 찍기 실패: ${first(e)}`));
 }
 
-// 검수 2회차: A55 ⋮ 위치를 잰다(목록 옵션 단추 상자의 가운데 x, 화면 폭 대비). 원본 03-inbox 의 ⋮ 가운데 ≈385dp(411 폭).
-const optPos = [];
+// 검수 2회차: A55 ⋮ 위치를 잰다(목록 옵션 단추 상자의 가운데 x, 화면 폭 대비). 원본 03-inbox 의 ⋮ 가운데 ≈385dp(411 폭). optPos 는 파일 머리에 둔다(TDZ).
 async function measureOpt(p, where) {
   const b = await btn(p, '목록 옵션').first().boundingBox().catch(() => null);
   const vw = p.viewportSize().width;
