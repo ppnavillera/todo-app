@@ -430,7 +430,9 @@ try:
             tap(cb)
             ns, vis, hit, ninfo = notice_probe(f'r3-{attempt}')
             step(f'5(가) {attempt}번째: {ninfo}')
-            if vis:
+            # 노드가 덤프에 있으면 그 덤프는 안내가 트리에 있는 동안 찍힌 것이다(닫히면 노드도 없어진다) → 「있음」은 그대로 판정.
+            # 노드가 없을 때만 덤프 앞뒤 화면 A·B 로 안내가 떠 있었는지 확인해 「없음」을 판정한다(1번째 실행은 이 구분이 거꾸로라 3번 모두 버렸다).
+            if all(hit.values()) or vis:
                 decisive = hit; u = find(ns, '되돌리기') or next((x for x in ns if x[2] == '되돌리기' or x[1].startswith('되돌리기')), None)
                 notice = hit['작업이 완료되었습니다.'] or hit['완료 안내']
                 break
