@@ -1,4 +1,32 @@
-# 스프린트 4A-2 검수 (2회차 위, 1회차 아래)
+# 스프린트 4A-2 검수 (3회차 위, 2회차·1회차 아래)
+
+# 3회차 (진행 중 — 웹·정적)
+
+- 평가자: evaluator, 실제로 돈 모델 **Opus 5.5 (`claude-opus-5-5`)**. 2026-12-12 11:58~ (KST).
+- 대상: 앱 HEAD `70586dc` (생성자 수정 2회차 `467d237`~`70586dc`: `name_text_field.dart`, `complete_notice.dart`(새), `home_shell.dart`, `inbox_screen.dart`, 테스트, `docs/spec.md` D-56 적용 `8adabff`). 실패 횟수 2/3 — **이번이 실패면 3/3, 멈추고 사람에게 보고**.
+- 생성자 자체 점검 로그(`sprint-4A-2-fix2-*`)는 판정 근거로 쓰지 않고 평가자가 모두 다시 돌렸다.
+
+## 정적 검사와 단위 테스트 (평가자 재실행)
+- `flutter analyze` 0 (`artifacts/sprint-4A-2-r3-analyze.log`), VM 통과 2043 / 실패 0, Chrome `test/core` 1155 / 0, `TZ=America/New_York` `test/core` 1155 / 0.
+- `sprint-4A-2.sh` PASS 10 / FAIL 0, `sprint-4A-1.sh` PASS 13 / FAIL 0.
+- `sprint-4A-2.sh` 의 A2·A5·A65 는 비교 끝이 `06e7e7d` 로 고정돼 있어 HEAD 까지 손으로 봤다: `git diff 19f81a0..HEAD -- supabase` 비어 있음, `pubspec.yaml` 변경 0, 새 `.env*` 0, `06e7e7d..HEAD` 추가 줄의 JWT·`service_role`·비밀 키 0(걸린 2줄은 평가자 스크립트의 정규식 글자), `lib/dev` 변경 0.
+- 정책 값 검사(`artifacts/sprint-4A-2-r3-policy-literals.log`): 2회차 뒤 바뀐 lib 파일(`home_shell.dart`·`name_text_field.dart`·`complete_notice.dart`·`inbox_screen.dart`)에 후보 0. 새 파일 `complete_notice.dart` 의 값(`completeNoticeRightGapWithAdd` 88·`completeNoticeRightGap` 16, 안내 색 0xFF323232·0xFF8AB4F8, 글자 14)은 화면 배치·모양 값으로 정책 상수가 아니고 [추정] 문구는 `str.taskCompletedNotice`(→ `policies.dart`)를 가져다 쓴다. 다시 적은 정책 값 0.
+- 새 테스트: `name_field_test.dart`(한 글자씩 칠 때 접근성 구조 불변), `complete_test.dart`(안내 줄 노드가 화면 범위 안) — 이름에 § 있음(A1 「§ 없는 이름 0」).
+
+## V5 (수정안과 passes) 다시 판단
+- `harness/contracts/sprint-4A-2-doc-changes.md` 의 승인 대기 11개(D-18·D-20·D-24·D-25·D-34·D-35·D-42·D-49·D-50·D-52·D-56)와 승인 기록(D-13·D-33↔D-33b·D-36↔D-51·D-37↔D-53·D-38↔D-54·D-48)이 모두 「적용됨(`37ef339`)」이고, D-56 의 N2 문구도 `8adabff` 로 `docs/spec.md` §5.11.2 「행 날짜」 줄에 적용됐다(평가자가 diff 로 확인: 「다음 7일 목록에서는 행 날짜 글자가 그 행이 놓인 날짜 머리글의 날짜와 같다…」). D-55 는 기록용(적용 대상 아님). **적용 안 된 수정안에 묶인 항목 없음 → V5 는 passes 를 막지 않는다.**
+
+## 웹 검증 (진행 중)
+- **필수 수정 1(2회차) — 빈 이름 칸 입력, 접근성 켠 검사 모드**: `sprint-4A-2-name-typing.mjs`(`artifacts/sprint-4A-2-r3-nametype.log`) **PASS 12/12** — 1280·411, 목록 추가·새 태그, 15·150·400ms 모두 「ab12」. A63 미리 채운 칸 3곳(목록 편집·폴더·태그 이름 바꾸기) textbox 「이름」 1개·aria-label 「이름」. PE 0.
+  - (정보) 미리 채운 칸 덧붙이기 INFO 줄은 2회차와 누르는 자리를 바꿔(칸 오른쪽 끝) 값이 달리 나왔다(목록 편집 「Z9」, 폴더·태그는 그대로). 누르는 방법이 달라 비교에 쓰지 않고, 미리 채운 칸 고치기는 FULL 의 A27b·A31·A33 으로 판정한다.
+- **접근성을 끈 일반 웹**(사람 결정 2026-12-12, `sprint-4A-2-nosem.mjs`): `ENABLE_SEMANTICS` 없이 `flutter build web --no-web-resources-cdn --dart-define-from-file=.env.test` 로 빌드해 따로 띄우고(접근성 노드 0 확인), 접근성 켠 앱에서 잰 자리를 눌러 빈 칸에 `ab12`(150ms)를 쳤다.
+  - HEAD(`70586dc`): 목록 추가·새 태그 둘 다 **「ab12」 PASS**, 화면에도 글이 보인다(`artifacts/sprint-4A-2-r3-nosem-list.png`·`-tag.png`, 로그 `-r3-nosem-head.log`).
+  - **2회차 코드(`00586f0`, `git archive` 로 따로 빌드)**: 둘 다 「ab12」 PASS(`-r3-nosem-old.log`, `-nosem-old-list.png`). → **2회차 회귀는 접근성을 켠 경로(화면 읽기 사용자·검사 모드)에만 있었고 접근성을 끈 일반 사용자에게는 없었다.**
+- **Q100 웹** PASS(411 서랍 연 채 되돌리기 → open, 「추가」 줄과 겹침 없음 / 1280 목록 칸 아래 왼쪽), CanvasKit 외부 요청 0, PE 0(`artifacts/sprint-4A-2-r3-q100.log`). Roboto 글꼴 요청은 남음(Q104, 다음 스프린트).
+
+
+---
+
 
 # 2회차 (최종 — 웹·정적 + 안드로이드)
 
