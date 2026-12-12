@@ -178,7 +178,17 @@ void main() {
   test(
     '§4.3 Q71 B8 처음 열 때의 경합: 다른 연결이 쓰기 잠금을 쥔 delete 파일을 새 옵션으로 열면 WAL 전환이 busy timeout 안에서 기다렸다 성공한다 (R0 `end error` 5 의 원인)',
     () async {
-      final plain = DriftLocalStore(AppDatabase(NativeDatabase(File(path))));
+      // 잠금을 쥐는 쪽도 프로덕션 연결처럼 busy timeout 이 걸려 있어야 한다. 없으면 새 연결이 WAL 전환을 시도하느라 잠깐 쥔 공유 잠금과
+      // 이쪽 COMMIT 이 겹칠 때 기다리지 않고 바로 SQLITE_BUSY(5)가 난다(Q94, 부하에서 간헐 실패). 경합 시나리오와 단언은 그대로다.
+      final plain = DriftLocalStore(
+        AppDatabase(
+          NativeDatabase(
+            File(path),
+            setup: (db) =>
+                db.execute('PRAGMA busy_timeout=$sqliteBusyTimeoutMs'),
+          ),
+        ),
+      );
       await plain.ensureOpen();
       final gate = Completer<void>();
       final holding = plain.transaction(() async {
