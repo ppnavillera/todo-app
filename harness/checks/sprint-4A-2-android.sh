@@ -110,6 +110,43 @@ def shot(name):
         return f'harness/checks/artifacts/sprint-4A-2-android-{name}.png'
     except Exception:
         return '(화면 없음)'
+def notice_px(png):
+    """안내 줄 바탕(#323232) 픽셀 수 — 화면 아래 띠(y 1960~2200, x 40~700). 2회차 화면으로 확인: 떠 있으면 약 17640, 없으면 0."""
+    try:
+        w, h, bpp, R = png_rows(png)
+    except Exception:
+        return -1
+    n = 0
+    for y in range(1960, min(2200, h), 2):
+        r = R[y]
+        for x in range(40, min(700, w), 2):
+            q = r[x*bpp:x*bpp+3]
+            if abs(q[0]-50) < 10 and abs(q[1]-50) < 10 and abs(q[2]-50) < 10: n += 1
+    return n
+def notice_probe(tag):
+    """체크 직후 부른다: 덤프를 곧바로 시작하고, 0.25초 뒤 화면 A, 덤프가 끝나자마자 화면 B. A·B 둘 다 안내가 떠 있으면 그 덤프는 안내가 떠 있는 동안 찍은 것이다(사람 결정 2026-12-12)."""
+    t0 = time.time()
+    dp = subprocess.Popen(A + ['shell', 'uiautomator', 'dump', '/sdcard/s4a2-n.xml'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    time.sleep(0.25)
+    pa = subprocess.run(A + ['exec-out', 'screencap', '-p'], capture_output=True, timeout=30).stdout; ta = time.time() - t0
+    dp.communicate(timeout=60); td = time.time() - t0
+    pb = subprocess.run(A + ['exec-out', 'screencap', '-p'], capture_output=True, timeout=30).stdout; tb = time.time() - t0
+    _, xml, _ = adb('exec-out', 'cat', '/sdcard/s4a2-n.xml', timeout=30)
+    open(os.path.join(ART, f'sprint-4A-2-android-notice-{tag}-A.png'), 'wb').write(pa)
+    open(os.path.join(ART, f'sprint-4A-2-android-notice-{tag}-B.png'), 'wb').write(pb)
+    open(os.path.join(ART, f'sprint-4A-2-android-notice-{tag}.xml'), 'w', encoding='utf-8').write(xml)
+    ns = []
+    for m in NODE_RE.finditer(xml):
+        n = m.group(0)
+        g = lambda k: html.unescape((re.search(k + r'="([^"]*)"', n) or [None, ''])[1])
+        b = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', g('bounds'))
+        if not b: continue
+        x1, y1, x2, y2 = map(int, b.groups())
+        ns.append((g('class').split('.')[-1], g('content-desc'), g('text'), (x1 + x2) // 2, (y1 + y2) // 2, (x1, y1, x2, y2)))
+    va, vb = notice_px(pa), notice_px(pb)
+    hit = {k: any(k in x[1] or k in x[2] for x in ns) for k in ('작업이 완료되었습니다.', '되돌리기', '완료 안내')}
+    info = {'화면A(+%.1fs) 안내 픽셀' % ta: va, '덤프 끝 +%.1fs' % td: len(ns), '화면B(+%.1fs) 안내 픽셀' % tb: vb, '노드': hit}
+    return ns, (va > 3000 and vb > 3000), hit, info
 def hide_ime():
     rc, ime, _ = adb('shell', 'dumpsys', 'input_method', timeout=30)
     if 'mInputShown=true' in ime: adb('shell', 'input', 'keyevent', '111')  # ESC (BACK 은 앱을 닫을 수 있다)
@@ -144,6 +181,7 @@ def type_checked(value, what):
 
 tok = None
 q100, q100_ok, a55 = {}, False, {}
+notice_nodes = None
 made_lists, made_titles, made_tags = [], [], []
 def tap_desc(nodes, d):
     n = find(nodes, d)
@@ -383,12 +421,26 @@ try:
     if cb:
         # 안내는 3000ms(undoNoticeDuration) 뒤 닫히는데 uiautomator 덤프가 1.5~3초 걸려, 덤프로 찾고 누르면 늦는다(1·2번째 실행: 6.0초·3.1초에 눌러 빗나감).
         # 그래서 (가) 한 번 체크해 덤프로 「되돌리기」 자리를 알아 두고, 완료 칸의 「완료 해제」로 다시 연 뒤 (나) 다시 체크하고 약 1.2초 뒤 그 자리를 바로 누른다.
-        tap(cb); t_cb = time.time()
-        u = None; nodes = None
-        while time.time() - t_cb < 6 and not u:
-            nodes = dump(); u = find(nodes, '되돌리기')
-        notice = has_text(nodes, '작업이 완료되었습니다.') or any('작업이 완료되었습니다.' in x[1] for x in nodes or [])
-        step(f'5(가) 안내 {notice}, 「되돌리기」 자리 {u[3:5] if u else None}, 덤프까지 {time.time() - t_cb:.1f}초')
+        # 3회차(사람 결정 2026-12-12): 노드 판정은 안내가 화면에 떠 있는 동안 찍은 덤프로만 한다(덤프 앞뒤 화면 A·B 둘 다 안내가 보일 때).
+        # 닫힌 뒤 읽은 것이면 스크립트 타이밍 — 완료 해제로 다시 열고 다시 시도(최대 3번).
+        u = None; notice = False; decisive = None
+        for attempt in range(1, 4):
+            nodes = dump(); cb = find(nodes, f'{t_add} 완료')
+            if not cb: step(f'5(가) {attempt}번째: 체크 상자 없음'); break
+            tap(cb)
+            ns, vis, hit, ninfo = notice_probe(f'r3-{attempt}')
+            step(f'5(가) {attempt}번째: {ninfo}')
+            if vis:
+                decisive = hit; u = find(ns, '되돌리기') or next((x for x in ns if x[2] == '되돌리기' or x[1].startswith('되돌리기')), None)
+                notice = hit['작업이 완료되었습니다.'] or hit['완료 안내']
+                break
+            step(f'5(가) {attempt}번째: 덤프 앞뒤 화면에 안내가 다 떠 있지 않음 → 타이밍(판정 아님), 완료 해제 뒤 다시')
+            time.sleep(3.5)
+            nodes = wait_screen(lambda n: has(n, f'{t_add} 완료 해제'), 10)
+            rc0 = find(nodes, f'{t_add} 완료 해제')
+            if rc0: tap(rc0); time.sleep(3)
+        notice_nodes = decisive
+        step(f'5(가) 판정 덤프(안내 떠 있는 동안) 노드 {decisive}, 「되돌리기」 자리 {u[3:5] if u else None}')
         seen = []
         if u:
             time.sleep(3.5)
@@ -502,6 +554,8 @@ try:
     (PASS if a63 and all(a63.values()) else FAIL)('A63(안드로이드)', f'이름 칸을 감싼 노드 content-desc 「이름」: {a63}')
     rok = rowinfo.get('제목 노드') and rowinfo.get('체크 상자') and rowinfo.get('수정') and rowinfo.get('삭제')
     (PASS if rok else FAIL)('ROW', f'(10.1·10.4) 행 노드: {rowinfo}')
+    nn = notice_nodes
+    (PASS if nn and all(nn.values()) else FAIL)('NOTICE(안드로이드 접근성)', f'안내가 떠 있는 동안 찍은 덤프의 노드 {nn} (None 이면 떠 있는 동안의 덤프를 못 얻음 — 타이밍, 판정 불가; 화면 artifacts/sprint-4A-2-android-notice-r3-*-A/B.png)')
     (PASS if q100_ok else FAIL)('Q100(안드로이드)', f'서랍을 연 채 되돌리기: {q100} (화면 artifacts/sprint-4A-2-android-q100-drawer.png)')
     ok55 = a55.get('⋮ 가운데 dp') is not None and abs(a55['⋮ 가운데 dp'] - 385) <= 6
     (PASS if ok55 else FAIL)('A55(안드로이드 ⋮)', f'{a55} (원본 ≈385dp, ±6dp)')
