@@ -6,6 +6,7 @@ import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/errors/error_messages.dart';
 import '../../core/rules/list_rules/list_rules.dart';
+import '../../core/rules/policies/policies.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../list_edit/list_actions.dart';
@@ -74,7 +75,7 @@ class _MenuPanelState extends State<MenuPanel> {
   void _showToast(String text) {
     _toastTimer?.cancel();
     setState(() => _toast = text);
-    _toastTimer = Timer(const Duration(milliseconds: 1800), () {
+    _toastTimer = Timer(noticeToastDuration, () {
       if (mounted) {
         setState(() => _toast = null);
       }
