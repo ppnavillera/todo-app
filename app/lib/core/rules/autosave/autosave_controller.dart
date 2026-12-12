@@ -63,6 +63,20 @@ class AutosaveController {
     });
   }
 
+  /// 닫을 때·다른 할 일로 바뀔 때 (spec §5.2 Q108 [추정], 정책 `closeFlushesPendingAutosave`): 예약된 저장이 있으면 기다리지 않고
+  /// 바로 실행한다. 예약이 없으면 아무것도 하지 않는다. 저장을 실행했으면 true. [enabled] 가 false 면 실행하지 않고 예약을 그대로 둔다
+  /// (이어서 [dispose] 가 취소한다).
+  bool flushNow({bool enabled = closeFlushesPendingAutosave}) {
+    final pending = _pending;
+    if (!enabled || pending == null || !pending.isActive) {
+      return false;
+    }
+    pending.cancel();
+    _pending = null;
+    _save(_title, _body);
+    return true;
+  }
+
   /// 화면을 닫을 때 등: 예약을 취소한다.
   void dispose() => _pending?.cancel();
 }

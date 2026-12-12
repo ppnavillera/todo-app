@@ -3,20 +3,29 @@
 /// B-flutter.md §2. 스프린트 1T 의 `isNotDeleted`·`withoutDeleted` 와 이 파일의 가져오기 경로는 그대로 유지한다.
 library;
 
+export 'checklist_order.dart';
 export 'checklist_progress.dart';
+export 'checklist_split.dart';
+export 'checklist_uncheck.dart';
 export 'complete_children.dart';
 export 'complete_refresh.dart';
 export 'completed_paging.dart';
 export 'completed_section.dart';
+export 'content_normalize.dart';
 export 'custom_order.dart';
 export 'depth.dart';
+export 'detail_dirty.dart';
 export 'editable.dart';
+export 'empty_purge.dart';
 export 'group_sections.dart';
 export 'limits.dart';
 export 'list_kind.dart';
 export 'list_view.dart';
+export 'markdown_markers.dart';
 export 'menu.dart';
 export 'menu_model.dart';
+export 'move_target.dart';
+export 'pin_targets.dart';
 export 'smart_lists.dart';
 export 'sort_choices.dart';
 export 'sort_group.dart';
