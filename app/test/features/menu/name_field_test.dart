@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/features/common/name_text_field.dart';
 
@@ -110,6 +111,64 @@ void main() {
         ),
       );
       expect(emptyNode.label, '이름');
+      handle.dispose();
+    },
+  );
+
+  testWidgets(
+    '§5.11.12 4A-2 검수 2회차 필수 수정 1: 빈 이름 칸에 글자를 하나씩 칠 때 입력 칸의 접근성 구조(노드 번호·부모 줄)가 바뀌지 않고 이름은 늘 「이름」이다',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      final controller = TextEditingController();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NameTextField(
+              controller: controller,
+              onSubmitted: () {},
+              autofocus: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      SemanticsNode fieldNode() => tester.getSemantics(
+        find.descendant(
+          of: find.byType(TextField),
+          matching: find.byType(EditableText),
+        ),
+      );
+      List<int> shape() {
+        final out = <int>[];
+        SemanticsNode? n = fieldNode();
+        while (n != null) {
+          out.add(n.id);
+          n = n.parent;
+        }
+        return out;
+      }
+
+      final before = shape();
+      expect(fieldNode().label, '이름', reason: '빈 칸에서도 이름은 「이름」 하나');
+      var typed = '';
+      for (final ch in 'ab12'.split('')) {
+        typed += ch;
+        controller.value = TextEditingValue(
+          text: typed,
+          selection: TextSelection.collapsed(offset: typed.length),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          shape(),
+          before,
+          reason:
+              '「$typed」: 글자를 칠 때 접근성 노드가 새로 생기거나 부모가 바뀌면 웹 입력 칸이 새로 만들어져 글이 사라진다',
+        );
+        expect(fieldNode().label, '이름', reason: '「$typed」 이름 유지');
+        expect(fieldNode().value, typed);
+      }
       handle.dispose();
     },
   );
