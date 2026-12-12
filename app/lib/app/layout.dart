@@ -26,3 +26,34 @@ const double quickAddDialogWidth = 480;
 
 /// 이 폭을 기준으로 2단인가.
 bool isWideLayout(double width) => width >= wideLayoutMinWidth;
+
+// ── 할 일 상세 (B-flutter §4.4, spec §2 S7, 4B-1 계약 단계 2). 화면 배치 값이다 (정책 값이 아니다, H-i 임시) ──
+
+/// 이 폭 이상이면 상세가 목록 오른쪽 셋째 단 패널로 열린다 (열었을 때만, `detailPanelOnlyWhenOpen`). 600~1199 는 가운데 팝업, 600 미만은 아래 시트.
+const double detailPanelMinWidth = 1200;
+
+/// 오른쪽 상세 패널의 폭.
+const double detailPanelWidth = 440;
+
+/// 가운데 팝업의 폭과 화면 높이에서 차지하는 비율.
+const double detailPopupWidth = 520;
+const double detailPopupHeightFraction = 0.86;
+
+/// 아래 시트의 처음 높이(화면 높이의 비율, 캡처 `12-detail-text`: 시트 위 모서리가 높이의 58% 지점).
+const double detailSheetHeightFraction = 0.42;
+
+/// 시트 위 모서리 반경.
+const double detailSheetTopRadius = 28;
+
+/// 시트를 끄는 자리(맨 위 띠)의 높이. 이 띠는 버튼이 아니고 접근성 노드가 없다.
+const double detailDragStripHeight = 24;
+
+/// 이만큼(논리 픽셀) 끌거나 이 속도(논리 픽셀/초)로 쓸어 넘기면 시트가 전체 화면·시트·닫힘으로 바뀐다.
+const double detailSheetDragThreshold = 48;
+const double detailSheetFlingVelocity = 700;
+
+/// 시트가 전체 화면으로 커지고 줄어드는 시간.
+const Duration detailSheetAnimation = Duration(milliseconds: 220);
+
+/// 이 폭을 기준으로 상세가 오른쪽 패널인가.
+bool isDetailPanelLayout(double width) => width >= detailPanelMinWidth;

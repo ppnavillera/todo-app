@@ -33,7 +33,11 @@ class InboxScreen extends ConsumerStatefulWidget {
     required this.wide,
     this.onOpenMenu,
     this.noticeHost,
+    this.onOpenTask,
   });
+
+  /// 행의 제목 영역(`{제목} 열기`)을 눌렀다 (할 일 ID). 상세를 어떻게 보일지(시트·팝업·패널)는 위쪽 반응형 틀이 정한다.
+  final void Function(String taskId)? onOpenTask;
 
   /// 메뉴와 같이 쓰는 데이터와 고른 줄.
   final MenuModel model;
@@ -372,6 +376,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                     onComplete: (id) =>
                                         unawaited(_complete(id)),
                                     onReopen: (id) => unawaited(_reopen(id)),
+                                    onOpen: widget.onOpenTask,
                                   ),
                                 ),
                               ],
@@ -771,6 +776,7 @@ class _TaskList extends ConsumerWidget {
     required this.onActionError,
     required this.onComplete,
     required this.onReopen,
+    this.onOpen,
   });
 
   final LocalList? inbox;
@@ -784,6 +790,9 @@ class _TaskList extends ConsumerWidget {
   /// 체크 상자를 눌렀다 / 완료 칸에서 체크를 풀었다 (할 일 ID).
   final void Function(String id) onComplete;
   final void Function(String id) onReopen;
+
+  /// 행의 제목 영역을 눌렀다 (할 일 ID).
+  final void Function(String id)? onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -833,6 +842,14 @@ class _TaskList extends ConsumerWidget {
                 onComplete(task.id);
               }
             },
+            onOpen: onOpen == null
+                ? null
+                : (row) {
+                    final task = row.task;
+                    if (task != null) {
+                      onOpen!(task.id);
+                    }
+                  },
             footer: completed.isEmpty
                 ? null
                 : CompletedCard(tasks: completed, onReopen: onReopen),

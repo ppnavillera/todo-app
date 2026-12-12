@@ -14,6 +14,9 @@ const Color appPageBackground = Color(0xFFF2F4F9);
 /// (195,196,200) 으로 보여 검정 투명도 약 19.6% 다 (Flutter 기본 가림막은 54% 라 훨씬 어둡다). 다른 창의 가림막은 캡처로 확인한 것만 바꾼다.
 const Color sortPanelScrimColor = Color(0x32000000);
 
+/// 상세 시트·팝업 뒤의 가림막. 캡처 `12-detail-text` 에서 바탕 (242,244,249) 이 (160,161,165) 정도로 보여 검정 투명도 약 34% 다.
+const Color detailScrimColor = Color(0x57000000);
+
 /// 메뉴 바탕·고른 줄·글자·개수 글자.
 const Color menuBackground = Color(0xFF232C57);
 const Color menuSelectedBackground = Color(0xFF293565);

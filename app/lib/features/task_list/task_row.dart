@@ -30,6 +30,7 @@ class TaskRowTile extends StatelessWidget {
     required this.trailing,
     required this.onToggleFold,
     this.onComplete,
+    this.onOpen,
   });
 
   final ViewRow row;
@@ -45,6 +46,53 @@ class TaskRowTile extends StatelessWidget {
 
   /// 체크 상자를 눌렀다 (열린 할 일 행만). null 이면 눌러도 아무 일이 없다.
   final VoidCallback? onComplete;
+
+  /// 제목 영역을 눌러 상세를 연다 (접근성 이름 `{제목} 열기`). 할 일 행에만 있고 체크리스트 항목 행은 눌러도 열지 않는다 (4B-1 Q113). null 이면 열지 않는다.
+  final VoidCallback? onOpen;
+
+  Widget _titleNode(TextTheme textTheme, String title, bool done) {
+    final blank = title.isEmpty;
+    final shown = blank ? str.emptyTitleText : title;
+    return Semantics(
+      container: true,
+      label: shown,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Text(
+          shown,
+          style: textTheme.bodyLarge?.copyWith(
+            fontSize: 16,
+            color: done || blank
+                ? const Color(0xFF9A9CA6)
+                : const Color(0xFF222222),
+            decoration: done ? TextDecoration.lineThrough : null,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 제목 영역 전체가 `{제목} 열기` 버튼이다 (할 일 행만, [onOpen] 이 있을 때).
+  Widget _openable(Widget titleNode) {
+    final open = onOpen;
+    final task = row.task;
+    if (open == null || task == null) {
+      return titleNode;
+    }
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      button: true,
+      label: str.a11yTaskOpen(task.title),
+      onTap: open,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: open,
+        child: titleNode,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -104,27 +152,9 @@ class TaskRowTile extends StatelessWidget {
                         onComplete != null,
                     onTap: onComplete,
                   ),
-                // 행 본문의 접근성 이름 = 제목 그대로 (제목만 든 노드).
-                Expanded(
-                  child: Semantics(
-                    container: true,
-                    label: title,
-                    excludeSemantics: true,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Text(
-                        title,
-                        style: textTheme.bodyLarge?.copyWith(
-                          fontSize: 16,
-                          color: done
-                              ? const Color(0xFF9A9CA6)
-                              : const Color(0xFF222222),
-                          decoration: done ? TextDecoration.lineThrough : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                // 행 본문의 접근성 이름 = 제목 그대로 (제목만 든 노드). 제목이 비면 회색 「제목 없음」 [임시, Q84·Q109].
+                // 상세를 여는 행이면 그 노드를 `{제목} 열기` 버튼이 감싸지만 제목 노드는 따로 남는다 (합치지 않는다).
+                Expanded(child: _openable(_titleNode(textTheme, title, done))),
                 if (row.dateLabel != null ||
                     (task?.hasContent ?? false) ||
                     row.childCount > 0)
@@ -242,6 +272,7 @@ class TaskCheckBox extends StatelessWidget {
     this.enabled = true,
     this.onTap,
     this.completedRow = false,
+    this.label,
   });
 
   final String title;
@@ -249,6 +280,9 @@ class TaskCheckBox extends StatelessWidget {
   final bool checked;
   final bool enabled;
   final VoidCallback? onTap;
+
+  /// 접근성 이름을 이 글자로 쓴다 (상세의 체크 상자처럼 목록 행의 `{제목} 완료` 와 겹치면 안 될 때). 없으면 `{제목} 완료`·`{제목} 완료 해제`.
+  final String? label;
 
   /// 완료 칸의 줄인가 (이름이 「완료 해제」).
   final bool completedRow;
@@ -258,9 +292,11 @@ class TaskCheckBox extends StatelessWidget {
     final tap = enabled ? onTap : null;
     return Semantics(
       container: true,
-      label: completedRow
-          ? str.a11yTaskUncomplete(title)
-          : str.a11yTaskComplete(title),
+      label:
+          label ??
+          (completedRow
+              ? str.a11yTaskUncomplete(title)
+              : str.a11yTaskComplete(title)),
       checked: checked,
       enabled: enabled,
       onTap: tap,

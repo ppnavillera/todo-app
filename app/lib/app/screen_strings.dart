@@ -306,3 +306,33 @@ const String undoButton = '되돌리기';
 
 /// [임시, Q84] 완료 칸의 「더 불러오기」.
 const String completedLoadMore = '더 불러오기';
+
+// ── 할 일 상세 (4B-1 계약 3장 이름, 문구 표시는 계약 8장 새 값 표) ─────────────────
+
+/// 접근성 이름 (계약 3장). `{제목} 열기` 는 행의 제목 영역, 제목이 비면 「제목 없음 열기」.
+const String a11yTaskDetail = '할 일 상세';
+const String a11yDetailClose = '상세 닫기';
+const String a11yDetailTitle = '상세 제목';
+const String a11yDetailBody = '상세 본문';
+const String a11yDetailNotice = '상세 안내';
+String a11yTaskOpen(String title) => '${title.isEmpty ? emptyTitleText : title} 열기';
+
+/// 상세의 체크 상자(날짜 줄 왼쪽). 목록 행의 `{제목} 완료`·`{제목} 완료 해제` 와 겹치지 않게(폭 1200 이상에서는 목록과 같이 보인다) 접두를 달리했다.
+const String a11yDetailComplete = '상세 완료';
+const String a11yDetailUncomplete = '상세 완료 해제';
+
+/// 진행률 줄의 이름 `진행률 {n}%`.
+String a11yDetailProgress(int percent) => '진행률 $percent%';
+
+/// [임시, Q84·Q109] 제목이 빈 할 일 행의 글자(저장되는 값이 아니라 보이는 글자).
+const String emptyTitleText = '제목 없음';
+
+/// [확인: 원본 화면 `13-detail-checklist`] 날짜가 없을 때의 연한 안내와 본문 칸의 안내.
+const String detailDatePlaceholder = '날짜 및 주의사항';
+const String detailBodyHint = '설명';
+
+/// [임시, Q84] 상세 제목 칸의 안내 글 (캡처에 제목이 빈 상세가 없다).
+const String detailTitleHint = '제목';
+
+/// (새로 정함) 상세의 날짜 줄에서 오늘·내일 뒤에 날짜를 붙이는 꼴: 「오늘, 12월 9일」 [확인: 원본 화면 `12-detail-text`].
+String detailDateWithDay(String relative, int month, int day) => '$relative, $month월 $day일';

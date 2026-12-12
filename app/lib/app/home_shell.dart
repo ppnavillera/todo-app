@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../features/task_list/complete_notice.dart';
 import '../features/task_list/inbox_screen.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
+import 'detail_host.dart';
 import 'layout.dart';
 import 'sync_session.dart';
 
@@ -26,6 +28,9 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _noticeHost = CompleteNoticeHost();
+
+  /// 폭 1200 이상에서 오른쪽 패널로 열려 있는 할 일 (열었을 때만 패널이 있다, D-62). 없으면 null.
+  String? _panelTaskId;
   late final MenuModel _model;
   late final SyncSession _session;
 
@@ -58,6 +63,18 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     );
   }
 
+  /// 행의 제목 영역을 눌렀다: 폭에 따라 패널(1200 이상)·가운데 팝업(600~1199)·아래 시트(600 미만)로 상세를 연다 (B-flutter §4.4).
+  void _openDetail(String taskId) {
+    final width = MediaQuery.sizeOf(context).width;
+    if (isDetailPanelLayout(width)) {
+      setState(() => _panelTaskId = taskId);
+    } else if (isWideLayout(width)) {
+      unawaited(showTaskDetailPopup(context, session: _session, taskId: taskId));
+    } else {
+      unawaited(showTaskDetailSheet(context, session: _session, taskId: taskId));
+    }
+  }
+
   Widget _panel({required bool wide}) {
     return MenuPanel(
       model: _model,
@@ -81,10 +98,26 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         final wide = isWideLayout(constraints.maxWidth);
         if (wide) {
           final statusBar = MediaQuery.paddingOf(context).top;
+          final panelTaskId = _panelTaskId;
+          final showPanel =
+              panelTaskId != null && isDetailPanelLayout(constraints.maxWidth);
           final row = Row(
             children: [
               SizedBox(width: menuPanelWidth, child: _panel(wide: true)),
-              Expanded(child: InboxScreen(model: _model, wide: true)),
+              Expanded(
+                key: const Key('list-column'),
+                child: InboxScreen(
+                  model: _model,
+                  wide: true,
+                  onOpenTask: _openDetail,
+                ),
+              ),
+              if (showPanel)
+                DetailPanel(
+                  session: _session,
+                  taskId: panelTaskId,
+                  onClose: () => setState(() => _panelTaskId = null),
+                ),
             ],
           );
           if (statusBar <= 0) {
@@ -123,6 +156,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             wide: false,
             onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
             noticeHost: _noticeHost,
+            onOpenTask: _openDetail,
           ),
         );
         return Stack(

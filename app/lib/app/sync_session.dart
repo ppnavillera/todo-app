@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../core/clock/clock.dart';
+import '../core/clock/scheduler.dart';
 import '../data/local/local_store.dart';
 import '../data/sync/sync_engine.dart';
 import '../data/sync/sync_lifecycle.dart';
@@ -15,6 +16,7 @@ class SyncSession {
     this.networkRecovery,
     this.backgroundSync,
     this.clock = const SystemClock(),
+    this.scheduler = const SystemScheduler(),
   });
 
   final String userId;
@@ -29,6 +31,9 @@ class SyncSession {
 
   /// 화면이 「오늘」을 정할 때 쓰는 시계 (메뉴 개수). 테스트는 가짜 시계를 넣는다.
   final Clock clock;
+
+  /// 화면이 지연 뒤 할 일(상세의 자동 저장 예약)을 맡기는 실행기. 테스트는 가짜 예약 실행기를 넣는다.
+  final Scheduler scheduler;
 
   late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(
     engine,
