@@ -15,6 +15,7 @@ import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
+import 'complete_notice.dart';
 import 'completed_card.dart';
 import 'list_body.dart';
 import 'rejection_text.dart';
@@ -31,6 +32,7 @@ class InboxScreen extends ConsumerStatefulWidget {
     required this.model,
     required this.wide,
     this.onOpenMenu,
+    this.noticeHost,
   });
 
   /// 메뉴와 같이 쓰는 데이터와 고른 줄.
@@ -42,9 +44,16 @@ class InboxScreen extends ConsumerStatefulWidget {
   /// ☰(메뉴 열기)를 눌렀다. 넓은 화면은 메뉴가 고정이라 단추가 없다.
   final VoidCallback? onOpenMenu;
 
+  /// 완료 안내 줄을 위쪽 틀이 서랍 위에 그릴 때 그 틀이 준 상태 (좁은 화면). 없으면 이 화면 안에서 그린다 (넓은 화면).
+  final CompleteNoticeHost? noticeHost;
+
   @override
   ConsumerState<InboxScreen> createState() => _InboxScreenState();
 }
+
+/// 「+」(빠른 추가)가 있는 화면인가: 기본함·일반 목록만 (스마트·태그·폴더 보기는 4B).
+bool inboxCanQuickAdd(MenuModel model) =>
+    model.selected == MenuTarget.inbox || model.selected.isList;
 
 /// 제목 줄 오른쪽 여백 (⋮ 가운데가 오른쪽 가장자리에서 약 25dp, 원본 `03-inbox` 캡처 ≈385dp @411).
 const double listOptionsRightInset = 2;
@@ -72,57 +81,18 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     });
   }
 
-  /// 완료 직후 안내 줄 (「작업이 완료되었습니다.」 + 「되돌리기」): 가장 최근에 완료한 할 일 ID. 없으면 안내가 없다.
-  /// 닫는 시간은 `undoNoticeDuration` 을 이 화면의 타이머로 센다 (SnackBar 는 접근성 탐색이 켜지면 저절로 닫히지 않는다).
-  final _completeNotice = ValueNotifier<String?>(null);
+  /// 완료 직후 안내 줄 (「작업이 완료되었습니다.」 + 「되돌리기」). 닫는 시간은 `undoNoticeDuration` 을 이 화면의 타이머로 센다 (SnackBar 는 접근성 탐색이 켜지면 저절로 닫히지 않는다).
   Timer? _completeNoticeTimer;
 
-  /// 안내 줄은 Overlay 에 그려 서랍과 가림막 위에 둔다 (Q100). 자리는 목록 화면 아래 왼쪽 모서리에 맞춘다.
-  final _noticePortal = OverlayPortalController();
-  final _noticeLink = LayerLink();
-
-  Widget _noticeOverlay(double bodyWidth, double bottomInset) {
-    final rightGap = _canQuickAdd ? 88.0 : 16.0;
-    return Align(
-      alignment: Alignment.topLeft,
-      child: CompositedTransformFollower(
-        link: _noticeLink,
-        showWhenUnlinked: false,
-        targetAnchor: Alignment.bottomLeft,
-        followerAnchor: Alignment.bottomLeft,
-        offset: Offset(
-          16,
-          -(16 +
-              bottomInset +
-              (widget.onOpenMenu != null ? completeNoticeNarrowLift : 0)),
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: (bodyWidth - 16 - rightGap).clamp(0.0, double.infinity),
-          ),
-          child: ValueListenableBuilder<String?>(
-            valueListenable: _completeNotice,
-            builder: (context, id, _) => id == null
-                ? const SizedBox.shrink()
-                : _CompleteNoticeLine(
-                    onUndo: () {
-                      _closeCompleteNotice();
-                      unawaited(_reopen(id));
-                    },
-                  ),
-          ),
-        ),
-      ),
-    );
-  }
+  /// 안내 줄 상태. 좁은 화면에서는 위쪽 틀이 주고(서랍 위에 그린다, Q100), 아니면 이 화면이 갖고 안에서 그린다.
+  CompleteNoticeHost? _ownNoticeHost;
+  CompleteNoticeHost get _noticeHost =>
+      widget.noticeHost ?? (_ownNoticeHost ??= CompleteNoticeHost());
 
   void _closeCompleteNotice() {
     _completeNoticeTimer?.cancel();
     _completeNoticeTimer = null;
-    _completeNotice.value = null;
-    if (_noticePortal.isShowing) {
-      _noticePortal.hide();
-    }
+    _noticeHost.value = null;
   }
 
   /// 체크 상자: 행을 바로 완료 모양으로 붙잡고(150ms) R1 을 로컬 먼저 보낸다. 같이 닫히는 하위 할 일도 같이 붙잡는다.
@@ -156,8 +126,10 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     if (!mounted) {
       return;
     }
-    _completeNotice.value = id;
-    _noticePortal.show();
+    _noticeHost.value = () {
+      _closeCompleteNotice();
+      unawaited(_reopen(id));
+    };
     _completeNoticeTimer?.cancel();
     _completeNoticeTimer = Timer(undoNoticeDuration, _closeCompleteNotice);
   }
@@ -175,7 +147,9 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   @override
   void dispose() {
     _completeNoticeTimer?.cancel();
-    _completeNotice.dispose();
+    _ownNoticeHost?.dispose();
+    widget.noticeHost
+        ?.clearLater(); // 화면이 바뀌면(넓은↔좁은) 남은 안내 줄의 되돌리기가 죽은 화면을 가리키지 않게 한다
     _actionFailed.dispose();
     unawaited(_noticeSubscription?.cancel());
     _notice.dispose();
@@ -183,8 +157,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   }
 
   /// 「+」가 있는 화면: 기본함·일반 목록만 (스마트·태그·폴더 보기는 4B).
-  bool get _canQuickAdd =>
-      widget.model.selected == MenuTarget.inbox || widget.model.selected.isList;
+  bool get _canQuickAdd => inboxCanQuickAdd(widget.model);
 
   /// 빠른 추가에서 한 건 저장한다. 저장했으면 true. 빈 입력·공백만이면 만들지 않고 false (Q34), 기본함 행이 아직 없으면 글을 두고 false.
   Future<bool> _add(String text, LocalList? inbox) async {
@@ -406,37 +379,14 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                           ),
                         ),
                       ),
-                      // 완료 안내 줄: 아래 왼쪽, 「+」 단추 자리를 비운다. 서랍(메뉴)과 그 가림막 **위**에 뜬다 (Overlay 에 그린다,
-                      // 4A-2 검수 1회차 필수 수정 2, 계약 단계 4 「서랍은 목록 화면 안내를 가리지 않는다」). 목록 화면 아래 왼쪽 모서리에 붙여 둔다.
-                      // 자리 기준(Target)과 Overlay 로 올리는 쪽(Portal)은 크기가 0 인 별도 자식이다: 화면 전체 크기의 접근성 노드가
-                      // 생겨 아래 화면의 클릭을 가로채면 안 된다.
-                      Positioned.fill(
-                        child: LayoutBuilder(
-                          builder: (context, box) => Stack(
-                            children: [
-                              IgnorePointer(
-                                child: ExcludeSemantics(
-                                  child: CompositedTransformTarget(
-                                    link: _noticeLink,
-                                    child: SizedBox(
-                                      width: box.maxWidth,
-                                      height: box.maxHeight,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              OverlayPortal(
-                                controller: _noticePortal,
-                                overlayChildBuilder: (_) => _noticeOverlay(
-                                  box.maxWidth,
-                                  MediaQuery.paddingOf(context).bottom,
-                                ),
-                                child: const SizedBox.shrink(),
-                              ),
-                            ],
-                          ),
+                      // 완료 안내 줄: 아래 왼쪽, 「+」 단추 자리를 비운다. 좁은 화면은 위쪽 틀이 서랍 위에 그린다 (Q100).
+                      if (widget.noticeHost == null)
+                        CompleteNoticeLayer(
+                          host: _noticeHost,
+                          rightGap: _canQuickAdd
+                              ? completeNoticeRightGapWithAdd
+                              : completeNoticeRightGap,
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -808,56 +758,6 @@ class _SyncErrorLine extends StatelessWidget {
           },
         );
       },
-    );
-  }
-}
-
-/// 완료 직후 안내 줄 (접근성 이름 `완료 안내`): 본문 「작업이 완료되었습니다.」 [추정] + 단추 「되돌리기」 (ITEM-185).
-class _CompleteNoticeLine extends StatelessWidget {
-  const _CompleteNoticeLine({required this.onUndo});
-
-  final VoidCallback onUndo;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: str.a11yCompleteNotice,
-      container: true,
-      explicitChildNodes: true,
-      child: Material(
-        color: const Color(0xFF323232),
-        elevation: 4,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.only(left: 16),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  str.taskCompletedNotice,
-                  key: const Key('complete-notice'),
-                  style: const TextStyle(color: Colors.white, fontSize: 14),
-                ),
-              ),
-              Semantics(
-                container: true,
-                label: str.a11yUndo,
-                button: true,
-                onTap: onUndo,
-                excludeSemantics: true,
-                child: TextButton(
-                  onPressed: onUndo,
-                  child: const Text(
-                    str.undoButton,
-                    style: TextStyle(color: Color(0xFF8AB4F8)),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

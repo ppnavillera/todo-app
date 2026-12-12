@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/menu/menu_data.dart';
 import '../features/menu/menu_panel.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/task_list/complete_notice.dart';
 import '../features/task_list/inbox_screen.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
@@ -24,6 +25,7 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell> {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _noticeHost = CompleteNoticeHost();
   late final MenuModel _model;
   late final SyncSession _session;
 
@@ -31,12 +33,17 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   void initState() {
     super.initState();
     _session = ref.read(syncSessionProvider);
-    _model = MenuModel(store: _session.store, clock: _session.clock, me: _session.userId)..start();
+    _model = MenuModel(
+      store: _session.store,
+      clock: _session.clock,
+      me: _session.userId,
+    )..start();
   }
 
   @override
   void dispose() {
     _model.dispose();
+    _noticeHost.dispose();
     super.dispose();
   }
 
@@ -44,7 +51,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     if (closeDrawer) {
       _scaffoldKey.currentState?.closeDrawer();
     }
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(backgroundSync: _session.backgroundSync)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(backgroundSync: _session.backgroundSync),
+      ),
+    );
   }
 
   Widget _panel({required bool wide}) {
@@ -84,19 +95,51 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           return Column(
             children: [
               _StatusBarBand(height: statusBar),
-              Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: row)),
+              Expanded(
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: row,
+                ),
+              ),
             ],
           );
         }
-        return Scaffold(
+        // 완료 안내 줄은 서랍(Scaffold 안)과 그 가림막 위에 있어야 해서 Scaffold 밖에서 겹쳐 그린다 (Q100).
+        // 서랍 맨 아래 「추가」 줄을 덮지 않게 그 높이만큼 올린다.
+        final scaffold = Scaffold(
           key: _scaffoldKey,
           drawer: Drawer(
-            width: math.min(constraints.maxWidth * menuDrawerWidthFraction, menuDrawerMaxWidth),
+            width: math.min(
+              constraints.maxWidth * menuDrawerWidthFraction,
+              menuDrawerMaxWidth,
+            ),
             backgroundColor: menuBackground,
             shape: const RoundedRectangleBorder(),
             child: _panel(wide: false),
           ),
-          body: InboxScreen(model: _model, wide: false, onOpenMenu: () => _scaffoldKey.currentState?.openDrawer()),
+          body: InboxScreen(
+            model: _model,
+            wide: false,
+            onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
+            noticeHost: _noticeHost,
+          ),
+        );
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            scaffold,
+            ListenableBuilder(
+              listenable: _model,
+              builder: (context, _) => CompleteNoticeLayer(
+                host: _noticeHost,
+                rightGap: inboxCanQuickAdd(_model)
+                    ? completeNoticeRightGapWithAdd
+                    : completeNoticeRightGap,
+                bottomLift: completeNoticeNarrowLift,
+              ),
+            ),
+          ],
         );
       },
     );
