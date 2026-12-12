@@ -138,11 +138,12 @@ def type_checked(value, what):
         got = e[2] if e else None
         if got == value:
             step(f'입력 {what}: {t}번째에 값 같음({len(value)}자)'); return True
-        step(f'입력 {what}: {t}/3 값 다름(읽은 길이 {len(got) if got is not None else "-"}/{len(value)}) — 지우고 다시')
+        step(f'입력 {what}: {t}/3 값 다름(읽은 길이 {len(got) if got is not None else "-"}/{len(value)}' + (f', 읽은 값 「{got}」' if got is not None and '@' not in value else '') + ') — 지우고 다시')
     out(f'INFO INPUT {what} 입력이 3번 모두 친 글과 다름 (기기 부하 확인, 확인 불가로 볼 수 있음)')
     return False
 
 tok = None
+q100, q100_ok, a55 = {}, False, {}
 made_lists, made_titles, made_tags = [], [], []
 def tap_desc(nodes, d):
     n = find(nodes, d)
@@ -364,6 +365,11 @@ try:
         me = find(nodes, f'{t_add} 수정'); others = [x[4] for x in nodes or [] if x[1].startswith('S4A2A p') and x[1].endswith(' 수정')]
         top = bool(me) and len(others) == 3 and all(me[4] < y for y in others)
         step(f'4 새 행 y {me[4] if me else None}, 기존 행 y {sorted(others)} → 맨 위 {top}')
+        opt = find(nodes, '목록 옵션')
+        _, dens, _ = adb('shell', 'wm', 'density'); dm_ = re.findall(r'(\d+)', dens); dpr = (int(dm_[-1]) / 160) if dm_ else 2.625
+        _, sz, _ = adb('shell', 'wm', 'size'); wpx = int((re.findall(r'(\d+)x\d+', sz) or ['1080'])[-1])
+        a55 = {'⋮ 가운데 dp': round(opt[3] / dpr, 1) if opt else None, '화면 폭 dp': round(wpx / dpr, 1), '⋮ 오른쪽 끝 dp': round(opt[5][2] / dpr, 1) if opt else None}
+        step(f'A55 ⋮ {a55} (원본 03-inbox ≈385/411)')
         s4 = s4 and top
         # 행 content-desc: 제목 노드가 따로(제목 글자 그대로) 있고 체크 상자·수정·삭제가 따로
         rowinfo = {'제목 노드': any(x[1] == t_add or x[2] == t_add for x in nodes or []),
@@ -413,6 +419,28 @@ try:
         row_open = has(nodes, f'{t_add} 완료')
         step(f'5 안내 {notice}, 되돌리기 {bool(u)}, 되돌리기 뒤 6초 REST (status,version) {seen}, 행 체크 상자 미완료 이름 {row_open}')
         s5 = notice and bool(u) and bool(seen) and seen[-1][0] == 'open' and row_open
+        # ── 5(다) Q100 안드로이드: 체크 → 서랍 열기 → 서랍을 연 채 「되돌리기」 자리 누르기 → REST open (2회차) ──
+        mo = find(nodes, '메뉴 열기'); cb3 = find(nodes, f'{t_add} 완료')
+        if u and mo and cb3:
+            tap(cb3); t3 = time.time(); time.sleep(0.4)
+            tap(mo); time.sleep(0.7)
+            sc = subprocess.Popen(A + ['exec-out', 'screencap', '-p'], stdout=subprocess.PIPE)
+            time.sleep(0.4)
+            tap(u); step(f'5(다) 체크 → 서랍 열기 → 되돌리기 자리 누름까지 {time.time() - t3:.1f}초')
+            open(os.path.join(ART, 'sprint-4A-2-android-q100-drawer.png'), 'wb').write(sc.communicate(timeout=30)[0])
+            seen3 = []
+            for _ in range(10):
+                _, r = http('GET', f'/rest/v1/tasks?select=status,version&title=eq.{urllib.request.quote(t_add)}', None, tok)
+                if r: seen3.append((r[0]['status'], r[0]['version']))
+                time.sleep(0.5)
+            nodes = dump(); drawer_still = has(nodes, '추가')
+            q100 = {'REST': seen3[-3:], '누른 뒤 서랍 그대로': drawer_still}
+            q100_ok = bool(seen3) and seen3[-1][0] == 'open'
+            step(f'Q100 안드로이드 {q100}')
+            adb('shell', 'input', 'keyevent', '111'); time.sleep(0.8)
+            nodes = dump(); q100['행 미완료'] = has(nodes, f'{t_add} 완료'); q100_ok = q100_ok and q100['행 미완료']
+        else:
+            q100, q100_ok = {'준비': f'되돌리기 자리 {bool(u)}, 메뉴 열기 {bool(mo)}, 체크 상자 {bool(cb3)}'}, False
     # ── 6. 정렬 우선 순위 → 강제 종료 → 다시 켜기 ──
     s6 = False; order = []
     nodes = dump()
@@ -474,6 +502,9 @@ try:
     (PASS if a63 and all(a63.values()) else FAIL)('A63(안드로이드)', f'이름 칸을 감싼 노드 content-desc 「이름」: {a63}')
     rok = rowinfo.get('제목 노드') and rowinfo.get('체크 상자') and rowinfo.get('수정') and rowinfo.get('삭제')
     (PASS if rok else FAIL)('ROW', f'(10.1·10.4) 행 노드: {rowinfo}')
+    (PASS if q100_ok else FAIL)('Q100(안드로이드)', f'서랍을 연 채 되돌리기: {q100} (화면 artifacts/sprint-4A-2-android-q100-drawer.png)')
+    ok55 = a55.get('⋮ 가운데 dp') is not None and abs(a55['⋮ 가운데 dp'] - 385) <= 6
+    (PASS if ok55 else FAIL)('A55(안드로이드 ⋮)', f'{a55} (원본 ≈385dp, ±6dp)')
     ok66 = c_left and c_right and c_left[0] >= 4.5 and c_right[0] >= 4.5
     (PASS if ok66 else FAIL)('A66(측정)', f'{a66} → artifacts/sprint-4A-2-android-landscape.png (직접 판정은 평가 파일)')
 except Exception as e:
