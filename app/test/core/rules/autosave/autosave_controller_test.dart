@@ -95,4 +95,31 @@ void main() {
       expect(saved, isEmpty);
     });
   });
+
+  group('§5.2 Q108 닫을 때·다른 할 일로 바뀔 때 예약된 저장을 바로 실행 (closeFlushesPendingAutosave)', () {
+    test('§5.2 Q108 예약된 저장이 있으면 지연을 기다리지 않고 바로 최신 값으로 저장하고 예약을 비운다', () {
+      controller.onEdited('a', '');
+      clock.advance(const Duration(milliseconds: 50));
+      controller.onEdited('abc', '본문');
+      expect(saved, isEmpty);
+      expect(controller.flushNow(), isTrue);
+      expect(saved, [('abc', '본문')]);
+      expect(controller.hasPending, isFalse);
+      scheduler.advance(const Duration(seconds: 3));
+      expect(saved, hasLength(1), reason: '취소된 예약이 다시 저장하지 않는다');
+    });
+
+    test('§5.2 Q108 예약이 없으면 아무것도 저장하지 않는다 (커서 이동·같은 값 입력은 예약이 없다)', () {
+      controller.onEdited('', '');
+      expect(controller.flushNow(), isFalse);
+      expect(saved, isEmpty);
+    });
+
+    test('§5.2 Q108 [추정] 반대 갈래(enabled=false): 바로 저장하지 않고 예약을 그대로 둔다', () {
+      controller.onEdited('a', '');
+      expect(controller.flushNow(enabled: false), isFalse);
+      expect(saved, isEmpty);
+      expect(controller.hasPending, isTrue);
+    });
+  });
 }
