@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/screen_strings.dart' as str;
 import 'package:todo_app/core/rules/list_rules/list_rules.dart';
@@ -218,6 +219,81 @@ void main() {
       },
     );
   });
+
+  group(
+    '§5.11.6 검수 2회차 필수 수정 2 완료 안내 줄의 접근성 노드 (안드로이드 TalkBack, 계약 3장 `완료 안내`·`되돌리기`)',
+    () {
+      /// 접근성 트리를 위에서 아래로 훑어 이름이 [label] 인 노드를 찾는다 (트리에 붙어 있지 않은 노드는 못 찾는다).
+      SemanticsNode? findNode(WidgetTester tester, String label) {
+        SemanticsNode? hit;
+        void walk(SemanticsNode n) {
+          if (hit == null && n.getSemanticsData().label == label) {
+            hit = n;
+          }
+          n.visitChildren((c) {
+            walk(c);
+            return true;
+          });
+        }
+
+        walk(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+        return hit;
+      }
+
+      void expectNoticeInRouteScope(WidgetTester tester, String when) {
+        final notice = findNode(tester, '완료 안내');
+        expect(notice, isNotNull, reason: '$when: 접근성 트리에 「완료 안내」 노드가 있다');
+        final undo = findNode(tester, '되돌리기');
+        expect(undo, isNotNull, reason: '$when: 「되돌리기」 노드가 있다');
+        expect(
+          undo!.getSemanticsData().flagsCollection.isButton,
+          isTrue,
+          reason: '$when: 「되돌리기」는 단추',
+        );
+        expect(
+          findNode(tester, str.taskCompletedNotice),
+          isNotNull,
+          reason: '$when: 안내 글 노드',
+        );
+        // 화면의 나머지(목록·제목)와 같은 화면 범위(scopesRoute) 안에 있다. 아무 이름 없는 화면 크기 노드 밑에 따로 달리면
+        // 안드로이드 접근성 트리에서 빠졌다 (OverlayPortal 로 그렸을 때).
+        var inScope = false;
+        for (SemanticsNode? n = notice!.parent; n != null; n = n.parent) {
+          if (n.getSemanticsData().flagsCollection.scopesRoute) {
+            inScope = true;
+          }
+        }
+        expect(
+          inScope,
+          isTrue,
+          reason: '$when: 안내 노드가 화면 범위(scopesRoute) 안에 있다',
+        );
+        // (서랍을 열면 Scaffold 가 목록 쪽 접근성 노드를 빼므로, 안내 줄이 서랍에 가리지 않고 남는 것만 본다.)
+      }
+
+      for (final size in const [Size(411, 840), Size(1000, 900)]) {
+        testWidgets(
+          '§5.11.6 접근성 켠 상태 폭 ${size.width.toInt()}: 체크 뒤 「완료 안내」(글·단추 「되돌리기」)가 화면 범위 접근성 트리에 있다 — 서랍을 열어도 그대로',
+          (tester) async {
+            final handle = tester.ensureSemantics();
+            final bed = await openApp(tester, size: size);
+            await tapBox(tester, box('A'));
+            await tester.pump(const Duration(milliseconds: 500));
+            expectNoticeInRouteScope(tester, '닫힌 서랍');
+            if (size.width < 600) {
+              await tester.tap(find.byIcon(Icons.menu));
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 400));
+              expectNoticeInRouteScope(tester, '서랍을 연 채');
+            }
+            await tester.pump(const Duration(seconds: 4));
+            handle.dispose();
+            await closeApp(tester, bed);
+          },
+        );
+      }
+    },
+  );
 
   group('§5.5 A48 부모와 하위 할 일', () {
     testWidgets(
