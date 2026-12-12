@@ -236,7 +236,12 @@ void main() {
           });
         }
 
-        walk(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+        // 접근성 트리의 맨 위는 안내 글 노드에서 위로 올라가 얻는다 (트리에 붙어 있지 않으면 맨 위가 화면 노드가 아니다).
+        var top = tester.getSemantics(find.byKey(const Key('complete-notice')));
+        while (top.parent != null) {
+          top = top.parent!;
+        }
+        walk(top);
         return hit;
       }
 
