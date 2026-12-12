@@ -1,6 +1,8 @@
 # 스프린트 4A-2 검수 (3회차 위, 2회차·1회차 아래)
 
-# 3회차 (진행 중 — 웹·정적)
+# 3회차 (웹·정적 끝, 안드로이드는 H6 대기)
+
+## 판정: (안드로이드 전) 웹·정적 기준은 모두 통과. 최종 판정은 H6 뒤 안드로이드(특히 2회차 필수 수정 2 — 완료 안내 노드)까지 본 뒤 내린다.
 
 - 평가자: evaluator, 실제로 돈 모델 **Opus 5.5 (`claude-opus-5-5`)**. 2026-12-12 11:58~ (KST).
 - 대상: 앱 HEAD `70586dc` (생성자 수정 2회차 `467d237`~`70586dc`: `name_text_field.dart`, `complete_notice.dart`(새), `home_shell.dart`, `inbox_screen.dart`, 테스트, `docs/spec.md` D-56 적용 `8adabff`). 실패 횟수 2/3 — **이번이 실패면 3/3, 멈추고 사람에게 보고**.
@@ -31,6 +33,8 @@
   - **빈 이름 칸 안내 글 모양(생성자 요청)**: 20-list-new pixel 이 1·2회차와 같은 95.9 라 안내 글을 손으로 맞춘 뒤에도 화면이 바뀌지 않았다(머티리얼 기본 안내 글 모양과 같음). 다만 **원본과는 1회차부터 다르다**: 원본 안내 「이름」 글자의 가장 진한 픽셀 (193,195,199)(연한 회색), 우리 (69,70,79)(진한 회색, `onSurfaceVariant`). 위치·크기는 같다(나란히 자른 그림으로 확인). 이번 수정이 만든 차이가 아니고 3장·A27 판정 문장에 없어 권장 8 로 적는다.
 - **`run-all.sh` 1번째(12:26~12:54, `artifacts/sprint-4A-2-r3-runall.log`): 종료 1.** SWEEP 0. FAIL 은 `sprint-4A-1.sh` A1 하나 — VM 2042 통과·**1 실패**, 실패한 테스트는 `test/data/local/wal_concurrency_test.dart` 의 「§4.3 Q71 B8 처음 열 때의 경합…」(`SqliteException(5) database is locked`, `artifacts/sprint-4A-1-vm.json`) 하나뿐이다. 나머지 OK: 0-web 6·0.sh 13·1.mjs 30·1.sh 4·1T.mjs 6·1T.sh 11·2.sh 21·3.mjs 10·3.sh 40·3B.mjs 6·3B.sh 20·3C.sh 18·4A-1.mjs 17·4A-2.mjs 2·4A-2.sh 10·sync-acceptance 7.
   - **K8(계약 4장)**: 이 테스트 하나로만 실패했으므로 단독 5번 → **5번 모두 통과**(`artifacts/sprint-4A-2-r3-k8-{1..5}.log`, 각 +7 All tests passed). 다음 `run-all.sh` 가 종료 0 이어야 한다(아래 2번째).
+- **`run-all.sh` 2번째(12:55~13:25, `artifacts/sprint-4A-2-r3-runall2.log`): 종료 0.** SWEEP 0, 모든 스크립트 OK(`sprint-4A-1.sh` 13·`sprint-4A-1.mjs` 17·`sprint-4A-2.sh` 10·`sprint-4A-2.mjs` 2·sync-acceptance 7 등). → K8 조건 충족, 회귀 기준 통과.
+- 미리 채운 칸 고치기(정보, `artifacts/sprint-4A-2-r3-prefill-probe.log`): 목록 편집·폴더·태그 이름 바꾸기에서 칸을 누르고 `Z9` 를 치면 커서 자리에 들어간다(목록 편집 「…77598Z9」, 폴더·태그는 누른 자리). `End` 키는 커서를 옮기지 않았다(2회차 코드에서도 같았음 — 이번 수정과 무관, 기준에 없음).
 
 
 ---
