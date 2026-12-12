@@ -29,6 +29,8 @@
 - **A67 `sprint-4A-1.mjs` FULL(`artifacts/sprint-4A-2-r3-4A1mjs-full.log`): PASS 26 / FAIL 0**(고쳐 쓴 A26 서버 거절 블록 포함). 1회차 「부분 확인」, 2회차 실패였던 것이 통과.
 - 원본 화면 비교(12:19 캡처, `artifacts/sprint-4A-2-r3-imgdiff.txt`): layout·pixel 이 2회차와 같다 — 02-menu 38.3/83.8, 03-inbox 35.5/97.0, 04-today 26.9/98.0, 05-next7 34.8/97.1, 07-tag 22.3/98.2, 08-group 34.0/97.7, 09-sort-menu 23.1/95.7, 09b 30.8/89.6, **20-list-new 21.3/95.9**, 21-list-edit 19.4/94.7, 21b 29.9/89.4.
   - **빈 이름 칸 안내 글 모양(생성자 요청)**: 20-list-new pixel 이 1·2회차와 같은 95.9 라 안내 글을 손으로 맞춘 뒤에도 화면이 바뀌지 않았다(머티리얼 기본 안내 글 모양과 같음). 다만 **원본과는 1회차부터 다르다**: 원본 안내 「이름」 글자의 가장 진한 픽셀 (193,195,199)(연한 회색), 우리 (69,70,79)(진한 회색, `onSurfaceVariant`). 위치·크기는 같다(나란히 자른 그림으로 확인). 이번 수정이 만든 차이가 아니고 3장·A27 판정 문장에 없어 권장 8 로 적는다.
+- **`run-all.sh` 1번째(12:26~12:54, `artifacts/sprint-4A-2-r3-runall.log`): 종료 1.** SWEEP 0. FAIL 은 `sprint-4A-1.sh` A1 하나 — VM 2042 통과·**1 실패**, 실패한 테스트는 `test/data/local/wal_concurrency_test.dart` 의 「§4.3 Q71 B8 처음 열 때의 경합…」(`SqliteException(5) database is locked`, `artifacts/sprint-4A-1-vm.json`) 하나뿐이다. 나머지 OK: 0-web 6·0.sh 13·1.mjs 30·1.sh 4·1T.mjs 6·1T.sh 11·2.sh 21·3.mjs 10·3.sh 40·3B.mjs 6·3B.sh 20·3C.sh 18·4A-1.mjs 17·4A-2.mjs 2·4A-2.sh 10·sync-acceptance 7.
+  - **K8(계약 4장)**: 이 테스트 하나로만 실패했으므로 단독 5번 → **5번 모두 통과**(`artifacts/sprint-4A-2-r3-k8-{1..5}.log`, 각 +7 All tests passed). 다음 `run-all.sh` 가 종료 0 이어야 한다(아래 2번째).
 
 
 ---
