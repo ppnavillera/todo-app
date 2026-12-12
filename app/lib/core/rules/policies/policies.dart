@@ -60,6 +60,8 @@
 /// 스프린트 4A-2: Q87 [defaultShowCompleted]·[showChecklistItemsInSmartLists], Q95 (5) [weekOverdueGroupedTogether]·[weekSpanningGroupDay]·[weekRowDateFollowsHeader]·[rowDateOtherColor],
 /// Q96 [priorityColors]·[listColorChoices], Q95 (4)·ITEM-185 의 [추정] 문구 [taskCompletedNoticeText]·[groupHeaderOverdueText]·[groupHeaderNoDateText]·
 /// [groupHeaderNoTagText]·[groupHeaderDatePattern]·[groupHeaderCreatedPattern].
+/// 스프린트 4B-1: Q112 [unpinAlsoUnpinsDescendants], Q107 [markdownMarkersForConfirm]·[markdownConfirmDontAskAgain], Q106 [checklistToTextAppendsItemsToBody],
+/// Q105 [movedTaskTakesDescendants], Q108 [closeFlushesPendingAutosave], Q110 [detailPanelOnlyWhenOpen]·[noticeToastDuration].
 library;
 
 // ── 저장 (spec.md §5.2) ──────────────────────────────────────────────
@@ -554,3 +556,47 @@ const String groupHeaderDatePattern = '{요일}, {M}월 {d}일';
 
 /// §5.11.9 작성 날짜 그룹의 머리글 꼴 — [추정]. `{M}`·`{d}` 자리를 바꿔 쓴다. Q95 (4).
 const String groupHeaderCreatedPattern = '{M}월 {d}일';
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 4B-1: 상세 화면·편집·모드·체크리스트·속성 (계약 8장 새 값 표). 모두 〔바뀔 수 있음〕. 값마다 표시는 하나다.
+// ════════════════════════════════════════════════════════════════════
+
+// ── 상세·저장 (spec.md §5.2, §5.4, §5.11.11, Q105~Q110) ───────────────
+
+/// §5.2 닫을 때(와 다른 할 일로 바뀔 때) 예약돼 있던 자동 저장을 기다리지 않고 바로 실행하는지 — [추정]. spec 이 닫을 때의 저장 시점을 정하지 않았다.
+/// 닫기 직전 입력이 지연 때문에 사라지지 않게 한다. Q108, 수정안 D-60(기록용). 00 §10 에 줄 없음(표에 없는 새 갈래).
+const bool closeFlushesPendingAutosave = true;
+
+/// §5.4 체크리스트 → 텍스트로 바꿀 때 항목 제목을 줄바꿈으로 본문 뒤에 붙이고 항목은 삭제 표시하는지 — [추정]. spec 이 되돌리는 규칙을 정하지 않았다.
+/// 텍스트 → 체크리스트 때 본문을 줄마다 항목으로 나누고 본문을 비우는 쪽과 짝이라 왕복이 이어진다. Q106, 수정안 D-59(기록용). 표에 없는 새 갈래.
+const bool checklistToTextAppendsItemsToBody = true;
+
+/// §5.4 마크다운 첨부 확인 대화상자를 띄울지 판정하는 표지 — [추정]. spec 에 판정 기준이 없다. 표지가 하나라도 있으면 띄운다.
+/// `atLineStart` 가 true 인 표지(`# `·`> `)는 줄 첫머리에 있을 때만 센다. `- ` 목록 표지는 일부러 뺐다(평범한 글에서 대화상자가 뜨지 않게). Q107, 수정안 D-59(기록용). 표에 없는 새 갈래.
+const List<({String marker, bool atLineStart})> markdownMarkersForConfirm = [
+  (marker: '**', atLineStart: false),
+  (marker: '__', atLineStart: false),
+  (marker: '# ', atLineStart: true),
+  (marker: '> ', atLineStart: true),
+  (marker: '```', atLineStart: false),
+  (marker: '![', atLineStart: false),
+  (marker: '](', atLineStart: false),
+];
+
+/// §5.4 마크다운 확인 대화상자의 「다시 묻지 않기」를 만들지 — [추정]. 만들지 않는다. Q107, 수정안 D-59(기록용). 표에 없는 새 갈래.
+const bool markdownConfirmDontAskAgain = false;
+
+/// §5.11.11 할 일을 다른 목록으로 옮길 때 하위 할 일(자손)도 함께 옮기는지 — [추정]. 한도 검사는 옮기는 미완료 할 일 수 전체로 한다.
+/// 부모만 옮기면 자식이 다른 목록에 남는다(§5.5 「하위 할 일은 부모와 같은 목록」). Q105, 수정안 D-61(기록용). 표에 없는 새 갈래.
+const bool movedTaskTakesDescendants = true;
+
+/// §4.5 pinnedAt 「해제할 때 자손도 푸는지는 [미확인]」 — [미확인]. 푼다(고정과 대칭, 부모만 풀면 자손만 고정으로 남는다). Q112. 앱에서 확인 필요.
+/// 00 §10 행 30 「고정 관련 판정」과 다른 값이다(표에 없는 새 갈래).
+const bool unpinAlsoUnpinsDescendants = true;
+
+/// B-flutter §4.4 폭 1200 이상 오른쪽 상세 패널은 할 일을 열었을 때만 셋째 단으로 나타나는지 — [추정]. 원본 캡처는 폭 600 미만만 있다(빈 셋째 단은 막다른 화면처럼 보인다).
+/// Q110, 수정안 D-62(적용됨). 표에 없는 새 갈래.
+const bool detailPanelOnlyWhenOpen = true;
+
+/// §5.1·§5.4 화면에 잠깐 떴다 사라지는 안내(토스트)가 머무는 시간 — [미확인]. spec 에 「잠깐 뜨는 토스트」만 있고 시간이 없다. 상세의 안내와 메뉴의 안내가 같은 값을 쓴다. Q110. 표에 없는 새 갈래.
+const Duration noticeToastDuration = Duration(milliseconds: 1800);
