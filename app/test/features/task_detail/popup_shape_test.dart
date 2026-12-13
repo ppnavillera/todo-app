@@ -125,7 +125,9 @@ void main() {
       );
     }
 
-    testWidgets('⋮ 줄은 메뉴 항목이고, 고정한 뒤에는 타일이 「상단 고정 해제」가 된다', (tester) async {
+    testWidgets('§4.5 ⋮ 줄은 메뉴 항목이고, 고정한 뒤에는 타일이 「상단 고정 해제」가 된다', (
+      tester,
+    ) async {
       final handle = tester.ensureSemantics();
       final bed = await openChecklistApp(tester);
       await openRow(tester, '장보기');
