@@ -158,6 +158,32 @@ void main() {
       );
     }
 
+    testWidgets(
+      'S7 A9b 상태 표시줄이 있는 기기(윗 안전 영역 100): 전체 화면의 끌기 띠는 안전 영역 아래에 있어 거기서 아래로 끌면 시트로 돌아온다',
+      (tester) async {
+        tester.view.padding = const FakeViewPadding(top: 100);
+        tester.view.viewPadding = const FakeViewPadding(top: 100);
+        final bed = await openDetailApp(tester);
+        await openRow(tester, '장보기');
+        final sheetHeight = tester.getRect(find.byType(TaskDetailView)).height;
+        await drag(tester, -200);
+        final strip = find.byKey(const Key('detail-drag-strip'));
+        expect(
+          tester.getTopLeft(strip).dy,
+          greaterThanOrEqualTo(100),
+          reason: '띠가 상태 표시줄 밑에 가리지 않는다',
+        );
+        expect(tester.getTopLeft(find.byType(TaskDetailView)).dy, 100);
+        await drag(tester, 200);
+        expect(
+          tester.getRect(find.byType(TaskDetailView)).height,
+          closeTo(sheetHeight, 2),
+          reason: '시트로 돌아온다',
+        );
+        await closeApp(tester, bed);
+      },
+    );
+
     testWidgets('S7 A9b 전체 화면에서 ← 로 닫을 수 있다', (tester) async {
       final bed = await openDetailApp(tester);
       await openRow(tester, '장보기');
