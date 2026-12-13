@@ -95,11 +95,37 @@ class QueueEntry {
       case queueInsertTask || queueTrashTasks:
         return 'tasks';
       case queueRpc:
+        final override = payload['notice_table'];
+        if (override is String) {
+          return override;
+        }
         final target = payload['target'];
         return target is Map ? target['table'] as String? : null;
       default:
         final table = payload['table'];
         return table is String ? table : null;
+    }
+  }
+
+  /// 이 항목이 쓰려던 행의 ID (안내가 어느 행 일인지, 4B-1 열려 있는 상세가 자기 것인지 알아보려고). 모르면 null.
+  String? get rejectedRowId {
+    switch (kind) {
+      case queueRpc:
+        final override = payload['notice_row_id'];
+        if (override is String) {
+          return override;
+        }
+        final target = payload['target'];
+        return target is Map ? target['id'] as String? : null;
+      case queueUpdateRow || queueDeleteRow:
+        return payload['id'] as String?;
+      case queueInsertRow:
+        final row = payload['row'];
+        return row is Map ? row['id'] as String? : null;
+      case queueInsertTask:
+        return payload['id'] as String?;
+      default:
+        return null;
     }
   }
 }

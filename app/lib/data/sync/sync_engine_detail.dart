@@ -1,0 +1,679 @@
+part of 'sync_engine.dart';
+
+/// 할 일 상세가 쓰는 쓰기 (4B-1 단계 4·5): 모드 변환(R10), 체크리스트 항목(넣기·고치기·지우기·체크 R9), 이동·고정(일반 수정 N 건).
+/// 모두 로컬 먼저 → 대기열 → 서버이고, 서버가 영구히 거절하면 로컬을 되돌리고 안내한다 (§7.1).
+/// 한도·자손 대상은 순수 규칙(`list_rules/`)이 정하고 이 파일은 읽기·쓰기만 한다.
+
+/// 텍스트 → 체크리스트 결과.
+enum ModeSwitchResult {
+  /// 바뀌었다 (로컬 먼저, 서버는 R10).
+  switched,
+
+  /// 무료 한도에 걸려 아무것도 쓰지 않았다 (모드·본문 그대로).
+  limitReached,
+
+  /// 텍스트 할 일이 아니거나(노트·이미 체크리스트·없음·휴지통) 목록이 닫혀 있다.
+  notAllowed,
+}
+
+/// 항목 넣기 결과.
+enum AddItemResult { added, limitReached, notAllowed }
+
+/// 목록 이동 결과.
+enum MoveResult { moved, limitReached, notAllowed }
+
+/// 항목 체크 결과: 부모가 같이 바뀌었는가.
+class CheckResult {
+  const CheckResult({
+    required this.changed,
+    this.parentCompleted = false,
+    this.parentReopened = false,
+  });
+
+  /// 항목 상태가 실제로 바뀌었다 (같은 값이면 false).
+  final bool changed;
+
+  /// 마지막 항목을 체크해 할 일도 완료했다 (R9 `p_task_status`).
+  final bool parentCompleted;
+
+  /// 항목을 되돌려 완료였던 부모를 미완료로 되돌렸다.
+  final bool parentReopened;
+}
+
+extension SyncEngineDetail on SyncEngine {
+  static int _statusCode(Object? status) => switch (status) {
+    'completed' => 2,
+    'abandoned' => -1,
+    _ => 0,
+  };
+
+  Future<List<ChildNode>> _childNodes() async => [
+    for (final task in await _store.allRows('tasks'))
+      ChildNode(
+        id: task['id']! as String,
+        parentId: task['parent_id'] as String?,
+        status: _statusCode(task['status']),
+        isDeleted: task['deleted_at'] != null,
+      ),
+  ];
+
+  Future<({bool isPro, int? free, int? pro})> _limitOf(String column) async {
+    final plan = (await _store.allRows(
+      'entitlements',
+    )).map((e) => e['plan']).firstWhere((p) => p != null, orElse: () => 'free');
+    final free = (await _store.getRow('plan_limits', 'free'))?[column];
+    final pro = (await _store.getRow('plan_limits', 'pro'))?[column];
+    return (
+      isPro: plan == 'pro',
+      free: free is num ? free.toInt() : null,
+      pro: pro is num ? pro.toInt() : null,
+    );
+  }
+
+  Future<List<JsonRow>> _itemsOf(String taskId) async =>
+      [
+        for (final item in await _store.allRows('checklist_items'))
+          if (item['task_id'] == taskId && item['deleted_at'] == null) item,
+      ]..sort(
+        (a, b) => ((a['sort_order'] as num?) ?? 0).compareTo(
+          (b['sort_order'] as num?) ?? 0,
+        ),
+      );
+
+  JsonRow _itemRow(
+    String id,
+    String taskId,
+    String title,
+    double sortOrder,
+    String now,
+  ) => {
+    'id': id,
+    'user_id': userId,
+    'created_at': now,
+    'updated_at': now,
+    'changed_at': now,
+    'version': 1,
+    'task_id': taskId,
+    'title': title,
+    'is_checked': false,
+    'sort_order': sortOrder,
+    'is_all_day': false,
+    'start_local': null,
+    'time_zone': null,
+    'completed_at': null,
+    'deleted_at': null,
+  };
+
+  // ── 텍스트 ↔ 체크리스트 (ITEM-144, §5.4, Q106) ──────────────────────
+
+  /// 텍스트 할 일을 체크리스트로 바꾼다. 본문을 항목으로 나눠(`splitContentToItems`) 로컬에서 모드·항목·본문 비움(Q106)을 한꺼번에 쓰고
+  /// 대기열에 R10 을 넣는다. **R10 은 본문을 받지 않으므로** 본문 비우기는 R10 이 성공한 뒤의 별도 수정이다 (보내기 단계가 이어서 보낸다).
+  /// 서버가 거절하면 로컬의 모드·항목·본문이 모두 되돌아간다. 무료 한도에 걸리면 아무것도 쓰지 않는다 (`checklistConversionAllowed`).
+  /// 부르기 전에 예약된 본문 저장을 먼저 실행해 둬야 한다 (§5.4 「본문 반영」이 먼저, 화면 몫).
+  Future<ModeSwitchResult> switchToChecklist(String taskId) async {
+    var result = ModeSwitchResult.notAllowed;
+    await _store.transaction(() async {
+      final row = await _store.getRow('tasks', taskId);
+      if (row == null || row['deleted_at'] != null || row['kind'] != 'text') {
+        return;
+      }
+      if ((await _store.getRow('lists', '${row['list_id']}'))?['is_closed'] ==
+          true) {
+        return;
+      }
+      final titles = splitContentToItems('${row['content'] ?? ''}');
+      final limits = await _limitOf('max_checklist_items');
+      final free = limits.free;
+      if (free != null &&
+          !checklistConversionAllowed(
+            itemCount: titles.length,
+            isPro: limits.isPro,
+            subtaskLimit: free,
+          )) {
+        result = ModeSwitchResult.limitReached;
+        return;
+      }
+      final now = _nowText();
+      final items = [
+        for (var i = 0; i < titles.length; i++)
+          _itemRow(_newId(), taskId, titles[i], (i + 1).toDouble(), now),
+      ];
+      final hadContent = '${row['content'] ?? ''}'.isNotEmpty;
+      await _applyRpcInTransaction(
+        Rpc.switchTaskToChecklist(
+          taskId: taskId,
+          expectedVersion: (row['version'] as num).toInt(),
+          items: [
+            for (final item in items)
+              {
+                'id': item['id'],
+                'title': item['title'],
+                'sort_order': item['sort_order'],
+                'is_checked': false,
+              },
+          ],
+        ),
+        targetTable: 'tasks',
+        targetId: taskId,
+        effect: LocalEffect(
+          inserts: [
+            for (final item in items) (table: 'checklist_items', row: item),
+          ],
+          updates: [
+            (table: 'tasks', row: {...row, 'kind': 'checklist', 'content': ''}),
+          ],
+        ),
+        extra: {
+          // 거절 안내는 「하위 할일」 문구 (대상 = 체크리스트 항목, 행 = 이 할 일).
+          'notice_table': 'checklist_items',
+          'notice_row_id': taskId,
+          // R10 성공 뒤에 보낼 본문 비우기 (§5.4 순서).
+          if (hadContent) 'then': {'content': ''},
+        },
+      );
+      result = ModeSwitchResult.switched;
+    });
+    if (result == ModeSwitchResult.switched) {
+      _afterWrite();
+    }
+    return result;
+  }
+
+  /// 체크리스트 할 일을 텍스트로 바꾼다 (확인 없이 바로, Q106): 항목 제목을 줄바꿈으로 본문 뒤에 붙이고(정책 `checklistToTextAppendsItemsToBody`)
+  /// 항목은 삭제 표시한다. 일반 수정 N 건 (할 일 `kind`·`content` 먼저, 그다음 항목 `deleted_at`). 바뀌었으면 true.
+  Future<bool> switchToText(String taskId) async {
+    var done = false;
+    await _store.transaction(() async {
+      final row = await _store.getRow('tasks', taskId);
+      if (row == null ||
+          row['deleted_at'] != null ||
+          row['kind'] != 'checklist') {
+        return;
+      }
+      final items = await _itemsOf(taskId);
+      final content = joinItemsToContent('${row['content'] ?? ''}', [
+        for (final item in items) '${item['title'] ?? ''}',
+      ]);
+      await _updateRowInTransaction('tasks', taskId, {
+        'kind': 'text',
+        'content': content,
+      });
+      final now = _nowText();
+      for (final item in items) {
+        await _updateRowInTransaction(
+          'checklist_items',
+          item['id']! as String,
+          {'deleted_at': now},
+        );
+      }
+      done = true;
+    });
+    if (done) {
+      _afterWrite();
+    }
+    return done;
+  }
+
+  // ── 체크리스트 항목 (ITEM-147·149) ──────────────────────────────────
+
+  /// 항목 하나 더하기 (로컬 먼저). 한도(무료 19·Pro 199, 읽은 `plan_limits`)에 닿았으면 넣지 않는다.
+  /// 서버가 `LIMIT_EXCEEDED` 로 거절하면 보내기 단계가 로컬 항목을 지우고 안내한다 (유령 항목 없음). 새 항목의 ID.
+  Future<(AddItemResult, String?)> addChecklistItem(
+    String taskId,
+    String title,
+  ) async {
+    final text = title.trim();
+    var result = AddItemResult.notAllowed;
+    String? id;
+    await _store.transaction(() async {
+      final task = await _store.getRow('tasks', taskId);
+      if (task == null ||
+          task['deleted_at'] != null ||
+          task['kind'] != 'checklist' ||
+          text.isEmpty) {
+        return;
+      }
+      final items = await _itemsOf(taskId);
+      final limits = await _limitOf('max_checklist_items');
+      final free = limits.free;
+      final pro = limits.pro;
+      if (free != null &&
+          pro != null &&
+          !checklistItemAddAllowed(
+            itemCount: items.length,
+            isPro: limits.isPro,
+            freeLimit: free,
+            proLimit: pro,
+          )) {
+        result = AddItemResult.limitReached;
+        return;
+      }
+      var highest = 0.0;
+      for (final item in items) {
+        final order = (item['sort_order'] as num?)?.toDouble() ?? 0;
+        if (order > highest) {
+          highest = order;
+        }
+      }
+      id = _newId();
+      final now = _nowText();
+      final row = _itemRow(id!, taskId, text, highest + 1, now);
+      await _store.putRow('checklist_items', row);
+      await _store.enqueue(
+        kind: queueInsertRow,
+        rowIds: [id!, taskId],
+        payload: {
+          'table': 'checklist_items',
+          'row': {
+            for (final entry in row.entries)
+              if (entry.key != 'user_id') entry.key: entry.value,
+          },
+        },
+      );
+      result = AddItemResult.added;
+    });
+    if (result == AddItemResult.added) {
+      _afterWrite();
+    }
+    return (result, id);
+  }
+
+  /// 항목 제목 고치기. 비우면 삭제 표시한다 (H-i). 같은 값이면 아무것도 하지 않는다.
+  Future<void> renameChecklistItem(String itemId, String title) async {
+    final text = title.trim();
+    if (text.isEmpty) {
+      await deleteChecklistItem(itemId);
+      return;
+    }
+    await updateRow('checklist_items', itemId, {'title': text});
+  }
+
+  /// 항목 삭제 표시 (`deleted_at`).
+  Future<void> deleteChecklistItem(String itemId) =>
+      updateRow('checklist_items', itemId, {'deleted_at': _nowText()});
+
+  /// 항목 체크 바꾸기 (R9, 로컬 먼저): 체크·완료 시각을 넣고(되돌리면 지운다), 진행률을 다시 계산하고(`checklistProgress`),
+  /// 마지막 항목을 체크해 할 일이 미완료이고 하위 할 일이 모두 완료돼 있으면 할 일도 완료한다(`shouldAutoComplete`, 반복 할 일은 이번 스프린트에
+  /// 자동 완료하지 않는다 — ITEM-192). 항목을 되돌리면 모든 항목이 완료돼 있던 완료 할 일은 **먼저** 미완료로 되돌린다.
+  Future<CheckResult> setChecklistItemChecked(
+    String itemId, {
+    required bool checked,
+  }) async {
+    var result = const CheckResult(changed: false);
+    await _store.transaction(() async {
+      final item = await _store.getRow('checklist_items', itemId);
+      if (item == null ||
+          item['deleted_at'] != null ||
+          (item['is_checked'] == true) == checked) {
+        return;
+      }
+      final taskId = item['task_id']! as String;
+      final task = await _store.getRow('tasks', taskId);
+      if (task == null || task['deleted_at'] != null) {
+        return;
+      }
+      final items = await _itemsOf(taskId);
+      final allBefore =
+          items.isNotEmpty && items.every((i) => i['is_checked'] == true);
+      final after = [
+        for (final i in items)
+          i['id'] == itemId ? {...i, 'is_checked': checked} : i,
+      ];
+      final allAfter = after.every((i) => i['is_checked'] == true);
+      final now = _nowText();
+      final taskOpen = task['status'] == 'open';
+      final reopen =
+          !checked &&
+          reopenParentFirst(
+            parentCompleted: task['status'] == 'completed',
+            allItemsCheckedBefore: allBefore,
+          );
+      final progress = checklistProgress(
+        checked: after.where((i) => i['is_checked'] == true).length,
+        total: after.length,
+        alreadyCompleted: !taskOpen && !reopen,
+        current: (task['progress'] as num?)?.toInt() ?? 0,
+      );
+      final nodes = await _childNodes();
+      final allChildrenDone = nodes
+          .where((n) => n.parentId == taskId && !n.isDeleted)
+          .every((n) => n.status != 0);
+      final isRepeating = '${task['repeat_rule'] ?? ''}'.isNotEmpty;
+      final complete =
+          checked &&
+          !isRepeating &&
+          shouldAutoComplete(
+            allItemsChecked: allAfter,
+            taskOpen: taskOpen,
+            hasSavedId: true,
+            allChildrenDone: allChildrenDone,
+          );
+      final newTask = {
+        ...task,
+        'progress': progress,
+        if (complete) ...{'status': 'completed', 'completed_at': now},
+        if (reopen) ...{'status': 'open', 'completed_at': null},
+      };
+      final taskChanged =
+          progress != ((task['progress'] as num?)?.toInt() ?? 0) ||
+          complete ||
+          reopen;
+      await _applyRpcInTransaction(
+        Rpc.setChecklistItemChecked(
+          itemId: itemId,
+          expectedVersion: (item['version'] as num).toInt(),
+          isChecked: checked,
+          progress: taskChanged ? progress : null,
+          taskStatus: complete ? 'completed' : null,
+        ),
+        targetTable: 'checklist_items',
+        targetId: itemId,
+        effect: LocalEffect(
+          updates: [
+            (
+              table: 'checklist_items',
+              row: {
+                ...item,
+                'is_checked': checked,
+                'completed_at': checked ? now : null,
+              },
+            ),
+            if (taskChanged) (table: 'tasks', row: newTask),
+          ],
+        ),
+      );
+      result = CheckResult(
+        changed: true,
+        parentCompleted: complete,
+        parentReopened: reopen,
+      );
+    });
+    if (result.changed) {
+      _afterWrite();
+    }
+    return result;
+  }
+
+  // ── 이동·고정 (ITEM-152·153) ────────────────────────────────────────
+
+  /// 다른 목록으로 옮긴다. 자기와 자손(정책 `movedTaskTakesDescendants`)의 `list_id` 를 일반 수정 N 건으로 바꾼다.
+  /// 대상 목록의 미완료 수가 한도에 닿으면 아무것도 옮기지 않는다 (`moveWithinLimit`, 받은편지함은 무료여도 Pro 한도). 한도 값을 아직 못 읽었으면 서버가 판정한다.
+  /// 일부만 성공할 수 있다: 서버가 N 건 중 일부를 거절하면(T5 한도 등) 그 행만 로컬이 서버 상태로 돌아오고 안내가 난다.
+  Future<MoveResult> moveTaskToList(String taskId, String listId) async {
+    var result = MoveResult.notAllowed;
+    await _store.transaction(() async {
+      final task = await _store.getRow('tasks', taskId);
+      final target = await _store.getRow('lists', listId);
+      if (task == null ||
+          target == null ||
+          task['deleted_at'] != null ||
+          target['is_closed'] == true) {
+        return;
+      }
+      if (!canMoveTo(
+        currentListId: task['list_id'] as String?,
+        targetId: listId,
+      )) {
+        return;
+      }
+      final nodes = await _childNodes();
+      final ids = moveTargets(taskId, nodes);
+      final limits = await _limitOf('max_tasks_per_list');
+      final free = limits.free;
+      final pro = limits.pro;
+      if (free != null && pro != null) {
+        var openCount = 0;
+        for (final row in await _store.allRows('tasks')) {
+          if (row['list_id'] == listId &&
+              row['status'] == 'open' &&
+              row['deleted_at'] == null) {
+            openCount++;
+          }
+        }
+        if (!moveWithinLimit(
+          targetOpenCount: openCount,
+          moving: openCountToMove(ids, nodes),
+          isPro: limits.isPro,
+          targetIsInbox: target['is_inbox'] == true,
+          freeLimit: free,
+          proLimit: pro,
+        )) {
+          result = MoveResult.limitReached;
+          return;
+        }
+      }
+      for (final id in ids) {
+        await _updateRowInTransaction('tasks', id, {'list_id': listId});
+      }
+      result = MoveResult.moved;
+    });
+    if (result == MoveResult.moved) {
+      _afterWrite();
+    }
+    return result;
+  }
+
+  /// 상단 고정: 자기와 모든 자손의 `pinned_at` 을 넣는다. 고정한 할 일 ID 들.
+  Future<List<String>> pinTask(String taskId) => _setPinned(taskId, pin: true);
+
+  /// 고정 해제: 정책(`unpinAlsoUnpinsDescendants`)대로 자손도 푼다. 푼 할 일 ID 들.
+  Future<List<String>> unpinTask(String taskId) =>
+      _setPinned(taskId, pin: false);
+
+  Future<List<String>> _setPinned(String taskId, {required bool pin}) async {
+    var ids = <String>[];
+    await _store.transaction(() async {
+      final task = await _store.getRow('tasks', taskId);
+      if (task == null || task['deleted_at'] != null) {
+        return;
+      }
+      final nodes = await _childNodes();
+      ids = pin ? pinTargets(taskId, nodes) : unpinTargets(taskId, nodes);
+      final now = _nowText();
+      for (final id in ids) {
+        await _updateRowInTransaction('tasks', id, {
+          'pinned_at': pin ? now : null,
+        });
+      }
+    });
+    if (ids.isNotEmpty) {
+      _afterWrite();
+    }
+    return ids;
+  }
+
+  // ── 우선순위·태그·변환 (ITEM-146·150·151) ────────────────────────────
+
+  /// 우선순위 즉시 저장 (`priority`).
+  Future<void> setTaskPriority(String taskId, int priority) =>
+      updateRow('tasks', taskId, {'priority': priority});
+
+  /// 태그를 이름으로 붙인다: 이름 규칙(`normalizeTagName`)을 거치고, 같은 이름(대소문자 무시)의 태그가 이미 있으면 그 이름을 쓰며, 없으면 `tags` 행을 만든다.
+  /// 할 일의 `tags`(이름 배열)에 이미 있으면 아무것도 하지 않는다. 붙은 이름 (못 붙이면 null).
+  Future<String?> attachTag(String taskId, String input) async {
+    final name = normalizeTagName(input);
+    if (name == null) {
+      return null;
+    }
+    final task0 = await _store.getRow('tasks', taskId);
+    if (task0 == null || task0['deleted_at'] != null) {
+      return null;
+    }
+    final existing = [
+      for (final row in await _store.allRows('tags'))
+        if (row['name'] is String) row['name']! as String,
+    ];
+    final canonical =
+        existing.where((t) => tagKey(t) == tagKey(name)).firstOrNull ?? name;
+    if (!existing.any((t) => tagKey(t) == tagKey(name))) {
+      await createTag(canonical); // 자기 트랜잭션을 가진다: 아래 수정과 한 트랜잭션으로 묶지 않는다
+    }
+    var changed = false;
+    await _store.transaction(() async {
+      final task = await _store.getRow('tasks', taskId);
+      if (task == null) {
+        return;
+      }
+      final tags = [for (final t in (task['tags'] as List? ?? const [])) '$t'];
+      if (!tags.any((t) => tagKey(t) == tagKey(canonical))) {
+        changed = await _updateRowInTransaction('tasks', taskId, {
+          'tags': [...tags, canonical],
+        });
+      }
+    });
+    if (changed) {
+      _afterWrite();
+    }
+    return canonical;
+  }
+
+  /// 태그를 뗀다 (대소문자 무시).
+  Future<void> detachTag(String taskId, String name) async {
+    final task = await _store.getRow('tasks', taskId);
+    if (task == null) {
+      return;
+    }
+    final tags = [for (final t in (task['tags'] as List? ?? const [])) '$t'];
+    await updateRow('tasks', taskId, {'tags': removeTagFromList(tags, name)});
+  }
+
+  /// 노트 ↔ 할 일 변환 (`kind`, 일반 수정). 하위 할 일이 있는 할 일을 노트로 바꾸려 하면 false (막힘). 체크리스트 모드는 노트로 바꿀 수 없다.
+  Future<bool> convertKind(String taskId, {required bool toNote}) async {
+    var done = false;
+    await _store.transaction(() async {
+      final task = await _store.getRow('tasks', taskId);
+      if (task == null || task['deleted_at'] != null) {
+        return;
+      }
+      if (toNote) {
+        if (task['kind'] != 'text') {
+          return;
+        }
+        final nodes = await _childNodes();
+        if (nodes.any((n) => n.parentId == taskId && !n.isDeleted)) {
+          return;
+        }
+      } else if (task['kind'] != 'note') {
+        return;
+      }
+      await _updateRowInTransaction('tasks', taskId, {
+        'kind': toNote ? 'note' : 'text',
+      });
+      done = true;
+    });
+    if (done) {
+      _afterWrite();
+    }
+    return done;
+  }
+
+  // ── 보내기 쪽 ───────────────────────────────────────────────────────
+
+  /// RPC 한 건 보내기와 그 결과 처리. R9·R10 은 자기 결과 모양(`item`/`task`/`parentTask`)이 있어 따로 처리한다.
+  Future<Object?> _sendRpcBody(QueueEntry entry) async {
+    final name = entry.payload['name']! as String;
+    final result = await _remote.rpc(
+      name,
+      Map<String, Object?>.from(entry.payload['args']! as Map),
+    );
+    switch (name) {
+      case SyncEngine._checkRpcName:
+        await _applyChecklistCheckedResult(entry, result);
+      case SyncEngine._modeSwitchRpcName:
+        await _applyRpcResult(entry, result);
+        await _sendContentClear(entry, result);
+      default:
+        await _applyRpcResult(entry, result);
+    }
+    return result;
+  }
+
+  /// R9 성공: 항목·할 일(`task` 또는 `parentTask`)의 version 을 뒤 보류 쓰기의 기대 version 으로 올린다.
+  Future<void> _applyChecklistCheckedResult(
+    QueueEntry entry,
+    Object? result,
+  ) async {
+    if (result is! Map) {
+      return;
+    }
+    final target = entry.payload['target'];
+    if (target is Map && result['item'] is Map) {
+      await _bumpTo(
+        entry.seq,
+        'checklist_items',
+        target['id']! as String,
+        result['item']! as Map<Object?, Object?>,
+      );
+    }
+    final task = result['task'] ?? result['parentTask'];
+    if (task is Map && task['id'] is String) {
+      await _bumpTo(
+        entry.seq,
+        'tasks',
+        task['id']! as String,
+        task as Map<Object?, Object?>,
+      );
+    }
+  }
+
+  Future<void> _bumpTo(
+    int seq,
+    String table,
+    String id,
+    Map<Object?, Object?> row,
+  ) async {
+    final version = row['version'];
+    if (version is! num) {
+      return;
+    }
+    await _store.transaction(() async {
+      for (final other in await _laterUpdates(seq, table, id)) {
+        await _store.replaceQueueEntry(
+          other.seq,
+          payload: {...other.payload, 'expected_version': version.toInt()},
+        );
+      }
+      await _bumpLaterRpcs(seq, table, id, version.toInt());
+      final local = await _store.getRow(table, id);
+      if (local != null && (local['version'] as num) < version) {
+        await _store.putRow(table, {...local, 'version': version.toInt()});
+      }
+    });
+  }
+
+  /// R10 성공 뒤의 별도 수정 (본문 비우기, Q106): R10 이 돌려준 할 일 version 으로 보낸다. 버전 충돌이면 서버 version 을 다시 읽어 상한까지 다시 보낸다.
+  /// R10 은 첫 항목 ID 가 이미 있으면 저장된 결과를 돌려주므로 이 수정이 실패해 항목이 다시 보내져도 항목은 두 번 생기지 않는다.
+  Future<void> _sendContentClear(QueueEntry entry, Object? result) async {
+    final then = entry.payload['then'];
+    final target = entry.payload['target'];
+    if (then is! Map ||
+        target is! Map ||
+        result is! Map ||
+        result['task'] is! Map) {
+      return;
+    }
+    final id = target['id']! as String;
+    var version = ((result['task'] as Map)['version']! as num).toInt();
+    for (var attempt = 0; ; attempt++) {
+      try {
+        final row = await _remote.updateRow(
+          'tasks',
+          id,
+          expectedVersion: version,
+          changes: Map<String, Object?>.from(then),
+        );
+        await _applyUpdateResult(entry.seq, 'tasks', id, row);
+        return;
+      } on RemoteException catch (e) {
+        if (!_isVersionConflict(e) || attempt >= conflictRetryMax) {
+          rethrow;
+        }
+        final server = serverRowOf(e) ?? await _remote.fetchRow('tasks', id);
+        if (server == null) {
+          throw const RemoteException(status: 404, message: 'NOT_FOUND');
+        }
+        version = (server['version']! as num).toInt();
+      }
+    }
+  }
+}

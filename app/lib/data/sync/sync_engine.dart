@@ -3,9 +3,14 @@ import 'dart:async';
 import '../../core/clock/clock.dart';
 import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_codes.dart';
+import '../../core/rules/list_rules/checklist_progress.dart';
+import '../../core/rules/list_rules/checklist_split.dart';
+import '../../core/rules/list_rules/checklist_uncheck.dart';
 import '../../core/rules/list_rules/complete_children.dart';
 import '../../core/rules/list_rules/custom_order.dart';
 import '../../core/rules/list_rules/limits.dart';
+import '../../core/rules/list_rules/move_target.dart';
+import '../../core/rules/list_rules/pin_targets.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
 import '../local/local_store.dart';
@@ -19,6 +24,8 @@ import 'id_generator.dart';
 import 'send_lock.dart';
 import 'sync_notice.dart';
 import 'timestamps.dart';
+
+part 'sync_engine_detail.dart';
 
 /// 만료된 접근 토큰(401)을 받았을 때 세션을 갱신한다 (00 §6 「Supabase 세션, SDK 가 저장·자동 갱신」).
 /// 갱신에 성공하면 true.
@@ -593,36 +600,41 @@ class SyncEngine {
   Future<void> updateRow(String table, String id, Map<String, Object?> changes, {bool autosave = false}) async {
     var queued = false;
     await _store.transaction(() async {
-      final row = await _store.getRow(table, id);
-      if (row == null) {
-        return;
-      }
-      final actual = <String, Object?>{
-        for (final entry in changes.entries)
-          if (!deepEquals(row[entry.key], entry.value)) entry.key: entry.value,
-      };
-      if (actual.isEmpty) {
-        return;
-      }
-      final base = {for (final field in actual.keys) field: row[field]};
-      await _store.putRow(table, {...row, ...actual});
-      await _store.enqueue(
-        kind: queueUpdateRow,
-        rowIds: [id],
-        payload: {
-          'table': table,
-          'id': id,
-          'expected_version': (row['version'] as num).toInt(),
-          'changes': actual,
-          'base': base,
-          'autosave': autosave,
-        },
-      );
-      queued = true;
+      queued = await _updateRowInTransaction(table, id, changes, autosave: autosave);
     });
     if (queued) {
       _afterWrite();
     }
+  }
+
+  /// [updateRow] 의 본문 — 이미 열린 트랜잭션 안에서 로컬 행을 바꾸고 대기열에 `update_row` 를 넣는다. 넣었으면 true.
+  Future<bool> _updateRowInTransaction(String table, String id, Map<String, Object?> changes, {bool autosave = false}) async {
+    final row = await _store.getRow(table, id);
+    if (row == null) {
+      return false;
+    }
+    final actual = <String, Object?>{
+      for (final entry in changes.entries)
+        if (!deepEquals(row[entry.key], entry.value)) entry.key: entry.value,
+    };
+    if (actual.isEmpty) {
+      return false;
+    }
+    final base = {for (final field in actual.keys) field: row[field]};
+    await _store.putRow(table, {...row, ...actual});
+    await _store.enqueue(
+      kind: queueUpdateRow,
+      rowIds: [id],
+      payload: {
+        'table': table,
+        'id': id,
+        'expected_version': (row['version'] as num).toInt(),
+        'changes': actual,
+        'base': base,
+        'autosave': autosave,
+      },
+    );
+    return true;
   }
 
   /// 일반 넣기 (모든 사용자 테이블): 로컬 행과 대기열 `insert_row` 를 한 트랜잭션으로 넣는다. [row] 에 `id` 가 없으면 만든다.
@@ -968,6 +980,7 @@ class SyncEngine {
     required String targetId,
     RpcGoal? goal,
     LocalEffect effect = const LocalEffect(),
+    Map<String, Object?> extra = const {},
   }) async {
     for (final item in effect.inserts) {
       await _store.putRow(item.table, item.row);
@@ -993,6 +1006,7 @@ class SyncEngine {
         'target': {'table': targetTable, 'id': targetId},
         'effect': {'inserted': inserted, 'changed': changed, 'deleted': deleted},
         if (goal != null) 'goal': goal.toJson(),
+        ...extra,
       },
     );
   }
@@ -1133,9 +1147,10 @@ class SyncEngine {
           await _revert(next, code: e.message.trim());
           continue;
         }
-        if (_isPermanent(e) && next.kind == queueRpc && next.payload['name'] == _purgeRpcName) {
-          // 빈 할 일 정리(R6)는 로컬 행을 이미 지웠다. 이미 서버에 없으면 끝난 것이고, 그 밖의 거절이면 행을 되살린다 (4B-1, ITEM-142).
-          if (e.message.trim() == 'NOT_FOUND') {
+        if (_isPermanent(e) && next.kind == queueRpc && _revertingRpcNames.contains(next.payload['name'])) {
+          // 4B-1: 로컬 효과를 이미 쓴 상세의 RPC(빈 할 일 정리 R6·항목 체크 R9·체크리스트 전환 R10)를 서버가 거절했다. 로컬을 서버 행으로 되돌리고
+          // 거절 코드를 실은 안내를 낸다 (유령 항목·되살아난 행·본문만 지워진 모드가 남지 않게). 빈 할 일 정리는 이미 서버에 없으면(NOT_FOUND) 끝난 것이다.
+          if (next.payload['name'] == _purgeRpcName && e.message.trim() == 'NOT_FOUND') {
             await _store.removeQueueEntry(next.seq);
           } else {
             await _revert(next, code: e.message.trim());
@@ -1172,11 +1187,7 @@ class SyncEngine {
           return _remote.trashTasks(taskIds: ids, expectedVersions: versions);
         });
       case queueRpc:
-        return _sendWithRpcConflict(entry, () async {
-          final result = await _remote.rpc(entry.payload['name']! as String, Map<String, Object?>.from(entry.payload['args']! as Map));
-          await _applyRpcResult(entry, result);
-          return result;
-        });
+        return _sendWithRpcConflict(entry, () => _sendRpcBody(entry));
       case queueUpdateRow:
         return _sendUpdate(entry);
       case queueUpsertRows:
@@ -1193,13 +1204,19 @@ class SyncEngine {
   }
 
   /// 메뉴의 「새로 만들기」가 만드는 테이블 (4A-1 계약 단계 3 Q-a). 서버가 넣기를 거절하면 로컬 행을 되돌린다.
-  static const _menuCreatedTables = {'lists', 'tags'};
+  static const _menuCreatedTables = {'lists', 'tags', 'checklist_items'};
 
   /// R6 의 서버 함수 이름 (`Rpc.purgeTasks`).
   static const _purgeRpcName = 'purge_tasks';
+  static const _checkRpcName = 'set_checklist_item_checked';
+  static const _modeSwitchRpcName = 'switch_task_to_checklist';
 
-  /// 편집 금지로 서버가 거절하는 코드 (spec §7.1 `IN_TRASH`·`LIST_CLOSED`). 수정 쓰기가 이 코드로 거절되면 로컬을 되돌린다 (4B-1 A11).
-  static const _editRejectedCodes = {'IN_TRASH', 'LIST_CLOSED'};
+  /// 서버가 영구히 거절하면 로컬 효과를 되돌리는 상세의 RPC 이름들.
+  static const _revertingRpcNames = {_purgeRpcName, _checkRpcName, _modeSwitchRpcName};
+
+  /// 편집 금지·한도로 서버가 거절하는 코드 (spec §7.1 `IN_TRASH`·`LIST_CLOSED`·`LIMIT_EXCEEDED`). 수정 쓰기(우선순위·태그·이동·고정·제목·본문)가
+  /// 이 코드로 거절되면 로컬을 되돌린다 (4B-1 A11, 이동이 대상 목록 한도 T5 에 걸리는 경우 포함).
+  static const _editRejectedCodes = {'IN_TRASH', 'LIST_CLOSED', 'LIMIT_EXCEEDED'};
 
   /// 영구 오류 = HTTP 400·403·404·409·422 **이고** 메시지가 spec §7.1 코드 문자열일 때만 (Q28).
   bool _isPermanent(RemoteException e) =>
@@ -1563,8 +1580,7 @@ class SyncEngine {
     }
     await _store.removeQueueEntry(entry.seq);
     // 수정 쓰기가 되돌려진 거면 어느 행인지 안내에 싣는다 (열려 있는 상세가 자기 행인지 알아 토스트를 띄운다, 4B-1).
-    _notice(SyncNoticeKind.saveFailed,
-        table: entry.rejectedTable, rowId: entry.kind == queueUpdateRow ? entry.payload['id'] as String? : null, code: code);
+    _notice(SyncNoticeKind.saveFailed, table: entry.rejectedTable, rowId: entry.rejectedRowId, code: code);
     unawaited(pull());
   }
 
