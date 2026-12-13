@@ -15,6 +15,9 @@ enum RejectedTarget {
   /// 할 일 넣기·되돌리기 (한도 = 목록당 미완료 할 일 개수, Q7).
   task,
 
+  /// 체크리스트 항목 넣기·모드 변경 (한도 = 할 일당 항목 수, Q7).
+  checklistItem,
+
   /// 그 밖(태그 등)이거나 모름.
   other,
 }
@@ -23,6 +26,7 @@ enum RejectedTarget {
 RejectedTarget rejectedTargetOfTable(String? table) => switch (table) {
   'lists' => RejectedTarget.list,
   'tasks' => RejectedTarget.task,
+  'checklist_items' => RejectedTarget.checklistItem,
   _ => RejectedTarget.other,
 };
 
@@ -35,22 +39,28 @@ const String listLimitRejectionText = '무료 목록의 개수 제한에 도달�
 /// [Q7 결정 2026-11-08] 할 일 수 한도(`LIMIT_EXCEEDED`, 대상 할 일). `{Pro 한도}` 자리는 읽은 `plan_limits` 값이다.
 String taskLimitRejectionText(int proLimit) => '죄송합니다. 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 최대 $proLimit개의 할 일을 추가하세요.';
 
+/// [Q7 결정 2026-11-08] 체크리스트 항목 수 한도(`LIMIT_EXCEEDED`, 대상 체크리스트 항목). `{Pro 한도}` 자리는 읽은 `plan_limits` 값이다.
+String checklistLimitRejectionText(int proLimit) => '죄송합니다. 하위 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 할일마다 최대 $proLimit개의 하위 할일을 추가하세요.';
+
 /// 코드 → 화면 문구. [code] 앞뒤 공백은 무시한다.
 ///
 /// - [target]: `LIMIT_EXCEEDED` 가 목록인지 할 일인지.
 /// - [isNote]: `LIST_CLOSED`·`IN_TRASH` 가 노트에 대한 것인지 (문구가 「메모」·「노트」로 갈린다).
 /// - [proTaskLimit]: 읽은 `plan_limits` Pro 의 목록당 할 일 한도. 모르면(null) 숫자를 지어내지 않고 일반 문구를 보인다.
+/// - [proChecklistLimit]: 읽은 `plan_limits` Pro 의 할 일당 체크리스트 항목 한도 (같은 규칙).
 String serverRejectionText(
   String? code, {
   RejectedTarget target = RejectedTarget.other,
   bool isNote = false,
   int? proTaskLimit,
+  int? proChecklistLimit,
 }) {
   switch (ErrorCode.fromCode(code?.trim())) {
     case ErrorCode.limitExceeded:
       return switch (target) {
         RejectedTarget.list => listLimitRejectionText,
         RejectedTarget.task => proTaskLimit == null ? genericRejectionText : taskLimitRejectionText(proTaskLimit),
+        RejectedTarget.checklistItem => proChecklistLimit == null ? genericRejectionText : checklistLimitRejectionText(proChecklistLimit),
         RejectedTarget.other => genericRejectionText,
       };
     case ErrorCode.listClosed:

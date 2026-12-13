@@ -68,3 +68,12 @@ bool uncompleteAllowed({
   freeLimit: freeLimit,
   proLimit: proLimit,
 ).allowed;
+
+/// §4.1·§4.6 체크리스트 항목을 하나 더 넣을 수 있는가 (4B-1, 항목 한도): 지금 항목 수가 한도보다 작아야 한다 (무료 19 · Pro 199).
+/// 한도 값은 `plan_limits` 에서 받는다. Pro 는 Pro 한도로 본다 (서버 T6 도 Pro 한도를 막는다).
+bool checklistItemAddAllowed({
+  required int itemCount,
+  required bool isPro,
+  required int freeLimit,
+  required int proLimit,
+}) => itemCount < (isPro ? proLimit : freeLimit);
