@@ -12,6 +12,7 @@ import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/remote/remote.dart';
+import '../../data/sync/sync_notice.dart';
 import '../common/labeled_text_field.dart';
 import '../quick_add/quick_add.dart' show quickAddHintColor;
 import '../task_list/list_body.dart' show rowDateTexts;
@@ -144,6 +145,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _autosave = _makeAutosave(id, '', '');
     final store = widget.session.store;
     _subscriptions
+      ..add(widget.session.engine.notices.listen(_onNotice))
       ..add(store.watchRows('tasks').listen(_onTasks))
       ..add(
         store
@@ -181,6 +183,16 @@ class TaskDetailViewState extends State<TaskDetailView> {
 
   /// 예약된 저장을 바로 실행한다 (닫을 때·갈아 끼울 때 위쪽 틀이 부른다).
   void flushPending() => _autosave.flushNow();
+
+  /// 이 할 일의 쓰기를 서버가 거절해 로컬이 되돌려졌다 (§7.1, A11): 같은 토스트를 띄운다. 값은 이미 서버 값으로 돌아갔다.
+  void _onNotice(SyncNotice notice) {
+    if (notice.kind != SyncNoticeKind.saveFailed ||
+        notice.table != 'tasks' ||
+        notice.rowId != _boundId) {
+      return;
+    }
+    _showToast(serverRejectionText(notice.code, isNote: _isNote));
+  }
 
   static int _bySortOrder(JsonRow a, JsonRow b) =>
       ((a['sort_order'] as num?) ?? 0).compareTo(
@@ -741,14 +753,18 @@ class TaskDetailViewState extends State<TaskDetailView> {
     return Semantics(
       label: str.a11yDetailNotice,
       container: true,
+      explicitChildNodes: true,
       child: Material(
         color: const Color(0xFF323232),
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Text(
-            text,
-            style: const TextStyle(color: Colors.white, fontSize: 14),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              text,
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+            ),
           ),
         ),
       ),
