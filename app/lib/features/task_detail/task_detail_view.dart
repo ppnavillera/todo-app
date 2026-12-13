@@ -463,41 +463,50 @@ class TaskDetailViewState extends State<TaskDetailView> {
   @override
   Widget build(BuildContext context) {
     final task = _task;
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
+    // 시트·창이 닫히기 시작하면(뒤로가기·가림막·끌기·× 모두) 바로 저장한다. 정리(dispose)는 닫는 움직임이 끝난 뒤라 로컬 반영이
+    // 그만큼 늦는다 (§5.2 Q108, sync-contract A1 「로컬 DB 우선」).
+    return PopScope<Object?>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          flushPending();
+        }
       },
-      child: Focus(
-        includeSemantics: false,
-        autofocus: widget.frame != DetailFrame.panel,
-        child: Material(
-          color: Colors.white,
-          child: Semantics(
-            label: str.a11yTaskDetail,
-            container: true,
-            explicitChildNodes: true,
-            child: Stack(
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (widget.handle != null) widget.handle!,
-                    _toolbar(),
-                    Expanded(
-                      child: task == null
-                          ? const SizedBox.shrink()
-                          : _content(context, task),
-                    ),
-                    if (task != null) _inputBar(task),
-                  ],
-                ),
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 16,
-                  child: _toastLayer(),
-                ),
-              ],
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
+        },
+        child: Focus(
+          includeSemantics: false,
+          autofocus: widget.frame != DetailFrame.panel,
+          child: Material(
+            color: Colors.white,
+            child: Semantics(
+              label: str.a11yTaskDetail,
+              container: true,
+              explicitChildNodes: true,
+              child: Stack(
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.handle != null) widget.handle!,
+                      _toolbar(),
+                      Expanded(
+                        child: task == null
+                            ? const SizedBox.shrink()
+                            : _content(context, task),
+                      ),
+                      if (task != null) _inputBar(task),
+                    ],
+                  ),
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 16,
+                    child: _toastLayer(),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1061,7 +1070,9 @@ class TaskDetailViewState extends State<TaskDetailView> {
               date ?? str.detailDatePlaceholder,
               style: TextStyle(
                 fontSize: 17,
-                color: date == null ? const Color(inputHintColor) : appPrimaryColor,
+                color: date == null
+                    ? const Color(inputHintColor)
+                    : appPrimaryColor,
               ),
             ),
           ),
