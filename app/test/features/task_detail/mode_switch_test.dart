@@ -169,4 +169,47 @@ void main() {
     expect(bed.harness.remote.rpcCalls, isEmpty);
     await closeApp(tester, bed);
   });
+
+  testWidgets(
+    '§5.4 §7.1 C7 R10 을 서버가 거절하면(로컬은 통과, 서버 한도 LIMIT_EXCEEDED) 모드·항목·본문이 모두 되돌아오고 안내 토스트가 뜬다',
+    (tester) async {
+      final bed = await openChecklistApp(tester);
+      await openRow(tester, '장보기');
+      // 로컬 한도(19)는 통과하지만 서버는 더 낮은 한도(2)로 거절한다 (다른 기기의 요금제 변화 등).
+      bed.harness.remote.installChecklistRpcs(checklistLimit: 2);
+      await typeBody(tester, '가\n나\n다\n라');
+      await tapName(tester, '체크리스트로 변환');
+      await advanceApp(tester, bed, const Duration(milliseconds: 500));
+      await settle(tester);
+
+      expect(
+        inDetail(
+          '죄송합니다. 하위 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 할일마다 최대 199개의 하위 할일을 추가하세요.',
+        ),
+        findsOneWidget,
+      );
+      expect(semantics('체크리스트로 변환'), findsOneWidget, reason: '모드 단추가 되돌아왔다');
+      expect(itemTitles(tester), isEmpty);
+      expect(
+        tester.widget<TextField>(detailBodyField).controller!.text,
+        '가\n나\n다\n라',
+        reason: '본문이 지워진 채로 남지 않는다',
+      );
+      final local = await tester.runAsync(() => bed.harness.localTask('t1'));
+      expect(local!['kind'], 'text');
+      expect(local['content'], '가\n나\n다\n라');
+      final items = await tester.runAsync(
+        () => bed.harness.store.allRows('checklist_items'),
+      );
+      expect(
+        items!.where((r) => r['task_id'] == 't1' && r['deleted_at'] == null),
+        isEmpty,
+        reason: '유령 항목이 없다',
+      );
+      final server = bed.harness.remote.serverTaskById('t1')!;
+      expect(server['kind'], 'text');
+      expect(server['content'], '가\n나\n다\n라');
+      await closeApp(tester, bed);
+    },
+  );
 }
