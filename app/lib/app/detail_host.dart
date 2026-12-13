@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../features/task_detail/detail_frame.dart';
 import '../features/task_detail/task_detail_view.dart';
@@ -143,7 +144,7 @@ class _DetailSheetFrameState extends State<_DetailSheetFrame> {
 
 /// 폭 1200 이상: 목록 오른쪽 셋째 단 패널 (열었을 때만, D-62). 패널 틀만 그리고 내용은 상세 화면이다.
 /// [taskId] 가 바뀌면 상세가 바뀌기 전에 이전 할 일의 예약된 저장을 먼저 실행한다 (C9).
-class DetailPanel extends StatelessWidget {
+class DetailPanel extends StatefulWidget {
   const DetailPanel({
     super.key,
     required this.session,
@@ -156,6 +157,44 @@ class DetailPanel extends StatelessWidget {
   final VoidCallback onClose;
 
   @override
+  State<DetailPanel> createState() => _DetailPanelState();
+}
+
+class _DetailPanelState extends State<DetailPanel> {
+  ModalRoute<Object?>? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  /// Esc 로 닫기 (계약 A8). 패널은 경로가 아니라 목록 옆의 한 단이라 행을 눌러 연 직후에는 포커스가 패널 밖(목록 쪽)에 있다.
+  /// 포커스를 옮기면 목록의 새 할 일 단축키·빠른 추가 칸이 영향을 받으므로, 패널이 있는 동안 키를 직접 듣는다.
+  /// 위에 다른 창(메뉴·이동 창·대화상자)이 떠 있으면 이 경로가 맨 위가 아니므로 아무것도 하지 않고 그 창이 닫히게 둔다.
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        _route?.isCurrent != true) {
+      return false;
+    }
+    widget.onClose();
+    return true;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: detailPanelWidth,
@@ -165,10 +204,10 @@ class DetailPanel extends StatelessWidget {
           border: Border(left: BorderSide(color: Color(0xFFE3E4E8))),
         ),
         child: TaskDetailView(
-          session: session,
-          taskId: taskId,
+          session: widget.session,
+          taskId: widget.taskId,
           frame: DetailFrame.panel,
-          onClose: onClose,
+          onClose: widget.onClose,
         ),
       ),
     );
