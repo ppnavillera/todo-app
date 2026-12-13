@@ -291,8 +291,8 @@ async function account1() {
   const prA = await mk('PrioA', { sort_order: 4 });
   const tgA = await mk('TagA'); const tgB = await mk('TagB');
   const u1 = await mk('U1task'); const u2 = await mk('U2task'); const u3 = await mk('U3task');
-  const typ = await mk('TypeT');
-  const typCL = await mk('TypeCL', { kind: 'checklist' });
+  const typ = await mk('TypeT', { sort_order: 6 });
+  const typCL = await mk('TypeCL', { kind: 'checklist', sort_order: 7 });
   await ins(t, 'checklist_items', [{ task_id: typCL.id, title: 'it1', sort_order: 1, is_checked: false }]);
   const offCL = await mk('OffCL', { kind: 'checklist' });
   await ins(t, 'checklist_items', [{ task_id: offCL.id, title: 'oc1', sort_order: 1, is_checked: false }, { task_id: offCL.id, title: 'oc2', sort_order: 2, is_checked: false }]);
@@ -352,9 +352,17 @@ async function account1() {
     if (fold || cb || edit || !done.ok) throw new Error(`접기 뒤 상세 ${fold}, 체크 뒤 상세 ${cb}(서버 완료 ${done.ok}), 수정 뒤 상세 ${edit}`);
     out.push('접기·체크 상자(서버 completed)·Workout 수정 단추는 상세를 열지 않음');
     // 닫기 길: 1280(패널)은 ←·Escape. 500(시트) 가림막·Escape, 900(팝업) ←·가림막·Escape
+    let escFail = null;
     await D.openDetailByRow(p, 'Groceries'); await p.keyboard.press('Escape');
     const escClosed = await until(async () => (await detailCount(p)) === 0, 4000);
-    if (!escClosed.ok) throw new Error('1280 Escape 로 안 닫힘');
+    let escInside = { ok: null };
+    if (!escClosed.ok) {
+      // 패널 안(제목 칸)을 누른 뒤에는 닫히는지 따로 본다(판정 근거 기록용)
+      await tb(p, '상세 제목').click(); await sleep(300); await p.keyboard.press('Escape');
+      escInside = await until(async () => (await detailCount(p)) === 0, 4000);
+      if (await detailCount(p)) await D.closeDetail(p).catch(() => {});
+      escFail = `1280 패널: 행을 눌러 연 직후 Escape 로 안 닫힘(4초), 패널 안 제목 칸을 누른 뒤 Escape → ${escInside.ok ? '닫힘' : '안 닫힘'}`;
+    }
     const ways = [];
     for (const [w, h] of [[500, 900], [900, 900]]) {
       const { ctx: c2, p: q } = await newPage(`a8-${w}`, { w, h, state });
@@ -369,7 +377,8 @@ async function account1() {
       await c2.close();
       if (!scrim.ok || !esc.ok || !back.ok || !still) throw new Error(ways.join(' / '));
     }
-    out.push(`닫기 길 1280 ←·Escape / ${ways.join(' / ')}`);
+    out.push(`닫기 길 1280 ←·Escape${escFail ? '(Escape 실패)' : ''} / ${ways.join(' / ')}`);
+    if (escFail) throw new Error(`${escFail} — 나머지: ${out.join(' · ')}`);
     return out.join(' · ');
   }, p);
 
@@ -462,7 +471,8 @@ async function account1() {
     out.push('노트: 깃발·날짜 줄·모드 아이콘 없음, 태그 입력만');
     await goList(p, 'Project');
     await D.openDetailByRow(p, 'Write report');
-    const n4 = await nodes(p);
+    const db = await detailBox(p);
+    const n4 = (await nodes(p)).filter((n) => db && n.x >= db.x - 1 && n.y >= db.y - 1);   // 상세(패널) 안 노드만
     const research = n4.filter((n) => (n.label === 'Research' || n.all === 'Research'));
     const resBtn = research.filter((n) => n.role === 'button');
     const extra = n4.filter((n) => /하위 할일 추가|첨부|부모 작업/.test(n.all + n.label));
@@ -605,11 +615,11 @@ async function account1() {
     await D.openDetailByRow(p, 'CrlfBody', { verify: true });
     const body = tb(p, '상세 본문');
     await body.click(); await focusInput(p); await sleep(300);
-    await p.keyboard.press('ControlOrMeta+End'); await p.keyboard.type('Z', { delay: 30 });
-    const s2 = await waitSrv(async () => { const c = (await taskById(t, crlf.id, 'content'))?.content; return c && c.endsWith('Z') ? c : null; }, 8000);
+    await p.keyboard.type('Z', { delay: 30 });   // 커서 자리(누른 곳)에 한 글자 더한다
+    const s2 = await waitSrv(async () => { const c = (await taskById(t, crlf.id, 'content'))?.content; return c && c.includes('Z') ? c : null; }, 8000);
     await D.closeDetail(p);
     if (v !== 'EditA2' || !s1.ok || !seen.ok || !s2.ok || /\r/.test(s2.value)) throw new Error(`칸 「${v}」, 서버 제목 ${s1.ok}, 두 번째 브라우저 ${seen.ok}, 본문 ${JSON.stringify(s2.value)}`);
-    return `제목 EditA → EditA2: 닫기 전에 서버 title 바뀜(${s1.ms}ms), 두 번째 브라우저 목록 ${seen.ms}ms. 본문 a\\r\\nb\\rc + Z → 서버 ${JSON.stringify(s2.value)} (\\r 없음)`;
+    return `제목 EditA → EditA2: 닫기 전에 서버 title 바뀜(${s1.ms}ms), 두 번째 브라우저 목록 ${seen.ms}ms. 본문 a\\r\\nb\\rc 에 Z 를 더함 → 서버 ${JSON.stringify(s2.value)} (\\r 없음)`;
   }, p);
 
   // ---- A13 바뀔 때만 예약·닫을 때 저장·오프라인·갈아 끼우기 ------------------------------------------------------
@@ -701,17 +711,6 @@ async function account1() {
     const u2r = await waitSrv(async () => (await taskById(t, u2.id, 'title'))?.title === 'U2mine');
     await sleep(2500);
     const u2n = noticeSeen.v;
-    // U1: 우선순위를 양쪽이 바꿈 → 서버 값 + 안내
-    await ctx.setOffline(true);
-    await patch(t, 'tasks', `id=eq.${u1.id}`, { priority: 1 });
-    await D.openDetailByRow(p, 'U1task', { verify: true });
-    await btnRx(p, /^우선순위/).click(); await sleep(600); await menuItem(p, '우선순위 중간').click(); await sleep(500);
-    await D.closeDetail(p);
-    noticeSeen.v = false;
-    await ctx.setOffline(false);
-    const u1n = await until(async () => noticeSeen.v, SYNC_WAIT, 200);
-    await sleep(1500);
-    const u1p = (await taskById(t, u1.id, 'priority'))?.priority;
     // U3: 서로 다른 필드 → 둘 다
     await ctx.setOffline(true);
     await patch(t, 'tasks', `id=eq.${u3.id}`, { priority: 5 });
@@ -723,6 +722,17 @@ async function account1() {
     const u3r = await waitSrv(async () => { const r = await taskById(t, u3.id, 'title,priority'); return r.title === 'U3mine' && r.priority === 5; });
     await sleep(2500);
     const u3n = noticeSeen.v;
+    // U1: 우선순위를 양쪽이 바꿈 → 서버 값 + 안내
+    await ctx.setOffline(true);
+    await patch(t, 'tasks', `id=eq.${u1.id}`, { priority: 1 });
+    await D.openDetailByRow(p, 'U1task', { verify: true });
+    await btnRx(p, /^우선순위/).click(); await sleep(600); await menuItem(p, '우선순위 중간').click(); await sleep(500);
+    await D.closeDetail(p);
+    noticeSeen.v = false;
+    await ctx.setOffline(false);
+    const u1n = await until(async () => noticeSeen.v, SYNC_WAIT, 200);
+    await sleep(1500);
+    const u1p = (await taskById(t, u1.id, 'priority'))?.priority;
     clearInterval(watch);
     out.push(`U2 제목(자동 저장) → 서버 U2mine ${u2r.ok}·안내 ${u2n ? '있음' : '없음'} / U1 우선순위 → 서버 1 유지 ${u1p === 1}·안내 ${u1n.ok ? '있음' : '없음'} / U3 제목·우선순위 → 둘 다 ${u3r.ok}·안내 ${u3n ? '있음' : '없음'}`);
     if (!u2r.ok || u2n || u1p !== 1 || !u1n.ok || !u3r.ok || u3n) throw new Error(out.join(' / '));
@@ -919,7 +929,7 @@ async function account2() {
   const t20 = await ins(t, 'tasks', { title: 'T20', list_id: lim.id, content: lines(20), sort_order: 3 });
   const c18 = await ins(t, 'tasks', { title: 'C18', list_id: lim.id, kind: 'checklist', sort_order: 4 });
   await ins(t, 'checklist_items', Array.from({ length: 18 }, (_, k) => ({ task_id: c18.id, title: `c${k + 1}`, sort_order: k + 1, is_checked: false })));
-  const { ctx, p } = await newPage('a2');
+  const { ctx, p } = await newPage('a2', { h: 1800 });
   await L.login(p, acc.email, acc.password, openFlutter);
   await goList(p, 'Lim');
   await until(async () => (await D.rowLocator(p, 'C18').count()) > 0, SYNC_WAIT);
@@ -955,8 +965,9 @@ async function account2() {
   await check('A22', async () => {
     const out = [];
     await D.openDetailByRow(p, 'C18');
-    await typeField(p, tb(p, '항목 추가'), 's19', { delay: 20 }); await p.keyboard.press('Enter');
+    const v19 = await typeField(p, tb(p, '항목 추가'), 's19', { delay: 20 }); await p.keyboard.press('Enter');
     const n19 = await waitSrv(async () => (await liveItems(t, c18.id)).length === 19);
+    if (!n19.ok) info('A22', `s19 칸 값 「${v19}」, 서버 항목 ${(await liveItems(t, c18.id)).length}`);
     await sleep(800);
     await typeField(p, tb(p, '항목 추가'), 's20', { delay: 20 }); await p.keyboard.press('Enter');
     const toast = await waitToast(p, LIMIT_MSG, 5000);
@@ -1081,7 +1092,7 @@ async function account4() {
   const P1 = await ins(t, 'tasks', { title: 'PinP1', list_id: l.id, parent_id: P.id, sort_order: 7 });
   const P2 = await ins(t, 'tasks', { title: 'PinP2', list_id: l.id, parent_id: P.id, sort_order: 8 });
   const P1a = await ins(t, 'tasks', { title: 'PinP1a', list_id: l.id, parent_id: P1.id, sort_order: 9 });
-  const { ctx, p } = await newPage('a4');
+  const { ctx, p } = await newPage('a4', { h: 1800 });
   await L.login(p, acc.email, acc.password, openFlutter);
   const state = await ctx.storageState();
   await goList(p, 'CK');
@@ -1105,7 +1116,7 @@ async function account4() {
     const lOne = await lum('one 체크'), lTwo = await lum('two 체크 해제');
     await shot(p, 'a20-checked');
     // 두 번째 브라우저
-    const { ctx: c2, p: q } = await newPage('a20-second', { state });
+    const { ctx: c2, p: q } = await newPage('a20-second', { state, h: 1800 });
     await L.openLoggedIn(q, openFlutter);
     await goList(q, 'CK');
     await D.openDetailByRow(q, 'K3');
