@@ -174,3 +174,20 @@
 2. **`상세 완료`·`상세 완료 해제`**(상세 날짜 줄의 체크 상자 이름)는 계약 3장 표에 없다. 1280·1400 에서 목록 행의 `{제목} 완료` 와 겹치지 않게 접두를 달리한 것이고, 웹 DOM 에서 `{제목} 완료` 는 행마다 하나로 겹침이 없었다. 3장 표에 더할지 사람이 정한다(이것만으로 실패로 보지 않았다).
 3. 계약 10.1 표는 `sprint-3.mjs` 에 「행 찾기·수정 2곳」이 있다고 적었으나 grep 결과 `수정` 단추·`제목 수정` 칸을 쓰는 곳이 없다(주석 글자뿐). 옮길 것이 없어 그대로 두었다.
 4. `sprint-3B.mjs` 의 B16(00 §8.3 U1) 은 수정 대화상자(자동 저장 아님)로 제목을 고쳤다. 상세 제목은 자동 저장 경로라 같은 시나리오가 U2(내 값이 남음)가 되므로, U1 을 계속 보도록 **우선순위**(자동 저장 아닌 같은 필드)로 옮겼다(평가자 판단, 아래 Q101 절). sync-contract U1 의 뜻은 그대로다.
+
+## Q101 — A36 평가자 스크립트 이전 (✏️ 있는 채, P2 로 passes·스프린트 판정과 분리)
+- 공통 도우미: 웹 `harness/checks/sprint-4B-1-lib.mjs`(`rowLocator`·`rowTitles`·`openDetailByRow`(화면 밖 행은 굴린 뒤 자리가 멈추면 누르고, `verify` 면 열린 상세의 제목을 확인)·`closeDetail`·`editTitleViaDetail`(반환 = 닫기 직전 시각)), 안드로이드 `sprint-4B-1-android-lib.sh`(`--py` 로 Python 을 내줌: `name_is`(V11: 값 앞부분을 뗀 뒤 정확히 같음)·`open_detail_by_row`·`close_detail`(뒤로가기, 자판이 떠 있으면 한 번 더, 반환 = 닫은 뒤로가기 직전 기기 시각)·`edit_title_via_detail`(4글자씩 + 값 확인 3번)). 둘 다 단독 실행 시 SKIP·종료 0(run-all 에서 OK 확인).
+- 이전한 곳(커밋 `324910b`):
+
+| 파일 | 바꾼 것 |
+|---|---|
+| `sprint-3B.mjs` | EDIT·B16(같은 값): `{제목} 수정` 대화상자 → 상세 제목(붙여 넣기 한 번) → `상세 닫기`(닫을 때 저장). D1 화면은 상세를 찍음. **B16(U1)**: 상세 제목은 자동 저장 경로라 00 §8.3 예외(U2)가 되므로 **우선순위**(자동 저장 아닌 같은 필드)로 옮김 — 서버 1·탭 3 → 서버 1 남음 + 「다른 기기에서 바뀜」. SAVE-A11Y 는 `상세 닫기` 가 접근성 트리에 있는지로 |
+| `sprint-4A-2.mjs` | 행 찾기(`screenRows`·`headers`)를 `{제목} 수정` 단추 → `{제목} 열기`(aria-label)로, 날짜 글자는 제목 영역 오른쪽. A46 (c) 를 상세로 고침(도우미 이름 `D4B` — 파일 안 `D` 날짜 도우미와 겹쳐 1번째 FULL 의 A46 이 「not a function」 로 실패, 평가자 탓이라 고친 뒤 계정 ③ 만 다시) |
+| `sprint-3B-android.sh` | B12~B14 의 `edit()` → `edit_title_via_detail`(시각 기준 = 닫는 뒤로가기 직전) |
+| `sprint-3C-android.sh` | `edit_title()` → 도우미, B18 의 행 찾기 `… 열기` |
+| `sprint-4A-2-android.sh` | 행 찾기·맨 위 판정·행 노드 표(`수정` → `열기`) |
+| `sprint-1T.*`·`sprint-3.mjs`·`sprint-4A-1.mjs`·`sync-acceptance.mjs`·`sprint-4A-1-android-input.sh` | grep 결과 수정 단추·「제목 수정」 칸 사용 0 → 그대로 |
+
+- 웹 결과(✏️ 있는 채): `sprint-3B.mjs` 기본 PASS 6/0(EDIT·B16 같은 값·B16 U1(우선순위)·SUB-READY·SAVE-A11Y·PE, `-r1-mig-3B.log`). `sprint-4A-2.mjs` 기본 A61·A4 PASS(`-r1-mig-4A2-basic.log`). `SPRINT4A2_FULL=1 sprint-4A-2.mjs`: 1번째(`-r1-mig-4A2-full.log`) 계정 ①②④ 전부 PASS·③ 은 A46 평가자 탓 FAIL(뒤 A48·A49·A53 은 A46 이 오프라인으로 남겨 둔 탓), 고친 뒤 계정 ③ 만 다시(`-r1-mig-4A2-acc3.log`) PASS 23/0 — 길게 눌러 끌기 A41·A41(그룹)·A35 도 제목 영역이 「열기」 단추가 된 뒤 그대로 통과. `SPRINT4A2_NAMETYPE=1` 12/12(이전 대상 아님). PE 0.
+- 안드로이드 이전 스크립트(3B B12~B14·3C·4A-2 안드로이드): 문법·Python compile 만 확인, **실행은 H6 뒤**. → A36 은 웹까지 통과, 안드로이드 쪽 판정 대기.
+- `run-all.sh` 2번째(이전 뒤): 아래.
