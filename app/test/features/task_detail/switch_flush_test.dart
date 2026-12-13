@@ -79,6 +79,39 @@ void main() {
     await closeApp(tester, bed);
   });
 
+  // 닫는 움직임이 끝나(화면이 치워져) 정리될 때까지 미루면 그만큼 로컬 반영이 늦는다. 프레임을 하나도 그리지 않고 본다.
+  for (final (frame, size) in const [
+    ('아래 시트', Size(500, 900)),
+    ('가운데 창', Size(900, 900)),
+  ]) {
+    testWidgets(
+      '§5.2 Q108 $frame: 시스템 뒤로가기로 닫으면 닫는 움직임을 기다리지 않고 바로 로컬에 쓴다 (원격 쓰기가 매달려 있어도)',
+      (tester) async {
+        final bed = await openDetailApp(tester, size: size);
+        bed.harness.remote.hangUpdates = 100;
+        await openRow(tester, '장보기');
+        await tester.enterText(detailTitleField, '첫 값');
+        await advanceApp(tester, bed, d(150)); // 첫 저장이 나가 원격에서 매달린다
+        expect(bed.harness.remote.updateCalls, isNotEmpty);
+        await tester.enterText(detailTitleField, '둘째 값');
+        await tester.pump(); // 둘째 저장은 예약만 된 상태
+
+        await tester.binding.handlePopRoute();
+        await tester.runAsync(() => pumpEventQueue());
+
+        expect(detailRoot, findsOneWidget, reason: '아직 닫는 움직임 전이다');
+        final row = await tester.runAsync(() => bed.harness.localTask('t1'));
+        expect(row!['title'], '둘째 값');
+
+        await settle(tester); // 닫는 움직임이 시작되고
+        await tester.pump(const Duration(milliseconds: 500)); // 끝난다
+        await settle(tester);
+        expect(detailRoot, findsNothing);
+        await closeApp(tester, bed);
+      },
+    );
+  }
+
   testWidgets('§5.2 예약된 저장이 없으면 닫아도 아무것도 보내지 않는다', (tester) async {
     final bed = await openDetailApp(tester);
     await openRow(tester, '장보기');

@@ -309,7 +309,9 @@ void main() {
       );
     }
 
-    testWidgets('S7 A8 패널 위에 ⋮ 메뉴가 떠 있을 때의 Esc 는 메뉴만 닫고 패널은 남는다', (tester) async {
+    testWidgets('S7 A8 패널 위에 ⋮ 메뉴가 떠 있을 때의 Esc 는 메뉴만 닫고 패널은 남는다', (
+      tester,
+    ) async {
       final bed = await openDetailApp(tester, size: const Size(1400, 900));
       await openRow(tester, '장보기');
       await tester.tap(semantics('상세 더보기'));
