@@ -55,5 +55,21 @@ void main() {
       expect(rejectedTargetOfTable('tags'), RejectedTarget.other);
       expect(rejectedTargetOfTable(null), RejectedTarget.other);
     });
+
+    test('§4.1 Q7 4B-1 LIMIT_EXCEEDED(체크리스트 항목) = 「…하위 할일의 개수 제한…할일마다 최대 {Pro 한도}개의 하위 할일을…」 — 한도는 읽은 값', () {
+      expect(
+        serverRejectionText('LIMIT_EXCEEDED', target: RejectedTarget.checklistItem, proChecklistLimit: 199),
+        '죄송합니다. 하위 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 할일마다 최대 199개의 하위 할일을 추가하세요.',
+      );
+      expect(
+        serverRejectionText('LIMIT_EXCEEDED', target: RejectedTarget.checklistItem, proChecklistLimit: 50),
+        '죄송합니다. 하위 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 할일마다 최대 50개의 하위 할일을 추가하세요.',
+      );
+      expect(serverRejectionText('LIMIT_EXCEEDED', target: RejectedTarget.checklistItem), '저장하지 못했습니다', reason: '한도를 모르면 숫자를 지어내지 않는다');
+    });
+
+    test('§4.1 4B-1 대상 테이블 checklist_items = 체크리스트 항목', () {
+      expect(rejectedTargetOfTable('checklist_items'), RejectedTarget.checklistItem);
+    });
   });
 }

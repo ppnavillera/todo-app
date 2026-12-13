@@ -67,6 +67,9 @@ class FakeRemote implements Remote {
 
   /// 서버 트리거가 값을 보정하는 것을 흉내 낸다 (T7 등): 수정을 반영한 직후 행에 적용한다.
   void Function(String table, JsonRow row)? afterUpdate;
+
+  /// 이 ID 의 행에 대한 수정은 늘 이 오류로 거절한다 (일부만 성공하는 N 건 수정 시험용, 4B-1).
+  final Map<String, RemoteException> rejectUpdateFor = {};
   final List<RemoteException> insertRowErrors = [];
   final List<RemoteException> upsertErrors = [];
   final List<RemoteException> fetchRowErrors = [];
@@ -199,6 +202,133 @@ class FakeRemote implements Remote {
         }
       }
       return {'task': Map<String, Object?>.from(row), 'completedChildIds': children};
+    };
+  }
+
+  /// 서버 R9 `set_checklist_item_checked`·R10 `switch_task_to_checklist` 를 흉내 낸다 (마이그레이션 `…120011`·`…r10_pro_skips_t6` 와 같은 순서·검사):
+  /// R9 = 항목 version 검사 → 휴지통(`IN_TRASH`)·닫힌 목록(`LIST_CLOSED`) → 체크·완료 시각 → 모든 항목이 완료였던 완료 할 일은 미완료로 → 진행률 → `p_task_status`.
+  /// R10 = 첫 항목 ID 가 이미 있으면 저장된 결과(멱등) → 기대 version 검사 → 무료이면 `항목 수 − 1 ≥ [checklistLimit]` 이면 `LIMIT_EXCEEDED` → `kind=checklist` + 항목 넣기.
+  /// [isPro] 는 R10 의 한도 검사를 건너뛴다.
+  void installChecklistRpcs({int checklistLimit = 19, bool isPro = false}) {
+    rpcHandlers['set_checklist_item_checked'] = (args) {
+      final item = serverRow('checklist_items', args['p_item_id']! as String);
+      if (item == null) {
+        throw const RemoteException(status: 404, message: 'NOT_FOUND');
+      }
+      if (args['p_expected_version'] != null &&
+          item['version'] != args['p_expected_version']) {
+        throw RemoteException(
+          status: 409,
+          message: 'VERSION_CONFLICT',
+          details: jsonEncode(item),
+        );
+      }
+      final task = serverTaskById(item['task_id']! as String)!;
+      if (task['deleted_at'] != null) {
+        throw const RemoteException(status: 403, message: 'IN_TRASH');
+      }
+      if (serverListById(task['list_id']! as String)?['is_closed'] == true) {
+        throw const RemoteException(status: 403, message: 'LIST_CLOSED');
+      }
+      final siblings = tables['checklist_items']!
+          .where((c) => c['task_id'] == task['id'] && c['deleted_at'] == null)
+          .toList();
+      final allBefore =
+          siblings.isNotEmpty && siblings.every((c) => c['is_checked'] == true);
+      final now = nowText;
+      final checked = args['p_is_checked']! as bool;
+      item
+        ..['is_checked'] = checked
+        ..['completed_at'] = checked ? now : null
+        ..['version'] = (item['version']! as int) + 1
+        ..['changed_at'] = now;
+      var parentChanged = false;
+      if (!checked && allBefore && task['status'] != 'open') {
+        task
+          ..['status'] = 'open'
+          ..['completed_at'] = null;
+        parentChanged = true;
+      }
+      if (args['p_progress'] != null &&
+          task['progress'] != args['p_progress']) {
+        task['progress'] = args['p_progress'];
+        parentChanged = true;
+      }
+      if (args['p_task_status'] != null) {
+        task
+          ..['status'] = args['p_task_status']
+          ..['completed_at'] = now;
+        parentChanged = true;
+      }
+      if (parentChanged) {
+        task
+          ..['version'] = (task['version']! as int) + 1
+          ..['changed_at'] = now;
+      }
+      return {
+        'item': Map<String, Object?>.from(item),
+        if (parentChanged)
+          (args['p_task_status'] != null ? 'task' : 'parentTask'):
+              Map<String, Object?>.from(task),
+      };
+    };
+    rpcHandlers['switch_task_to_checklist'] = (args) {
+      final items = [
+        for (final i in args['p_items']! as List)
+          Map<String, Object?>.from(i as Map),
+      ];
+      final taskId = args['p_task_id']! as String;
+      List<JsonRow> stored() => [
+        for (final c in tables['checklist_items']!)
+          if (c['task_id'] == taskId && c['deleted_at'] == null)
+            Map<String, Object?>.from(c),
+      ];
+      final task = serverTaskById(taskId);
+      if (task == null) {
+        throw const RemoteException(status: 404, message: 'NOT_FOUND');
+      }
+      if (items.isNotEmpty &&
+          items.first['id'] != null &&
+          serverRow('checklist_items', items.first['id']! as String) != null) {
+        return {'task': Map<String, Object?>.from(task), 'items': stored()};
+      }
+      if (task['version'] != args['p_expected_version']) {
+        throw RemoteException(
+          status: 409,
+          message: 'VERSION_CONFLICT',
+          details: jsonEncode(task),
+        );
+      }
+      if (!isPro && items.length - 1 >= checklistLimit) {
+        throw RemoteException(
+          status: 400,
+          message: 'LIMIT_EXCEEDED',
+          details: jsonEncode({
+            'limit': checklistLimit,
+            'attempted': items.length,
+          }),
+        );
+      }
+      final now = nowText;
+      task
+        ..['kind'] = 'checklist'
+        ..['version'] = (task['version']! as int) + 1
+        ..['changed_at'] = now;
+      for (final item in items) {
+        tables['checklist_items']!.add(
+          _serverFields('checklist_items', {
+            'is_checked': false,
+            'is_all_day': false,
+            'start_local': null,
+            'time_zone': null,
+            'completed_at': null,
+            'deleted_at': null,
+            ...item,
+            'task_id': taskId,
+          }),
+        );
+      }
+      return {'task': Map<String, Object?>.from(task), 'items': stored()};
     };
   }
 
@@ -364,6 +494,10 @@ class FakeRemote implements Remote {
     if (hangUpdates > 0) {
       hangUpdates--;
       await _hang();
+    }
+    final rejected = rejectUpdateFor[id];
+    if (rejected != null) {
+      throw rejected;
     }
     if (updateErrors.isNotEmpty) {
       throw updateErrors.removeAt(0);
