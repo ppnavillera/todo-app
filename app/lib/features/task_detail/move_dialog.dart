@@ -53,7 +53,7 @@ class _MoveDialogState extends State<_MoveDialog> {
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420, maxHeight: 560),
+        constraints: const BoxConstraints(maxWidth: 400, maxHeight: 560),
         child: Semantics(
           container: true,
           explicitChildNodes: true,

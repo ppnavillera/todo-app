@@ -240,7 +240,7 @@ class _TagDialogState extends State<_TagDialog> {
               children: [
                 LabeledTextField(
                   label: str.a11yNewTagName,
-                  hint: str.tagFieldHint,
+                  hint: str.newTagFieldHint,
                   controller: _name,
                   onSubmitted: (_) => _addName(existing),
                   textInputAction: TextInputAction.done,
