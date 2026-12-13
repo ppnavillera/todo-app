@@ -5,6 +5,9 @@
 //   EDIT 수정 대화상자가 웹에서 보이고 저장이 로컬 먼저 보이며 서버에 오른다(계약 「평가자 확인 절차」 sprint-3B.mjs 줄).
 //   D1 웹 화면: 수정 대화상자를 폭 390·800·1280 에서 찍어 artifacts 에 남긴다(판정은 평가자가 눈으로).
 //   SAVE-A11Y 대화상자 버튼 `저장` 이 웹 접근성 트리에 있다(계약 단계 3 의 8번 「접근성 이름만으로 조작」, criteria 「Flutter 웹 테스트 준비」).
+// 4B-1 이전(Q101, 평가자 2026-12-13): 행의 `{제목} 수정` 대화상자 대신 「`{제목} 열기` → 상세 `상세 제목` → 닫기」로 고친다(sprint-4B-1-lib.mjs).
+//   저장 시점은 닫을 때(4B-1 H-g). SAVE-A11Y 는 같은 취지(접근성 이름만으로 저장까지)를 상세의 `상세 닫기` 단추로 본다.
+//   B16(다른 값, U1)은 상세 제목이 자동 저장 경로라 00 §8.3 의 예외(U2, 내 값이 남음)가 되므로 자동 저장이 아닌 같은 필드(우선순위)로 옮겼다.
 //   PE 전 구간 페이지 예외 0 (criteria.md §1).
 //   SUB-READY (2회차, 검수 1회차 필수 수정 1) 구독 확인(system 「Subscribed to PostgreSQL」) 뒤에 당겨오기가 한 번 더 나가고,
 //       가입 응답 뒤 첫 당겨오기의 tasks 읽기가 끝난 직후 다른 기기(REST)가 넣은 행이 SYNC_SIGNAL_LIMIT_MS 안에 화면에 보인다.
@@ -21,6 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { openFlutter } from './flutter-page.mjs';
+import * as D from './sprint-4B-1-lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -143,27 +147,25 @@ async function login(page) {
 const visible = async (page, text) => (await SEL.item(page, text).count()) > 0;
 // 수정 대화상자: `{제목} 수정` 을 누르면 대화상자가 열리고 칸에 자판 포커스가 간다(Q73 메모). 칸에 그대로 치고 `저장` 을 누른다.
 async function openEditor(page, current) {
-  await SEL.editButtonFor(page, current).click();
-  await SEL.editField(page).waitFor({ timeout: STEP_LIMIT });
-  const f = await waitUntil(() => page.evaluate(() => {
-    const a = document.activeElement;
-    return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
-  }), 5000, 100);
-  if (!f.ok) throw new Error('수정 대화상자 칸에 자판 포커스가 가지 않음');
-  await sleep(400);
+  // 4B-1 이전: 행 `{current} 열기` → 상세 → `상세 제목` 칸에 포커스, 글을 모두 골라 둔다(이어 치면 바뀐다).
+  await D.openDetailByRow(page, current, { verify: true });
+  await page.keyboard.press('ControlOrMeta+A');
+  await sleep(200);
 }
 async function editTo(page, current, next) {
   await openEditor(page, current);
-  await page.keyboard.type(next, { delay: 15 });
+  // 한 번에 넣는다(붙여 넣기): 한 글자씩 치면 자동 저장이 중간 값을 보내 version 이 여러 번 오른다(§5.2). 저장은 닫을 때 한 번.
+  await page.keyboard.insertText(next);
   const got = await page.evaluate(() => document.activeElement?.value ?? null);
-  if (got !== next) throw new Error(`수정 칸 값이 친 글과 다름 (길이 ${got?.length}/${next.length})`);
-  // 계약 단계 3 의 8번: 버튼 `저장` 을 접근성 이름으로 누른다. 웹 접근성 트리에 `저장` 이 없으면(평가에서 확인됨) 그 사실을
-  // SAVE-A11Y 로 FAIL 하고, 같은 대화상자가 받는 사용자 동작인 Enter(칸의 onSubmitted → 저장)로 이어 가 동기화 결과(B16)를 본다.
-  const n = await SEL.save(page).count();
+  if (got !== next) throw new Error(`상세 제목 칸 값이 친 글과 다름 (길이 ${got?.length}/${next.length})`);
+  // 4B-1 이전: 저장은 닫을 때(H-g). `상세 닫기`(1280 패널의 ←)를 접근성 이름으로 누르고, 없으면 Escape.
+  const close = page.getByRole('button', { name: '상세 닫기', exact: true });
+  const n = await close.count();
   saveA11y.push(n);
   const t0 = Date.now();
-  if (n > 0) await SEL.save(page).click();
-  else await page.keyboard.press('Enter');
+  if (n > 0) await close.first().click();
+  else await page.keyboard.press('Escape');
+  await waitUntil(async () => (await D.detailOpenCount(page)) === 0, 5000, 100);
   return t0;
 }
 const saveA11y = [];
@@ -236,15 +238,14 @@ try {
     for (const [w, h] of [[390, 844], [800, 900], [1280, 900]]) {
       await P.setViewportSize({ width: w, height: h });
       await sleep(600);
-      await openEditor(P, title);
-      await P.keyboard.type(`${title}-보기`, { delay: 5 });
+      await D.openDetailByRow(P, title);
       await shot(P, `d1-dialog-${w}`);
       await P.keyboard.press('Escape');
-      await waitUntil(async () => (await SEL.editField(P).count()) === 0, STEP_LIMIT);
+      await waitUntil(async () => (await D.detailOpenCount(P)) === 0, STEP_LIMIT);
     }
     await P.setViewportSize({ width: 1280, height: 900 });
     await sleep(600);
-    info('D1', '수정 대화상자 화면: harness/checks/artifacts/sprint-3B-d1-dialog-{390,800,1280}.png (Escape 로 닫음 → 저장 없음)');
+    info('D1', '상세 화면(4B-1 이전): harness/checks/artifacts/sprint-3B-d1-dialog-{390,800,1280}.png (열고 바로 Escape → 저장 없음)');
     const afterEsc = await byId(tok, row.id);
     if (afterEsc.title !== title || afterEsc.version !== row.version) throw new Error('Escape 로 닫았는데 서버 값이 바뀜');
     const t0 = await editTo(P, title, next);
@@ -257,7 +258,7 @@ try {
     if (!srv.ok) throw new Error(`저장 뒤 ${SIGNAL_LIMIT}ms 안에 서버 제목이 안 바뀜`);
     if (srv.value.version !== row.version + 1) throw new Error(`서버 version ${row.version} → ${srv.value.version} (+1 이어야 함)`);
     if (await SEL.syncError(P).count()) throw new Error('동기화 오류 줄이 보임');
-    pass('EDIT', `{제목} 수정 → 제목 수정 칸 → 저장: 화면에 ${local.ms}ms(로컬 먼저 ${LOCAL_LIMIT} 안), 서버 제목 바뀜·version +1, 동기화 오류 0`, Date.now() - t0);
+    pass('EDIT', `{제목} 열기 → 상세 제목 칸 → 닫기(저장): 화면에 ${local.ms}ms(로컬 먼저 ${LOCAL_LIMIT} 안), 서버 제목 바뀜·version +1, 동기화 오류 0`, Date.now() - t0);
   } catch (e) {
     fail('EDIT', `${String(e.message).split('\n')[0]} → ${await shot(P, 'edit')}`);
   }
@@ -293,30 +294,35 @@ try {
   }
 
   // ===================== B16 (다른 값): 서버 값 + 「다른 기기에서 바뀜」 (00 §8.3 U1) ========================
+  // 4B-1 이전: 상세 제목은 자동 저장 경로(00 §8.3 예외 → U2)라 U1 은 자동 저장이 아닌 같은 필드(우선순위)로 본다.
   try {
     const title = T('u1');
     const row = await serverInsert(title);
     if (!(await waitUntil(() => visible(P, title), STEP_LIMIT)).ok) throw new Error('REST 로 넣은 할 일이 화면에 안 보임');
     await P.route('**/rest/v1/**', (r) => r.abort());
-    const serverValue = `${title}-서버`;
-    const mine = `${title}-탭`;
-    const srvRow = await serverPatchTitle(row, serverValue);
-    await editTo(P, title, mine);
-    const local = await waitUntil(() => visible(P, mine), LOCAL_LIMIT, 50);
+    const p0 = await rest(tok, `tasks?id=eq.${row.id}&version=eq.${row.version}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ priority: 1 }) });
+    if (p0.json?.length !== 1) throw new Error(`REST 로 우선순위 고치기 실패 ${p0.status}`);
+    const srvRow = p0.json[0];
+    await D.openDetailByRow(P, title, { verify: true });
+    await P.getByRole('button', { name: /^우선순위/ }).first().click();
+    await sleep(700);
+    await P.getByRole('menuitem', { name: '우선순위 중간', exact: true }).click();
+    const local = await waitUntil(async () => (await P.getByRole('button', { name: /^우선순위 중간$/ }).count()) > 0, LOCAL_LIMIT, 50);
     await sleep(500);
     await P.unroute('**/rest/v1/**');
     const t0 = Date.now();
     const r = await waitUntil(async () => {
       const n = await SEL.notice(P).first().innerText().catch(() => '');
-      return (await visible(P, serverValue)) && !(await visible(P, mine)) && n.includes('다른 기기에서 바뀜') ? n : null;
+      return (await P.getByRole('button', { name: /^우선순위 낮음$/ }).count()) > 0 && n.includes('다른 기기에서 바뀜') ? n : null;
     }, STEP_LIMIT, 200);
     const errs = await SEL.syncError(P).count();
-    const srv = await byId(tok, row.id);
-    if (!local.ok) throw new Error(`막힌 동안 저장한 값이 ${LOCAL_LIMIT}ms 안에 화면에 안 보임`);
-    if (!r.ok) throw new Error(`풀고 ${STEP_LIMIT}ms 안에 서버 값 + 「다른 기기에서 바뀜」 이 안 보임 (서버 값 보임 ${await visible(P, serverValue)}, 내 값 보임 ${await visible(P, mine)}, 안내 「${(await SEL.notice(P).first().innerText().catch(() => '')).replace(/\s+/g, ' ')}」)`);
+    const srv = (await rest(tok, `tasks?select=id,priority,version&id=eq.${row.id}`)).json?.[0];
+    await P.keyboard.press('Escape');
+    if (!local.ok) throw new Error(`막힌 동안 고른 우선순위가 ${LOCAL_LIMIT}ms 안에 상세에 안 보임`);
+    if (!r.ok) throw new Error(`풀고 ${STEP_LIMIT}ms 안에 서버 값(낮음) + 「다른 기기에서 바뀜」 이 안 보임 (안내 「${(await SEL.notice(P).first().innerText().catch(() => '')).replace(/\s+/g, ' ')}」)`);
     if (errs) throw new Error('동기화 오류 줄이 보임');
-    if (srv.title !== serverValue || srv.version !== srvRow.version) throw new Error(`서버 값이 바뀜: version ${srvRow.version} → ${srv.version}, 서버 값 그대로 ${srv.title === serverValue}`);
-    pass('B16', `막은 채 REST 가 제목을 고침(version ${row.version}→${srvRow.version}) → 탭에서 다른 값 저장(화면 ${local.ms}ms) → 풀면 서버 값이 남고(서버 version 그대로 ${srv.version}) 화면도 서버 값, 동기화 안내 「${r.value.replace(/\s+/g, ' ').trim()}」, 동기화 오류 0`, Date.now() - t0);
+    if (srv.priority !== 1 || srv.version !== srvRow.version) throw new Error(`서버 값이 바뀜: version ${srvRow.version} → ${srv.version}, priority ${srv.priority}`);
+    pass('B16', `막은 채 REST 가 우선순위를 1 로 고침(version ${row.version}→${srvRow.version}) → 탭 상세에서 중간(3) 고름(화면 ${local.ms}ms) → 풀면 서버 값(1)이 남고(서버 version 그대로 ${srv.version}) 상세도 「우선순위 낮음」, 동기화 안내 「${r.value.replace(/\s+/g, ' ').trim()}」, 동기화 오류 0`, Date.now() - t0);
     for (const [w, h] of [[390, 844], [800, 900], [1280, 900]]) {
       await P.setViewportSize({ width: w, height: h });
       await sleep(600);
@@ -409,8 +415,8 @@ try {
   await browser.close();
 }
 
-if (saveA11y.length === 0) fail('SAVE-A11Y', '수정 대화상자를 한 번도 저장하지 못해 확인 불가');
-else if (saveA11y.every((n) => n === 1)) pass('SAVE-A11Y', `수정 대화상자의 버튼 「저장」 이 웹 접근성 트리에 있음(${saveA11y.length}번 모두)`);
+if (saveA11y.length === 0) fail('SAVE-A11Y', '상세를 한 번도 닫아 저장하지 못해 확인 불가');
+else if (saveA11y.every((n) => n === 1)) pass('SAVE-A11Y', `(4B-1 이전) 상세의 단추 「상세 닫기」(닫으면 저장)가 웹 접근성 트리에 있음(${saveA11y.length}번 모두)`);
 else fail('SAVE-A11Y', `수정 대화상자의 버튼 「저장」 이 웹 접근성 트리(flt-semantics)에 없음 — getByRole('button', {name: '저장'}) 개수 ${JSON.stringify(saveA11y)}, 저장은 Enter 로 대신함 (계약 단계 3 의 8번·criteria 「Flutter 웹 테스트 준비」)`);
 if (pageErrors.length) {
   writeFileSync(join(ART, 'sprint-3B-pageerrors.log'), pageErrors.join('\n\n'));

@@ -453,43 +453,11 @@ try:
 
     # ═════ B12 [SC-A1 · ITEM-107] 비행기 모드 편집 ═════════════════════════════════════════════════
     SAVE_NODE_SAVED = []
+    # 4B-1 이전(Q101, 평가자 2026-12-13): 행의 `{제목} 수정` 대화상자 대신 「`{제목} 열기` → 상세 제목 칸 → 뒤로가기」.
+    # 시각 기준은 「닫는 뒤로가기 직전」(닫으면 예약된 저장이 바로 나간다, H-g). 도우미는 sprint-4B-1-android-lib.sh.
+    exec(subprocess.run(['bash', os.path.join(os.path.dirname(os.path.abspath(ART)), 'sprint-4B-1-android-lib.sh'), '--py'], capture_output=True, text=True).stdout, globals())
     def edit(current, new, shot=None):
-        """`{current} 수정` → 칸에 new → (기기 시각) → `저장`. 저장 누르기 직전 기기 시각을 돌려준다."""
-        nodes = wait_screen(lambda n: has(n, f'{current} 수정'), 30)
-        b = find(nodes, f'{current} 수정')
-        if not b: raise AssertionError(f'「{current} 수정」 버튼이 화면에 없음')
-        tap(b)
-        nodes = wait_screen(lambda n: has(n, '제목 수정') and has(n, '저장'), 30)
-        if not has(nodes, '제목 수정'): raise AssertionError('수정 대화상자(제목 수정)가 안 열림')
-        # 4A-1 검수 3회차(사람 결정 2026-12-10 ③): android-login.sh 처럼 4글자씩 나눠 보내고 칸 값이 친 글과 같은지 확인,
-        # 다르면 지우고 다시(최대 3번). 3번 모두 다르면 기기 입력 누락(환경)으로 보고 확인 불가로 멈춘다.
-        for t_ in range(1, 4):
-            if t_ > 1:
-                e_ = next((x for x in nodes or [] if x[0] == 'EditText'), None)
-                if e_: tap(e_); time.sleep(0.4)
-            adb('shell', 'input', 'keyevent', '123', *(['67'] * (len(new) + len(current) + 20))); time.sleep(0.3)
-            for i_ in range(0, len(new), 4):
-                adb('shell', 'input', 'text', new[i_:i_ + 4]); time.sleep(0.2)
-            nodes = wait_screen(lambda n: any(x[0] == 'EditText' and x[2] == new for x in n), 8 if t_ < 3 else 20)
-            if any(x[0] == 'EditText' and x[2] == new for x in nodes or []): break
-            step(f'수정 칸 입력 {t_}/3 값 다름 — 지우고 다시')
-        else:
-            out('INFO INPUT 수정 칸 입력이 3번 모두 친 글과 다름 (기기 입력 누락, 확인 불가로 볼 수 있음)')
-            raise EnvStop
-        s = find(nodes, '저장')
-        if not s: raise AssertionError('대화상자의 「저장」 이 uiautomator content-desc 에 없음')
-        if not SAVE_NODE_SAVED:
-            # 2회차(필수 수정 2 의 container: true 뒤): 「저장」·「제목 수정」 노드 줄을 그대로 남긴다(class·clickable 확인용).
-            # 방금 읽은 덤프에서, 화면 찍기보다 먼저 남긴다.
-            _, xml, _ = adb('exec-out', 'cat', '/sdcard/s3b-ui.xml', timeout=30)
-            with open(os.path.join(ART, f'{PFX}-save-node.txt'), 'w', encoding='utf-8') as fh:
-                fh.write('\n'.join(re.findall(r'<node [^>]*content-desc="(?:저장|제목 수정)"[^>]*>', xml)) + '\n')
-            SAVE_NODE_SAVED.append(1)
-        if shot: screencap(shot)
-        t = dev_ms()
-        tap(s)
-        step(f'저장 「…{new[-3:]}」 {t}')
-        return t
+        return edit_title_via_detail(current, new, shot=shot)
     b12 = {}
     try:
         xv0 = server_task(X['id'])

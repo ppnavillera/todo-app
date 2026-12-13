@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { openFlutter } from './flutter-page.mjs';
 import * as L from './sprint-4A-2-lib.mjs';
+import * as D4B from './sprint-4B-1-lib.mjs';   // 4B-1 이전(Q101). 이름 D 는 아래 날짜 도우미가 쓴다
 
 const { sleep, until, first, btn, SEL, nodes, menuRows, dayOf, localTs, md, WEEK, ART, APP_URL, LOAD_LIMIT, STEP_LIMIT, SYNC_WAIT } = L;
 L.guardOrExit();
@@ -52,7 +53,8 @@ async function newPage(tag, { w = 1280, h = 900, state, dpr } = {}) {
 }
 
 // ---- 목록 화면 읽기 ----------------------------------------------------------------------------------
-// 행 = 「{제목} 수정」 단추가 있는 줄. 날짜 글자 = 같은 줄의 잎 노드 가운데 날짜 꼴. 체크 상자 = 「{제목} 완료」·「{제목} 완료 해제」.
+// 행 = 「{제목} 열기」 단추(행 제목 영역)가 있는 줄 — 4B-1 이전(Q101): 4A-2 때는 「{제목} 수정」 단추로 찾았다.
+// 날짜 글자 = 같은 줄의 잎 노드 가운데 날짜 꼴(제목 영역 오른쪽). 체크 상자 = 「{제목} 완료」·「{제목} 완료 해제」.
 const DATE_RX = /^(오늘|내일|\d{1,2}월 \d{1,2}일)$/;
 async function screenRows(page) {
   return page.evaluate(() => {
@@ -64,12 +66,12 @@ async function screenRows(page) {
     }
     const rows = [];
     for (const v of vis) {
-      if (v.role !== 'button' || !/ 수정$/.test(v.all)) continue;
-      const title = v.all.replace(/ 수정$/, '');
+      if (v.role !== 'button' || !/ 열기$/.test(v.label)) continue;
+      const title = v.label.replace(/ 열기$/, '');
       if (title === '제목') continue;
       const y0 = v.r.y - 14, y1 = v.r.y + v.r.height + 14;
       const same = vis.filter((o) => o.r.y >= y0 && o.r.y < y1);
-      const date = same.find((o) => o.leaf && /^(오늘|내일|\d{1,2}월 \d{1,2}일)$/.test(o.all) && o.r.x < v.r.x);
+      const date = same.find((o) => o.leaf && /^(오늘|내일|\d{1,2}월 \d{1,2}일)$/.test(o.all) && o.r.x > v.r.x);
       const cb = same.find((o) => o.role === 'checkbox' && (o.label === `${title} 완료` || o.label === `${title} 완료 해제`));
       rows.push({ title, y: Math.round(v.r.y), x: Math.round(v.r.x), date: date ? date.all : null,
         cb: cb ? { label: cb.label, disabled: cb.n.getAttribute('aria-disabled'), checked: cb.n.getAttribute('aria-checked') } : null });
@@ -85,9 +87,9 @@ async function headers(page) {
     for (const n of document.querySelectorAll('flt-semantics')) {
       const r = n.getBoundingClientRect();
       if (!r.width || !r.height) continue;
-      vis.push({ n, r, role: n.getAttribute('role') || '', all: (n.innerText || '').trim(), leaf: !n.querySelector('flt-semantics') });
+      vis.push({ n, r, role: n.getAttribute('role') || '', label: n.getAttribute('aria-label') || '', all: (n.innerText || '').trim(), leaf: !n.querySelector('flt-semantics') });
     }
-    const titles = new Set(vis.filter((v) => v.role === 'button' && / 수정$/.test(v.all)).map((v) => v.all.replace(/ 수정$/, '')));
+    const titles = new Set(vis.filter((v) => v.role === 'button' && / 열기$/.test(v.label)).map((v) => v.label.replace(/ 열기$/, '')));
     const out = [];
     for (const v of vis) {
       if (v.role !== 'button') continue;
@@ -733,15 +735,8 @@ async function account3() {
     await quickAdd(p, 'c오프');                                                                                     // (b)
     await waitRows(p, (r) => r.some((x) => x.title === 'c오프'), 5000);
     await p.getByRole('checkbox', { name: 'c오프 완료' }).click(); await sleep(1200);
-    await btn(p, 'c1 수정').click();                                                                                // (c)
-    const ef = p.getByLabel('제목 수정', { exact: true });
-    await ef.waitFor({ timeout: 5000 });
-    await ef.click();
-    await until(async () => (await p.evaluate(() => document.activeElement?.tagName)) === 'INPUT', 5000, 100);
-    await sleep(300);
-    await p.keyboard.press('ControlOrMeta+A'); await p.keyboard.press('Backspace');
-    await p.keyboard.type('c1수정', { delay: 15 });
-    await btn(p, '저장').click(); await sleep(800);
+    await D4B.editTitleViaDetail(p, 'c1', 'c1수정'); await sleep(800);                                              // (c) 4B-1 이전: 상세로 고치고 닫기
+
     await p.getByRole('checkbox', { name: 'c1수정 완료' }).click(); await sleep(1500);
     await ctx.setOffline(false);
     const srv = await until(async () => {

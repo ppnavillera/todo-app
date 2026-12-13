@@ -471,22 +471,10 @@ def find(nodes, desc):
         if n[1] == desc: return n
     return None
 def tap(n): adb('shell', 'input', 'tap', str(n[3]), str(n[4]))
+# 4B-1 이전(Q101, 평가자 2026-12-13): 「{current} 열기」 → 상세 제목 칸 → 뒤로가기(닫으면 저장, H-g). 닫는 뒤로가기 직전 기기 시각.
+exec(subprocess.run(['bash', os.path.join(os.path.dirname(os.path.abspath(ART)), 'sprint-4B-1-android-lib.sh'), '--py'], capture_output=True, text=True).stdout, globals())
 def edit_title(current, new):
-    """3B 스크립트와 같은 조작: 「{current} 수정」 → 칸에 new → 「저장」. 저장 누르기 직전 기기 시각."""
-    nodes = wait_screen(lambda n: has(n, f'{current} 수정'), 30)
-    b = find(nodes, f'{current} 수정')
-    if not b: raise AssertionError(f'「…{current[-6:]} 수정」 버튼이 화면에 없음')
-    tap(b)
-    nodes = wait_screen(lambda n: has(n, '제목 수정') and has(n, '저장'), 30)
-    if not has(nodes, '제목 수정'): raise AssertionError('수정 대화상자(제목 수정)가 안 열림')
-    adb('shell', 'input', 'text', new)
-    nodes = wait_screen(lambda n: any(x[0] == 'EditText' and x[2] == new for x in n), 20)
-    if not any(x[0] == 'EditText' and x[2] == new for x in nodes or []): raise AssertionError('수정 칸 값이 친 글과 다름')
-    s_ = find(nodes, '저장')
-    if not s_: raise AssertionError('「저장」 이 content-desc 에 없음')
-    t = dev_ms(); tap(s_)
-    step(f'저장 「…{new[-4:]}」 {t}')
-    return t
+    return edit_title_via_detail(current, new)
 def poll_local(tid, base, title=None):
     while True:
         tp, con, _ = db_copy()
@@ -776,7 +764,7 @@ if PHASE == '2':
         try:
             adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')   # (나) 뒤 앞에 있지만 확실히
             nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 30)
-            titles = [n[1][:-3] for n in nodes or [] if n[1].startswith('S3CB-') and n[1].endswith(' 수정')]
+            titles = [n[1][:-3] for n in nodes or [] if n[1].startswith('S3CB-') and n[1].endswith(' 열기')]   # 4B-1 이전: 행 = 「{제목} 열기」
             if not titles: raise AssertionError('B17 이 남긴 S3CB 할 일이 화면에 없음(B18 시작 불가)')
             cur = titles[0]
             st, rows = rest('GET', f'tasks?select=id&title=eq.{cur}')
@@ -793,7 +781,7 @@ if PHASE == '2':
             t_start = dev_ms()
             adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
             nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '이메일로 로그인') or has(n, '로그인 버튼'), 90)
-            ga = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼') and has(nodes, f'{new} 수정')
+            ga = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼') and has_name(nodes, f'{new} 열기')
             shot1 = screencap('b18-offline-coldstart')
             ss0 = session_state()
             login_rest()   # P7: 해제 직전에 새 REST 토큰(폴링은 20초 안)

@@ -385,7 +385,7 @@ try:
     if not has(nodes, f'메뉴 {SL["name"]}'):
         tap_desc(nodes, '메뉴 열기'); nodes = wait_screen(lambda n: has(n, f'메뉴 {SL["name"]}'), 10)
     tap_desc(nodes, f'메뉴 {SL["name"]}')
-    wait_screen(lambda n: has(n, 'S4A2A p5 수정'), 15)
+    wait_screen(lambda n: has(n, 'S4A2A p5 열기'), 15)
     t_add = f'S4A2A-quick-{STAMP[-6:]}'; made_titles.append(t_add)
     s4 = False; rowinfo = {}
     nodes = dump()
@@ -399,8 +399,8 @@ try:
             if r: s4 = ok; break
             time.sleep(0.5)
         hide_ime(); time.sleep(0.4); adb('shell', 'input', 'keyevent', '111'); time.sleep(1)
-        nodes = wait_screen(lambda n: has(n, f'{t_add} 수정'), 15)
-        me = find(nodes, f'{t_add} 수정'); others = [x[4] for x in nodes or [] if x[1].startswith('S4A2A p') and x[1].endswith(' 수정')]
+        nodes = wait_screen(lambda n: has(n, f'{t_add} 열기'), 15)
+        me = find(nodes, f'{t_add} 열기'); others = [x[4] for x in nodes or [] if x[1].startswith('S4A2A p') and x[1].endswith(' 열기')]   # 4B-1 이전: 행 = 「{제목} 열기」
         top = bool(me) and len(others) == 3 and all(me[4] < y for y in others)
         step(f'4 새 행 y {me[4] if me else None}, 기존 행 y {sorted(others)} → 맨 위 {top}')
         opt = find(nodes, '목록 옵션')
@@ -409,10 +409,10 @@ try:
         a55 = {'⋮ 가운데 dp': round(opt[3] / dpr, 1) if opt else None, '화면 폭 dp': round(wpx / dpr, 1), '⋮ 오른쪽 끝 dp': round(opt[5][2] / dpr, 1) if opt else None}
         step(f'A55 ⋮ {a55} (원본 03-inbox ≈385/411)')
         s4 = s4 and top
-        # 행 content-desc: 제목 노드가 따로(제목 글자 그대로) 있고 체크 상자·수정·삭제가 따로
+        # 행 content-desc: 제목 노드가 따로(제목 글자 그대로) 있고 체크 상자·열기(4B-1, 수정 단추 대신)·삭제가 따로
         rowinfo = {'제목 노드': any(x[1] == t_add or x[2] == t_add for x in nodes or []),
-                   '체크 상자': has(nodes, f'{t_add} 완료'), '수정': has(nodes, f'{t_add} 수정'), '삭제': has(nodes, f'{t_add} 삭제'),
-                   '합친 노드': [x[1][:60] for x in nodes or [] if t_add in x[1] and x[1] not in (t_add, f'{t_add} 완료', f'{t_add} 수정', f'{t_add} 삭제')]}
+                   '체크 상자': has(nodes, f'{t_add} 완료'), '열기': has(nodes, f'{t_add} 열기'), '삭제': has(nodes, f'{t_add} 삭제'),
+                   '합친 노드': [x[1][:60] for x in nodes or [] if t_add in x[1] and x[1] not in (t_add, f'{t_add} 완료', f'{t_add} 수정', f'{t_add} 열기', f'{t_add} 삭제')]}
         shot('added')
     step(f'행 노드 {rowinfo}')
     # ── 5. 체크 → 안내 → 되돌리기 → REST open ──
@@ -514,10 +514,10 @@ try:
         adb('shell', 'am', 'force-stop', PKG); time.sleep(1)
         adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)
         nodes = wait_screen(lambda n: has(n, '목록 불러옴') or has(n, '이메일로 로그인'), 60)
-        if not has(nodes, f'S4A2A p5 수정'):
+        if not has(nodes, f'S4A2A p5 열기'):
             tap_desc(nodes, '메뉴 열기'); nodes = wait_screen(lambda n: has(n, f'메뉴 {SL["name"]}'), 15)
-            tap_desc(nodes, f'메뉴 {SL["name"]}'); nodes = wait_screen(lambda n: has(n, 'S4A2A p5 수정'), 15)
-        rows = sorted([x for x in nodes or [] if x[1].startswith('S4A2A p') and x[1].endswith(' 수정')], key=lambda x: x[4])
+            tap_desc(nodes, f'메뉴 {SL["name"]}'); nodes = wait_screen(lambda n: has(n, 'S4A2A p5 열기'), 15)
+        rows = sorted([x for x in nodes or [] if x[1].startswith('S4A2A p') and x[1].endswith(' 열기')], key=lambda x: x[4])
         order = [x[1].split(' ')[1] for x in rows]
         s6 = bool(saved) and not has(nodes, '이메일로 로그인') and order == ['p5', 'p3', 'p0']
         shot('sorted')
@@ -554,7 +554,7 @@ try:
     (PASS if all(res.values()) else FAIL)('A57', f'android-login.sh 「{login_line}」; ' + ', '.join(f'{k} {"OK" if v else "실패"}' for k, v in res.items()) + ' (화면 artifacts/sprint-4A-2-android-*.png)')
     (PASS if a58.get('email') and a58.get('password') else FAIL)('A58', f'로그인 칸 content-desc {a58}')
     (PASS if a63 and all(a63.values()) else FAIL)('A63(안드로이드)', f'이름 칸을 감싼 노드 content-desc 「이름」: {a63}')
-    rok = rowinfo.get('제목 노드') and rowinfo.get('체크 상자') and rowinfo.get('수정') and rowinfo.get('삭제')
+    rok = rowinfo.get('제목 노드') and rowinfo.get('체크 상자') and rowinfo.get('열기') and rowinfo.get('삭제')
     (PASS if rok else FAIL)('ROW', f'(10.1·10.4) 행 노드: {rowinfo}')
     nn = notice_nodes
     (PASS if nn and all(nn.values()) else FAIL)('NOTICE(안드로이드 접근성)', f'안내가 떠 있는 동안 찍은 덤프의 노드 {nn} (None 이면 떠 있는 동안의 덤프를 못 얻음 — 타이밍, 판정 불가; 화면 artifacts/sprint-4A-2-android-notice-r3-*-A/B.png)')
