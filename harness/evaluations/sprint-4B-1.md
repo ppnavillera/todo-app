@@ -211,3 +211,24 @@
 2. 평가자가 **✏️ 있는 채로** 안드로이드: 입력 구분 검사 → `android-login.sh` → 7장 스모크(A31·A28 안드로이드) → `SPRINT3B_ANDROID=1 sprint-3B-android.sh` 단독(A32 단계 8 전, 옮긴 B12~B14) → 옮긴 3C·4A-2 안드로이드(A36 안드로이드 쪽, V5) → sweep. V5 의 「같은 HEAD(✏️ 있음)에서 이전 전 스크립트로 탓 가르기」는 단계 8b 전이어야 할 수 있다.
 3. 생성자: 필수 수정 회차와 단계 8(8a·8b)은 **따로 부르고 커밋도 나눈다**(섞으면 회귀 원인을 가를 수 없다). 필수 수정 2 로 ⋮·우선순위 UI 가 바뀌면 7장 스모크 6·7 을 다시 본다.
 4. 평가자: 수정 회차 검수(2회차)와 A37(단계 8 뒤 옮긴 회귀 다시) — 두 번째 H6 는 load 가 높을 때만(P4).
+
+## 안드로이드 (H6 뒤, 2026-12-13 18:03~18:39, ✏️ 있는 채 HEAD 846208d·앱 코드 6c3bf5f 그대로)
+- H6: 사람이 맥 재부팅 → `Pixel_6a` cold boot. 평가자 첫 확인(18:03): `sys.boot_completed=1`, 포커스 창 런처, `dumpsys window lastanr` = 「no ANR has occurred since boot」(원본 앱 ANR 창 없음). 호스트 load 3.45 / 49.16 / 44.27(재부팅 직후 5·15분 평균이 높음, 1분 값은 안정), 에뮬레이터 0.17 / 1.06 / 0.82. load 기록 `artifacts/sprint-4B-1-r1-load.log`.
+- 7장 1: HEAD 에서 `flutter build apk --debug --dart-define-from-file=.env.test` 성공(`-r1-apk-build.log`), `adb install -r` Success.
+- **입력 구분 검사**(`SPRINT4A1_ANDROID=1 sprint-4A-1-android-input.sh`, `-r1-android-input.log`): 빠른 추가 칸 2/2·로그인 이메일 칸 2/2 모두 20자 그대로(53초) → PASS INPUT, 환경 문제 0.
+- 새 스크립트 `harness/checks/sprint-4B-1-android.sh`(7장 1~9 + A28 + A9b 안드로이드, 노드는 `sprint-4B-1-android-lib.sh` 의 `name_is`). 디버그 실행 3번은 평가자 스크립트 탓(전체 화면에서 띠 자리를 끌어 기기 알림 창이 내려옴, 안드로이드 이름이 「값, 이름」 꼴이라 찾지 못함 — V11 해석대로 「, 」 앞을 떼게 도우미를 고침). 마지막 실행 `-r1-android4.log`:
+
+| # | 결과 | 근거 |
+|---|---|---|
+| A31 | 통과 | 2 데이터 지운 설치 → `android-login.sh` PASS → 기본함에 서버 할 일 / 3 행 `{제목} 열기` → 아래 시트(위 y 1392/2400)·`상세 제목`·`상세 본문` / 4 제목 칸 4글자씩 → 뒤로가기(닫을 때 저장) → REST title·목록 새 제목 / 8 뒤로가기로 닫힘·같은 목록 / 6 항목 ib 체크 → REST is_checked·progress 33, 순서 ia·ic·ib(체크 해제) / 7 깃발 → 우선순위 중간 → REST 3·행 체크 상자 노랑(#FFB200 근처 픽셀) / ⋮ → 상단 고정 → 덤프에 「상단 고정됨」·REST pinned_at / 9 설정 → 로그아웃 → 첫 화면 |
+| A28(안드로이드) | 통과 | 3장 이름 17개 content-desc 에 있음(V11: 「값, 이름」 의 값을 뗀 뒤 정확히 같음 — 예 「S4B1A…, 목록 이동」·「없음, 우선순위」), 상세 제목·본문·태그 노드는 하나씩(`-android-names.json`). `상세 완료` 도 있음 |
+| A9b(안드로이드) | **실패(일부)** | `adb shell input swipe`: 시트 위로 끌기 → 전체 화면 ✓, 시트에서 아래로 끌기 → 닫힘 ✓. **전체 화면에서 아래로 끌어 시트로 돌아오기 ✗** — 전체 화면에서는 끌기 띠(위 24dp, y 0~63px)가 상태 표시줄(0~132px) 밑에 놓여, 띠 자리에서 끌면 기기 알림 창이 내려오고, 상태 표시줄 바로 아래(y 144·192, 도구 막대)에서 끌면 아무 일도 없다(3번 모두 전체 화면 그대로, `sprint-4B-1-android-full-after-down.png`). 웹 411·500 은 띠가 화면 맨 위라 된다(V1 첫 갈래 통과). ← 로는 닫힌다 → 필수 수정 3 |
+
+- **A32(단계 8 전, 옮긴 흐름, `SPRINT3B_ANDROID=1 sprint-3B-android.sh` 단독)**:
+  - 1번째(`-r1-a32.log`): E0~E7 PASS, B12 FAIL(로컬 DB 값2 3073ms > 3000), B13 FAIL(서버 X 값2 가 version+2 와 정확히 같지 않음 — 마지막 version 13), B13(보류 없음) PASS, B14 FAIL(대기열 update_row X 9건 — 기대 2건), B15 PASS.
+  - V5 탓 가르기: 같은 HEAD(✏️ 있음)에서 **옮기기 전 스크립트**(`fd90a54` 판, 수정 대화상자 흐름)를 임시 사본으로 돌림(`-r1-a32-old.log`, 사본은 지움) → **B12 183ms·B13·B14·B15 모두 PASS**. 따라서 앱의 오프라인 대기열·복구 경로는 대화상자 흐름에서 그대로 된다.
+  - 옮긴 흐름에서 B13·B14 가 깨진 까닭은 평가자 스크립트 기대: 상세 제목은 자동 저장이라 한 번 고칠 때 입력 중 저장이 여러 건 나간다(§5.2 그대로). 웹에서 같은 꼴(오프라인, 4글자씩 2.6초 간격 → 쓰기 4건)을 따로 재 보니 복구 뒤 457ms 에 서버 최종 값·version +4·안내 없음(`-r1-drain-web.log`) — 대기열 자체는 정상. 기대를 「version +2 이상, X update_row 2건 이상 뒤 trash_tasks Y」로 고침(커밋 `97b58fd`).
+  - 2번째(고친 기대, `-r1-a32b.log`): B13·B13(보류 없음)·B14·B15 PASS, **B12 FAIL — 두 번째 저장(닫는 뒤로가기 직전) → 로컬 DB 값2 3024ms**(한계 3000, 구간 전환 기록 0 → 시간 실패). 1번째 3073ms 와 같은 꼴, 대화상자 흐름은 183ms.
+  - → **A32 실패(B12 시간 2/2)**. 단계 8 뒤에는 상세가 유일한 편집 경로라 이 지연이 사용자 경로다 → 필수 수정 4.
+- **A36 안드로이드 쪽**: `sprint-4A-2-android.sh`(옮긴 판, `SPRINT4A2_ANDROID=1`, `-r1-4a2android.log`) A57·A58·A63·ROW(열기 노드 따로)·NOTICE·Q100·A55·A66 모두 PASS. `sprint-3B-android.sh` 는 위 A32. `sprint-3C-android.sh` 의 옮긴 곳(`edit_title`)은 2단계(B17·B18, JWT 300초 창 — 사람 작업 H3-2 필요)에서만 쓰여 이번에 돌리지 않음(1단계는 옮긴 코드를 쓰지 않음) → 3C 는 확인 불가(A36 은 P2 로 판정과 분리).
+- sweep(안드로이드 뒤): 0건(`-r1-sweep-android.log`). 환경 문제(H5) 0회.
