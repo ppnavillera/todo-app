@@ -265,6 +265,38 @@ void main() {
       await closeApp(tester, bed);
     });
 
+    for (final width in [1200.0, 1400.0]) {
+      testWidgets(
+        'S7 A8 폭 ${width.toInt()}: 행을 눌러 패널을 연 직후(패널 안을 누르지 않고) Esc 를 누르면 닫힌다',
+        (tester) async {
+          final bed = await openDetailApp(tester, size: Size(width, 900));
+          await openRow(tester, '장보기');
+          await pressEscape(tester);
+          expect(find.byType(TaskDetailView), findsNothing);
+          await openRow(tester, '장보기');
+          await tester.tap(semantics('책 반납 열기'));
+          await settle(tester);
+          await pressEscape(tester);
+          expect(find.byType(TaskDetailView), findsNothing);
+          await closeApp(tester, bed);
+        },
+      );
+    }
+
+    testWidgets('S7 A8 패널 위에 ⋮ 메뉴가 떠 있을 때의 Esc 는 메뉴만 닫고 패널은 남는다', (tester) async {
+      final bed = await openDetailApp(tester, size: const Size(1400, 900));
+      await openRow(tester, '장보기');
+      await tester.tap(semantics('상세 더보기'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      await pressEscape(tester);
+      expect(find.byType(TaskDetailView), findsOneWidget);
+      expect(find.text('노트로 변환'), findsNothing);
+      await pressEscape(tester);
+      expect(find.byType(TaskDetailView), findsNothing);
+      await closeApp(tester, bed);
+    });
+
     testWidgets('S7 A8 패널은 Esc 로도 닫힌다', (tester) async {
       final bed = await openDetailApp(tester, size: const Size(1400, 900));
       await openRow(tester, '장보기');
