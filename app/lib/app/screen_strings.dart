@@ -336,3 +336,65 @@ const String detailTitleHint = '제목';
 
 /// (새로 정함) 상세의 날짜 줄에서 오늘·내일 뒤에 날짜를 붙이는 꼴: 「오늘, 12월 9일」 [확인: 원본 화면 `12-detail-text`].
 String detailDateWithDay(String relative, int month, int day) => '$relative, $month월 $day일';
+
+// ── 할 일 상세: 모드·체크리스트·변환 (4B-1 단계 4, 계약 3장·8장) ─────────────────
+
+/// 입력 막대 모드 전환 아이콘의 이름 (계약 3장 「모드 전환」).
+const String a11yToChecklist = '체크리스트로 변환';
+const String a11yToText = '텍스트로 변환';
+
+/// [확인: 보조 도구(apktool), spec §5.4] 마크다운 확인 대화상자 (글자 그대로).
+const String markdownConfirmTitle = '검사 대상/항목';
+const String markdownConfirmBody = '모드를 전환하면, 현재의 인쇄 형식은 더 이상 사용할 수 없습니다. 계속 진행하시겠습니까?';
+const String markdownConfirmContinue = '계속';
+const String markdownConfirmCancel = '취소';
+
+/// 체크리스트 항목의 이름 (계약 3장 「체크리스트」): 체크 상자 `{항목 제목} 체크`·`{항목 제목} 체크 해제`, 제목 칸 `항목 제목`, 추가 입력 `항목 추가`.
+String a11yItemCheck(String title) => '$title 체크';
+String a11yItemUncheck(String title) => '$title 체크 해제';
+const String a11yItemTitle = '항목 제목';
+const String a11yItemAdd = '항목 추가';
+
+/// [임시, Q84] 항목 추가 줄의 안내 글 (캡처 `13`·`13b` 에 항목 추가 줄이 없다).
+const String itemAddHint = '항목 추가';
+
+/// ⋮ 메뉴 [확인: 원본 화면 `19`]·(새로 정함, Q8): 항목 이름과 변환 결과 문구.
+const String a11yDetailMore = '상세 더보기';
+const String menuConvertToNote = '노트로 변환';
+const String menuConvertToTask = '작업으로 변환';
+const String convertedToNote = '노트로 변환되었습니다.';
+const String convertedToTask = '작업으로 변환되었습니다.';
+const String convertBlockedByChildren = '하위 작업이 있는 작업은 노트로 변환할 수 없습니다.';
+
+// ── 할 일 상세: 속성 (4B-1 단계 5) ─────────────────────────────────────────
+
+/// 우선순위 단추 `우선순위`(값 = 높음·중간·낮음·없음)와 팝업 항목 `우선순위 높음` …
+const String a11yPriority = '우선순위';
+String a11yPriorityChoice(int step) => '우선순위 ${priorityGroupNames[step]}';
+
+/// 고정 [확인: 원본 화면 `19`·보조 도구(apktool)].
+const String detailMenuPin = '상단 고정';
+const String detailMenuUnpin = '상단 고정 해제';
+const String pinnedToast = '상단 고정됨';
+const String unpinnedToast = '상단 고정 해제';
+
+/// 태그 [확인: 원본 화면 `17`·`17b`]: ⋮ 의 「태그」, 입력 막대 아이콘 `태그 입력`, 입력 칸 `태그`(힌트), 후보 `태그 후보 {이름}`, 칩 `태그 {이름}`,
+/// 「태그 추가」 창과 그 안의 `새 태그 이름`·`태그 선택 {이름}`·`취소`·`확인`.
+const String menuTag = '태그';
+const String a11yTagInput = '태그 입력';
+const String a11yTagField = '태그';
+const String tagFieldHint = '태그를 입력하세요';
+String a11yTagCandidate(String name) => '태그 후보 $name';
+String a11yTagChip(String name) => '태그 $name';
+const String tagAddTitle = '태그 추가';
+const String a11yNewTagName = '새 태그 이름';
+String a11yTagChoice(String name) => '태그 선택 $name';
+const String dialogOk = '확인';
+
+/// 이동 [확인: 원본 화면 `18`]: 도구 막대 `목록 이동`, 창 제목 `이동`, 닫기 `이동 닫기`, 검색 `목록 검색`, 항목 `목록 {이름}`.
+const String a11yMoveButton = '목록 이동';
+const String moveTitle = '이동';
+const String a11yMoveClose = '이동 닫기';
+const String a11yMoveSearch = '목록 검색';
+const String moveSearchHint = '검색';
+String a11yMoveChoice(String name) => '목록 $name';

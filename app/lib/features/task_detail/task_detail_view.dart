@@ -6,18 +6,26 @@ import 'package:flutter/services.dart';
 import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../app/sync_session.dart';
+import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_messages.dart';
 import '../../core/rules/autosave/autosave.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/remote/remote.dart';
+import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../common/labeled_text_field.dart';
 import '../quick_add/quick_add.dart' show quickAddHintColor;
 import '../task_list/list_body.dart' show rowDateTexts;
+import '../task_list/rejection_text.dart';
 import '../task_list/task_row.dart';
+import 'anchored_menu.dart';
+import 'checklist_section.dart';
 import 'detail_frame.dart';
+import 'markdown_confirm.dart';
+import 'move_dialog.dart';
+import 'tag_widgets.dart';
 
 /// 할 일 상세 (spec §2 S7, 4B-1 계약 2·3단계, F3): 도구 막대(목록 이름)·날짜 줄·제목·본문·체크리스트 항목·하위 할 일 칸.
 ///
@@ -94,6 +102,19 @@ class TaskDetailViewState extends State<TaskDetailView> {
   Timer? _toastTimer;
   String? _toast;
 
+  /// 마지막으로 시작한 저장 (모드를 바꾸기 전에 본문 저장이 끝나기를 기다린다, §5.4 「본문 반영」이 먼저).
+  Future<void> _lastSave = Future<void>.value();
+
+  /// 항목을 되돌린 직후 420ms 동안 목록 순서·진행률·완료 상자를 이전 모양으로 붙잡는다 (`checklist_uncheck.dart`, §5.11.5).
+  ScheduledTask? _holdTimer;
+  ({List<String> order, JsonRow task})? _frozen;
+
+  /// 열린 할 일의 자손 ID (이동·고정이 일부만 거절될 때 그 안내가 이 상세 것인지 알아보는 데 쓴다).
+  Set<String> _descendants = const {};
+
+  /// 입력 막대의 태그 입력 줄이 열려 있는가.
+  bool _tagOpen = false;
+
   @override
   void initState() {
     super.initState();
@@ -128,7 +149,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
         scheduler: widget.session.scheduler,
         title: title,
         body: content,
-        save: (t, b) => unawaited(_save(id, t, b)),
+        save: (t, b) => _lastSave = _save(id, t, b),
       );
 
   void _bind(String id) {
@@ -139,6 +160,8 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _children = const [];
     _seen = false;
     _closeRequested = false;
+    _frozen = null;
+    _descendants = const {};
     _title.clear();
     _body.clear();
     _original = const DetailOriginal(title: '', content: '');
@@ -173,6 +196,8 @@ class TaskDetailViewState extends State<TaskDetailView> {
 
   /// 예약된 저장을 먼저 실행하고(Q108) 구독·예약을 정리한다.
   void _unbind() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
     _autosave.flushNow();
     _autosave.dispose();
     for (final subscription in _subscriptions) {
@@ -184,14 +209,29 @@ class TaskDetailViewState extends State<TaskDetailView> {
   /// 예약된 저장을 바로 실행한다 (닫을 때·갈아 끼울 때 위쪽 틀이 부른다).
   void flushPending() => _autosave.flushNow();
 
-  /// 이 할 일의 쓰기를 서버가 거절해 로컬이 되돌려졌다 (§7.1, A11): 같은 토스트를 띄운다. 값은 이미 서버 값으로 돌아갔다.
+  /// 이 할 일(또는 그 항목·자손)의 쓰기를 서버가 거절해 로컬이 되돌려졌다 (§7.1, A11): 거절 코드를 문구 표로 바꿔 같은 토스트를 띄운다.
+  /// 값은 이미 서버 값으로 돌아갔다.
   void _onNotice(SyncNotice notice) {
-    if (notice.kind != SyncNoticeKind.saveFailed ||
-        notice.table != 'tasks' ||
-        notice.rowId != _boundId) {
+    final rowId = notice.rowId;
+    final mine =
+        rowId == _boundId ||
+        _descendants.contains(rowId) ||
+        _items.any((i) => i['id'] == rowId);
+    if (notice.kind != SyncNoticeKind.saveFailed || !mine) {
       return;
     }
-    _showToast(serverRejectionText(notice.code, isNote: _isNote));
+    unawaited(
+      rejectionTextFor(
+        widget.session.store,
+        code: notice.code,
+        table: notice.table,
+        rowId: rowId,
+      ).then((text) {
+        if (mounted) {
+          _showToast(text);
+        }
+      }),
+    );
   }
 
   static int _bySortOrder(JsonRow a, JsonRow b) =>
@@ -217,9 +257,27 @@ class TaskDetailViewState extends State<TaskDetailView> {
       for (final r in rows)
         if (r['parent_id'] == _boundId && r['deleted_at'] == null) r,
     ]..sort(_bySortOrder);
+    final byParent = <String, List<String>>{};
+    for (final r in rows) {
+      final parent = r['parent_id'];
+      if (parent is String && r['deleted_at'] == null) {
+        byParent.putIfAbsent(parent, () => []).add(r['id']! as String);
+      }
+    }
+    final descendants = <String>{};
+    void walk(String id) {
+      for (final child in byParent[id] ?? const <String>[]) {
+        if (descendants.add(child)) {
+          walk(child);
+        }
+      }
+    }
+
+    walk(_boundId);
     setState(() {
       _task = row;
       _children = children;
+      _descendants = descendants;
       if (!_seen) {
         _seen = true;
         _adoptText(row);
@@ -431,6 +489,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
                           ? const SizedBox.shrink()
                           : _content(context, task),
                     ),
+                    if (task != null) _inputBar(task),
                   ],
                 ),
                 Positioned(
@@ -465,22 +524,432 @@ class TaskDetailViewState extends State<TaskDetailView> {
               ),
             ),
           Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(left: showBack ? 4 : 0),
-              child: Text(
-                _listName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF222222),
-                ),
-              ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _listButton(showBack),
             ),
           ),
+          if (_task != null && _task!['kind'] != 'note') _priorityButton(),
+          if (_task != null) _moreButton(),
         ],
       ),
     );
+  }
+
+  // ── 목록 이동 (ITEM-152) ─────────────────────────────────────
+
+  /// 도구 막대의 목록 이름 (눌러 이동 창, 접근성 이름 `목록 이동` + 값 = 지금 목록 이름).
+  Widget _listButton(bool showBack) {
+    final name = _listName;
+    void open() => unawaited(_openMove());
+    return Semantics(
+      label: str.a11yMoveButton,
+      value: name,
+      button: true,
+      onTap: open,
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: open,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(showBack ? 4 : 0, 8, 8, 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF222222),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(Icons.unfold_more, size: 20, color: Color(0xFF8B8D96)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openMove() async {
+    final task = _task;
+    if (task == null || guardEdit()) {
+      return;
+    }
+    final picked = await showMoveDialog(
+      context,
+      store: widget.session.store,
+      currentListId: task['list_id'] as String?,
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    final result = await widget.session.engine.moveTaskToList(_boundId, picked);
+    if (!mounted || result != MoveResult.limitReached) {
+      return;
+    }
+    final limit = await proTaskLimitOf(widget.session.store);
+    if (mounted) {
+      _showToast(
+        limit == null ? str.saveFailedNotice : taskLimitRejectionText(limit),
+      );
+    }
+  }
+
+  // ── 우선순위 (ITEM-150) ───────────────────────────────────────
+
+  Widget _priorityButton() {
+    final current = priorityStep((_task?['priority'] as num?)?.toInt() ?? 0);
+    return Builder(
+      builder: (buttonContext) {
+        void open() => unawaited(
+          showAnchoredMenu(buttonContext, [
+            for (final entry in str.priorityGroupNames.entries)
+              DetailMenuEntry(
+                id: '${entry.key}',
+                label: entry.value,
+                semanticLabel: str.a11yPriorityChoice(entry.key),
+                selected: entry.key == current,
+                onSelected: () => unawaited(_setPriority(entry.key)),
+              ),
+          ]),
+        );
+        return Semantics(
+          label: str.a11yPriority,
+          value: str.priorityGroupNames[current],
+          button: true,
+          onTap: open,
+          excludeSemantics: true,
+          child: IconButton(
+            icon: Icon(Icons.flag, color: priorityColorOf(current)),
+            onPressed: open,
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _setPriority(int step) async {
+    if (guardEdit()) {
+      return;
+    }
+    await widget.session.engine.setTaskPriority(_boundId, step);
+  }
+
+  // ── 고정 (ITEM-153) ───────────────────────────────────────────
+
+  Future<void> _togglePin() async {
+    final task = _task;
+    if (task == null || guardEdit()) {
+      return;
+    }
+    final engine = widget.session.engine;
+    if (task['pinned_at'] == null) {
+      await engine.pinTask(_boundId);
+      if (mounted) {
+        _showToast(str.pinnedToast);
+      }
+    } else {
+      await engine.unpinTask(_boundId);
+      if (mounted) {
+        _showToast(str.unpinnedToast);
+      }
+    }
+  }
+
+  // ── 태그 (ITEM-151) ───────────────────────────────────────────
+
+  List<String> get _tagNames => [
+    for (final t in (_task?['tags'] as List? ?? const []))
+      if (t is String) t,
+  ];
+
+  Future<void> _attachTag(String name) async {
+    if (guardEdit()) {
+      return;
+    }
+    await widget.session.engine.attachTag(_boundId, name);
+  }
+
+  Future<void> _openTagDialog() async {
+    if (_task == null || guardEdit()) {
+      return;
+    }
+    final before = _tagNames;
+    final picked = await showTagDialog(
+      context,
+      store: widget.session.store,
+      attached: before,
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    final engine = widget.session.engine;
+    for (final name in before) {
+      if (!picked.any((p) => tagKey(p) == tagKey(name))) {
+        await engine.detachTag(_boundId, name);
+      }
+    }
+    for (final name in picked) {
+      if (!before.any((b) => tagKey(b) == tagKey(name))) {
+        await engine.attachTag(_boundId, name);
+      }
+    }
+  }
+
+  // ── ⋮ 메뉴 (줄을 목록으로 그린다, 4B-2 가 줄을 더한다) ───────────────
+
+  List<DetailMenuEntry> _menuEntries() {
+    final task = _task;
+    if (task == null) {
+      return const [];
+    }
+    final kind = task['kind'];
+    final pinned = task['pinned_at'] != null;
+    return [
+      DetailMenuEntry(
+        id: 'pin',
+        label: pinned ? str.detailMenuUnpin : str.detailMenuPin,
+        onSelected: () => unawaited(_togglePin()),
+      ),
+      // 체크리스트 모드에는 「노트로 변환」이 없다 (항목이 있는 노트는 spec 에 없다, Q113).
+      if (kind == 'text')
+        DetailMenuEntry(
+          id: 'to-note',
+          label: str.menuConvertToNote,
+          onSelected: () => unawaited(_convertKind(toNote: true)),
+        ),
+      if (kind == 'note')
+        DetailMenuEntry(
+          id: 'to-task',
+          label: str.menuConvertToTask,
+          onSelected: () => unawaited(_convertKind(toNote: false)),
+        ),
+      DetailMenuEntry(
+        id: 'tag',
+        label: str.menuTag,
+        onSelected: () => unawaited(_openTagDialog()),
+      ),
+    ];
+  }
+
+  Widget _moreButton() {
+    return Builder(
+      builder: (buttonContext) {
+        void open() =>
+            unawaited(showAnchoredMenu(buttonContext, _menuEntries()));
+        return Semantics(
+          label: str.a11yDetailMore,
+          button: true,
+          onTap: open,
+          excludeSemantics: true,
+          child: IconButton(icon: const Icon(Icons.more_vert), onPressed: open),
+        );
+      },
+    );
+  }
+
+  /// 노트 ↔ 작업 변환. 확인 대화상자 없음 (문구가 주어지지 않았다, Q8).
+  Future<void> _convertKind({required bool toNote}) async {
+    if (guardEdit()) {
+      return;
+    }
+    final done = await widget.session.engine.convertKind(
+      _boundId,
+      toNote: toNote,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (done) {
+      _showToast(toNote ? str.convertedToNote : str.convertedToTask);
+    } else if (toNote) {
+      _showToast(str.convertBlockedByChildren);
+    }
+  }
+
+  // ── 입력 막대: 모드 전환 (노트는 없다, Q8 의 진입점은 ⋮) ─────────────
+
+  Widget _inputBar(JsonRow task) {
+    final kind = task['kind'];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_tagOpen)
+          TagInputRow(
+            store: widget.session.store,
+            attached: _tagNames,
+            onAttach: _attachTag,
+          ),
+        Container(
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: Color(0xFFEDEEF1))),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              Semantics(
+                label: str.a11yTagInput,
+                button: true,
+                onTap: () => setState(() => _tagOpen = !_tagOpen),
+                excludeSemantics: true,
+                child: IconButton(
+                  icon: Icon(
+                    Icons.sell_outlined,
+                    color: _tagOpen ? appPrimaryColor : null,
+                  ),
+                  onPressed: () => setState(() => _tagOpen = !_tagOpen),
+                ),
+              ),
+              if (kind == 'text' || kind == 'checklist')
+                Semantics(
+                  label: kind == 'text' ? str.a11yToChecklist : str.a11yToText,
+                  button: true,
+                  onTap: () => unawaited(_toggleMode()),
+                  excludeSemantics: true,
+                  child: IconButton(
+                    icon: Icon(
+                      kind == 'text' ? Icons.checklist_rtl : Icons.notes,
+                    ),
+                    onPressed: () => unawaited(_toggleMode()),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── 모드 전환 (§5.4: 본문 반영 → 모드 변경 → 화면 모드 변경, Q106) ──────
+
+  Future<void> _flushSave() async {
+    _autosave.flushNow();
+    await _lastSave;
+  }
+
+  Future<void> _toggleMode() async {
+    final task = _task;
+    if (task == null || guardEdit()) {
+      return;
+    }
+    final engine = widget.session.engine;
+    if (task['kind'] == 'checklist') {
+      await engine.switchToText(_boundId); // 확인 없이 바로
+      return;
+    }
+    if (task['kind'] != 'text') {
+      return;
+    }
+    // 마크다운 표지가 있으면 가장 먼저 확인한다. 취소하면 아무것도 바뀌지 않는다.
+    if (hasMarkdownMarkers(_body.text) && !await showMarkdownConfirm(context)) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    await _flushSave(); // 본문 반영이 먼저
+    final result = await engine.switchToChecklist(_boundId);
+    if (mounted && result == ModeSwitchResult.limitReached) {
+      _showToast(await _checklistLimitText());
+    }
+  }
+
+  Future<String> _checklistLimitText() async {
+    final limit = await proChecklistLimitOf(widget.session.store);
+    return limit == null
+        ? str.saveFailedNotice
+        : checklistLimitRejectionText(limit);
+  }
+
+  // ── 체크리스트 항목 ────────────────────────────────────────────
+
+  /// 보일 순서의 항목: 체크한 항목은 아래로 (저장 순서는 그대로). 되돌린 직후 420ms 는 이전 순서를 붙잡는다.
+  List<JsonRow> _displayItems() {
+    final order = checklistDisplayOrder([
+      for (final item in _items) item['is_checked'] == true,
+    ]);
+    final sorted = [for (final i in order) _items[i]];
+    final frozen = _frozen;
+    if (frozen == null) {
+      return sorted;
+    }
+    final byId = {for (final item in _items) item['id']! as String: item};
+    return [
+      for (final id in frozen.order)
+        if (byId[id] != null) byId[id]!,
+      for (final item in sorted)
+        if (!frozen.order.contains(item['id'])) item,
+    ];
+  }
+
+  Future<void> _toggleItem(String id, bool checked) async {
+    if (guardEdit()) {
+      return;
+    }
+    if (!checked) {
+      _freezeDisplay();
+    }
+    try {
+      await widget.session.engine.setChecklistItemChecked(id, checked: checked);
+    } on Object {
+      if (mounted) {
+        _showToast(str.saveFailedNotice);
+      }
+    }
+  }
+
+  /// 항목을 되돌리면 부모를 먼저 되돌리고 420ms 뒤에 목록·진행률을 갱신한다 (§5.11.5, `checklistUncheckRefreshDelay`).
+  void _freezeDisplay() {
+    final task = _task;
+    if (task == null) {
+      return;
+    }
+    _holdTimer?.cancel();
+    setState(
+      () => _frozen = (
+        order: [for (final item in _displayItems()) item['id']! as String],
+        task: task,
+      ),
+    );
+    _holdTimer = widget.session.scheduler.after(
+      checklistUncheckRefreshDelay,
+      () {
+        if (mounted) {
+          setState(() => _frozen = null);
+        }
+      },
+    );
+  }
+
+  Future<bool> _addItem(String title) async {
+    if (guardEdit()) {
+      return false;
+    }
+    final (result, _) = await widget.session.engine.addChecklistItem(
+      _boundId,
+      title,
+    );
+    if (!mounted) {
+      return false;
+    }
+    if (result == AddItemResult.limitReached) {
+      _showToast(await _checklistLimitText());
+    }
+    return result == AddItemResult.added;
+  }
+
+  void _renameItem(String id, String title) {
+    if (guardEdit()) {
+      return;
+    }
+    unawaited(widget.session.engine.renameChecklistItem(id, title));
   }
 
   Widget _content(BuildContext context, JsonRow task) {
@@ -490,15 +959,12 @@ class TaskDetailViewState extends State<TaskDetailView> {
       for (final t in (task['tags'] as List? ?? const []))
         if (t is String) t,
     ];
-    final order = checklistDisplayOrder([
-      for (final item in _items) item['is_checked'] == true,
-    ]);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!isNote) _dateRow(task, isChecklist),
+          if (!isNote) _dateRow(_frozen?.task ?? task, isChecklist),
           const SizedBox(height: 16),
           LabeledTextField(
             label: str.a11yDetailTitle,
@@ -531,9 +997,15 @@ class TaskDetailViewState extends State<TaskDetailView> {
             ),
             minLines: 2,
           ),
-          if (_items.isNotEmpty) ...[
+          if (isChecklist) ...[
             const SizedBox(height: 12),
-            for (final i in order) _itemRow(_items[i]),
+            ChecklistSection(
+              items: _displayItems(),
+              onToggle: (id, checked) => unawaited(_toggleItem(id, checked)),
+              onRename: _renameItem,
+              onAdd: _addItem,
+              formatter: _blockingFormatter,
+            ),
           ],
           if (tags.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -628,60 +1100,19 @@ class TaskDetailViewState extends State<TaskDetailView> {
     );
   }
 
-  /// 체크리스트 항목 한 줄 (이번 단계는 읽기 전용). 체크한 항목은 아래로 내려가 연한 글자다.
-  Widget _itemRow(JsonRow item) {
-    final checked = item['is_checked'] == true;
-    final title = '${item['title'] ?? ''}';
-    return Semantics(
-      container: true,
-      label: title,
-      excludeSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: Color(0xFFEDEEF1))),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                color: checked ? const Color(0xFFE3E4E8) : null,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: const Color(0xFFC4C6CC), width: 1.6),
-              ),
-              child: checked
-                  ? const Icon(Icons.check, size: 14, color: Colors.white)
-                  : null,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                  fontSize: 17,
-                  color: checked
-                      ? const Color(0xFFBDBEC6)
-                      : const Color(0xFF222222),
-                ),
-              ),
-            ),
-          ],
-        ),
+  Widget _tagChip(String name) => Semantics(
+    label: str.a11yTagChip(name),
+    excludeSemantics: true,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFD3CFFC),
+        borderRadius: BorderRadius.circular(16),
       ),
-    );
-  }
-
-  Widget _tagChip(String name) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-    decoration: BoxDecoration(
-      color: const Color(0xFFD3CFFC),
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Text(
-      name,
-      style: const TextStyle(fontSize: 15, color: Color(0xFF222222)),
+      child: Text(
+        name,
+        style: const TextStyle(fontSize: 15, color: Color(0xFF222222)),
+      ),
     ),
   );
 
