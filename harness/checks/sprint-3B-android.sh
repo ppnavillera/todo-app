@@ -510,7 +510,8 @@ try:
             tp = dev_ms()
             s = server_task(X['id'])
             if not seen or seen[-1] != s['title']: seen.append(s['title'])
-            if srv_ok is None and s['title'] == b12['X2'] and s['version'] == b12['xv0']['version'] + 2: srv_ok = tp
+            # 4B-1 이전: 상세의 자동 저장은 입력 중에도 저장해 한 번 고칠 때 쓰기가 여러 건(§5.2) → version 은 +2 이상
+            if srv_ok is None and s['title'] == b12['X2'] and s['version'] >= b12['xv0']['version'] + 2: srv_ok = tp
             if w_ok is None:
                 tc, con, _ = db_copy()
                 r = local_title(con, W['id'])
@@ -628,6 +629,10 @@ try:
         tc, con, names = db_copy()
         q = queue(con)
         want = [('update_row', [X['id']], 'pending'), ('update_row', [X['id']], 'pending'), ('trash_tasks', [Y['id']], 'pending')]
+        def q_ok(q):   # 4B-1 이전: X 의 update_row 가 2건 이상(자동 저장), 그 뒤 trash_tasks Y 하나, 모두 pending
+            if not q or tuple(q[-1]) != ('trash_tasks', [Y['id']], 'pending'): return False
+            xs_ = q[:-1]
+            return len(xs_) >= 2 and all(tuple(e) == ('update_row', [X['id']], 'pending') for e in xs_)
         while dev_ms() - t_start < SIGNAL_LIMIT: time.sleep(0.2)
         xs, ys = server_task(X['id']), server_task(Y['id'])
         gn = xs['title'] == cur and xs['version'] == xv0['version'] and ys['deleted_at'] is None
@@ -639,7 +644,7 @@ try:
         while True:
             tp = dev_ms()
             xs2, ys2 = server_task(X['id']), server_task(Y['id'])
-            if xs2['title'] == X4 and xs2['version'] == xv0['version'] + 2 and ys2['deleted_at'] is not None: ok_t = tp; break
+            if xs2['title'] == X4 and xs2['version'] >= xv0['version'] + 2 and ys2['deleted_at'] is not None: ok_t = tp; break   # 4B-1: +2 이상
             if tp > T0 + OBS_CAP: break   # 4회차: 한계 뒤에도 지켜본다
         load_b = loads()
         marks = markers_between(t_off, T0 + PULL_LIMIT)
@@ -651,7 +656,7 @@ try:
         qdesc = [(k, 'X' if ids == [X['id']] else 'Y' if ids == [Y['id']] else '?', s) for k, ids, s in q]
         if not ga: FAIL('B14', f'(가) 끊긴 채 콜드 스타트 화면: 받은편지함 {has(nodes, "받은편지함 화면")}, 로그인 화면 {has(nodes, "이메일로 로그인") or has(nodes, "로그인 버튼")}, X 값2 {has(nodes, X4)}, Y 없음 {not has(nodes, Y0)} → {b14_shot}')
         elif not gn: FAIL('B14', f'(나) {SIGNAL_LIMIT}ms 동안 서버 X·Y 가 바뀜')
-        elif q != want: FAIL('B14', f'(다) 껐다 켠 뒤 write_queue {qdesc} (기대: update_row X ×2, trash_tasks Y, 순서대로)')
+        elif not q_ok(q): FAIL('B14', f'(다) 껐다 켠 뒤 write_queue {qdesc} (기대(4B-1 이전): update_row X 2건 이상(자동 저장), 그다음 trash_tasks Y, 모두 pending, 순서대로)')
         elif not marks_all: FAIL('B14', f'(마) 끈 뒤 ~ T0+{OBS_CAP}ms 사이 다시 켠 앱의 복구 표지 없음 (동작) → harness/checks/artifacts/{PFX}-logcat.log — {rec}')
         elif timed_judge('B14', ok_t, T0, PULL_LIMIT, 'T0', f'(라) 서버 X 값2·version+2·Y deleted_at (X version {xs2["version"]}, 값2 {xs2["title"] == X4}, Y 삭제 {ys2["deleted_at"] is not None}); {rec}'): pass
         elif not marks:
