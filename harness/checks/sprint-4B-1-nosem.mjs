@@ -69,7 +69,10 @@ try {
     console.log(`INFO NOSEM ${w} 접근성 노드 수 ${sem} (0 이어야 접근성 끈 상태)`);
     const typeAt = async (pos, field, opts = {}) => {
       for (const delay of [15, 150, 400]) {
-        await b.mouse.click(...pos); await L.sleep(600);
+        // 첫 번째만 누른다: 칸에 포커스가 가면 시트가 굴러가거나(411) 검색 결과로 창 크기가 바뀌어(이동 창) 잰 자리가 달라진다.
+        // 포커스가 이미 입력 요소에 있으면 다시 누르지 않고 그 칸에 친다.
+        const focused = await b.evaluate(() => { const x = document.activeElement; return !!x && 'value' in x; });
+        if (!focused || delay === 15) { await b.mouse.click(...pos); await L.sleep(600); }
         await b.keyboard.press('ControlOrMeta+A'); await b.keyboard.press('Backspace');
         await b.keyboard.type('ab12', { delay }); await L.sleep(400);
         const v = await b.evaluate(() => { const x = document.activeElement; return x && 'value' in x ? x.value : null; });
