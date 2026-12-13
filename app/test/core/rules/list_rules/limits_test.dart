@@ -65,4 +65,17 @@ void main() {
       expect(u(98), isFalse);
     });
   });
+
+  group('§4.1 항목 하나 더하기 한도 (4B-1 ITEM-149)', () {
+    bool ok(int n, {required bool pro}) =>
+        checklistItemAddAllowed(itemCount: n, isPro: pro, freeLimit: 19, proLimit: 199);
+
+    test('§4.1 무료는 지금 항목 수가 19 보다 작을 때만 더할 수 있다 (18 → 가능, 19 → 불가)', () {
+      expect([ok(0, pro: false), ok(18, pro: false), ok(19, pro: false), ok(20, pro: false)], [true, true, false, false]);
+    });
+
+    test('§4.1 Pro 는 199 보다 작을 때만 (198 → 가능, 199 → 불가), 무료 한도 19 는 넘겨도 된다', () {
+      expect([ok(198, pro: true), ok(199, pro: true), ok(19, pro: true)], [true, false, true]);
+    });
+  });
 }

@@ -9,9 +9,12 @@ Future<SyncHarness> detailEngineHarness({
   int proItems = 199,
   int freeTasks = 99,
   int proTasks = 999,
+  bool seedInbox = true,
 }) async {
   final h = SyncHarness.create();
-  await h.seedInbox();
+  if (seedInbox) {
+    await h.seedInbox();
+  }
   h.remote.installChecklistRpcs(checklistLimit: freeItems, isPro: pro);
   h.remote.installSetTaskStatus();
   h.remote.tables['plan_limits']!

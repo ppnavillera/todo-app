@@ -326,9 +326,13 @@ void main() {
         ),
         findsOneWidget,
       );
+      // 하위 할 일 줄 자체가 눌리는 위젯이 아니다 (도구 막대·입력 막대 단추는 별개).
       expect(
-        find.descendant(
-          of: find.byType(TaskDetailView),
+        find.ancestor(
+          of: find.descendant(
+            of: find.byType(TaskDetailView),
+            matching: find.text('조사'),
+          ),
           matching: find.byType(InkWell),
         ),
         findsNothing,

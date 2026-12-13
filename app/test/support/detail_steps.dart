@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/features/task_detail/checklist_section.dart';
 
 import 'app_harness.dart';
+import 'detail_engine.dart';
 import 'menu_steps.dart';
+import 'rows.dart';
 import 'sync_harness.dart';
 
 /// 상세 화면 위젯 테스트용 도우미 (4B-1 단계 2·3). 기본함에 할 일 몇 개를 넣고 앱을 연다.
@@ -82,3 +85,83 @@ JsonRow withFields(JsonRow row, Map<String, Object?> fields) => {
   ...row,
   ...fields,
 };
+
+/// 체크리스트·속성 위젯 테스트용: 서버 R9·R10 흉내와 한도 행이 있는 상태로 앱을 연다 (4B-1 단계 4·5).
+/// 기본 데이터는 [openDetailApp] 과 같다. [seed] 로 서버 행을 더한다.
+Future<AppTestBed> openChecklistApp(
+  WidgetTester tester, {
+  bool pro = false,
+  int freeItems = 19,
+  int freeTasks = 99,
+  Size size = const Size(500, 900),
+  void Function(AppTestBed bed)? seed,
+}) async {
+  late SyncHarness h;
+  await tester.runAsync(() async {
+    h = await detailEngineHarness(
+      pro: pro,
+      freeItems: freeItems,
+      freeTasks: freeTasks,
+      seedInbox: false,
+    );
+  });
+  return openDetailApp(tester, size: size, harness: h, seed: seed);
+}
+
+/// 서버에 체크리스트 할 일(항목은 제목 목록, `done` 은 체크된 항목의 색인)을 더한다. 앱을 열기 전에 [seed] 안에서 부른다.
+void seedChecklistTask(
+  AppTestBed bed,
+  String id,
+  String title,
+  List<String> items, {
+  Set<int> done = const {},
+  String listId = SyncHarness.inboxId,
+  double sortOrder = 9,
+}) {
+  bed.harness.remote.addTask({
+    ...taskIn(
+      id,
+      listId,
+      title: title,
+      sortOrder: sortOrder,
+      kind: 'checklist',
+    ),
+  });
+  for (var i = 0; i < items.length; i++) {
+    bed.harness.remote.tables['checklist_items']!.add(
+      tableRow(
+        'checklist_items',
+        '$id-i$i',
+        changedAt: '2026-11-10T09:00:0${i % 9}.000000+00:00',
+        extra: {
+          'task_id': id,
+          'title': items[i],
+          'is_checked': done.contains(i),
+          'sort_order': i + 1.0,
+        },
+      ),
+    );
+  }
+  if (done.isNotEmpty) {
+    final task = bed.harness.remote.serverTaskById(id)!;
+    task['progress'] = (done.length * 100 / items.length).floor();
+    if (done.length == items.length) {
+      task['status'] = 'completed';
+    }
+  }
+}
+
+/// 체크리스트 칸의 항목 글 칸 (항목 추가 칸은 빼고, 보이는 순서대로).
+Finder get itemFields => find.descendant(
+  of: find.byType(ChecklistSection),
+  matching: find.byType(TextField),
+);
+
+/// 보이는 항목 제목들 (항목 추가 칸은 마지막이라 뺀다).
+List<String> itemTitles(WidgetTester tester) {
+  final fields = tester.widgetList<TextField>(itemFields).toList();
+  if (fields.isEmpty) {
+    return const [];
+  }
+  return [for (final f in fields.take(fields.length - 1)) f.controller!.text];
+}
