@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/screen_strings.dart' as str;
+import '../../core/rules/policies/policies.dart';
 
 /// 이름 한 칸 입력 (새로 만들기 → 태그, 폴더 추가·이름 바꾸기, 태그 이름 바꾸기, 목록 추가·편집의 이름 칸이 같이 쓴다).
 ///
@@ -28,12 +29,12 @@ class NameTextField extends StatelessWidget {
   /// 목록 추가·편집 화면처럼 모양이 다른 곳이 덮어쓴다. `hintText` 는 늘 「이름」이어야 해서 이 위젯이 채운다.
   final InputDecoration? decoration;
 
-  /// 안내 글 모양 — `hintText` 의 기본 모양(머티리얼 3: 본문 큰 글씨, 보조 글자색)과 같다.
+  /// 안내 글 모양 — `hintText` 의 기본 모양(머티리얼 3: 본문 큰 글씨)에 색만 원본 캡처에 맞춘다 (`inputHintColor`, 4B-1 A34).
+  /// 글자 모양·크기는 그대로고 접근성 구조는 건드리지 않는다.
   TextStyle? _hintStyle(BuildContext context) {
-    final theme = Theme.of(context);
-    return theme.textTheme.bodyLarge?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
+    return Theme.of(
+      context,
+    ).textTheme.bodyLarge?.copyWith(color: const Color(inputHintColor));
   }
 
   @override

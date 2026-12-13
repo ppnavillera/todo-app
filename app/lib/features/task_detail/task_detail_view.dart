@@ -16,7 +16,6 @@ import '../../data/remote/remote.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../common/labeled_text_field.dart';
-import '../quick_add/quick_add.dart' show quickAddHintColor;
 import '../task_list/list_body.dart' show rowDateTexts;
 import '../task_list/rejection_text.dart';
 import '../task_list/task_row.dart';
@@ -1062,7 +1061,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
               date ?? str.detailDatePlaceholder,
               style: TextStyle(
                 fontSize: 17,
-                color: date == null ? quickAddHintColor : appPrimaryColor,
+                color: date == null ? const Color(inputHintColor) : appPrimaryColor,
               ),
             ),
           ),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../quick_add/quick_add.dart' show quickAddHintColor;
+import '../../core/rules/policies/policies.dart';
 
 /// 접근성 이름이 붙은 글 칸 (상세의 제목·본문·항목·태그·이동 창 검색 등이 같이 쓴다, 4B-1 계약 A16).
 ///
@@ -70,7 +70,9 @@ class LabeledTextField extends StatelessWidget {
             hint: ExcludeSemantics(
               child: Text(
                 hint,
-                style: (hintStyle ?? style)?.copyWith(color: quickAddHintColor),
+                style: (hintStyle ?? style ?? const TextStyle()).copyWith(
+                  color: const Color(inputHintColor),
+                ),
               ),
             ),
           ),
