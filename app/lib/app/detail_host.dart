@@ -110,6 +110,9 @@ class _DetailSheetFrameState extends State<_DetailSheetFrame> {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
+    // 아래 시트 경로는 윗 안전 영역을 지워서(`media.padding.top` 이 0) 창에서 직접 읽는다. 안 그러면 전체 화면의 끌기 띠가
+    // 상태 표시줄 밑에 깔려 거기서 끌면 기기 알림 창이 내려온다 (A9b).
+    final statusBar = MediaQueryData.fromView(View.of(context)).padding.top;
     final height = _expanded
         ? media.size.height
         : media.size.height * detailSheetHeightFraction;
@@ -128,7 +131,7 @@ class _DetailSheetFrameState extends State<_DetailSheetFrame> {
           ),
         ),
         child: Padding(
-          padding: EdgeInsets.only(top: _expanded ? media.padding.top : 0),
+          padding: EdgeInsets.only(top: _expanded ? statusBar : 0),
           child: TaskDetailView(
             session: widget.session,
             taskId: widget.taskId,
