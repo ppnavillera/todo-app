@@ -14,10 +14,13 @@ fi
 cat <<'PY'
 # ---- sprint-4B-1-android-lib (Q101) ----
 def name_is(desc, name):
-    """V11: content-desc 가 이름과 같거나, 값 앞부분(줄바꿈 앞)을 뗀 마지막 줄이 이름과 정확히 같다."""
+    """V11: content-desc 가 이름과 같거나, 값 앞부분(「, 」 또는 줄바꿈 앞)을 뗀 나머지가 이름과 정확히 같다."""
     if desc == name: return True
-    parts = [p for p in (desc or '').split('\n') if p]
-    return bool(parts) and (parts[-1] == name or parts[0] == name)
+    # 안드로이드 content-desc 는 값을 앞에 붙인다: 「값, 이름」(예 「기본함, 목록 이동」·「없음, 우선순위」) 또는 줄바꿈으로.
+    for sep in ('\n', ', '):
+        parts = [p for p in (desc or '').split(sep) if p]
+        if len(parts) > 1 and (parts[-1] == name or parts[0] == name): return True
+    return False
 def find_name(nodes, name):
     for n in nodes or []:
         if name_is(n[1], name): return n
