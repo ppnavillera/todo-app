@@ -17,6 +17,18 @@ const Color sortPanelScrimColor = Color(0x32000000);
 /// 상세 시트·팝업 뒤의 가림막. 캡처 `12-detail-text` 에서 바탕 (242,244,249) 이 (160,161,165) 정도로 보여 검정 투명도 약 34% 다.
 const Color detailScrimColor = Color(0x57000000);
 
+/// 상세 위에 뜨는 팝업·창 (원본 캡처 `16`·`17`·`17b`·`18`·`19`, 계약 6장). 값은 캡처의 한 점을 읽은 것이다.
+/// ⋮ 시트·이동 시트 바탕 (247), 시트의 검색 칸·태그 입력 칸 (240), 「태그 추가」 창의 입력 칸 (248), 뒤 가림막(흰 바탕이 204 = 검정 20%).
+const Color popupSheetBackground = Color(0xFFF7F7F7);
+const Color popupFieldBackground = Color(0xFFF0F0F0);
+const Color popupDialogFieldBackground = Color(0xFFF8F8F8);
+const Color popupScrimColor = Color(0x33000000);
+
+/// 팝업·창의 본문 글자, 흐린 아이콘·폴더 글자, ⋮ 의 고정 타일 아이콘(캡처 `19` 의 주황 노랑).
+const Color popupTextColor = Color(0xFF222222);
+const Color popupIconColor = Color(0xFF858585);
+const Color popupPinIconColor = Color(0xFFFFB200);
+
 /// 메뉴 바탕·고른 줄·글자·개수 글자.
 const Color menuBackground = Color(0xFF232C57);
 const Color menuSelectedBackground = Color(0xFF293565);

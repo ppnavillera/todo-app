@@ -1,7 +1,7 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
+import '../../app/app_theme.dart';
+import '../../app/layout.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../data/local/local_store.dart';
@@ -18,126 +18,141 @@ List<String> liveTagNames(Iterable<JsonRow> rows) {
   return names;
 }
 
-/// 입력 막대 위의 태그 입력 줄 (spec §5.11.11, 캡처 `17`): 입력 칸 `태그`(힌트 「태그를 입력하세요」)와 기존 태그 후보.
-/// 이름을 넣고 Enter 하면 [onAttach] 로 붙인다. 후보를 누르면 그 이름으로 붙인다.
-class TagInputRow extends StatefulWidget {
-  const TagInputRow({
+/// 입력 막대 자리의 태그 입력 칸 (spec §5.11.11, 캡처 `17`): 회색으로 채운 칸 `태그`(힌트 「태그를 입력하세요」).
+/// 이름을 넣고 Enter 하면 [onAttach] 로 붙인다. 기존 태그 후보는 [TagCandidateCard] 가 칸 위에 띄운다.
+class TagInputField extends StatelessWidget {
+  const TagInputField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.onAttach,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final ValueChanged<String> onAttach;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('tag-field-box'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: popupFieldBackground,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: LabeledTextField(
+        label: str.a11yTagField,
+        hint: str.tagFieldHint,
+        controller: controller,
+        focusNode: focusNode,
+        autofocus: true,
+        onSubmitted: (value) {
+          if (normalizeTagName(value) != null) {
+            onAttach(value);
+          }
+        },
+        textInputAction: TextInputAction.done,
+        style: const TextStyle(fontSize: 16),
+      ),
+    );
+  }
+}
+
+/// 태그 입력 칸 위에 뜨는 후보 카드 (캡처 `17`): 친 글자를 담은, 아직 안 붙은 태그를 한 줄에 하나씩. 없으면 아무것도 그리지 않는다.
+/// 상세 화면 안의 겹침(Stack)에 놓는다 — 카드 크기만 차지해 바깥의 누름을 가로채지 않는다.
+class TagCandidateCard extends StatelessWidget {
+  const TagCandidateCard({
     super.key,
     required this.store,
+    required this.controller,
     required this.attached,
     required this.onAttach,
   });
 
   final LocalStore store;
+  final TextEditingController controller;
 
   /// 이미 붙은 태그 이름들 (후보에서 뺀다).
   final List<String> attached;
-  final Future<void> Function(String name) onAttach;
-
-  @override
-  State<TagInputRow> createState() => _TagInputRowState();
-}
-
-class _TagInputRowState extends State<TagInputRow> {
-  final _controller = TextEditingController();
-  final _focus = FocusNode();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
-
-  Future<void> _attach(String name) async {
-    await widget.onAttach(name);
-    if (mounted) {
-      _controller.clear();
-      setState(() {});
-      _focus.requestFocus();
-    }
-  }
+  final ValueChanged<String> onAttach;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          LabeledTextField(
-            label: str.a11yTagField,
-            hint: str.tagFieldHint,
-            controller: _controller,
-            focusNode: _focus,
-            autofocus: true,
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (value) {
-              if (normalizeTagName(value) != null) {
-                unawaited(_attach(value));
-              }
-            },
-            textInputAction: TextInputAction.done,
-            style: const TextStyle(fontSize: 16),
-          ),
-          StreamBuilder<List<JsonRow>>(
-            stream: widget.store.watchRows('tags'),
-            builder: (context, snapshot) {
-              final query = tagKey(_controller.text);
-              final taken = {for (final a in widget.attached) tagKey(a)};
-              final candidates = [
-                for (final name in liveTagNames(
-                  snapshot.data ?? const <JsonRow>[],
-                ))
-                  if (!taken.contains(tagKey(name)) &&
-                      (query.isEmpty || tagKey(name).contains(query)))
-                    name,
-              ];
-              if (candidates.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final name in candidates)
-                      Semantics(
-                        label: str.a11yTagCandidate(name),
-                        button: true,
-                        onTap: () => unawaited(_attach(name)),
-                        excludeSemantics: true,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () => unawaited(_attach(name)),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: const Color(0xFFD3CFFC),
+    return StreamBuilder<List<JsonRow>>(
+      stream: store.watchRows('tags'),
+      builder: (context, snapshot) => ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final query = tagKey(controller.text);
+          final taken = {for (final a in attached) tagKey(a)};
+          final candidates = [
+            for (final name in liveTagNames(snapshot.data ?? const <JsonRow>[]))
+              if (!taken.contains(tagKey(name)) &&
+                  (query.isEmpty || tagKey(name).contains(query)))
+                name,
+          ];
+          if (candidates.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          // 후보를 눌러도 입력 칸의 포커스(자판)를 뺏지 않는다.
+          return TextFieldTapRegion(
+            child: Container(
+              key: const Key('tag-candidate-card'),
+              width: tagCandidateCardWidth,
+              constraints: const BoxConstraints(
+                maxHeight: tagCandidateCardMaxHeight,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(popupCardRadius),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x1F000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final name in candidates)
+                        Semantics(
+                          label: str.a11yTagCandidate(name),
+                          button: true,
+                          onTap: () => onAttach(name),
+                          excludeSemantics: true,
+                          child: InkWell(
+                            onTap: () => onAttach(name),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 10,
                               ),
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Text(
-                              name,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                color: Color(0xFF222222),
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  color: popupTextColor,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              );
-            },
-          ),
-        ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -151,6 +166,7 @@ Future<List<String>?> showTagDialog(
   required List<String> attached,
 }) => showDialog<List<String>>(
   context: context,
+  barrierColor: popupScrimColor,
   builder: (_) => _TagDialog(store: store, attached: attached),
 );
 
@@ -225,87 +241,140 @@ class _TagDialogState extends State<_TagDialog> {
           for (final n in [...widget.attached, ..._added])
             if (!existing.any((e) => tagKey(e) == tagKey(n))) n,
         ];
-        return AlertDialog(
-          title: Semantics(
-            container: true,
-            label: str.tagAddTitle,
-            excludeSemantics: true,
-            child: const Text(str.tagAddTitle),
+        return Dialog(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 24,
+            vertical: 40,
           ),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                LabeledTextField(
-                  label: str.a11yNewTagName,
-                  hint: str.newTagFieldHint,
-                  controller: _name,
-                  onSubmitted: (_) => _addName(existing),
-                  textInputAction: TextInputAction.done,
-                  style: const TextStyle(fontSize: 16),
-                ),
-                const SizedBox(height: 8),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        for (final name in names)
-                          Semantics(
-                            label: str.a11yTagChoice(name),
-                            checked: _isChecked(name),
-                            onTap: () => _toggle(name),
-                            excludeSemantics: true,
-                            child: InkWell(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(popupSheetTopRadius),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: popupDialogMaxWidth),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    container: true,
+                    label: str.tagAddTitle,
+                    excludeSemantics: true,
+                    child: const Text(
+                      str.tagAddTitle,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: popupTextColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Container(
+                    key: const Key('tag-dialog-field-box'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    decoration: BoxDecoration(
+                      color: popupDialogFieldBackground,
+                      borderRadius: BorderRadius.circular(popupCardRadius),
+                    ),
+                    child: LabeledTextField(
+                      label: str.a11yNewTagName,
+                      hint: str.newTagFieldHint,
+                      controller: _name,
+                      onSubmitted: (_) => _addName(existing),
+                      textInputAction: TextInputAction.done,
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          for (final name in names)
+                            Semantics(
+                              label: str.a11yTagChoice(name),
+                              checked: _isChecked(name),
                               onTap: () => _toggle(name),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 10,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      _isChecked(name)
-                                          ? Icons.check_box
-                                          : Icons.check_box_outline_blank,
-                                      color: const Color(0xFF8B8D96),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        name,
-                                        style: const TextStyle(fontSize: 16),
+                              excludeSemantics: true,
+                              child: InkWell(
+                                onTap: () => _toggle(name),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 10,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        _isChecked(name)
+                                            ? Icons.check_box
+                                            : Icons.check_box_outline_blank,
+                                        color: _isChecked(name)
+                                            ? appPrimaryColor
+                                            : popupIconColor,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(
+                                          name,
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            color: popupTextColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text(
+                          str.dialogCancel,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: () {
+                          // 쓰다 만 이름이 있으면 같이 더한다.
+                          if (normalizeTagName(_name.text) != null) {
+                            _addName(existing);
+                          }
+                          Navigator.of(context).pop([..._checked]);
+                        },
+                        child: const Text(
+                          str.dialogOk,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text(str.dialogCancel),
-            ),
-            TextButton(
-              onPressed: () {
-                // 쓰다 만 이름이 있으면 같이 더한다.
-                if (normalizeTagName(_name.text) != null) {
-                  _addName(existing);
-                }
-                Navigator.of(context).pop([..._checked]);
-              },
-              child: const Text(str.dialogOk),
-            ),
-          ],
         );
       },
     );

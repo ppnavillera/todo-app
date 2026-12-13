@@ -55,5 +55,29 @@ const double detailSheetFlingVelocity = 700;
 /// 시트가 전체 화면으로 커지고 줄어드는 시간.
 const Duration detailSheetAnimation = Duration(milliseconds: 220);
 
+// ── 상세 위에 뜨는 팝업·창 (원본 캡처 `16`·`17`·`17b`·`18`·`19`, 2.625 배 화면이라 캡처 픽셀 ÷ 2.625) ──
+
+/// ⋮·이동 아래 시트의 최대 폭 (넓은 화면에서는 가운데에 뜬다)·위 모서리 반경, 시트 안 흰 카드·우선순위 팝업·태그 후보의 모서리 반경.
+const double popupSheetMaxWidth = 640;
+const double popupSheetTopRadius = 20;
+const double popupCardRadius = 14;
+
+/// 이동 시트의 높이(화면 높이의 비율, 캡처 `18`: 위 모서리가 높이의 39% 지점).
+const double popupMoveSheetHeightFraction = 0.62;
+
+/// ⋮ 위 타일 줄의 칸 수와 타일 한 변 (캡처 `19`: 네 칸, 147px).
+const int popupTilesPerRow = 4;
+const double popupTileSize = 56;
+
+/// 우선순위 팝업과 태그 후보 카드의 폭 (캡처 `16`·`17`: 515px).
+const double priorityMenuWidth = 196;
+const double tagCandidateCardWidth = 196;
+
+/// 태그 후보 카드의 최대 높이 (넘으면 스크롤).
+const double tagCandidateCardMaxHeight = 200;
+
+/// 「태그 추가」 창의 최대 폭.
+const double popupDialogMaxWidth = 400;
+
 /// 이 폭을 기준으로 상세가 오른쪽 패널인가.
 bool isDetailPanelLayout(double width) => width >= detailPanelMinWidth;

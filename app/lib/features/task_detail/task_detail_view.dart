@@ -23,6 +23,7 @@ import 'anchored_menu.dart';
 import 'checklist_section.dart';
 import 'detail_frame.dart';
 import 'markdown_confirm.dart';
+import 'more_sheet.dart';
 import 'move_dialog.dart';
 import 'tag_widgets.dart';
 
@@ -111,8 +112,10 @@ class TaskDetailViewState extends State<TaskDetailView> {
   /// 열린 할 일의 자손 ID (이동·고정이 일부만 거절될 때 그 안내가 이 상세 것인지 알아보는 데 쓴다).
   Set<String> _descendants = const {};
 
-  /// 입력 막대의 태그 입력 줄이 열려 있는가.
+  /// 입력 막대의 태그 입력 칸이 열려 있는가. 칸의 글자는 칸 위 후보 카드가 같이 본다.
   bool _tagOpen = false;
+  final TextEditingController _tagText = TextEditingController();
+  final FocusNode _tagFocus = FocusNode();
 
   @override
   void initState() {
@@ -139,6 +142,8 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _body.dispose();
     _titleFocus.dispose();
     _bodyFocus.dispose();
+    _tagText.dispose();
+    _tagFocus.dispose();
     super.dispose();
   }
 
@@ -163,6 +168,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _descendants = const {};
     _title.clear();
     _body.clear();
+    _tagText.clear();
     _original = const DetailOriginal(title: '', content: '');
     _autosave = _makeAutosave(id, '', '');
     final store = widget.session.store;
@@ -492,9 +498,27 @@ class TaskDetailViewState extends State<TaskDetailView> {
                       if (widget.handle != null) widget.handle!,
                       _toolbar(),
                       Expanded(
-                        child: task == null
-                            ? const SizedBox.shrink()
-                            : _content(context, task),
+                        // 태그 후보 카드는 본문 아래쪽, 입력 막대 바로 위에 겹쳐 뜬다 (캡처 `17`).
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: task == null
+                                  ? const SizedBox.shrink()
+                                  : _content(context, task),
+                            ),
+                            if (task != null && _tagOpen)
+                              Positioned(
+                                left: 16,
+                                bottom: 8,
+                                child: TagCandidateCard(
+                                  store: widget.session.store,
+                                  controller: _tagText,
+                                  attached: _tagNames,
+                                  onAttach: _attachTagFromInput,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                       if (task != null) _inputBar(task),
                     ],
@@ -621,6 +645,11 @@ class TaskDetailViewState extends State<TaskDetailView> {
               DetailMenuEntry(
                 id: '${entry.key}',
                 label: entry.value,
+                // 「없음」은 빈 깃발 (캡처 `16`).
+                icon: entry.key == 0 ? Icons.outlined_flag : Icons.flag,
+                iconColor: entry.key == 0
+                    ? popupTextColor
+                    : priorityColorOf(entry.key),
                 semanticLabel: str.a11yPriorityChoice(entry.key),
                 selected: entry.key == current,
                 onSelected: () => unawaited(_setPriority(entry.key)),
@@ -684,6 +713,19 @@ class TaskDetailViewState extends State<TaskDetailView> {
     await widget.session.engine.attachTag(_boundId, name);
   }
 
+  Future<void> _attachTagFromInput(String name) async {
+    await _attachTag(name);
+    if (mounted && _tagOpen) {
+      _tagText.clear();
+      _tagFocus.requestFocus();
+    }
+  }
+
+  void _toggleTagInput() => setState(() {
+    _tagOpen = !_tagOpen;
+    _tagText.clear();
+  });
+
   Future<void> _openTagDialog() async {
     if (_task == null || guardEdit()) {
       return;
@@ -723,6 +765,9 @@ class TaskDetailViewState extends State<TaskDetailView> {
       DetailMenuEntry(
         id: 'pin',
         label: pinned ? str.detailMenuUnpin : str.detailMenuPin,
+        icon: Icons.vertical_align_top,
+        iconColor: popupPinIconColor,
+        tile: true,
         onSelected: () => unawaited(_togglePin()),
       ),
       // 체크리스트 모드에는 「노트로 변환」이 없다 (항목이 있는 노트는 spec 에 없다, Q113).
@@ -730,17 +775,20 @@ class TaskDetailViewState extends State<TaskDetailView> {
         DetailMenuEntry(
           id: 'to-note',
           label: str.menuConvertToNote,
+          icon: Icons.sticky_note_2_outlined,
           onSelected: () => unawaited(_convertKind(toNote: true)),
         ),
       if (kind == 'note')
         DetailMenuEntry(
           id: 'to-task',
           label: str.menuConvertToTask,
+          icon: Icons.check_box_outlined,
           onSelected: () => unawaited(_convertKind(toNote: false)),
         ),
       DetailMenuEntry(
         id: 'tag',
         label: str.menuTag,
+        icon: Icons.sell_outlined,
         onSelected: () => unawaited(_openTagDialog()),
       ),
     ];
@@ -750,7 +798,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
     return Builder(
       builder: (buttonContext) {
         void open() =>
-            unawaited(showAnchoredMenu(buttonContext, _menuEntries()));
+            unawaited(showDetailMoreSheet(buttonContext, _menuEntries()));
         return Semantics(
           label: str.a11yDetailMore,
           button: true,
@@ -785,53 +833,57 @@ class TaskDetailViewState extends State<TaskDetailView> {
 
   Widget _inputBar(JsonRow task) {
     final kind = task['kind'];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_tagOpen)
-          TagInputRow(
-            store: widget.session.store,
-            attached: _tagNames,
-            onAttach: _attachTag,
-          ),
-        Container(
-          decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: Color(0xFFEDEEF1))),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
+    final tagToggle = Semantics(
+      label: str.a11yTagInput,
+      button: true,
+      onTap: _toggleTagInput,
+      excludeSemantics: true,
+      child: IconButton(
+        icon: Icon(
+          Icons.sell_outlined,
+          color: _tagOpen ? appPrimaryColor : null,
+        ),
+        onPressed: _toggleTagInput,
+      ),
+    );
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: Color(0xFFEDEEF1))),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          // 태그를 넣는 동안에는 막대 자리가 입력 칸이 된다 (캡처 `17`). 오른쪽 끝 태그 단추로 닫는다.
+          if (_tagOpen) ...[
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: TagInputField(
+                  controller: _tagText,
+                  focusNode: _tagFocus,
+                  onAttach: _attachTagFromInput,
+                ),
+              ),
+            ),
+            tagToggle,
+          ] else ...[
+            tagToggle,
+            if (kind == 'text' || kind == 'checklist')
               Semantics(
-                label: str.a11yTagInput,
+                label: kind == 'text' ? str.a11yToChecklist : str.a11yToText,
                 button: true,
-                onTap: () => setState(() => _tagOpen = !_tagOpen),
+                onTap: () => unawaited(_toggleMode()),
                 excludeSemantics: true,
                 child: IconButton(
                   icon: Icon(
-                    Icons.sell_outlined,
-                    color: _tagOpen ? appPrimaryColor : null,
+                    kind == 'text' ? Icons.checklist_rtl : Icons.notes,
                   ),
-                  onPressed: () => setState(() => _tagOpen = !_tagOpen),
+                  onPressed: () => unawaited(_toggleMode()),
                 ),
               ),
-              if (kind == 'text' || kind == 'checklist')
-                Semantics(
-                  label: kind == 'text' ? str.a11yToChecklist : str.a11yToText,
-                  button: true,
-                  onTap: () => unawaited(_toggleMode()),
-                  excludeSemantics: true,
-                  child: IconButton(
-                    icon: Icon(
-                      kind == 'text' ? Icons.checklist_rtl : Icons.notes,
-                    ),
-                    onPressed: () => unawaited(_toggleMode()),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
+          ],
+        ],
+      ),
     );
   }
 
