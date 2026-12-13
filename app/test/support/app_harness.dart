@@ -132,7 +132,7 @@ class AppTestBed {
       auth: auth,
       openSession: (userId) {
         openSessionCalls++;
-        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, clock: this.harness.clock);
+        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, clock: this.harness.clock, scheduler: this.harness.scheduler);
       },
     );
   }
