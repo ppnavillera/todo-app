@@ -5,7 +5,9 @@
 #   A5(서버 변경 없음), A59(10.4 파일·마커), A65(lib/dev 경계), 단위·위젯으로만 판정하는 A44·A47·A52·A54 의 테스트 통과,
 #   8장 명세 추적 표의 테스트 파일.
 # 서버·브라우저에 닿지 않는다(웹 기준은 sprint-4A-2.mjs). 비밀값·계정 값을 출력하지 않는다.
-# 비교 범위는 고정한다: BASE = 계약 머리의 BASE(19f81a0), END = 생성자의 마지막 4A-2 커밋(06e7e7d, 검수 1회차).
+# 비교 범위는 고정한다: BASE = 계약 머리의 BASE(19f81a0), END = 4A-2 의 마지막 평가 대상 생성자 커밋(70586dc, 검수 3회차).
+# (4B-1 계약 A35·V4 로 06e7e7d → 70586dc. HEAD 로 두지 않는다 — 뒤 스프린트의 supabase/·lib/dev 변경으로 영구 실패하지 않게.
+#  70586dc..HEAD 의 비밀 꼴 검사는 sprint-4B-1.sh A2 가 본다.)
 # SPRINT4A2_REUSE=1 이면 flutter 실행 대신 artifacts 의 sprint-4A-2-r1-* 결과를 읽는다(같은 회차 안에서 다시 판정할 때).
 # 출력: 기준 하나당 `PASS|FAIL <기준#> <사유>`. 하나라도 FAIL 이면 종료 코드 1.
 set -uo pipefail
@@ -17,7 +19,7 @@ ART="$HERE/artifacts"
 mkdir -p "$ART"
 
 BASE=19f81a0
-END=06e7e7d
+END=70586dc
 P=sprint-4A-2-r1
 
 cd "$APP" || exit 1
