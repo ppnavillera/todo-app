@@ -230,7 +230,14 @@ void main() {
       for (final name in ['상단 고정', '노트로 변환', '태그']) {
         expect(find.text(name), findsOneWidget, reason: name);
       }
-      expect(find.byType(PopupMenuItem<String>), findsNWidgets(3));
+      // 시트 안의 누를 것은 이 셋뿐이다 (줄마다 InkWell 하나).
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('detail-more-sheet')),
+          matching: find.byType(InkWell),
+        ),
+        findsNWidgets(3),
+      );
       await closeApp(tester, bed);
     });
   });
