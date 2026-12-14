@@ -180,14 +180,14 @@ void main() {
   });
 
   group('§4.10 K4 끌 수 있는 보기에서도 기존 줄 조작은 그대로다', () {
-    testWidgets('§4.10 접기 표시와 수정·삭제 단추가 끌기 목록 안에서도 눌린다', (tester) async {
+    testWidgets('§4.10 접기 표시·열기·삭제 단추가 끌기 목록 안에서도 있다', (tester) async {
       final bed = await openApp(tester);
 
       await tester.tap(find.bySemanticsLabel('A 접기'));
       await settle(tester);
 
       expect(titles(tester), ['A', 'B', 'C']);
-      expect(find.bySemanticsLabel('B 수정'), findsOneWidget);
+      expect(find.bySemanticsLabel('B 열기'), findsOneWidget);
       expect(find.bySemanticsLabel('B 삭제'), findsOneWidget);
       await closeApp(tester, bed);
     });

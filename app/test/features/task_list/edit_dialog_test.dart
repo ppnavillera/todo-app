@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -8,6 +10,8 @@ import 'package:todo_app/app/sync_session.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
+import 'package:todo_app/features/task_list/inbox_screen.dart';
+import 'package:todo_app/features/task_list/task_row.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/rows.dart';
@@ -41,6 +45,7 @@ class _SpyEngine extends SyncEngine {
 }
 
 /// 받은편지함 임시 수정 대화상자 (3B 계약 B10, 00 §8.1 쓰기, Q61·Q73 임시). 가짜 원격·메모리 DB.
+/// 행의 단추를 거치지 않고 [showTitleEditDialog] 로 연다 (4B-1 단계 8, Q101).
 void main() {
   Future<(AppTestBed, _SpyEngine)> open(WidgetTester tester) async {
     final bed = AppTestBed(signedInUserId: 'user-a');
@@ -58,9 +63,15 @@ void main() {
     return (bed, spy);
   }
 
-  Future<void> editTo(WidgetTester tester, String text) async {
-    await tester.tap(semantics('장보기 수정'));
+  /// 목록의 「장보기」 행 자리에서 수정 대화상자를 연다.
+  Future<void> openDialog(WidgetTester tester) async {
+    final row = find.widgetWithText(TaskRowTile, '장보기');
+    unawaited(showTitleEditDialog(tester.element(row), tester.widget<TaskRowTile>(row).row.task!));
     await settle(tester);
+  }
+
+  Future<void> editTo(WidgetTester tester, String text) async {
+    await openDialog(tester);
     expect(semantics('제목 수정'), findsOneWidget);
     await tester.enterText(
       find.descendant(
@@ -76,10 +87,10 @@ void main() {
   }
 
   testWidgets(
-    '00 §8.1 쓰기 Q61: 행마다 {제목} 수정 버튼이 있고, 새 제목을 저장하면 updateTask 가 {title: 새 제목} 으로 정확히 1번 불리고 화면·로컬 DB 에 바로 보인다',
+    '00 §8.1 쓰기 Q61: 수정 대화상자에서 새 제목을 저장하면 updateTask 가 {title: 새 제목} 으로 정확히 1번 불리고 화면·로컬 DB 에 바로 보인다',
     (tester) async {
       final (bed, spy) = await open(tester);
-      expect(semantics('장보기 수정'), findsOneWidget);
+      expect(semantics('장보기 열기'), findsOneWidget);
       expect(semantics('장보기 삭제'), findsOneWidget);
       bed.harness.remote.updateErrors.add(
         const RemoteException.network(),
@@ -171,8 +182,7 @@ void main() {
     'macOS·iOS 에서는 AlertDialog 가 이름 붙은 explicitChildNodes 래퍼를 두지 않아 저장 노드가 대화상자 노드에 합쳐질 수 있다 (웹 Chrome on Mac 이 macOS)',
     (tester) async {
       final (bed, _) = await open(tester);
-      await tester.tap(semantics('장보기 수정'));
-      await settle(tester);
+      await openDialog(tester);
       expect(find.byType(AlertDialog), findsOneWidget);
 
       final nodes = nodesLabelled(tester, '저장');

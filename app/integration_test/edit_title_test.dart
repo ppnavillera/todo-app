@@ -1,4 +1,5 @@
 // 안드로이드 수정 흐름 통합 테스트 (ITEM-107, B-flutter §5.2, sync-contract §1.2, 3B 계약 단계 5).
+// 제목은 행 → 상세 → `상세 제목` 칸으로 고치고 뒤로가기로 닫는다 (4B-1 단계 8, Q101).
 //
 // 실행은 `app/tool/run_integration_test.sh` 로만 한다(H9: 계정 값은 저장소 밖 임시 파일로 넘기고 빌드 직후 지운다).
 // 판정 근거가 아니다 — 비행기 모드·강제 종료가 필요한 검사(B12~B14)는 평가자가 adb 로 한다.
@@ -41,7 +42,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    '00 §8.1 쓰기 B-flutter §4.3·§5.2 ITEM-107: 로그인 → 기본함 → 빠른 추가 → {제목} 수정 → 화면과 로컬 DB 에 바로 반영',
+    '00 §8.1 쓰기 B-flutter §4.3·§5.2 ITEM-107: 로그인 → 기본함 → 빠른 추가 → 상세에서 제목 수정 → 화면과 로컬 DB 에 바로 반영',
     (tester) async {
       final semanticsHandle = tester.ensureSemantics();
       driftRuntimeOptions.dontWarnAboutMultipleDatabases =
@@ -77,14 +78,15 @@ void main() {
         await _pumpUntil(tester, () => _has('새 할 일 제목'));
         await tester.enterText(_field('새 할 일 제목'), title);
         await tester.tap(find.bySemanticsLabel('할 일 추가'));
-        await _pumpUntil(tester, () => _has('$title 수정'));
+        await _pumpUntil(tester, () => _has('$title 열기'));
         await tester.tapAt(const Offset(4, 4));
         await _pumpUntil(tester, () => !_has('새 할 일 제목'));
 
-        await tester.tap(find.bySemanticsLabel('$title 수정'));
-        await _pumpUntil(tester, () => _has('제목 수정'));
-        await tester.enterText(_field('제목 수정'), edited);
-        await tester.tap(find.bySemanticsLabel('저장'));
+        await tester.tap(find.bySemanticsLabel('$title 열기'));
+        await _pumpUntil(tester, () => _has('상세 제목'));
+        await tester.enterText(_field('상세 제목'), edited);
+        // 좁은 화면의 상세는 아래 시트라 닫기 단추가 없다. 뒤로가기로 닫으면 예약된 저장이 바로 나간다.
+        await tester.binding.handlePopRoute();
 
         // 화면: 서버를 기다리지 않고 새 제목이 보인다(로컬 DB 우선).
         await _pumpUntil(
