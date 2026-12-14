@@ -939,7 +939,7 @@ class _TaskList extends ConsumerWidget {
   }
 }
 
-/// 행 오른쪽 끝의 임시 수정·삭제 단추 (원본에는 없다 — 4A-2 계약 단계 2 「임시 조작 유지」, 상세는 4B, 휴지통은 6).
+/// 행 오른쪽 끝의 임시 삭제 단추 (원본에는 없다 — 4A-2 계약 단계 2 「임시 조작 유지」, 상세는 4B, 휴지통은 6).
 class _TaskRowActions extends ConsumerWidget {
   const _TaskRowActions({required this.task, required this.onActionError});
 
@@ -963,18 +963,6 @@ class _TaskRowActions extends ConsumerWidget {
       children: [
         Semantics(
           container: true,
-          label: '${task.title} 수정',
-          button: true,
-          onTap: () => unawaited(showTitleEditDialog(context, task)),
-          excludeSemantics: true,
-          child: IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.edit_outlined, size: 20),
-            onPressed: () => unawaited(showTitleEditDialog(context, task)),
-          ),
-        ),
-        Semantics(
-          container: true,
           label: '${task.title} 삭제',
           button: true,
           onTap: () => unawaited(_delete(ref)),
@@ -993,7 +981,7 @@ class _TaskRowActions extends ConsumerWidget {
 /// 임시 수정 대화상자를 열고 저장까지 한다 (3B, Q61·Q73 임시 — 4단계 상세 화면이 바꾼다): 새 제목을 받아 엔진 `updateTask` 로 로컬 먼저
 /// 고친다 (00 §8.1 쓰기, 오프라인에서도 화면에 바로). 같은 제목이거나 공백뿐이면 아무것도 하지 않는다(Q73).
 /// 앞뒤는 자르지 않고 그대로 저장한다(Q30). 호출이 던진 오류는 목록 화면의 오류 줄로 보인다 (Q61).
-/// [context] 는 [InboxScreen] 아래의 것이어야 한다.
+/// [context] 는 [InboxScreen] 아래의 것이어야 한다. 행의 수정 단추를 뺀 뒤(Q101) 화면에서는 부르지 않는다.
 Future<void> showTitleEditDialog(BuildContext context, MenuTaskRow task) async {
   // 대화상자를 기다리는 동안 행이 다시 그려지거나 사라질 수 있어 엔진과 화면을 먼저 잡아 둔다.
   final engine = ProviderScope.containerOf(

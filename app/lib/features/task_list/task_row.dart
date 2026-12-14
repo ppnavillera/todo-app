@@ -21,7 +21,7 @@ Color priorityColorOf(int priority) =>
 const double rowIndentStep = 24;
 
 /// 행 하나의 모양 (`03-inbox`·`04-today`·`05-next7`): 체크 상자(우선순위 색)·제목·오른쪽 날짜 글자·본문 아이콘·접기 표시.
-/// 체크 상자(ITEM-185)를 누르면 [onComplete] 를 부른다. 반복 할 일(6단계)·체크리스트 항목 행(4B)의 체크 상자는 눌리지 않는다. 행의 임시 수정·삭제 단추(원본에는 없음, 3B·1T 검사가 쓴다)는 호출하는 쪽이 [trailing] 으로 넣는다.
+/// 체크 상자(ITEM-185)를 누르면 [onComplete] 를 부른다. 반복 할 일(6단계)·체크리스트 항목 행(4B)의 체크 상자는 눌리지 않는다. 행의 임시 삭제 단추(원본에는 없음, 3B·1T 검사가 쓴다)는 호출하는 쪽이 [trailing] 으로 넣는다.
 class TaskRowTile extends StatelessWidget {
   const TaskRowTile({
     super.key,
