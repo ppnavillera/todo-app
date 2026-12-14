@@ -24,6 +24,9 @@ const Color popupFieldBackground = Color(0xFFF0F0F0);
 const Color popupDialogFieldBackground = Color(0xFFF8F8F8);
 const Color popupScrimColor = Color(0x33000000);
 
+/// 태그 후보 카드의 그림자.
+const Color popupShadowColor = Color(0x1F000000);
+
 /// 팝업·창의 본문 글자, 흐린 아이콘·폴더 글자, ⋮ 의 고정 타일 아이콘(캡처 `19` 의 주황 노랑).
 const Color popupTextColor = Color(0xFF222222);
 const Color popupIconColor = Color(0xFF858585);

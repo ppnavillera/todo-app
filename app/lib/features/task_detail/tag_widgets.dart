@@ -108,7 +108,7 @@ class TagCandidateCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(popupCardRadius),
                 boxShadow: const [
                   BoxShadow(
-                    color: Color(0x1F000000),
+                    color: popupShadowColor,
                     blurRadius: 8,
                     offset: Offset(0, 2),
                   ),
