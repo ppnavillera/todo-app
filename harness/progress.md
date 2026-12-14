@@ -94,10 +94,22 @@
 - 알아 둘 것: `harness/checks/android-login.sh`(사람의 잠긴 파일)는 지금 로그인 화면(입력칸 2개, 「로그인 버튼」)에 맞춰져 있다. 로그인 흐름이 두 단계로 바뀌면 사람이 고쳐야 한다. 기존 검사 스크립트(1T~3C)도 1T 최소 화면의 이름표에 기대고 있다.
 
 ## 이견 (생성자 ↔ 평가자)
+- (2026-12-13, 4B-1 수정 1회차) **3B 안드로이드 B12 의 3000ms 측정은 대부분 도우미의 시간이다.** 「닫는 뒤로가기 직전」 시각에서 `close_detail` 이 돌아올 때까지(`sleep(0.8)` + `uiautomator dump` 약 2초)가 2943~3024ms 이고, 로컬 DB 를 처음 복사하는 것은 그 뒤다(`sprint-3B-android-*-steps.log` 의 「…-v2」 줄과 반환 시각). 그래서 앱이 언제 쓰든 값은 약 2.95~3.07초가 나온다(1회차 3073·3024, 이번 2993·2997). 덤프 없이 뒤로가기 직후 DB 를 폴링하면 +160~230ms(복사 시작)/+600~660ms(복사 끝)에 새 값이 있고, 닫지 않은 대조는 +1.8~2.4초(자동 저장 타이머)다(`artifacts/sprint-4B-1-fix1-close-latency.log`). 제안: `close_detail` 안에서 뒤로가기 직후 DB 를 먼저 폴링하고 화면 확인은 그 뒤에 한다(평가자 파일이라 고치지 않았다).
+- (2026-12-13, 4B-1 수정 1회차) `sprint-4B-1.mjs` 계정 ① 의 A9b-500·A11·A13 은 **화면 밖 행을 못 찾아 실패할 수 있다.** 준비 데이터의 `sort_order` 가 `100 + Math.random()*800` 이라 `FullE`·`TrashT`·`SwapA` 가 900px 높이 화면 밖(y 1162~1206)에 놓이면 Flutter 가 그 행을 만들지 않아 `rowLocator().count()` 가 0 이다. 두 번의 실행에서 실패한 항목이 서로 달랐고(1번째 A13, 2번째 A9b-500·A11) 각 항목은 다른 실행에서 통과했다(`artifacts/sprint-4B-1-fix1-web.log`·`-web-acc1.log`, 실패 화면 `sprint-4B-1-fix1-fail-a13.png`·`fix1b-fail-a9b-500.png`). 제안: 그 행들의 `sort_order` 를 작은 고정값으로 주거나 행을 굴려 만든 뒤 찾는다.
 - (2026-11-30, 3B 수정 2회차) `sprint-3B.sh` B2 「키 모양」 FAIL 이 기준선(수정 전 `cf215b4`, `artifacts/sprint-3B-fix2-baseline-runall.log`)부터 `키 3` 으로 난다. 근거: `git rev-list 5d1629d..HEAD` 의 커밋마다 같은 정규식으로 추가 줄을 세면 걸린 줄은 모두 평가자 커밋 `2b52750`(`harness/evaluations/sprint-3B.md`)에 있고 생성자 커밋은 0건이다. 아래 1회차 항목의 `ee07b6a` 원인은 평가자가 정규식을 고쳐 사라졌고 지금 원인은 평가 파일의 문장이다. 평가자 파일이라 고치지 않았다.
 - (2026-11-30, 3B 수정 1회차) `sprint-3B.sh` B2 「키 모양」 검사가 평가자 커밋 `ee07b6a` 의 자기 줄(비밀 키 접두어 글자가 든 정규식)을 세어 FAIL 한다. 근거: `git rev-list 5d1629d..HEAD` 의 커밋마다 같은 정규식으로 추가 줄을 세면 `ee07b6a` 만 1건이고 그 줄은 `harness/checks/sprint-3B.sh` 의 `keys = len(re.findall(...))` 이다. 검사 범위에서 평가자 커밋을 빼거나 검사 파일 자신을 빼는 것을 제안한다(평가자 파일이라 고치지 않음).
 
 ## 기록
+
+### 2026-12-13 스프린트 4B-1 수정 1회차 (generator, 평가 1회차 필수 수정 1~4, 평가 전)
+- 1(A8 패널 Esc): 원인 확정 — 패널은 `autofocus: false` 라 연 직후 포커스가 목록 쪽에 있어 상세의 `CallbackShortcuts` 에 키가 안 왔다. `DetailPanel` 이 `HardwareKeyboard` 에 Esc 처리를 달고, 지금 경로일 때만(메뉴·창이 떠 있으면 그쪽이 먼저) 닫는다.
+- 3(A9b 안드로이드): 원인 확정 — `showModalBottomSheet` 가 윗 안전 영역을 지워 `media.padding.top` 이 0 이었다. 창에서 직접 읽어(`MediaQueryData.fromView`) 전체 화면의 위 여백으로 쓴다. 기기: 전체 화면 (0,132), y=162 에서 아래로 끌면 시트, 시트에서 아래로 닫힘.
+- 4(B12): 앱 쪽 — 닫는 움직임이 끝난 뒤(dispose)에야 저장하던 것을 `PopScope` 로 닫히기 시작할 때 저장한다. 3000ms 근처의 값 자체는 검사 도우미의 시간이다(「이견」). 3B 안드로이드(HEAD `526f8bc`, 단독) 2회: E0~E8·B12~B15 PASS, B12 2993·2997ms(load 호스트 2.5~4.6). 여유가 3~7ms 라 다시 돌리면 넘을 수 있다.
+- 2(팝업·창 다섯 개): `more_sheet.dart`(새, ⋮ 아래 시트·타일 줄·카드, `SemanticsRole.menu/menuItem`), 우선순위 팝업 모양, 이동 시트, 태그 입력 칸·후보 카드(`TagInputField`·`TagCandidateCard`, Stack 겹침), 「태그 추가」 창. 새 색·크기는 `app_theme.dart`·`layout.dart`. 원본에 있지만 아직 동작하지 않는 것(공유·삭제 등 ⋮ 줄, 이동 창의 「목록 추가」·폴더 접기 ⌄)은 넣지 않았다. 접근성 이름은 그대로.
+- 고치기 전 실패 로그(`harness/checks/artifacts/`): `sprint-4B-1-fix1-panel-esc-before.log`, `-fullscreen-inset-before.log`, `-back-flush-before.log`, `-popup-shape-before.log`.
+- 검사 결과(진행 중, 사용 한도로 12/13 20:26 에 끊김): 첫 `run-all.sh`(`artifacts/sprint-4B-1-fix1-runall.log`)는 종료 1 — 내 새 테스트 이름 하나에 § 가 없어 정적 검사 6개만 FAIL(고침 `dae0490`), 그 밖은 OK. 12/14 에 다시 돌린 결과를 아래에 적는다.
+- 평가자가 다시 볼 것: 7장 6·7, A23·A26·A28·A29(모양), A8·A9b·A32. 4A-2 안드로이드와 3C 안드로이드는 돌리지 않았다.
+- 다음 세션: 단계 8(✏️ 제거)은 따로 부른다. 통과 선언은 하지 않는다.
 
 ### 2026-12-13 스프린트 4B-1 단계 6~7 (generator, 구현 끝, 평가 전) — 커밋 `0748a8a`~`e9a3941`, Q115 `docs`
 - **단계 6(A34)**: 정책 상수 `inputHintColor = 0xFFC1C3C7`(`policies.dart`, `[추정]`, 원본 캡처 `20-list-new` 가장 진한 픽셀 (193,195,199), 옛 값 (69,70,79))를 만들고 `NameTextField`·`LabeledTextField`(상세 「설명」·「항목 추가」·「태그를 입력하세요」·이동 검색 등)·상세 날짜 줄의 「날짜 및 주의사항」이 쓴다. 색만 바꿨고 글자 모양·크기·접근성 구조(안쪽 `Semantics(label)` 늘 있음, 안내 글 `ExcludeSemantics`)는 그대로다. `LabeledTextField` 는 `style` 이 없으면 안내 글 색이 적용되지 않던 틈을 같이 막았다. 새 위젯 테스트 `test/features/common/hint_color_test.dart`(색 값 = 상수, 글자를 하나씩 쳐도 노드 번호 불변), 기존 `menu/name_field_test` 통과. 고치기 전 실패 로그 `harness/checks/artifacts/sprint-4B-1-s6-hint-color-before.log`(컴파일 실패).
