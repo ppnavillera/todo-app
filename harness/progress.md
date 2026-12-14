@@ -101,6 +101,12 @@
 
 ## 기록
 
+### 2026-12-14 스프린트 4B-1 단계 8 (generator, ✏️ 제거, 평가 전) — 커밋 `6b09058`·`810fe72`·`80ea9b2`
+- 한 일: `6b09058`(refactor) 임시 수정 대화상자를 `inbox_screen.dart` 의 공개 함수 `showTitleEditDialog(context, task)` 로 꺼냄(저장 판단 포함, V10) → `810fe72`(test) `edit_dialog_test`·`reorder_test`·`integration_test/edit_title_test` 를 단추 없이 돌게 바꿈 → `80ea9b2`(refactor) 행의 `{제목} 수정` 단추 제거(`app/test`·`integration_test` 변경 0). 🗑 는 그대로.
+- A37 의 「커밋 둘」과 다른 점: 8a 의 앱 코드(꺼내기)를 `test` 커밋에 섞지 않고 `refactor` 커밋으로 따로 뒀다(CLAUDE.md §5).
+- 검사: 시작 HEAD `f4a5a77` 와 끝 `80ea9b2` 둘 다 `sprint-4B-1.sh`·`4A-1`·`4A-2`·`3B`·`3C` FAIL 0(끝: analyze 0, VM 2328·Chrome core 1242·뉴욕 1864), 웹·apk debug 빌드(`app/.env.test`) 성공. 로그 `harness/checks/artifacts/sprint-4B-1-s8-*.log`.
+- 남은 것: 평가자의 A37(옮긴 회귀 다시: run-all·웹 E2E·안드로이드). `integration_test` 는 기기에서 돌리지 않았다(같은 순서를 임시 위젯 테스트로 확인하고 지움). 화면에서 닿지 않게 된 대화상자 코드는 H-b 대로 남겼다(지우는 것은 뒤 커밋 또는 스프린트 6). 앱 테스트에는 「✏️ 가 없다」 단언이 없다(8b 테스트 변경 0 조건).
+
 ### 2026-12-13 스프린트 4B-1 수정 1회차 (generator, 평가 1회차 필수 수정 1~4, 평가 전)
 - 1(A8 패널 Esc): 원인 확정 — 패널은 `autofocus: false` 라 연 직후 포커스가 목록 쪽에 있어 상세의 `CallbackShortcuts` 에 키가 안 왔다. `DetailPanel` 이 `HardwareKeyboard` 에 Esc 처리를 달고, 지금 경로일 때만(메뉴·창이 떠 있으면 그쪽이 먼저) 닫는다.
 - 3(A9b 안드로이드): 원인 확정 — `showModalBottomSheet` 가 윗 안전 영역을 지워 `media.padding.top` 이 0 이었다. 창에서 직접 읽어(`MediaQueryData.fromView`) 전체 화면의 위 여백으로 쓴다. 기기: 전체 화면 (0,132), y=162 에서 아래로 끌면 시트, 시트에서 아래로 닫힘.
