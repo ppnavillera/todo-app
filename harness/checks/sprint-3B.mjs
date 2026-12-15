@@ -73,8 +73,6 @@ const SEL = {
   quickAddOpen: (p) => p.getByRole('button', { name: '빠른 추가 열기', exact: true }),
   quickAdd: (p) => p.getByRole('group', { name: '빠른 추가', exact: true }),
   item: (p, text) => p.getByText(text, { exact: true }),
-  editButtonFor: (p, text) => p.getByRole('button', { name: `${text} 수정`, exact: true }),
-  editField: (p) => p.getByLabel('제목 수정', { exact: true }),
   save: (p) => p.getByRole('button', { name: '저장', exact: true }),
   syncError: (p) => p.locator('flt-semantics', { hasText: /^동기화 오류/ }),
   notice: (p) => p.locator('flt-semantics', { hasText: /^동기화 안내/ }),
@@ -145,7 +143,7 @@ async function login(page) {
   await SEL.listLoaded(page).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
 }
 const visible = async (page, text) => (await SEL.item(page, text).count()) > 0;
-// 수정 대화상자: `{제목} 수정` 을 누르면 대화상자가 열리고 칸에 자판 포커스가 간다(Q73 메모). 칸에 그대로 치고 `저장` 을 누른다.
+// (4B-1 2회차: 행의 `{제목} 수정` 단추는 단계 8 에서 빠졌다. 쓰지 않던 editButtonFor·editField 는 지웠다.)
 async function openEditor(page, current) {
   // 4B-1 이전: 행 `{current} 열기` → 상세 → `상세 제목` 칸에 포커스, 글을 모두 골라 둔다(이어 치면 바뀐다).
   await D.openDetailByRow(page, current, { verify: true });

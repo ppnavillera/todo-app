@@ -346,11 +346,11 @@ async function account1() {
     await p.getByRole('checkbox', { name: 'CheckBoxT 완료', exact: true }).click(); await sleep(1200);
     const cb = await detailCount(p);
     const done = await waitSrv(async () => (await taskById(t, cbT.id, 'status'))?.status === 'completed');
-    await btn(p, 'Workout 수정').click(); await sleep(1000);
-    const edit = await detailCount(p);
-    await escape(p);
-    if (fold || cb || edit || !done.ok) throw new Error(`접기 뒤 상세 ${fold}, 체크 뒤 상세 ${cb}(서버 완료 ${done.ok}), 수정 뒤 상세 ${edit}`);
-    out.push('접기·체크 상자(서버 completed)·Workout 수정 단추는 상세를 열지 않음');
+    // 2회차(단계 8 뒤): 행의 `{제목} 수정` 단추가 없다(C8 (7), A37). 🗑 `{제목} 삭제` 는 남는다.
+    const editLabels = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((n) => n.getAttribute('aria-label') || '').filter((l) => / 수정$/.test(l)));
+    const delBtn = await btn(p, 'Workout 삭제').count();
+    if (fold || cb || editLabels.length || !delBtn || !done.ok) throw new Error(`접기 뒤 상세 ${fold}, 체크 뒤 상세 ${cb}(서버 완료 ${done.ok}), 「… 수정」 이름 ${editLabels.length}개 ${editLabels.slice(0, 3)}, Workout 삭제 ${delBtn}`);
+    out.push('접기·체크 상자(서버 completed)는 상세를 열지 않음, 「… 수정」 이름 0개·Workout 삭제 있음');
     // 닫기 길: 1280(패널)은 ←·Escape. 500(시트) 가림막·Escape, 900(팝업) ←·가림막·Escape
     let escFail = null;
     await D.openDetailByRow(p, 'Groceries'); await p.keyboard.press('Escape');
@@ -380,6 +380,38 @@ async function account1() {
     out.push(`닫기 길 1280 ←·Escape${escFail ? '(Escape 실패)' : ''} / ${ways.join(' / ')}`);
     if (escFail) throw new Error(`${escFail} — 나머지: ${out.join(' · ')}`);
     return out.join(' · ');
+  }, p);
+
+  // ---- A8-esc (2회차): 1280 패널 위에 팝업·시트·창이 떠 있을 때 Escape 는 위에 뜬 것만 닫고, 그다음 Escape 가 패널을 닫는다.
+  //      필수 수정 1 이 더한 전역 Esc 처리(HardwareKeyboard)가 위에 뜬 것보다 먼저 패널을 닫지 않는지, 여러 번 열고 닫아도 같은지 본다.
+  await check('A8-esc', async () => {
+    const res = [];
+    const cases = [
+      ['우선순위 팝업', async () => btnRx(p, /^우선순위/).click(), async () => p.getByRole('menuitem', { name: '우선순위 중간', exact: true }).count()],
+      ['⋮ 시트', async () => openMore(p), async () => menuItem(p, '노트로 변환').count()],
+      ['이동 시트', async () => btnRx(p, /^목록 이동/).click(), async () => btn(p, '이동 닫기').count()],
+      ['태그 추가 창', async () => { await openMore(p); await menuItem(p, '태그').click(); }, async () => tb(p, '새 태그 이름').count()],
+    ];
+    await goList(p, '기본함');
+    for (let round = 1; round <= 2; round++) {
+      await D.openDetailByRow(p, 'Groceries');
+      for (const [nm, open, present] of cases) {
+        await open(); await sleep(900);
+        const was = await present();
+        await p.keyboard.press('Escape'); await sleep(900);
+        const after = await present(); const det = await detailCount(p);
+        res.push(`${round}·${nm}: 열림 ${was > 0} → Esc 뒤 ${after > 0 ? '남음' : '닫힘'}·상세 ${det}`);
+        if (!was || after || det !== 1) throw new Error(res.join(' / '));
+      }
+      await p.keyboard.press('Escape');
+      const closed = await until(async () => (await detailCount(p)) === 0, 4000);
+      res.push(`${round}·마지막 Esc → 패널 ${closed.ok ? '닫힘' : '남음'}`);
+      if (!closed.ok) throw new Error(res.join(' / '));
+    }
+    await p.keyboard.press('Escape'); await sleep(600);
+    const still = await D.rowLocator(p, 'Groceries').count();
+    if (!still || (await detailCount(p))) throw new Error(`${res.join(' / ')} / 패널 닫은 뒤 Esc → 목록 행 ${still}·상세 ${await detailCount(p)}`);
+    return `${res.join(' / ')} / 패널 닫은 뒤 Esc → 목록 그대로`;
   }, p);
 
   // ---- A9 폭별 모양 -------------------------------------------------------------------------------------
@@ -1187,6 +1219,10 @@ try {
   }
 } catch (e) {
   fail('RUN', `진행 실패: ${first(e)}`);
+}
+if (D.rowScrollLog.length) {
+  writeFileSync(join(ART, `${PFX}-rowscroll.json`), JSON.stringify(D.rowScrollLog, null, 1));
+  info('ROWSCROLL', `화면 밖이라 접근성 트리에 없던 행 ${D.rowScrollLog.length}건을 굴려 찾음: ${D.rowScrollLog.map((r) => `${r.title}(${r.vp.width}×${r.vp.height}, ${r.found ? `${r.found.dir} ${r.found.steps}번` : '못 찾음'})`).join(', ')} → artifacts/${PFX}-rowscroll.json`);
 }
 if (pageErrors.length) {
   writeFileSync(join(ART, `${PFX}-pageerrors.txt`), pageErrors.join('\n\n'));

@@ -36,10 +36,40 @@ export async function rowTitles(page) {
 
 // 행을 화면 안으로 굴린 뒤(목록이 길면 Flutter 가 스크롤한다) 자리가 멈춘 것을 보고 그 가운데를 누른다.
 // verify 가 true 면 열린 상세의 `상세 제목` 칸 값이 title 인지 본다(다른 행을 누른 것을 잡는다).
+// 2회차(평가자 2026-12-14): Flutter 는 화면(과 그 밖 여분) 밖의 행을 만들지 않아 접근성 트리에 없다(count 0).
+// 1회차 도우미는 행이 트리에 생기기를 기다리기만 해서 목록 아래쪽 행에서 「행 … 없음」으로 실패했다(생성자 이견, progress.md).
+// 6초 안에 안 보이면 보이는 행 위에서 마우스 휠로 아래·위로 굴려 찾는다. 굴리기 전 보이던 행과 결과를 rowScrollLog 에 남긴다(근거).
+export const rowScrollLog = [];
+async function findRowByScrolling(page, title, maxSteps = 16) {
+  const rows = await rowTitles(page);
+  if (!rows.length) return null;
+  const vp = page.viewportSize();
+  const ax = rows[0].x + 60;
+  const ay = Math.min(Math.max(rows[0].y + 10, 80), vp.height - 60);
+  await page.mouse.move(ax, ay);
+  for (const dir of [1, -1]) {
+    for (let k = 0; k <= maxSteps; k++) {
+      if ((await rowLocator(page, title).count()) > 0) return { dir: dir > 0 ? '아래' : '위', steps: k };
+      await page.mouse.wheel(0, dir * 300);
+      await sleep(300);
+    }
+  }
+  return null;
+}
 export async function openDetailByRow(page, title, { limit = 20000, verify = false } = {}) {
   const row = rowLocator(page, title).first();
-  const ok = await until(async () => (await rowLocator(page, title).count()) > 0, limit);
-  if (!ok) throw new Error(`행 「${title} 열기」 없음`);
+  let ok = await until(async () => (await rowLocator(page, title).count()) > 0, Math.min(limit, 6000));
+  if (!ok) {
+    const before = (await rowTitles(page)).map((r) => `${r.title}@${r.y}`);
+    let found = await findRowByScrolling(page, title);
+    if (!found) {
+      ok = await until(async () => (await rowLocator(page, title).count()) > 0, Math.max(limit - 6000, 1000));
+      if (!ok) found = await findRowByScrolling(page, title);
+    }
+    rowScrollLog.push({ title, vp: page.viewportSize(), before, found });
+    ok = !!found || !!ok;
+    if (!ok) throw new Error(`행 「${title} 열기」 없음(아래·위로 굴려도 없음; 굴리기 전 보이던 행 ${before.slice(0, 12).join(', ')})`);
+  }
   await row.scrollIntoViewIfNeeded().catch(() => {});
   let box = null;
   for (let k = 0; k < 10; k++) {

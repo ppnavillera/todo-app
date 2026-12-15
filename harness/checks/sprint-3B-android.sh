@@ -456,8 +456,8 @@ try:
     # 4B-1 이전(Q101, 평가자 2026-12-13): 행의 `{제목} 수정` 대화상자 대신 「`{제목} 열기` → 상세 제목 칸 → 뒤로가기」.
     # 시각 기준은 「닫는 뒤로가기 직전」(닫으면 예약된 저장이 바로 나간다, H-g). 도우미는 sprint-4B-1-android-lib.sh.
     exec(subprocess.run(['bash', os.path.join(os.path.dirname(os.path.abspath(ART)), 'sprint-4B-1-android-lib.sh'), '--py'], capture_output=True, text=True).stdout, globals())
-    def edit(current, new, shot=None):
-        return edit_title_via_detail(current, new, shot=shot)
+    def edit(current, new, shot=None, after_back=None):
+        return edit_title_via_detail(current, new, shot=shot, after_back=after_back)
     b12 = {}
     try:
         xv0 = server_task(X['id'])
@@ -466,13 +466,30 @@ try:
         X1, X2 = f'{X0}-v1', f'{X0}-v2'
         edit(X0, X1, shot='b12-dialog')
         time.sleep(1.0)
-        t_save2 = edit(X1, X2)
-        first = None
-        while dev_ms() - t_save2 < OBS_CAP:   # 4회차: 한계(3000)를 넘어도 늦게 오는지 지켜본다
+        # 4B-1 2회차(평가자 2026-12-14): 1회차는 close_detail 이 돌아온 뒤(뒤로가기 + 0.8초 + 덤프 약 2초)에야 첫 복사를 해서
+        # 앱이 언제 쓰든 약 2.9초 아래를 잴 수 없었다(측정 결함). 시작점(닫는 뒤로가기 직전)·한계(3000)는 그대로 두고,
+        # 뒤로가기를 보낸 바로 뒤 화면 확인 전에 로컬 DB 를 폴링한다. 뒤로가기마다·복사마다 원자료를 INFO B12-RAW 로 남긴다.
+        POLL = {'copies': []}
+        def poll_after_back(k, t_press):
+            if 'found' in POLL: return
+            while dev_ms() - t_press < OBS_CAP:
+                tp, con, _ = db_copy(); te = dev_ms()
+                r = local_title(con, X['id'])
+                POLL['copies'].append((k, tp, te, (r[0] if r else None) == X2))
+                if r and r[0] == X2: POLL['found'] = tp; POLL['found_end'] = te; POLL['found_after_press'] = (k, t_press); return
+        t_save2 = edit(X1, X2, after_back=poll_after_back)
+        first = POLL.get('found')
+        while first is None and dev_ms() - t_save2 < OBS_CAP:   # 4회차: 한계(3000)를 넘어도 늦게 오는지 지켜본다
             tp, con, _ = db_copy()
             r = local_title(con, X['id'])
             if r and r[0] == X2: first = tp; break
         local_ms = None if first is None else first - t_save2
+        lc = dict(LAST_CLOSE)
+        rel = lambda v: None if v is None else v - t_save2
+        out(f'INFO B12-RAW 기준 = 닫는 뒤로가기 직전(t0). 마지막 입력 묶음 보낸 뒤 {rel(lc.get("typed"))}ms, 값 확인 끝 {rel(lc.get("verified"))}ms, '
+            f'뒤로가기 {[rel(x) for x in lc.get("presses", [])]}ms(닫은 것 {lc.get("closed_by")}번째), 도우미 반환 {rel(lc.get("returned"))}ms, '
+            f'값2 처음 본 복사 시작 {local_ms}ms·끝 {rel(POLL.get("found_end"))}ms(그 복사를 시작한 뒤로가기 {POLL.get("found_after_press", (None,))[0]}번째), '
+            f'복사 [(뒤로가기, 시작, 끝, 값2)] {[(k, rel(a), rel(b), f) for k, a, b, f in POLL["copies"]][:12]}')
         nodes = wait_screen(lambda n: has(n, X2), 20)
         on_screen = has(nodes, X2)
         b12_shot = screencap('b12-offline')
@@ -487,7 +504,7 @@ try:
         elif timed_judge('B12', first, t_save2, LOCAL_LIMIT, '두 번째 저장', f'(가) 두 번째 저장 → 로컬 DB 값2 {local_ms}ms (제한 {LOCAL_LIMIT}) → {b12_shot}'):
             pass
         else:
-            PASS('B12', f'비행기 모드(기기 안 도달 불가 확인) → 대화상자로 두 번 고침: (가) 두 번째 저장 → 로컬 DB 값2 {local_ms}ms(≤{LOCAL_LIMIT}), (나) 화면에 값2, (다) {SIGNAL_LIMIT}ms 뒤 서버 제목·version({xv0["version"]}) 그대로 [화면 {b12_shot}]')
+            PASS('B12', f'비행기 모드(기기 안 도달 불가 확인) → 상세 제목으로 두 번 고침(뒤로가기로 닫음): (가) 두 번째 저장 → 로컬 DB 값2 {local_ms}ms(≤{LOCAL_LIMIT}), (나) 화면에 값2, (다) {SIGNAL_LIMIT}ms 뒤 서버 제목·version({xv0["version"]}) 그대로 [화면 {b12_shot}]')
     except EnvStop:
         raise  # 4A-1 3회차: 기기 입력 누락(환경)은 기준 실패가 아니라 확인 불가로 멈춘다
     except Exception as ex:

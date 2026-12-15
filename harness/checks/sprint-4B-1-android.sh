@@ -290,6 +290,10 @@ try:
     pre = [p for p in ('목록 이동', '우선순위') if not any(name_is(s, p) and s != p for s in seen)]
     multi = {w: sum(1 for s in seen if name_is(s, w)) for w in ('상세 제목', '상세 본문', '태그')}
     json.dump(names, open(os.path.join(ART, 'sprint-4B-1-android-names.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    # 2회차(단계 8 뒤, 확인 (d)): 행의 `{제목} 수정` 단추가 없다 — 덤프에서 이름이 「 수정」으로 끝나는 노드 0, 행마다 `{제목} 열기`·`{제목} 삭제` 는 있다.
+    edits = [s_ for s_ in seen if any(p_.endswith(' 수정') for p_ in re.split(r'\n|, ', s_ or ''))]
+    rows_open = [s_ for s_ in seen if s_.endswith(' 열기') and s_.startswith('S4B1A')]
+    (PASS if not edits and rows_open else FAIL)('A37-D(안드로이드)', f'이름이 「… 수정」인 노드 {len(edits)}개 {edits[:5]}, 「S4B1A… 열기」 행 {len(rows_open)}개')
     (PASS if not miss and not pre else FAIL)('A28(안드로이드)', f'3장 이름 {len(want)}개 content-desc 에 있음(V11 name_is), 없는 것 {miss + pre}, 같은 이름 노드 수 {multi} → artifacts/sprint-4B-1-android-names.json')
 except EnvStop as e:
     out(f'INFO ENV 확인 불가: {e}'); failed = None
