@@ -143,7 +143,7 @@
 | 기준 | 묶인 수정안 | 거절되면 |
 |---|---|---|
 | A17 (ITEM-160 의 「#」 부분) | **D-16 ↔ D-41**(짝) | 적용 전에는 ITEM-160 `passes` 를 올리지 않는다. 원문만 승인하고 「보강」(H-h)을 거절하면 A17 의 「태그로 붙는다」 줄만 `[추정]` 판정으로 낮추고 `passes` 는 사람이 정한다 |
-| A9~A14·A16·A19~A36 | D-63~D-66 | **기록용 — `passes` 와 무관.** 기준은 이 계약 문장·Q 임시 처리로 채점한다 |
+| A9~A14·A15~A19·A22~A29·A30~A38 | D-63~D-66 | **기록용 — `passes` 와 무관.** 기준은 이 계약 문장·Q 임시 처리로 채점한다 |
 | A38 의 「누르면 열린다」 | D-67(H-e (가) 일 때) | 사람이 CLAUDE.md §8 에 줄을 넣기 전에는 판정 보류 |
 
 ## 3. 접근성 이름
@@ -180,7 +180,7 @@
 - **V3 수정안과 `passes`**: 2장 「수정안에 달린 기준」 표를 따른다. 검수 때 `features.json`·`docs/` 의 실제 글자로 본다. D-16↔D-41 이 적용되지 않으면 ITEM-160 의 `passes` 를 올리지 않는다.
 - **V4 일부러 깨지는 회귀(평가자 몫, A47)**: 4B-1 평가자 스크립트 가운데 4B-2 가 일부러 바꾸는 동작(「⋮ 세 항목」·「하위 할일 추가·첨부 줄 없음」·「스마트·태그·폴더 보기에 + 없음」·`file_picker` 가 들어가면 깨지는 「새 패키지 0」 비교)을 평가자가 4B-2 의 새 기대로 옮긴 뒤 통과시킨다. 생성자는 `harness/checks/` 를 고치지 않는다.
 - **V5 새 행 즉시 생성의 한계**: 새 상세를 열 때 행이 먼저 생기고 그 사이 다른 기기에 빈 행이 잠깐 보일 수 있는 것은 사람이 H-b 로 정한 임시 동작이다. 평가자는 이를 실패 사유로 세지 않고 알려진 한계로 적는다. 다만 닫은 뒤 **서버·두 번째 브라우저·로컬 모두에서 사라지는 것**은 기준(A11)이다.
-- **V6 시간 기준(안드로이드)**: 시간 기준은 A42 **하나**다. 측정 구간 정의는 A42 에 못 박았다 — **도우미의 화면 덤프·`sleep`·`adb` 왕복이 구간에 섞이면 안 된다**(4B-1 B12 사례). 첨부 올리기·서버 반영·검색 응답은 시간 기준이 아니다.
+- **V6 시간 기준(안드로이드)**: 시간 기준은 A42 **하나**(측정 (a)·(b) 두 가지, 둘 다 같은 정의)다. 측정 구간 정의는 A42 에 못 박았다 — **도우미의 화면 덤프·`sleep`·`adb` 왕복이 구간에 섞이면 안 된다**(4B-1 B12 사례). 첨부 올리기·서버 반영·검색 응답은 시간 기준이 아니다.
 - **V7 환경**: 안드로이드 기준은 H5 뒤에만 돈다. 환경 탓은 `criteria.md` §1·환경 규칙 H5(같은 환경 문제 2회 연속이면 멈춤). A38·A41~A43 이 확인 불가면 동기화·디자인 점수 때문에 스프린트는 통과할 수 없다(사람 판정으로만 닫는다).
 - **V8 계정 횟수**: 새 계정은 `SPRINT4B2_FULL=1` 일 때만 만든다(한 번에 최대 4개, 429 는 환경 확인 불가로 두고 시간을 띄운다). 무료 계정은 첨부를 **하루 한 번**만 올릴 수 있으므로(서버 지난 24시간) 실행마다 새 계정이 필요하다.
 - **V9 코드 상태**: 4B-1 에서 닿을 수 없게 된 `showTitleEditDialog` 는 이전대로 사람이 인정한 임시 상태다. 이번에 `purgeEmptyTask`·`empty_purge.dart` 가 화면에 연결되므로 4B-1 V7 의 「죽은 코드」 면제는 끝난다.
@@ -322,7 +322,7 @@
 |---|---|---|---|
 | §5.2 빈 할 일 정리 | 제목(빔/한 글자/공백) × 본문 × 바뀜 × 딸린 행(없음/항목/하위/첨부) 표, 쳤다 지워 같아짐은 정리, `purge_tasks` 인자 `p_empty_task_only: true`, 닫는 길 네 가지, 갈아 끼울 때·하위로 들어갈 때 | 확장 `core/rules/list_rules/empty_purge_test.dart`, 새 `features/task_detail/empty_purge_wiring_test.dart`, 기존 `data/sync/purge_empty_test.dart`(순서 케이스 추가) | `emptyPurgeKeepsTaskWithDependents`(`[추정]`, Q117, 새) |
 | §5.2 저장 전 검증(ITEM-143) | 본문만 있는 빈 제목 저장·닫아도 남음·「제목 없음」 행·1000자 제목 | 기존 `features/task_detail/save_validation_test.dart` + 새 `features/task_detail/untitled_flow_test.dart` | `validateTitleBeforeSave`(기존) |
-| §5.2·F3 6·F4 3 새 행 | 새 상세를 열 때 행을 만들고 대기열에 넣는다, insert → update → purge 순서 | 새 `data/sync/create_like_test.dart`, `purge_empty_test.dart` | `newTaskInsertsRowOnOpen`(`[추정]`, Q116, 새) |
+| §5.2·F3 6·F4 3 새 행 | 새 상세를 열 때 행을 만들고 대기열에 넣는다, insert → update → purge 순서 | 새 `data/sync/create_on_open_test.dart`, `purge_empty_test.dart` | `newTaskInsertsRowOnOpen`(`[추정]`, Q116, 새) |
 | §5.3 (F4) | 한도 1~5(97+1 통과·98+1 거절·Pro 받은편지함 검사 안 함·무료 받은편지함 Pro 한도), 같은 목록·모드·노트 물려받기, 바로 뒤 정렬 값, 한도 막힘의 자동 저장(Q118) | 새 `core/rules/list_rules/order_after_test.dart`·`new_task_inherit_test.dart`, `features/task_detail/save_and_new_test.dart` | — |
 | §5.5 조상 수 표 | 0 가능·3 가능·4 불가 | 새 `core/rules/list_rules/subtask_rules_test.dart`(기존 `depth_test.dart` 유지) | `maxSubtaskDepth` 계열(기존, `plan_limits`) |
 | §5.5 하위 할 일 추가 흐름 | 먼저 저장 → 같은 목록·부모·노트 아님 → 빠른 추가(켜짐)/새 상세(꺼짐) → 화면 기록 → 뒤로 | 새 `features/task_detail/subtask_add_test.dart`·`detail_stack_test.dart`·`subtask_bar_off_test.dart`, `data/sync/subtask_create_test.dart` | `quickAddBarEnabledDefault`(`[확인]` F5 5, 모듈 상수) |
