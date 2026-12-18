@@ -32,6 +32,7 @@ import 'markdown_confirm.dart';
 import 'more_inner_sheet.dart';
 import 'more_sheet.dart';
 import 'move_dialog.dart';
+import 'parent_link_screen.dart';
 import 'subtask_flow.dart';
 import 'tag_widgets.dart';
 
@@ -978,6 +979,13 @@ class TaskDetailViewState extends State<TaskDetailView> {
           icon: Icons.subdirectory_arrow_right,
           onSelected: () => unawaited(_addSubtask()),
         ),
+      if (kind != 'note')
+        DetailMenuEntry(
+          id: 'parent-link',
+          label: str.menuParentLink,
+          icon: Icons.link,
+          onSelected: () => unawaited(_openParentLink()),
+        ),
       // 체크리스트 모드에는 「노트로 변환」이 없다 (항목이 있는 노트는 spec 에 없다, Q113).
       if (kind == 'text')
         DetailMenuEntry(
@@ -1098,6 +1106,21 @@ class TaskDetailViewState extends State<TaskDetailView> {
     if (childId != null && mounted && _boundId == parentId) {
       _enterChild(childId);
     }
+  }
+
+  /// 「부모 작업 연결」 (F5 7, H-j·H-s): 후보를 고르는 화면을 연다. 연결은 그 화면의 ✓ 가 한다 (먼저 이 할 일의 예약된 저장 → 깊이 검사 → 목록 옮김 → `parent_id`).
+  /// 연결이 끝나면 이 상세는 그대로 남고, 하위 할 일 칸·목록 이름은 로컬 DB 를 따라 바뀐다.
+  Future<void> _openParentLink() async {
+    final task = _task;
+    if (task == null || task['kind'] == 'note' || guardEdit()) {
+      return;
+    }
+    await showParentLinkScreen(
+      context,
+      session: widget.session,
+      selfId: _boundId,
+      flushSave: _flushSave,
+    );
   }
 
   /// 하위 줄을 눌러 그 할 일로 들어간다 (H-l): 지금 할 일의 예약된 저장을 먼저 실행하고(C9) 화면 기록에 쌓는다.

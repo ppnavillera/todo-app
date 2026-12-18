@@ -12,6 +12,7 @@ import '../../core/rules/list_rules/limits.dart';
 import '../../core/rules/list_rules/move_target.dart';
 import '../../core/rules/list_rules/new_task_inherit.dart';
 import '../../core/rules/list_rules/order_after.dart';
+import '../../core/rules/list_rules/parent_candidates.dart';
 import '../../core/rules/list_rules/pin_targets.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
@@ -1259,9 +1260,9 @@ class SyncEngine {
   /// 서버가 영구히 거절하면 로컬 효과를 되돌리는 상세의 RPC 이름들.
   static const _revertingRpcNames = {_purgeRpcName, _checkRpcName, _modeSwitchRpcName};
 
-  /// 편집 금지·한도로 서버가 거절하는 코드 (spec §7.1 `IN_TRASH`·`LIST_CLOSED`·`LIMIT_EXCEEDED`). 수정 쓰기(우선순위·태그·이동·고정·제목·본문)가
-  /// 이 코드로 거절되면 로컬을 되돌린다 (4B-1 A11, 이동이 대상 목록 한도 T5 에 걸리는 경우 포함).
-  static const _editRejectedCodes = {'IN_TRASH', 'LIST_CLOSED', 'LIMIT_EXCEEDED'};
+  /// 편집 금지·한도·깊이로 서버가 거절하는 코드 (spec §7.1 `IN_TRASH`·`LIST_CLOSED`·`LIMIT_EXCEEDED`·`DEPTH_EXCEEDED`). 수정 쓰기(우선순위·태그·이동·고정·
+  /// 제목·본문·부모 연결)가 이 코드로 거절되면 로컬을 되돌린다 (4B-1 A11, 이동이 대상 목록 한도 T5 에 걸리는 경우 포함. 4B-2: 부모 연결이 깊이 T4 에 걸리는 경우).
+  static const _editRejectedCodes = {'IN_TRASH', 'LIST_CLOSED', 'LIMIT_EXCEEDED', 'DEPTH_EXCEEDED'};
 
   /// 4B-2: 새 행 넣기를 되돌리는 거절 코드 (T5 목록 한도, T4 깊이).
   static const _insertRevertCodes = {'LIMIT_EXCEEDED', 'DEPTH_EXCEEDED'};

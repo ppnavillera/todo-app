@@ -87,3 +87,11 @@ bool isDetailPanelLayout(double width) => width >= detailPanelMinWidth;
 /// 「#」 후보 카드의 최대 높이(넘으면 스크롤)와 후보가 없을 때 칸과 도구 줄 사이의 간격.
 const double quickAddCandidateMaxHeight = 132;
 const double quickAddToolGap = 28;
+
+// ── 부모 연결 화면 (4B-2 계약 단계 5, 원본 캡처 `22`: 화면 전체를 덮는 아래 시트) ──
+
+/// 넓은 화면에서 부모 연결 시트의 높이(화면 높이의 비율, 좁은 화면은 전체), 후보 줄 왼쪽 목록 색 띠의 폭, 둥근 선택 표시의 지름, 후보 카드 모서리 반경 `[임시, Q84]`.
+const double parentLinkSheetHeightFraction = 0.9;
+const double parentCandidateStripWidth = 4;
+const double parentSelectMarkSize = 24;
+const double parentCandidateCardRadius = 14;

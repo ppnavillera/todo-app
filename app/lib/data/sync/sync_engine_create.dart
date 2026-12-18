@@ -20,6 +20,21 @@ class SaveAndNewResult {
   final String? taskId;
 }
 
+/// 부모 연결의 결과 갈래 (spec §5.5, F5 7, Q121).
+enum ParentLinkResult {
+  /// 연결했다 (다른 목록이면 자기와 자손이 부모의 목록으로 함께 옮겨졌다).
+  linked,
+
+  /// 깊이(조상 4개)를 넘어 아무것도 바꾸지 않았다.
+  depthExceeded,
+
+  /// 부모의 목록이 한도에 닿아 아무것도 바꾸지 않았다 (4B-1 의 목록 이동과 같은 검사).
+  limitReached,
+
+  /// 할 일이 없거나 휴지통에 있거나, 부모가 후보가 아니다 (자기·자손·노트·휴지통·보관 목록).
+  notAllowed,
+}
+
 /// 새 할 일·정리에 쓰는 쓰기와 읽기 (4B-2 단계 2, ITEM-142·159). 판정은 `list_rules/` 의 순수 규칙이 하고 이 파일은 읽기·쓰기만 한다.
 extension SyncEngineCreate on SyncEngine {
   /// 「저장 후 새로 만들기」 (spec §5.3, F4 3~6, Q118·Q125): 이전 할 일 [previousId] 의 목록·모드·노트 여부를 물려받은 **빈 제목의 새 행**을
@@ -167,5 +182,102 @@ extension SyncEngineCreate on SyncEngine {
       }
     }
     return false;
+  }
+
+  /// 부모 연결 (spec §5.5 F5 7, §7.6 `parentId`, H-k, Q121): [taskId] 를 [parentId] 의 하위로 붙인다. 한 번의 로컬 트랜잭션에서
+  /// 깊이 검사(후보 조상 수 + 1 + 내 하위 트리 높이 − 1 ≤ 4) → 부모가 다른 목록이면 자기와 자손의 `list_id` 를 부모의 목록으로(한도 검사는 [moveTaskToList] 와 같다) →
+  /// 자기 `parent_id` 순서로 일반 수정 N 건을 대기열에 넣는다. 검사에 걸리면 아무것도 쓰지 않는다. 서버가 N 건 중 일부를 거절하면(T4·T5) 그 행만 서버 상태로 돌아오고 안내가 난다.
+  /// 부르기 전에 지금 할 일의 예약된 저장을 먼저 실행해 둬야 한다 (§5.5, 화면 몫).
+  Future<ParentLinkResult> linkParent(String taskId, String parentId) async {
+    var result = ParentLinkResult.notAllowed;
+    await _store.transaction(() async {
+      final rows = await _store.allRows('tasks');
+      final task = rows.where((r) => r['id'] == taskId).firstOrNull;
+      final parent = rows.where((r) => r['id'] == parentId).firstOrNull;
+      if (task == null ||
+          parent == null ||
+          taskId == parentId ||
+          task['deleted_at'] != null ||
+          parent['deleted_at'] != null ||
+          parent['kind'] == 'note') {
+        return;
+      }
+      final parentList = await _store.getRow('lists', '${parent['list_id']}');
+      if (parentList == null || parentList['is_closed'] == true) {
+        return;
+      }
+      final all = [
+        for (final r in rows)
+          ParentTask(
+            id: r['id']! as String,
+            title: '${r['title'] ?? ''}',
+            listId: '${r['list_id']}',
+            parentId: r['parent_id'] as String?,
+            kind: '${r['kind'] ?? 'text'}',
+            status: SyncEngineDetail._statusCode(r['status']),
+            isDeleted: r['deleted_at'] != null,
+          ),
+      ];
+      if (descendantIdsOf(taskId, all).contains(parentId)) {
+        return;
+      }
+      if (task['parent_id'] == parentId) {
+        result = ParentLinkResult.linked;
+        return;
+      }
+      if (!parentLinkAllowed(
+        selfId: taskId,
+        candidateId: parentId,
+        tasks: all,
+      )) {
+        result = ParentLinkResult.depthExceeded;
+        return;
+      }
+      final moveIds = parentLinkMoveIds(
+        selfId: taskId,
+        selfListId: '${task['list_id']}',
+        parentListId: '${parent['list_id']}',
+        tasks: all,
+      );
+      if (moveIds.isNotEmpty) {
+        final nodes = await _childNodes();
+        final limits = await _limitOf('max_tasks_per_list');
+        final free = limits.free;
+        final pro = limits.pro;
+        if (free != null && pro != null) {
+          final targetListId = '${parent['list_id']}';
+          var openCount = 0;
+          for (final r in rows) {
+            if (r['list_id'] == targetListId &&
+                r['status'] == 'open' &&
+                r['deleted_at'] == null) {
+              openCount++;
+            }
+          }
+          if (!moveWithinLimit(
+            targetOpenCount: openCount,
+            moving: openCountToMove(moveIds, nodes),
+            isPro: limits.isPro,
+            targetIsInbox: parentList['is_inbox'] == true,
+            freeLimit: free,
+            proLimit: pro,
+          )) {
+            result = ParentLinkResult.limitReached;
+            return;
+          }
+        }
+        for (final id in moveIds) {
+          await _updateRowInTransaction('tasks', id, {
+            'list_id': parent['list_id'],
+          });
+        }
+      }
+      await _updateRowInTransaction('tasks', taskId, {'parent_id': parentId});
+      result = ParentLinkResult.linked;
+    });
+    if (result == ParentLinkResult.linked) {
+      _afterWrite();
+    }
+    return result;
   }
 }
