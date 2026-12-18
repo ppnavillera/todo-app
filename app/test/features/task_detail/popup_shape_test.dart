@@ -101,7 +101,7 @@ void main() {
             expect(card.contains(label.center), isTrue, reason: name);
           }
           // 원본에는 있지만 아직 동작하지 않는 것은 줄 자체가 없다
-          for (final name in ['공유', '계획 취소', '삭제', '부모 작업 연결', '첨부', '할일 활동']) {
+          for (final name in ['공유', '계획 취소', '삭제', '첨부', '할일 활동']) {
             expect(
               inside(
                 find.byKey(const Key('detail-more-sheet')),

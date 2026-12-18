@@ -227,7 +227,14 @@ void main() {
         final bed = await openChecklistApp(tester);
         await openRow(tester, '장보기');
         await openMore(tester);
-        for (final name in ['상단 고정', '하위 할일 추가', '노트로 변환', '태그', '더 보기']) {
+        for (final name in [
+          '상단 고정',
+          '하위 할일 추가',
+          '부모 작업 연결',
+          '노트로 변환',
+          '태그',
+          '더 보기',
+        ]) {
           expect(
             find.descendant(
               of: find.byKey(const Key('detail-more-sheet')),
@@ -237,13 +244,13 @@ void main() {
             reason: name,
           );
         }
-        // 시트 안의 누를 것은 이 다섯뿐이다 (줄마다 InkWell 하나). 부모 작업 연결은 4B-2 단계 5 가 같은 자리에 더한다.
+        // 시트 안의 누를 것은 이 여섯뿐이다 (줄마다 InkWell 하나).
         expect(
           find.descendant(
             of: find.byKey(const Key('detail-more-sheet')),
             matching: find.byType(InkWell),
           ),
-          findsNWidgets(5),
+          findsNWidgets(6),
         );
         await closeApp(tester, bed);
       },

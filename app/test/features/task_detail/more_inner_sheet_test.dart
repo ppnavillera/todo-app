@@ -20,7 +20,7 @@ void main() {
   ]) {
     group('B §4.4 더 보기 $frame', () {
       testWidgets(
-        'B §4.4 §5.5 A23 ⋮ 메뉴에는 별도 카드로 「더 보기」가 있고, 「하위 할일 추가」 줄이 「더 보기」 카드가 아닌 흰 카드에 하나 있다',
+        'B §4.4 §5.5 A23 ⋮ 메뉴에는 별도 카드로 「더 보기」가 있고, 「하위 할일 추가」·「부모 작업 연결」 줄이 「더 보기」 카드가 아닌 흰 카드에 있다',
         (tester) async {
           final bed = await openDetailApp(tester, size: size);
           await openRow(tester, '장보기');
@@ -42,7 +42,10 @@ void main() {
             ),
             findsNothing,
           );
-          // 부모 작업 연결 줄은 단계 5 가 같은 자리에 더한다.
+          expect(
+            find.descendant(of: sheet, matching: find.text('부모 작업 연결')),
+            findsOneWidget,
+          );
           await closeApp(tester, bed);
         },
       );
