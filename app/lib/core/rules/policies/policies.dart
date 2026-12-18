@@ -62,6 +62,7 @@
 /// [groupHeaderNoTagText]·[groupHeaderDatePattern]·[groupHeaderCreatedPattern].
 /// 스프린트 4B-1: Q112 [unpinAlsoUnpinsDescendants], Q107 [markdownMarkersForConfirm]·[markdownConfirmDontAskAgain], Q106 [checklistToTextAppendsItemsToBody],
 /// Q105 [movedTaskTakesDescendants], Q108 [closeFlushesPendingAutosave], Q110 [detailPanelOnlyWhenOpen]·[noticeToastDuration], 4A-2 권장 8 [inputHintColor].
+/// 스프린트 4B-2: Q115 [quickAddHintColor].
 library;
 
 // ── 저장 (spec.md §5.2) ──────────────────────────────────────────────
@@ -604,3 +605,11 @@ const Duration noticeToastDuration = Duration(milliseconds: 1800);
 /// §5.11.12 입력 칸의 빈 칸 안내 글 색 (ARGB 정수, 순수 규칙이라 `Color` 가 아니다) — [추정]. 원본 캡처 `20-list-new`·`21`·`13` 의 안내 글에서 읽은 가장 진한 픽셀 (193,195,199) = #C1C3C7 (글자 안티앨리어싱이라 근삿값).
 /// 이름 칸·상세의 「설명」·「날짜 및 주의사항」·「항목 추가」·「태그를 입력하세요」 가 같이 쓴다. 4A-2 권장 8, 4B-1 A34. 표에 없는 새 갈래.
 const int inputHintColor = 0xFFC1C3C7;
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 4B-2: 새 할 일·정리·하위 할 일·부모 연결·빠른 추가 (계약 8장 새 값 표). 모두 〔바뀔 수 있음〕. 값마다 표시는 하나다.
+// ════════════════════════════════════════════════════════════════════
+
+/// §5.7 빠른 추가 칸의 안내 글 「무엇을 하고 싶으신가요?」 색 (ARGB 정수) — [추정]. 원본 캡처 `10-quickadd-empty` 의 안내 글에서 읽은 가장 진한 픽셀 (209,209,209) = #D1D1D1 (글자 안티앨리어싱이라 근삿값).
+/// 이름 칸 등이 쓰는 [inputHintColor] (193,195,199)와 다른 값이라 합치지 않는다 (사람 결정 H-p). Q115, 4B-2 A21. 표에 없는 새 갈래.
+const int quickAddHintColor = 0xFFD1D1D1;

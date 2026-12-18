@@ -334,7 +334,7 @@ const String detailBodyHint = '설명';
 /// [임시, Q84] 상세 제목 칸의 안내 글 (캡처에 제목이 빈 상세가 없다).
 const String detailTitleHint = '제목';
 
-/// (새로 정함) 상세의 날짜 줄에서 오늘·내일 뒤에 날짜를 붙이는 꼴: 「오늘, 12월 9일」 [확인: 원본 화면 `12-detail-text`].
+/// 상세의 날짜 줄에서 오늘·내일 뒤에 날짜를 붙이는 꼴: 「오늘, 12월 9일」 [확인: 원본 화면 `12-detail-text`].
 String detailDateWithDay(String relative, int month, int day) => '$relative, $month월 $day일';
 
 // ── 할 일 상세: 모드·체크리스트·변환 (4B-1 단계 4, 계약 3장·8장) ─────────────────
