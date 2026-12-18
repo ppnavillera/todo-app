@@ -62,7 +62,8 @@
 /// [groupHeaderNoTagText]·[groupHeaderDatePattern]·[groupHeaderCreatedPattern].
 /// 스프린트 4B-1: Q112 [unpinAlsoUnpinsDescendants], Q107 [markdownMarkersForConfirm]·[markdownConfirmDontAskAgain], Q106 [checklistToTextAppendsItemsToBody],
 /// Q105 [movedTaskTakesDescendants], Q108 [closeFlushesPendingAutosave], Q110 [detailPanelOnlyWhenOpen]·[noticeToastDuration], 4A-2 권장 8 [inputHintColor].
-/// 스프린트 4B-2: Q115 [quickAddHintColor].
+/// 스프린트 4B-2: Q115 [quickAddHintColor], Q116 [newTaskInsertsRowOnOpen], Q117 [emptyPurgeKeepsTaskWithDependents], Q124 [emptyPurgeOnlyNewlyCreated],
+/// Q125 [saveAndNewTakesPreviousTaskList], Q119 [quickAddInitialByView]·[quickAddHashTagsMatchExistingOnly]·[quickAddDraftScope], Q121 [parentLinkMovesToParentList]·[parentCandidatesIncludeCompleted].
 library;
 
 // ── 저장 (spec.md §5.2) ──────────────────────────────────────────────
@@ -613,3 +614,54 @@ const int inputHintColor = 0xFFC1C3C7;
 /// §5.7 빠른 추가 칸의 안내 글 「무엇을 하고 싶으신가요?」 색 (ARGB 정수) — [추정]. 원본 캡처 `10-quickadd-empty` 의 안내 글에서 읽은 가장 진한 픽셀 (209,209,209) = #D1D1D1 (글자 안티앨리어싱이라 근삿값).
 /// 이름 칸 등이 쓰는 [inputHintColor] (193,195,199)와 다른 값이라 합치지 않는다 (사람 결정 H-p). Q115, 4B-2 A21. 표에 없는 새 갈래.
 const int quickAddHintColor = 0xFFD1D1D1;
+
+// ── 새 할 일·빈 할 일 정리 (spec.md §5.2·§5.3, Q116·Q117·Q124·Q125) ───────────
+
+/// §5.2 새 상세를 열 때 새 행을 바로 만들고(서버에는 대기열로 간다) 닫을 때 비어 있으면 지운다 — [추정]. 원문은 「새 할 일은 처음 저장할 때 만든다 [확인]」이다.
+/// 행이 서버에 먼저 들어가야 `deletions` 묘비가 남는다. 상세를 연 채 새로고침하면 빈 행이 남는 것은 알려진 한계. Q116, 수정안 D-63. 00 §10 에 줄 없음(표에 없는 새 갈래).
+const bool newTaskInsertsRowOnOpen = true;
+
+/// §5.2 체크리스트 항목·하위 할 일(삭제 표시가 아닌 것)이 하나라도 있으면 제목·본문이 비어도 정리하지 않는다 — [추정]. spec 은 딸린 행이 있는 경우를 정하지 않았다
+/// (첨부는 4B-3). 하위 할 일 추가는 부모를 먼저 저장하는 흐름(F5 3)이라 이 보호가 필요하다. Q117, 사람 결정 H-c. 표에 없는 새 갈래.
+const bool emptyPurgeKeepsTaskWithDependents = true;
+
+/// §5.2 빈 할 일 정리 「바뀐 것이 없으면 닫을 때 지운다 [확인]」 의 대상을 **이 상세에서 새로 만든 행**으로 좁힌다 — [추정] (spec 원문은 기존 행도 같은 조건이면 지운다고 읽힌다).
+/// 기존 할 일은 글을 모두 지워도, 비어 있던 기존 행을 열었다 닫아도 지우지 않는다(데이터를 잃지 않는 쪽). 비교 기준은 자동 저장 사본이 아니라 열 때 사본이다.
+/// Q124, 사람 결정 H-r, 수정안 D-63. 표에 없는 새 갈래.
+const bool emptyPurgeOnlyNewlyCreated = true;
+
+/// §5.3 4 새 할 일의 목록은 이전 할 일의 목록이다 — [추정] (spec 은 「현재 목록과 이전 할 일의 목록이 늘 같은가」를 [미확인]으로 둔다). 값마다 표시는 하나이므로 spec 의 태그는 괄호로 남긴다.
+/// 한도 검사는 §5.3 1 [확인] 그대로 새 행이 들어갈 목록으로 하고, 상세를 연 보기가 전체 보기이면 무료도 Pro 한도로 본다. Q125, 사람 결정 H-t (가). 00 §10 에 줄 없음(표에 없는 새 갈래).
+const bool saveAndNewTakesPreviousTaskList = true;
+
+// ── 빠른 추가 (spec.md §5.7, Q119) ───────────────────────────────────
+
+/// §5.7 빠른 추가 초기값: 호출한 보기마다 목록·날짜·태그를 다르게 채운다 — [추정]. 00 §10 행 7 의 [quickAddFillsFromCaller] 가 참일 때만 쓰인다.
+/// 키는 보기 종류(`list`(일반 목록·기본함)·`today`·`tomorrow`·`week`·`all`·`tag`·`group`). `list`: `current`(지금 보는 목록)/`inbox`(기본함), `date`: `none`/`today`/`tomorrow`
+/// (시작 = 그 날 00:00 종일, 마감 없음 — F4 4 의 시작·마감·종일 규칙을 빌림), `tag`: `current`(지금 보는 태그)/`none`. Q119 (1), D-64.
+const Map<String, Map<String, String>> quickAddInitialByView = {
+  'list': {'list': 'current', 'date': 'none', 'tag': 'none'},
+  'today': {'list': 'inbox', 'date': 'today', 'tag': 'none'},
+  'tomorrow': {'list': 'inbox', 'date': 'tomorrow', 'tag': 'none'},
+  'week': {'list': 'inbox', 'date': 'today', 'tag': 'none'},
+  'all': {'list': 'inbox', 'date': 'none', 'tag': 'none'},
+  'tag': {'list': 'inbox', 'date': 'none', 'tag': 'current'},
+  'group': {'list': 'inbox', 'date': 'none', 'tag': 'none'},
+};
+
+/// §5.7 제목 속 `#이름` 낱말은 **기존 태그와 같을 때만** 저장 때 제목에서 떼어 태그로 붙이고, 아니면 글자 그대로 둔다 — [추정]. 새 태그를 만들지 않는다(날짜·태그 자연어 해석은 E 스프린트 [quickAddNaturalLanguageMode]).
+/// Q119 (3), 사람 결정 H-h, 수정안 D-16↔D-41.
+const bool quickAddHashTagsMatchExistingOnly = true;
+
+/// §5.7 아무것도 만들지 않고 닫은 빠른 추가의 입력 보관 범위 — [추정]: `app-session`(앱이 켜져 있는 동안만, 한 개. 하위 할 일 전용 키는 따로 한 개). 앱을 다시 불러오면 사라진다.
+/// Q119 (4), 사람 결정 H-i, 수정안 D-64.
+const String quickAddDraftScope = 'app-session';
+
+// ── 부모 연결 (spec.md §5.5·F5 7, Q121) ──────────────────────────────
+
+/// §5.5 부모 연결: 고른 부모가 다른 목록이면 자기와 자손이 부모의 목록으로 함께 옮겨진다 — [추정] (§5.5 하위 할 일은 부모와 같은 목록). 한도 검사는 목록 이동([movedTaskTakesDescendants])과 같다.
+/// Q121 (2), 사람 결정 H-k, 수정안 D-65.
+const bool parentLinkMovesToParentList = true;
+
+/// §5.5 부모 연결 후보에 완료된 할 일을 넣는지 — [추정]: 넣지 않는다(후보는 미완료 할 일). Q121 (1), 수정안 D-65.
+const bool parentCandidatesIncludeCompleted = false;

@@ -1,0 +1,34 @@
+/// 빠른 추가 입력 보관 — spec.md §5.7 「아무것도 만들지 않고 닫으면 … 보관하고 저장하면 비운다」 [추정], F2 4 [확인], Q119 (4), 사람 결정 H-i, 4B-2 계약 단계 1·A20.
+///
+/// 앱이 켜져 있는 동안만 한 개(하위 할 일 전용 키는 따로 한 개) 보관한다 (`quickAddDraftScope` = `app-session`). 앱을 다시 불러오면 사라진다.
+/// 공백만 있는 글은 빈 칸으로 보고 보관하지 않는다 (Q61: 공백 제목은 저장이 막히므로 닫은 뒤 되살아나 뒤 입력에 붙지 않게 한다).
+library;
+
+import '../policies/policies.dart';
+
+/// 입력을 보관하는 열쇠: 일반 빠른 추가와 하위 할 일 전용 팝업은 섞이지 않는다 (§5.7 「결과는 요청 키로 …」).
+enum QuickAddDraftKey { general, subtask }
+
+class QuickAddDrafts {
+  QuickAddDrafts({String scope = quickAddDraftScope})
+    : assert(scope == 'app-session', '지금은 앱이 켜져 있는 동안만 보관한다');
+
+  final Map<QuickAddDraftKey, String> _drafts = {};
+
+  /// 아무것도 만들지 않고 닫을 때 부른다: [text] 가 비어 있지 않으면 보관하고, 비면(공백만 포함) 그 키의 보관을 지운다.
+  void keep(QuickAddDraftKey key, String text) {
+    if (text.trim().isEmpty) {
+      _drafts.remove(key);
+    } else {
+      _drafts[key] = text;
+    }
+  }
+
+  /// 다시 열 때 되살릴 글. 없으면 빈 글자.
+  String restore(QuickAddDraftKey key) => _drafts[key] ?? '';
+
+  /// 저장하면 비운다.
+  void clear(QuickAddDraftKey key) => _drafts.remove(key);
+
+  bool has(QuickAddDraftKey key) => _drafts.containsKey(key);
+}
