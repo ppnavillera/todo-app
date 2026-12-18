@@ -184,6 +184,9 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     if (inbox == null) {
       return null; // 받은편지함이 아직 로컬에 없으면 입력한 글을 지우지 않고 기다린다
     }
+    if (quickInputBlockBlankTitle && text.trim().isEmpty) {
+      return null; // 빈 입력·공백만이면 만들지 않는다 (Q34)
+    }
     // 앞뒤를 자르지 않고 그대로 저장한다. 저장소 오류는 잡히지 않는 예외로 번지지 않게 오류 줄로 보인다 (Q61).
     try {
       // 새 할 일은 목록 **맨 위** (Q83 4, D-20): 엔진이 같은 트랜잭션에서 보이는 줄의 가장 작은 순서 값보다 작게 정한다.
