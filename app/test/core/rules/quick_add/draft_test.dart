@@ -1,0 +1,63 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/rules/policies/policies.dart';
+import 'package:todo_app/core/rules/quick_add/draft.dart';
+
+/// 빠른 추가 입력 보관 (spec §5.7·F2 4, Q119 (4), H-i, 4B-2 A20).
+void main() {
+  test('§5.7 Q119 (4) 정책 값: 앱이 켜져 있는 동안만 보관한다', () {
+    expect(quickAddDraftScope, 'app-session');
+  });
+
+  test('§5.7 F2 4 ITEM-161 step 1·2 닫을 때 보관하고 다시 열면 되살린다', () {
+    final drafts = QuickAddDrafts();
+    drafts.keep(QuickAddDraftKey.general, '장보');
+    expect(drafts.restore(QuickAddDraftKey.general), '장보');
+    // 되살리기만으로는 지워지지 않는다: 또 닫아도 같은 글이 남는다.
+    expect(drafts.restore(QuickAddDraftKey.general), '장보');
+  });
+
+  test('§5.7 ITEM-161 step 3 저장하면 비우고 다음에는 빈 칸이다', () {
+    final drafts = QuickAddDrafts()..keep(QuickAddDraftKey.general, '장보');
+    drafts.clear(QuickAddDraftKey.general);
+    expect(drafts.restore(QuickAddDraftKey.general), '');
+    expect(drafts.has(QuickAddDraftKey.general), isFalse);
+  });
+
+  test('§5.7 A20 빈 칸으로 닫으면 보관하지 않고 앞서 보관한 것도 지운다', () {
+    final drafts = QuickAddDrafts()..keep(QuickAddDraftKey.general, '장보');
+    drafts.keep(QuickAddDraftKey.general, '');
+    expect(drafts.has(QuickAddDraftKey.general), isFalse);
+    expect(drafts.restore(QuickAddDraftKey.general), '');
+  });
+
+  test('§5.7 R22 Q61 공백만 있는 글은 빈 칸으로 보고 보관하지 않는다', () {
+    final drafts = QuickAddDrafts()..keep(QuickAddDraftKey.general, '   ');
+    expect(drafts.has(QuickAddDraftKey.general), isFalse);
+  });
+
+  test('§5.7 A20 하위 할 일 전용 보관은 일반 빠른 추가와 섞이지 않는다 (따로 한 개)', () {
+    final drafts = QuickAddDrafts()
+      ..keep(QuickAddDraftKey.general, '일반')
+      ..keep(QuickAddDraftKey.subtask, '하위');
+    expect(drafts.restore(QuickAddDraftKey.general), '일반');
+    expect(drafts.restore(QuickAddDraftKey.subtask), '하위');
+    drafts.clear(QuickAddDraftKey.subtask);
+    expect(
+      drafts.restore(QuickAddDraftKey.general),
+      '일반',
+      reason: '하위 전용을 비워도 일반은 그대로',
+    );
+    expect(drafts.restore(QuickAddDraftKey.subtask), '');
+  });
+
+  test('§5.7 한 키에는 한 개만 보관한다 (나중 글이 앞 글을 대신한다)', () {
+    final drafts = QuickAddDrafts()
+      ..keep(QuickAddDraftKey.general, '첫째')
+      ..keep(QuickAddDraftKey.general, '둘째');
+    expect(drafts.restore(QuickAddDraftKey.general), '둘째');
+  });
+
+  test('§5.7 새 보관소(앱을 다시 불러온 것)는 비어 있다', () {
+    expect(QuickAddDrafts().restore(QuickAddDraftKey.general), '');
+  });
+}
