@@ -20,7 +20,7 @@ void main() {
   ]) {
     group('B §4.4 더 보기 $frame', () {
       testWidgets(
-        'B §4.4 ⋮ 메뉴에는 별도 카드로 「더 보기」가 있고, 「하위 할일 추가」·「부모 작업 연결」 줄은 아직 없다',
+        'B §4.4 §5.5 A23 ⋮ 메뉴에는 별도 카드로 「더 보기」가 있고, 「하위 할일 추가」 줄이 「더 보기」 카드가 아닌 흰 카드에 하나 있다',
         (tester) async {
           final bed = await openDetailApp(tester, size: size);
           await openRow(tester, '장보기');
@@ -30,8 +30,19 @@ void main() {
             find.byKey(const Key('detail-more-extra-card')),
             findsOneWidget,
           );
-          expect(semantics('하위 할일 추가'), findsNothing);
-          expect(semantics('부모 작업 연결'), findsNothing);
+          final sheet = find.byKey(const Key('detail-more-sheet'));
+          expect(
+            find.descendant(of: sheet, matching: find.text('하위 할일 추가')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('detail-more-extra-card')),
+              matching: find.text('하위 할일 추가'),
+            ),
+            findsNothing,
+          );
+          // 부모 작업 연결 줄은 단계 5 가 같은 자리에 더한다.
           await closeApp(tester, bed);
         },
       );
@@ -74,8 +85,13 @@ void main() {
             find.descendant(of: card, matching: find.text('저장 후 추가')),
             findsOneWidget,
           );
-          expect(semantics('하위 할일 추가'), findsNothing);
-          expect(semantics('부모 작업 연결'), findsNothing);
+          for (final name in ['하위 할일 추가', '부모 작업 연결']) {
+            expect(
+              find.descendant(of: card, matching: find.text(name)),
+              findsNothing,
+              reason: name,
+            );
+          }
           await closeApp(tester, bed);
         },
       );

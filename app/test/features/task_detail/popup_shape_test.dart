@@ -101,15 +101,7 @@ void main() {
             expect(card.contains(label.center), isTrue, reason: name);
           }
           // 원본에는 있지만 아직 동작하지 않는 것은 줄 자체가 없다
-          for (final name in [
-            '공유',
-            '계획 취소',
-            '삭제',
-            '하위 할일 추가',
-            '부모 작업 연결',
-            '첨부',
-            '할일 활동',
-          ]) {
+          for (final name in ['공유', '계획 취소', '삭제', '부모 작업 연결', '첨부', '할일 활동']) {
             expect(
               inside(
                 find.byKey(const Key('detail-more-sheet')),
@@ -120,9 +112,14 @@ void main() {
             );
           }
           // 4B-2: 맨 아래에 별도 카드 「더 보기」가 있다 (캡처 `19`) — 위 카드와 떨어져 있다.
-          final more = inside(find.byKey(const Key('detail-more-sheet')), find.text('더 보기'));
+          final more = inside(
+            find.byKey(const Key('detail-more-sheet')),
+            find.text('더 보기'),
+          );
           expect(more, findsOneWidget);
-          final extra = tester.getRect(find.byKey(const Key('detail-more-extra-card')));
+          final extra = tester.getRect(
+            find.byKey(const Key('detail-more-extra-card')),
+          );
           expect(extra.top, greaterThan(card.bottom), reason: '「더 보기」는 별도 카드');
           expect(extra.contains(tester.getCenter(more)), isTrue);
           await closeApp(tester, bed);

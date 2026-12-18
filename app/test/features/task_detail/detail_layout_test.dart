@@ -353,7 +353,9 @@ void main() {
           tester.widget<TextField>(detailBodyField).controller!.text,
           '우유',
         );
-        expect(find.text('하위 할일 추가'), findsNothing);
+        // 하위 할 일 칸의 「+ 하위 할일 추가」 줄은 있다 (§5.5, 4B-2). 「제목 없음 열기」 줄(하위)은 없다.
+        expect(find.text('하위 할일 추가'), findsOneWidget);
+        expect(semantics('하위 제목 없음 열기'), findsNothing);
         expect(find.byIcon(Icons.attach_file), findsNothing);
         await closeApp(tester, bed);
       },
@@ -386,17 +388,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      // 하위 할 일 줄 자체가 눌리는 위젯이 아니다 (도구 막대·입력 막대 단추는 별개).
-      expect(
-        find.ancestor(
-          of: find.descendant(
-            of: find.byType(TaskDetailView),
-            matching: find.text('조사'),
-          ),
-          matching: find.byType(InkWell),
-        ),
-        findsNothing,
-      );
+      // 하위 줄은 이제 `하위 조사 열기` 단추 하나다 (§5.5 H-l, 4B-2): 제목 글자 노드는 남고, 줄 전체가 그 이름의 단추다.
+      expect(semantics('하위 조사 열기'), findsOneWidget);
       await closeApp(tester, bed);
     });
   });
