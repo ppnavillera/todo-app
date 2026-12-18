@@ -63,7 +63,7 @@
 /// 스프린트 4B-1: Q112 [unpinAlsoUnpinsDescendants], Q107 [markdownMarkersForConfirm]·[markdownConfirmDontAskAgain], Q106 [checklistToTextAppendsItemsToBody],
 /// Q105 [movedTaskTakesDescendants], Q108 [closeFlushesPendingAutosave], Q110 [detailPanelOnlyWhenOpen]·[noticeToastDuration], 4A-2 권장 8 [inputHintColor].
 /// 스프린트 4B-2: Q115 [quickAddHintColor], Q116 [newTaskInsertsRowOnOpen], Q117 [emptyPurgeKeepsTaskWithDependents], Q124 [emptyPurgeOnlyNewlyCreated],
-/// Q125 [saveAndNewTakesPreviousTaskList], Q119 [quickAddInitialByView]·[quickAddHashTagsMatchExistingOnly]·[quickAddDraftScope], Q121 [parentLinkMovesToParentList]·[parentCandidatesIncludeCompleted].
+/// Q125 [saveAndNewTakesPreviousTaskList], Q119 [quickAddInitialByView]·[quickAddHashTagsMatchExistingOnly]·[quickAddDraftScope], Q121 [parentLinkMovesToParentList]·[parentCandidatesIncludeCompleted], Q126 [quickAddTimeZoneName].
 library;
 
 // ── 저장 (spec.md §5.2) ──────────────────────────────────────────────
@@ -656,6 +656,10 @@ const bool quickAddHashTagsMatchExistingOnly = true;
 /// §5.7 아무것도 만들지 않고 닫은 빠른 추가의 입력 보관 범위 — [추정]: `app-session`(앱이 켜져 있는 동안만, 한 개. 하위 할 일 전용 키는 따로 한 개). 앱을 다시 불러오면 사라진다.
 /// Q119 (4), 사람 결정 H-i, 수정안 D-64.
 const String quickAddDraftScope = 'app-session';
+
+/// §5.7 빠른 추가가 날짜(오늘·내일·다음 7일)를 채울 때 같이 넣는 `time_zone` — [추정]. 사용자 기본 시간대(00 §8.4)를 읽는 설정이 아직 없어(설정 화면은 스프린트 9) 임시로 이 이름을 쓴다.
+/// 날짜는 종일(`is_all_day`)이라 시각은 쓰이지 않는다. 설정이 생기면 그 값을 읽는다. Q126, 4B-2 A17. 표에 없는 새 갈래.
+const String quickAddTimeZoneName = 'Asia/Seoul';
 
 // ── 부모 연결 (spec.md §5.5·F5 7, Q121) ──────────────────────────────
 

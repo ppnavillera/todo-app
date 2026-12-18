@@ -10,11 +10,13 @@ import '../../app/screen_strings.dart' as str;
 import '../../app/sync_session.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
+import '../../core/rules/quick_add/initial_values.dart';
 import '../../data/local/local_store.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
+import '../quick_add/quick_add_create.dart';
 import 'complete_notice.dart';
 import 'completed_card.dart';
 import 'list_body.dart';
@@ -55,9 +57,9 @@ class InboxScreen extends ConsumerStatefulWidget {
   ConsumerState<InboxScreen> createState() => _InboxScreenState();
 }
 
-/// 「+」(빠른 추가)가 있는 화면인가: 기본함·일반 목록만 (스마트·태그·폴더 보기는 4B).
+/// 「+」(빠른 추가)가 있는 화면인가: 기본함·일반 목록에 더해 오늘·내일·다음 7일·전체·태그·폴더 보기 (4B-2 ITEM-160). 숨김 설정이라 기본함 내용을 보이는 특수 목록은 기본함으로 본다.
 bool inboxCanQuickAdd(MenuModel model) =>
-    model.selected == MenuTarget.inbox || model.selected.isList;
+    quickAddViewFor(effectiveTarget(model.selected, model.inputs)) != null;
 
 /// 제목 줄 오른쪽 여백 (⋮ 가운데가 오른쪽 가장자리에서 약 25dp, 원본 `03-inbox` 캡처 ≈385dp @411).
 const double listOptionsRightInset = 2;
@@ -160,38 +162,45 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     super.dispose();
   }
 
-  /// 「+」가 있는 화면: 기본함·일반 목록만 (스마트·태그·폴더 보기는 4B).
+  /// 「+」가 있는 화면 (`inboxCanQuickAdd`).
   bool get _canQuickAdd => inboxCanQuickAdd(widget.model);
 
-  /// 빠른 추가에서 한 건 저장한다. 저장했으면 true. 빈 입력·공백만이면 만들지 않고 false (Q34), 기본함 행이 아직 없으면 글을 두고 false.
-  Future<bool> _add(String text, LocalList? inbox) async {
+  /// 호출한 보기의 초기값 (호출한 목록·날짜·태그, §5.7 [추정], A17). 지금 보여 주는 대상(숨김 설정이면 기본함) 기준이다.
+  QuickAddInitial _initialFor(LocalList inbox) {
+    final model = widget.model;
+    final target = effectiveTarget(model.selected, model.inputs);
+    final now = ref.read(syncSessionProvider).clock.now();
+    return quickAddInitialFor(
+      view: quickAddViewFor(target) ?? QuickAddView.list,
+      inboxListId: inbox.id,
+      today: DateTime.utc(now.year, now.month, now.day),
+      currentListId: target.isList ? target.id : null,
+      tagName: target.isTag ? target.id : null,
+    );
+  }
+
+  /// 빠른 추가에서 한 건 저장한다. 만든 ID, 빈 입력·공백만이면 만들지 않고 null (Q34), 기본함 행이 아직 없으면 글을 두고 null.
+  Future<String?> _add(String text, LocalList? inbox) async {
     if (inbox == null) {
-      return false; // 받은편지함이 아직 로컬에 없으면 입력한 글을 지우지 않고 기다린다
+      return null; // 받은편지함이 아직 로컬에 없으면 입력한 글을 지우지 않고 기다린다
     }
-    if (quickInputBlockBlankTitle && text.trim().isEmpty) {
-      return false; // 빈 입력·공백만이면 만들지 않는다 (Q34)
-    }
-    final target = widget.model.selected;
     // 앞뒤를 자르지 않고 그대로 저장한다. 저장소 오류는 잡히지 않는 예외로 번지지 않게 오류 줄로 보인다 (Q61).
     try {
       // 새 할 일은 목록 **맨 위** (Q83 4, D-20): 엔진이 같은 트랜잭션에서 보이는 줄의 가장 작은 순서 값보다 작게 정한다.
-      final id = await ref
-          .read(syncSessionProvider)
-          .engine
-          .createTask(
-            text,
-            listId: target.isList ? target.id : null,
-            atTop: true,
-          );
+      final id = await createFromQuickAdd(
+        ref.read(syncSessionProvider),
+        text,
+        initial: _initialFor(inbox),
+      );
       if (id != null && mounted) {
         _actionFailed.value = false;
       }
-      return id != null;
+      return id;
     } on Object {
       if (mounted) {
         _actionFailed.value = true; // 입력한 글은 지우지 않는다
       }
-      return false;
+      return null;
     }
   }
 
@@ -199,10 +208,13 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     if (!_canQuickAdd || inbox == null) {
       return;
     }
+    final session = ref.read(syncSessionProvider);
     unawaited(
       showQuickAdd(
         context,
         wide: widget.wide,
+        store: session.store,
+        drafts: session.quickAddDrafts,
         onSubmit: (text) => _add(text, inbox),
       ),
     );

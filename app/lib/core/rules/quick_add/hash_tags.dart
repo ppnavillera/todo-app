@@ -112,3 +112,79 @@ List<String> _dedupe(Iterable<String> names) {
       if (seen.add(tagKey(name))) name,
   ];
 }
+
+/// 칸에서 커서가 들어 있는 `#낱말` 의 범위 ([start, end) = `#` 부터 낱말 끝까지)와 `#` 뒤에서 커서까지의 글자 ([query]).
+class HashToken {
+  const HashToken({
+    required this.start,
+    required this.end,
+    required this.query,
+  });
+
+  final int start;
+  final int end;
+  final String query;
+
+  @override
+  bool operator ==(Object other) =>
+      other is HashToken &&
+      other.start == start &&
+      other.end == end &&
+      other.query == query;
+
+  @override
+  int get hashCode => Object.hash(start, end, query);
+
+  @override
+  String toString() => 'HashToken($start, $end, $query)';
+}
+
+bool _isSpace(String ch) => ch.trim().isEmpty;
+
+/// [text] 의 [cursor] 가 `#낱말` 안에 있으면 그 범위. `#` 이 글 처음이거나 공백 바로 뒤일 때만 낱말로 본다 (`C#`·`a#home` 은 아님, §5.7 [추정], A18).
+/// 커서가 낱말 밖이거나 없으면(−1 등) 글 끝으로 본다.
+HashToken? hashTokenAt(String text, int cursor) {
+  final at = cursor < 0 || cursor > text.length ? text.length : cursor;
+  var start = at;
+  while (start > 0 && !_isSpace(text[start - 1])) {
+    start--;
+  }
+  if (start >= text.length || text[start] != '#' || start >= at) {
+    return null;
+  }
+  var end = at;
+  while (end < text.length && !_isSpace(text[end])) {
+    end++;
+  }
+  return HashToken(
+    start: start,
+    end: end,
+    query: text.substring(start + 1, at),
+  );
+}
+
+/// 「#」 단추: 커서 위치에 `#` 을 넣는다. 앞이 공백·처음이 아니면 공백을 먼저 넣는다 (글자 바로 뒤의 `#` 은 태그가 아니므로). 새 글과 새 커서.
+({String text, int cursor}) insertHashAt(String text, int cursor) {
+  final at = cursor < 0 || cursor > text.length ? text.length : cursor;
+  final before = text.substring(0, at);
+  final after = text.substring(at);
+  final needsSpace = before.isNotEmpty && !_isSpace(before[before.length - 1]);
+  final insert = needsSpace ? ' #' : '#';
+  return (text: '$before$insert$after', cursor: before.length + insert.length);
+}
+
+/// 후보 [name] 을 골랐다: [token] 자리를 `#이름 ` 으로 바꾼다 (낱말 바로 뒤가 이미 공백이면 공백을 더하지 않는다). 새 글과 새 커서.
+({String text, int cursor}) applyHashCandidate(
+  String text,
+  HashToken token,
+  String name,
+) {
+  final before = text.substring(0, token.start);
+  final after = text.substring(token.end);
+  final trailing = after.isNotEmpty && _isSpace(after[0]) ? '' : ' ';
+  // 커서는 `#이름` 과 그 뒤 공백 하나 다음에 둔다.
+  return (
+    text: '$before#$name$trailing$after',
+    cursor: before.length + 1 + name.length + 1,
+  );
+}

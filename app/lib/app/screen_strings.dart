@@ -447,3 +447,36 @@ const String moveTitle = '이동';
 
 /// [확인: 원본 화면 `18`] 이동 창 검색 칸의 안내 글.
 const String moveSearchHint = '검색';
+
+// ── 빠른 추가 도구 줄·하위 할 일·부모 연결 (4B-2 계약 3장 이름) ───────────────────
+
+/// 빠른 추가 도구 줄 「#」 단추와 그 후보의 접근성 이름 (계약 3장). 상세의 `태그 후보 {이름}` 과 접두를 달리했다.
+const String a11yQuickAddTag = '빠른 추가 태그';
+String a11yQuickAddTagCandidate(String name) => '빠른 추가 태그 후보 $name';
+
+/// [확인: 원본 화면 `19`·`14`] ⋮ 의 「하위 할일 추가」 줄과 하위 할 일 칸의 「+ 하위 할일 추가」 줄 (같은 글자, ⋮ 줄은 menuitem·칸의 줄은 button).
+const String menuSubtaskAdd = '하위 할일 추가';
+
+/// [확인: 원본 화면 `19`] ⋮ 의 「부모 작업 연결」 줄 (노트에는 없다).
+const String menuParentLink = '부모 작업 연결';
+
+/// [임시, Q84·Q120 (1)] 조상이 이미 4개라 하위 할 일을 더할 수 없을 때의 토스트 (캡처 없음).
+const String subtaskBlockedNotice = '하위 할일은 더 이상 추가할 수 없습니다.';
+
+/// 하위로 들어간 상세의 ← (바닥에서는 `상세 닫기`, 계약 3장).
+const String a11yDetailBack = '상세 뒤로';
+
+/// 하위 줄(체크 모양 포함) 전체가 하나의 열기 단추다 (계약 3장). 제목이 비면 `하위 제목 없음 열기`.
+String a11ySubtaskOpen(String title) => '하위 ${title.isEmpty ? emptyTitleText : title} 열기';
+
+/// 부모 연결 화면의 접근성 이름 (계약 3장): 루트 `부모 연결 화면`, 닫기 `부모 연결 닫기`, 확정 `부모 연결 확인`(고르기 전 비활성), 칸 `부모 검색`, 후보 `부모 후보 {제목}`.
+const String a11yParentLinkScreen = '부모 연결 화면';
+const String a11yParentLinkClose = '부모 연결 닫기';
+const String a11yParentLinkConfirm = '부모 연결 확인';
+const String a11yParentSearch = '부모 검색';
+String a11yParentCandidate(String title) => '부모 후보 ${title.isEmpty ? emptyTitleText : title}';
+
+/// [확인: 원본 화면 `22`] 부모 연결 화면의 머리 글·검색 안내 글·후보 묶음 머리 글.
+const String parentLinkTitle = '부모 작업 연결';
+const String parentSearchHint = '검색';
+const String parentCandidatesHeader = '다른 상위 작업 연결';

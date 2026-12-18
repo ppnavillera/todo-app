@@ -81,3 +81,9 @@ const double popupDialogMaxWidth = 400;
 
 /// 이 폭을 기준으로 상세가 오른쪽 패널인가.
 bool isDetailPanelLayout(double width) => width >= detailPanelMinWidth;
+
+// ── 빠른 추가 도구 줄·「#」 후보 (4B-2 계약 단계 3) ──
+
+/// 「#」 후보 카드의 최대 높이(넘으면 스크롤)와 후보가 없을 때 칸과 도구 줄 사이의 간격.
+const double quickAddCandidateMaxHeight = 132;
+const double quickAddToolGap = 28;

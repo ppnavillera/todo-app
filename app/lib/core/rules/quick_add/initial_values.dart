@@ -4,6 +4,8 @@
 /// 날짜는 벽시계 값(`DateTime.utc(...)`)이고 「오늘」은 호출하는 쪽이 정해 넘긴다 (시계를 직접 읽지 않는다).
 library;
 
+import '../list_rules/list_kind.dart';
+import '../list_rules/menu_model.dart';
 import '../policies/policies.dart';
 
 /// 빠른 추가를 연 보기 종류.
@@ -19,6 +21,26 @@ enum QuickAddView {
 
   /// `quickAddInitialByView` 의 키.
   String get key => name;
+}
+
+/// 지금 보여 주는 대상 [target] (숨김 설정인 특수 목록은 기본함으로 바뀐 `effectiveTarget` 결과)에서 연 빠른 추가의 보기 종류. 「+」가 없는 보기(완료·휴지통 등)면 null.
+QuickAddView? quickAddViewFor(MenuTarget target) {
+  if (target == MenuTarget.inbox || target.isList) {
+    return QuickAddView.list;
+  }
+  if (target.isTag) {
+    return QuickAddView.tag;
+  }
+  if (target.isGroup) {
+    return QuickAddView.group;
+  }
+  return switch (target.smart) {
+    SpecialList.today => QuickAddView.today,
+    SpecialList.tomorrow => QuickAddView.tomorrow,
+    SpecialList.week => QuickAddView.week,
+    SpecialList.all => QuickAddView.all,
+    _ => null,
+  };
 }
 
 /// 호출한 보기가 채워 주는 초기값.

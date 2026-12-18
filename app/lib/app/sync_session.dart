@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../core/clock/clock.dart';
 import '../core/clock/scheduler.dart';
+import '../core/rules/quick_add/draft.dart';
 import '../data/local/local_store.dart';
 import '../data/sync/sync_engine.dart';
 import '../data/sync/sync_lifecycle.dart';
@@ -34,6 +35,9 @@ class SyncSession {
 
   /// 화면이 지연 뒤 할 일(상세의 자동 저장 예약)을 맡기는 실행기. 테스트는 가짜 예약 실행기를 넣는다.
   final Scheduler scheduler;
+
+  /// 빠른 추가 입력 보관 (앱이 켜져 있는 동안만, 한 사용자의 묶음에 딸린다: 로그아웃하면 사라진다, §5.7 [추정], H-i).
+  final QuickAddDrafts quickAddDrafts = QuickAddDrafts();
 
   late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(
     engine,
