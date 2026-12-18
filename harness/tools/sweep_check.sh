@@ -31,6 +31,9 @@ def ignored(path):
     path = path.replace("\\", "/")
     if path.rstrip("/") + "/" in IGNORED_PREFIXES or path.startswith(IGNORED_PREFIXES):
         return True
+    # 안드로이드 기기 로그(logcat)는 에뮬레이터에 깔린 다른 앱의 기록까지 담아 우리 코드가 아니다(git 제외 폴더, 4B-1 검수).
+    if path.startswith("harness/checks/artifacts/") and "logcat" in path.rsplit("/", 1)[-1]:
+        return True
     parts = [p for p in path.split("/") if p]
     return any(p in IGNORED_PARTS or p.startswith(".env") or p == "brand.json" for p in parts)
 
