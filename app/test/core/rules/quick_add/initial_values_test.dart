@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/rules/list_rules/list_kind.dart';
+import 'package:todo_app/core/rules/list_rules/menu_model.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/core/rules/quick_add/initial_values.dart';
 
@@ -89,4 +91,33 @@ void main() {
       expect(r, const QuickAddInitial(listId: inbox));
     },
   );
+
+  group('§5.7 A16 보여 주는 대상 → 빠른 추가 보기 종류', () {
+    test('§5.7 A16 기본함·일반 목록·태그·폴더·오늘·내일·다음 7일·전체는 각자의 종류', () {
+      expect(quickAddViewFor(MenuTarget.inbox), QuickAddView.list);
+      expect(quickAddViewFor(MenuTarget.list('l1')), QuickAddView.list);
+      expect(quickAddViewFor(MenuTarget.tag('home')), QuickAddView.tag);
+      expect(quickAddViewFor(MenuTarget.group('g1')), QuickAddView.group);
+      expect(
+        quickAddViewFor(MenuTarget.smart(SpecialList.today)),
+        QuickAddView.today,
+      );
+      expect(
+        quickAddViewFor(MenuTarget.smart(SpecialList.tomorrow)),
+        QuickAddView.tomorrow,
+      );
+      expect(
+        quickAddViewFor(MenuTarget.smart(SpecialList.week)),
+        QuickAddView.week,
+      );
+      expect(
+        quickAddViewFor(MenuTarget.smart(SpecialList.all)),
+        QuickAddView.all,
+      );
+    });
+    test('§5.7 A16 「+」가 없는 보기(완료·휴지통)는 null', () {
+      expect(quickAddViewFor(MenuTarget.smart(SpecialList.completed)), isNull);
+      expect(quickAddViewFor(MenuTarget.smart(SpecialList.trash)), isNull);
+    });
+  });
 }
