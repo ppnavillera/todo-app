@@ -12,6 +12,7 @@ class DetailMenuEntry {
     required this.icon,
     this.iconColor = popupTextColor,
     this.tile = false,
+    this.separateCard = false,
     this.selected = false,
     this.semanticLabel,
   });
@@ -29,6 +30,9 @@ class DetailMenuEntry {
 
   /// ⋮ 시트에서 위 타일 줄에 놓는가 (아니면 아래 카드 목록의 줄, 캡처 `19`).
   final bool tile;
+
+  /// ⋮ 시트에서 위 카드와 떨어진 **별도 카드**에 놓는가 (맨 아래 「더 보기」, 캡처 `19`).
+  final bool separateCard;
 
   /// 고른 줄이면 ✓ 를 보인다 (우선순위).
   final bool selected;

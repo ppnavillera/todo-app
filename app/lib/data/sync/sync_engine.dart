@@ -10,6 +10,8 @@ import '../../core/rules/list_rules/complete_children.dart';
 import '../../core/rules/list_rules/custom_order.dart';
 import '../../core/rules/list_rules/limits.dart';
 import '../../core/rules/list_rules/move_target.dart';
+import '../../core/rules/list_rules/new_task_inherit.dart';
+import '../../core/rules/list_rules/order_after.dart';
 import '../../core/rules/list_rules/pin_targets.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
@@ -25,6 +27,7 @@ import 'send_lock.dart';
 import 'sync_notice.dart';
 import 'timestamps.dart';
 
+part 'sync_engine_create.dart';
 part 'sync_engine_detail.dart';
 
 /// 만료된 접근 토큰(401)을 받았을 때 세션을 갱신한다 (00 §6 「Supabase 세션, SDK 가 저장·자동 갱신」).
@@ -317,12 +320,29 @@ class SyncEngine {
   /// 쓰기 직후 보낸다. 메모리 DB 모드는 온라인 우선처럼 재시도 대기 없이 곧바로 보낸다 (B-flutter §4.3, Q62).
   void _afterWrite() => unawaited(flush(force: !_store.isPersistent));
 
-  /// 목록에 제목만 있는 할 일을 만든다. 한 번의 로컬 트랜잭션으로 행과 대기열 `insert_task` 1건을 넣고
+  /// 목록에 할 일을 만든다. 한 번의 로컬 트랜잭션으로 행과 대기열 `insert_task` 1건을 넣고
   /// 서버를 기다리지 않는다. [listId] 를 주지 않으면 받은편지함에 넣고, 받은편지함 행이 로컬에 아직 없으면 만들지 않고 null.
   /// [atTop] 이면 그 목록 보이는 줄들의 순서 값(`sort_orders` 의 `list:{id}` 값이 있으면 그것, 없으면 `tasks.sort_order`)의 최솟값보다 작은 값을
   /// `tasks.sort_order` 로 함께 넣는다 — 새 할 일은 목록 맨 위 (`custom_order.dart` 의 `newTaskOrderAtTop`, Q83 4·D-20). 같은 로컬 트랜잭션에서 읽어
   /// 바로 앞에 넣은 할 일도 센다. 끄면 서버 기본값(0)이다.
-  Future<String?> createTask(String title, {String? listId, bool atTop = false}) async {
+  ///
+  /// 4B-2 에서 더한 인자: [sortOrder] 는 정렬 값을 직접 정한다([atTop] 보다 먼저, 「저장 후 새로 만들기」의 이전 할 일 바로 뒤), [kind] 는 `text`·`checklist`·`note`,
+  /// [parentId] 는 하위 할 일의 부모, [tags]·[startLocal]·[isAllDay]·[timeZone] 은 빠른 추가의 초기값.
+  /// [revertOnReject] 가 참이면 서버가 이 넣기를 영구히 거절할 때(T4·T5: `DEPTH_EXCEEDED`·`LIMIT_EXCEEDED`) 대기열 항목을 지우고 로컬 행도 지운 뒤
+  /// 거절 코드를 실은 안내를 낸다 (새 상세를 열 때 만든 행, Q125). 표시는 메모리에만 있어 앱을 다시 켜면 이 행은 기존 규칙(항목을 실패로 표시)을 따른다.
+  Future<String?> createTask(
+    String title, {
+    String? listId,
+    bool atTop = false,
+    double? sortOrder,
+    String? kind,
+    String? parentId,
+    List<String> tags = const [],
+    String? startLocal,
+    bool? isAllDay,
+    String? timeZone,
+    bool revertOnReject = false,
+  }) async {
     final targetListId = listId ?? (await _store.inboxList())?.id;
     if (targetListId == null) {
       return null;
@@ -330,7 +350,16 @@ class SyncEngine {
     final id = _newId();
     final now = _nowText();
     await _store.transaction(() async {
-      final sortOrder = atTop ? await _topSortOrder(targetListId) : null;
+      final order = sortOrder ?? (atTop ? await _topSortOrder(targetListId) : null);
+      final extra = <String, Object?>{
+        'sort_order': ?order,
+        'kind': ?kind,
+        'parent_id': ?parentId,
+        if (tags.isNotEmpty) 'tags': tags,
+        'start_local': ?startLocal,
+        'is_all_day': ?isAllDay,
+        'time_zone': ?timeZone,
+      };
       await _store.putRow('tasks', {
         'id': id,
         'user_id': userId,
@@ -342,18 +371,24 @@ class SyncEngine {
         'title': title,
         'status': 'open',
         'deleted_at': null,
-        'sort_order': ?sortOrder,
+        ...extra,
       });
       // 서버로 보내는 내용: ID 는 클라이언트가 만든 것, user_id 는 보내지 않는다 (서버 기본값 = 로그인 사용자).
       await _store.enqueue(
         kind: queueInsertTask,
         rowIds: [id],
-        payload: {'id': id, 'list_id': targetListId, 'title': title, 'status': 'open', 'sort_order': ?sortOrder},
+        payload: {'id': id, 'list_id': targetListId, 'title': title, 'status': 'open', ...extra},
       );
     });
+    if (revertOnReject) {
+      _revertOnRejectInserts.add(id);
+    }
     _afterWrite();
     return id;
   }
+
+  /// 서버 거절 때 로컬 행을 되돌릴 넣기들 (메모리에만 있다, [createTask] 의 `revertOnReject`).
+  final Set<String> _revertOnRejectInserts = {};
 
   /// 그 목록 맨 위에 넣을 순서 값 (열린 미완료·지워지지 않은 할 일만 센다, 사용자 지정 순서 값 합치기 §4.10).
   Future<double> _topSortOrder(String listId) async {
@@ -1140,6 +1175,16 @@ class SyncEngine {
           await _revert(next, code: e.message.trim());
           continue;
         }
+        if (_isPermanent(e) &&
+            next.kind == queueInsertTask &&
+            _insertRevertCodes.contains(e.message.trim()) &&
+            _revertOnRejectInserts.contains(next.payload['id'])) {
+          // 4B-2 (Q125, A10 (3)·A26): 새 상세를 열 때 만든 행(또는 하위 할 일)의 넣기를 서버가 T4·T5 로 거절했다. 열린 상세가 읽을 수 있게 안내를 먼저 내고
+          // 로컬 행을 지운다 (사용자가 쓴 글을 지우는 것이 아니라 서버가 받지 않은 빈 행이다). 입력 중이던 글은 잃는다 (알려진 한계).
+          _revertOnRejectInserts.remove(next.payload['id']);
+          await _revert(next, code: e.message.trim());
+          continue;
+        }
         if (_isPermanent(e) && next.kind == queueUpdateRow && _editRejectedCodes.contains(e.message.trim())) {
           // 4B-1 (A11, §7.1): 다른 기기에서 보관·삭제됐는데 아직 당겨오기 전에 상세에서 고친 값이 서버(T2·R9)에서 `LIST_CLOSED`·`IN_TRASH` 로
           // 거절됐다. 서버가 그 행의 편집을 금지한 것이므로 보낼 값이 없다: 로컬을 서버 행으로 되돌리고 항목을 지운 뒤, 거절 코드를 실은 안내를 낸다
@@ -1217,6 +1262,9 @@ class SyncEngine {
   /// 편집 금지·한도로 서버가 거절하는 코드 (spec §7.1 `IN_TRASH`·`LIST_CLOSED`·`LIMIT_EXCEEDED`). 수정 쓰기(우선순위·태그·이동·고정·제목·본문)가
   /// 이 코드로 거절되면 로컬을 되돌린다 (4B-1 A11, 이동이 대상 목록 한도 T5 에 걸리는 경우 포함).
   static const _editRejectedCodes = {'IN_TRASH', 'LIST_CLOSED', 'LIMIT_EXCEEDED'};
+
+  /// 4B-2: 새 행 넣기를 되돌리는 거절 코드 (T5 목록 한도, T4 깊이).
+  static const _insertRevertCodes = {'LIMIT_EXCEEDED', 'DEPTH_EXCEEDED'};
 
   /// 영구 오류 = HTTP 400·403·404·409·422 **이고** 메시지가 spec §7.1 코드 문자열일 때만 (Q28).
   bool _isPermanent(RemoteException e) =>
@@ -1527,6 +1575,11 @@ class SyncEngine {
       }
     }
 
+    // 넣은 할 일이 거절됐으면 안내를 행 지우기보다 먼저 낸다: 그 행을 연 상세가 「행이 사라짐」보다 먼저 거절을 알아 안내를 보이고 나서 닫힌다 (4B-2 Q125).
+    final noticeFirst = entry.kind == queueInsertTask;
+    if (noticeFirst) {
+      _notice(SyncNoticeKind.saveFailed, table: entry.rejectedTable, rowId: entry.rejectedRowId, code: code);
+    }
     switch (entry.kind) {
       case queueInsertTask:
         await _store.deleteRow('tasks', payload['id']! as String);
@@ -1580,7 +1633,9 @@ class SyncEngine {
     }
     await _store.removeQueueEntry(entry.seq);
     // 수정 쓰기가 되돌려진 거면 어느 행인지 안내에 싣는다 (열려 있는 상세가 자기 행인지 알아 토스트를 띄운다, 4B-1).
-    _notice(SyncNoticeKind.saveFailed, table: entry.rejectedTable, rowId: entry.rejectedRowId, code: code);
+    if (!noticeFirst) {
+      _notice(SyncNoticeKind.saveFailed, table: entry.rejectedTable, rowId: entry.rejectedRowId, code: code);
+    }
     unawaited(pull());
   }
 

@@ -17,6 +17,7 @@ Future<void> showTaskDetailSheet(
   BuildContext context, {
   required SyncSession session,
   required String taskId,
+  bool openedFromAllView = false,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -24,7 +25,7 @@ Future<void> showTaskDetailSheet(
     enableDrag: false, // 끌기는 이 틀의 띠가 받는다 (기본 끌기와 경쟁하지 않게)
     backgroundColor: Colors.transparent,
     barrierColor: detailScrimColor,
-    builder: (_) => _DetailSheetFrame(session: session, taskId: taskId),
+    builder: (_) => _DetailSheetFrame(session: session, taskId: taskId, openedFromAllView: openedFromAllView),
   );
 }
 
@@ -33,6 +34,7 @@ Future<void> showTaskDetailPopup(
   BuildContext context, {
   required SyncSession session,
   required String taskId,
+  bool openedFromAllView = false,
 }) {
   return showDialog<void>(
     context: context,
@@ -50,6 +52,7 @@ Future<void> showTaskDetailPopup(
             session: session,
             taskId: taskId,
             frame: DetailFrame.popup,
+            openedFromAllView: openedFromAllView,
             onClose: () => Navigator.of(dialogContext).pop(),
           ),
         ),
@@ -59,10 +62,11 @@ Future<void> showTaskDetailPopup(
 }
 
 class _DetailSheetFrame extends StatefulWidget {
-  const _DetailSheetFrame({required this.session, required this.taskId});
+  const _DetailSheetFrame({required this.session, required this.taskId, required this.openedFromAllView});
 
   final SyncSession session;
   final String taskId;
+  final bool openedFromAllView;
 
   @override
   State<_DetailSheetFrame> createState() => _DetailSheetFrameState();
@@ -136,6 +140,7 @@ class _DetailSheetFrameState extends State<_DetailSheetFrame> {
             session: widget.session,
             taskId: widget.taskId,
             frame: _expanded ? DetailFrame.fullScreen : DetailFrame.sheet,
+            openedFromAllView: widget.openedFromAllView,
             onClose: () => Navigator.of(context).pop(),
             handle: _strip,
           ),
@@ -153,11 +158,15 @@ class DetailPanel extends StatefulWidget {
     required this.session,
     required this.taskId,
     required this.onClose,
+    this.openedFromAllView = false,
   });
 
   final SyncSession session;
   final String taskId;
   final VoidCallback onClose;
+
+  /// 패널을 「전체」 보기에서 열었는가 (한도 검사가 무료도 Pro 한도로 본다, §5.3 1).
+  final bool openedFromAllView;
 
   @override
   State<DetailPanel> createState() => _DetailPanelState();
@@ -219,6 +228,7 @@ class _DetailPanelState extends State<DetailPanel> {
           session: widget.session,
           taskId: widget.taskId,
           frame: DetailFrame.panel,
+          openedFromAllView: widget.openedFromAllView,
           onClose: widget.onClose,
         ),
       ),

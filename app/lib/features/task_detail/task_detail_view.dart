@@ -23,6 +23,7 @@ import 'anchored_menu.dart';
 import 'checklist_section.dart';
 import 'detail_frame.dart';
 import 'markdown_confirm.dart';
+import 'more_inner_sheet.dart';
 import 'more_sheet.dart';
 import 'move_dialog.dart';
 import 'tag_widgets.dart';
@@ -42,6 +43,7 @@ class TaskDetailView extends StatefulWidget {
     required this.frame,
     required this.onClose,
     this.handle,
+    this.openedFromAllView = false,
   });
 
   /// 로그인한 사용자의 로컬 DB·엔진 묶음 (시트·팝업은 `ProviderScope` 위쪽 경로에 열리므로 명시해서 받는다).
@@ -54,6 +56,9 @@ class TaskDetailView extends StatefulWidget {
 
   /// 맨 위에 붙는 끌기 띠 (시트·전체 화면 틀만 넘긴다).
   final Widget? handle;
+
+  /// 이 상세를 「전체」 보기에서 열었는가: 「저장 후 새로 만들기」의 한도 검사가 무료도 Pro 한도로 본다 (§5.3 1, A10 (3)).
+  final bool openedFromAllView;
 
   @override
   State<TaskDetailView> createState() => TaskDetailViewState();
@@ -97,6 +102,18 @@ class TaskDetailViewState extends State<TaskDetailView> {
 
   /// 원본 사본: 저장에 성공할 때마다 방금 값으로 바뀐다 (§5.2).
   DetailOriginal _original = const DetailOriginal(title: '', content: '');
+
+  /// **열 때 사본** (빈 할 일 정리의 비교 기준, H-r): 상세를 연(새 행이면 만든) 순간의 제목·본문. 자동 저장이 갱신하는 [_original] 과 따로 두고 닫힐 때까지 바뀌지 않는다.
+  OpenedCopy? _opened;
+
+  /// 이 상세에서 **새로 만든 행**의 ID 들 (메모리에만 있는 표시, Q124). 그 할 일이 상세에서 빠질 때 정리 판정을 하고 표시를 지운다. 새로고침하면 사라져 그 행은 기존 할 일이 된다.
+  final Set<String> _newHere = {};
+
+  /// 새로 만든 행을 처음 그릴 때 제목 칸에 포커스를 준다 (F4 7).
+  bool _focusTitleWhenSeen = false;
+
+  /// 이 행을 서버가 거절했다는 안내가 왔다 (Q125): 행이 사라져 상세가 닫히기 전에 안내를 읽을 시간을 준다.
+  bool _rejectedHere = false;
   late AutosaveController _autosave;
 
   Timer? _toastTimer;
@@ -170,6 +187,10 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _body.clear();
     _tagText.clear();
     _original = const DetailOriginal(title: '', content: '');
+    // 이 상세에서 새로 만든 행이면 열 때 사본은 빈 값이다 (행을 만든 순간의 값). 아니면 처음 읽은 행의 값으로 정한다 (`_onTasks`).
+    _opened = _newHere.contains(id) ? const OpenedCopy(title: '', content: '') : null;
+    _focusTitleWhenSeen = _newHere.contains(id);
+    _rejectedHere = false;
     _autosave = _makeAutosave(id, '', '');
     final store = widget.session.store;
     _subscriptions
@@ -199,16 +220,54 @@ class TaskDetailViewState extends State<TaskDetailView> {
       );
   }
 
-  /// 예약된 저장을 먼저 실행하고(Q108) 구독·예약을 정리한다.
+  /// 이 할 일이 **상세에서 빠진다** (닫기 네 길·시트 끌기·패널의 다른 행·갈아 끼우기 모두 여기를 지난다): 예약된 저장을 먼저 실행하고(Q108, C9)
+  /// 구독·예약을 정리한 뒤, 이 상세에서 새로 만든 빈 행이면 정리한다 (§5.2, H-r). 판정은 [shouldPurgeEmptyTask] 한 곳이다.
+  /// 정리는 저장이 끝난 뒤에, 구독을 끊은 뒤에 시작한다 (사라진 행을 보고 상세가 한 번 더 닫히지 않게).
   void _unbind() {
+    final id = _boundId;
+    final created = _newHere.remove(id);
+    final opened = _opened;
+    final title = _title.text;
+    final content = _body.text;
     _holdTimer?.cancel();
     _holdTimer = null;
     _autosave.flushNow();
+    final saving = _lastSave;
     _autosave.dispose();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
     _subscriptions.clear();
+    if (created && opened != null && newTaskInsertsRowOnOpen && _block == EditBlock.none) {
+      unawaited(_purgeIfEmpty(widget.session.engine, id, saving, opened, title, content));
+    }
+  }
+
+  /// 빠지는 할 일이 이 상세에서 새로 만든 행이면: 비었는지 보고 비었으면 영구 삭제를 대기열에 넣는다 (넣기 → 고치기 → 정리 순서가 지켜진다, 00 §8.1).
+  /// 이 정리는 최선이다: 실패해도 빈 행이 남을 뿐이고 아무 글도 잃지 않는다.
+  static Future<void> _purgeIfEmpty(
+    SyncEngine engine,
+    String id,
+    Future<void> saving,
+    OpenedCopy opened,
+    String title,
+    String content,
+  ) async {
+    try {
+      await saving;
+      final dependents = await engine.taskHasDependents(id);
+      if (shouldPurgeEmptyTask(
+        createdInThisDetail: true,
+        opened: opened,
+        title: title,
+        content: content,
+        hasDependents: dependents,
+      )) {
+        await engine.purgeEmptyTask(id);
+      }
+    } on Object {
+      // 닫는 길을 막지 않는다.
+    }
   }
 
   /// 예약된 저장을 바로 실행한다 (닫을 때·갈아 끼울 때 위쪽 틀이 부른다).
@@ -240,6 +299,9 @@ class TaskDetailViewState extends State<TaskDetailView> {
     if (notice.kind != SyncNoticeKind.saveFailed || !mine) {
       return;
     }
+    if (rowId == _boundId) {
+      _rejectedHere = true; // 이 행의 쓰기가 거절됐다 (새 행 넣기 거절이면 곧 행이 사라진다, Q125)
+    }
     unawaited(
       rejectionTextFor(
         widget.session.store,
@@ -266,7 +328,17 @@ class TaskDetailViewState extends State<TaskDetailView> {
       if (!_closeRequested) {
         _closeRequested = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
+          if (!mounted) {
+            return;
+          }
+          if (_rejectedHere) {
+            // 새 행 넣기를 서버가 거절했다 (Q125): 안내(토스트)가 이 상세 안에 뜨므로 읽을 시간만큼 두었다가 닫는다.
+            widget.session.scheduler.after(noticeToastDuration, () {
+              if (mounted) {
+                widget.onClose();
+              }
+            });
+          } else {
             widget.onClose();
           }
         });
@@ -300,7 +372,16 @@ class TaskDetailViewState extends State<TaskDetailView> {
       _descendants = descendants;
       if (!_seen) {
         _seen = true;
+        _opened ??= OpenedCopy(title: '${row['title'] ?? ''}', content: '${row['content'] ?? ''}');
         _adoptText(row);
+        if (_focusTitleWhenSeen) {
+          _focusTitleWhenSeen = false;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _boundId == row['id']) {
+              _titleFocus.requestFocus();
+            }
+          });
+        }
       } else if (!_dirty) {
         _adoptText(row);
       }
@@ -806,7 +887,76 @@ class TaskDetailViewState extends State<TaskDetailView> {
         icon: Icons.sell_outlined,
         onSelected: () => unawaited(_openTagDialog()),
       ),
+      // 맨 아래 별도 카드 「더 보기」 (캡처 `19`): 고르면 ⋮ 시트가 닫힌 뒤 안쪽 시트가 열린다 (갈아 끼움, V16).
+      DetailMenuEntry(
+        id: 'more',
+        label: str.menuMore,
+        icon: Icons.chevron_right,
+        separateCard: true,
+        onSelected: () => unawaited(_openMoreInner()),
+      ),
     ];
+  }
+
+  /// 「더 보기」 안쪽 시트 (캡처 `19b`): 지금 동작하는 「저장 후 추가」 한 줄만 둔다. 코멘트·위치·링크 복사·복사·템플릿으로 저장은 그 기능이 생길 때 같은 자리에 더한다.
+  Future<void> _openMoreInner() async {
+    if (!mounted) {
+      return;
+    }
+    await showDetailMoreInnerSheet(context, [
+      DetailMenuEntry(
+        id: 'save-and-add',
+        label: str.menuSaveAndAdd,
+        icon: Icons.add_task,
+        onSelected: () => unawaited(_saveAndNew()),
+      ),
+    ]);
+  }
+
+  // ── 저장 후 새로 만들기 (F4, §5.3) ─────────────────────────────
+
+  /// 한도 검사 → 지금 할 일 저장 → 이전 할 일의 목록·모드로 새 빈 행을 **바로 뒤**에 만들기 → 상세를 새 할 일로 갈아 끼우고 제목 칸에 포커스.
+  /// 이전 할 일이 이 상세에서 만든 빈 행이면 갈아 끼울 때 정리된다 ([_unbind]). 한도에 닿으면 새 할 일을 만들지 않고 안내만 띄우며 지금 상세와 자동 저장은 그대로다 (H-m, Q118).
+  Future<void> _saveAndNew() async {
+    if (_task == null || guardEdit()) {
+      return;
+    }
+    final engine = widget.session.engine;
+    final previousId = _boundId;
+    await _flushSave(); // §5.3 2: 지금 할 일의 예약된 저장이 먼저 (C9)
+    if (!mounted || _boundId != previousId) {
+      return;
+    }
+    final SaveAndNewResult result;
+    try {
+      result = await engine.createTaskAfter(previousId, openedFromAllView: widget.openedFromAllView);
+    } on Object {
+      if (mounted) {
+        _showToast(str.saveFailedNotice);
+      }
+      return;
+    }
+    if (!mounted || _boundId != previousId) {
+      return;
+    }
+    switch (result.outcome) {
+      case SaveAndNewOutcome.created:
+        _switchTo(result.taskId!);
+      case SaveAndNewOutcome.limitReached:
+        final limit = await proTaskLimitOf(widget.session.store);
+        if (mounted) {
+          _showToast(limit == null ? str.saveFailedNotice : taskLimitRejectionText(limit));
+        }
+      case SaveAndNewOutcome.notAllowed:
+        break;
+    }
+  }
+
+  /// 이 상세를 [id] 의 할 일로 갈아 끼운다 (새로 만든 행으로): 이전 할 일은 상세에서 빠지므로 저장 → 정리 판정을 거친다.
+  void _switchTo(String id) {
+    _unbind();
+    _newHere.add(id);
+    setState(() => _bind(id));
   }
 
   Widget _moreButton() {

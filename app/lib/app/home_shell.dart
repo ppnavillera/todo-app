@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/rules/list_rules/list_rules.dart' show MenuTarget, SpecialList;
 import '../features/menu/menu_data.dart';
 import '../features/menu/menu_panel.dart';
 import '../features/settings/settings_screen.dart';
@@ -31,6 +32,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   /// 폭 1200 이상에서 오른쪽 패널로 열려 있는 할 일 (열었을 때만 패널이 있다, D-62). 없으면 null.
   String? _panelTaskId;
+
+  /// 패널을 「전체」 보기에서 열었는가 (열 때 정한다).
+  bool _panelFromAll = false;
   late final MenuModel _model;
   late final SyncSession _session;
 
@@ -66,12 +70,17 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   /// 행의 제목 영역을 눌렀다: 폭에 따라 패널(1200 이상)·가운데 팝업(600~1199)·아래 시트(600 미만)로 상세를 연다 (B-flutter §4.4).
   void _openDetail(String taskId) {
     final width = MediaQuery.sizeOf(context).width;
+    // 「전체」 보기에서 연 상세는 「저장 후 새로 만들기」의 한도 검사가 무료도 Pro 한도로 본다 (§5.3 1).
+    final fromAll = _model.selected == MenuTarget.smart(SpecialList.all);
     if (isDetailPanelLayout(width)) {
-      setState(() => _panelTaskId = taskId);
+      setState(() {
+        _panelTaskId = taskId;
+        _panelFromAll = fromAll;
+      });
     } else if (isWideLayout(width)) {
-      unawaited(showTaskDetailPopup(context, session: _session, taskId: taskId));
+      unawaited(showTaskDetailPopup(context, session: _session, taskId: taskId, openedFromAllView: fromAll));
     } else {
-      unawaited(showTaskDetailSheet(context, session: _session, taskId: taskId));
+      unawaited(showTaskDetailSheet(context, session: _session, taskId: taskId, openedFromAllView: fromAll));
     }
   }
 
@@ -116,6 +125,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 DetailPanel(
                   session: _session,
                   taskId: panelTaskId,
+                  openedFromAllView: _panelFromAll,
                   onClose: () => setState(() => _panelTaskId = null),
                 ),
             ],

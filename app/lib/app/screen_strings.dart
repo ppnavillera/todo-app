@@ -367,6 +367,17 @@ const String itemAddHint = '항목 추가';
 /// ⋮ 단추의 접근성 이름 (계약 3장 「더보기」).
 const String a11yDetailMore = '상세 더보기';
 
+/// [확인: 원본 화면 `19`] ⋮ 맨 아래 별도 카드 「더 보기」 줄 (할 일·체크리스트·노트 모두). 누르면 ⋮ 시트가 안쪽 시트로 바뀐다 (4B-2 V16).
+const String menuMore = '더 보기';
+
+/// 「더 보기」 안쪽 시트의 접근성 이름 (계약 3장): 루트 `더 보기 메뉴`, 왼쪽 ✕ `더 보기 닫기`. 머리 글자는 [menuMore].
+const String a11yMoreMenu = '더 보기 메뉴';
+const String a11yMoreClose = '더 보기 닫기';
+
+/// [확인: 원본 화면 `19b`] 「더 보기」 안쪽 시트의 한 줄 「저장 후 추가」 (D-69, Q123: spec §5.3 에 적용됨). 접근성 이름도 같은 상수다.
+/// 「저장 후 새로 만들기」는 이 흐름의 이름일 뿐 화면 글자가 아니다.
+const String menuSaveAndAdd = '저장 후 추가';
+
 /// [확인: 원본 화면 `19`] ⋮ 의 「노트로 변환」 줄.
 const String menuConvertToNote = '노트로 변환';
 
