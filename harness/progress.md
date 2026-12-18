@@ -101,6 +101,12 @@
 
 ## 기록
 
+### 2026-12-18 스프린트 4B-2 계약 1회차 제안 (generator, 코드 없음) — 커밋 `6a546bd`·`641dddf`
+- 한 일: `harness/contracts/sprint-4B-2.md`(기준 A1~A47, 사람이 정할 것 H-a~H-q)와 `sprint-4B-2-doc-changes.md`(승인 대기 6개: D-16↔D-41 짝, D-63~D-67)를 썼다. `docs/open-questions.md` 에 Q116~Q122 를 적고 Q115 에 제안을 덧붙였다. 앱·서버·평가자 스크립트·`features.json`·`criteria.md` 는 건드리지 않았다. 서버 변경 없음, 비교 기준 BASE `80ea9b2`.
+- 중요한 결정(사람이 바꿀 수 있음): 새 할 일 행은 상세를 **열 때** 만든다(그래야 ITEM-142 step 3 의 `deletions` 묘비가 서버에서 확인됨, H-b). 실제 경로 = 상세 「저장 후 새로 만들기」(H-a). 빠른 추가 안내 글 색은 `inputHintColor` 와 합치지 않고 `quickAddHintColor`(0xFFD1D1D1, 캡처 `10` 실측)로 policies 로 옮긴다(H-p). 첨부는 온라인 전용, 올리기 실패 보상은 행 완전 삭제(삭제 표시 행도 T6 하루 한도에 셈). 크기·형식 한도는 만들지 않음(T19, E 스프린트). ⋮ 메뉴에 「부모 작업 연결」도 더한다(H-j, 사람 지시 목록에는 없었으나 ITEM-158 의 유일한 진입점). 단계 순서는 첨부가 마지막(H-o, 막히면 4B-3 으로 뗄 수 있음).
+- 사람이 정할 것(추천 포함, 계약 맨 위 표): H-a 진입 길 · H-b 행 생성 시점 · H-c 정리 보호 · H-d 단추 자리 · H-e `url_launcher` 허락(D-67) · H-f 안드로이드 파일 선택 자동화 · H-g 도구 줄 범위 · H-h `#` 처리 · H-i 입력 보관 범위 · H-j 부모 작업 연결 줄 · H-k 다른 목록 부모 · H-l 하위 들어가기 · H-m 한도 막힘 · H-n 첨부 범위 밖 · H-o 쪼갤지 · H-p 안내 글 색 · H-q 수정안.
+- 남은 것: 평가자 계약 검토(최대 2회), 사람의 H 결정. 일정: 3C 안드로이드 2단계(B17·B18)는 4B-2 뒤·스프린트 5 전(사람), 일회용 계정 정리는 스프린트 4 끝. 평가자가 일부러 깨지는 회귀(`file_picker` 로 인한 pubspec 비교, ⋮ 세 항목 기대 등)를 옮길 것(A47).
+
 ### 2026-12-14 스프린트 4B-1 단계 8 (generator, ✏️ 제거, 평가 전) — 커밋 `6b09058`·`810fe72`·`80ea9b2`
 - 한 일: `6b09058`(refactor) 임시 수정 대화상자를 `inbox_screen.dart` 의 공개 함수 `showTitleEditDialog(context, task)` 로 꺼냄(저장 판단 포함, V10) → `810fe72`(test) `edit_dialog_test`·`reorder_test`·`integration_test/edit_title_test` 를 단추 없이 돌게 바꿈 → `80ea9b2`(refactor) 행의 `{제목} 수정` 단추 제거(`app/test`·`integration_test` 변경 0). 🗑 는 그대로.
 - A37 의 「커밋 둘」과 다른 점: 8a 의 앱 코드(꺼내기)를 `test` 커밋에 섞지 않고 `refactor` 커밋으로 따로 뒀다(CLAUDE.md §5).
