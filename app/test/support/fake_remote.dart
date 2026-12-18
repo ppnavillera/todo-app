@@ -165,6 +165,40 @@ class FakeRemote implements Remote {
 
   void addDeletion(JsonRow row) => tables['deletions']!.add(row);
 
+  /// 서버 R6 `purge_tasks` 를 흉내 낸다 (4B-2): 넘긴 할 일을 서버에서 영구 삭제하고 `deletions` 에 묘비를 남긴다.
+  /// `p_empty_task_only` 이면 제목·본문이 모두 비고 딸린 하위 할 일이 없는 행만 지운다 (아니면 건드리지 않는다).
+  void installPurgeTasks() {
+    rpcHandlers['purge_tasks'] = (args) {
+      final ids = [for (final id in (args['p_task_ids'] as List? ?? const [])) '$id'];
+      final emptyOnly = args['p_empty_task_only'] == true;
+      for (final id in ids) {
+        final row = serverTaskById(id);
+        if (row == null) {
+          continue;
+        }
+        final isEmpty = '${row['title'] ?? ''}'.isEmpty && '${row['content'] ?? ''}'.isEmpty;
+        final hasChild = tables['tasks']!.any((t) => t['parent_id'] == id && t['deleted_at'] == null);
+        if (emptyOnly && (!isEmpty || hasChild)) {
+          continue;
+        }
+        tables['tasks']!.removeWhere((t) => t['id'] == id);
+        final now = nowText;
+        addDeletion({
+          'id': 'del-$id',
+          'user_id': userId,
+          'created_at': now,
+          'updated_at': now,
+          'changed_at': now,
+          'version': 1,
+          'table_name': 'tasks',
+          'row_id': id,
+          'deleted_at': now,
+        });
+      }
+      return null;
+    };
+  }
+
   /// 서버 R1 `set_task_status` 를 흉내 낸다: 기대 version 이 다르면 VERSION_CONFLICT(현재 행 포함), 맞으면 status·completed_at 을 바꾸고
   /// `p_completed_child_ids` 의 미완료 행도 닫은 뒤 `{task, completedChildIds}` 를 돌려준다. 열기(`open`)는 하위 할 일을 건드리지 않는다.
   /// [limitPerList] 가 있으면 되돌릴 때(서버 T5) 그 목록의 미완료 수가 한도 이상이면 `LIMIT_EXCEEDED` 로 거절한다.
@@ -379,6 +413,13 @@ class FakeRemote implements Remote {
             sortOrder: (row['sort_order'] as num?)?.toDouble() ?? 0,
           ),
         );
+        // 4B-2: 새 행이 보내는 종류·부모·태그·날짜 값은 서버도 그대로 저장한다 (서버 기본값 위에 덮어쓴다).
+        final saved = serverTaskById(row['id']! as String)!;
+        for (final key in ['kind', 'parent_id', 'tags', 'start_local', 'is_all_day', 'time_zone']) {
+          if (row.containsKey(key)) {
+            saved[key] = row[key];
+          }
+        }
       }
     }
     if (error != null) {

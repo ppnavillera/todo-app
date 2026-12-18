@@ -109,7 +109,6 @@ void main() {
             '부모 작업 연결',
             '첨부',
             '할일 활동',
-            '더 보기',
           ]) {
             expect(
               inside(
@@ -120,6 +119,12 @@ void main() {
               reason: name,
             );
           }
+          // 4B-2: 맨 아래에 별도 카드 「더 보기」가 있다 (캡처 `19`) — 위 카드와 떨어져 있다.
+          final more = inside(find.byKey(const Key('detail-more-sheet')), find.text('더 보기'));
+          expect(more, findsOneWidget);
+          final extra = tester.getRect(find.byKey(const Key('detail-more-extra-card')));
+          expect(extra.top, greaterThan(card.bottom), reason: '「더 보기」는 별도 카드');
+          expect(extra.contains(tester.getCenter(more)), isTrue);
           await closeApp(tester, bed);
         },
       );

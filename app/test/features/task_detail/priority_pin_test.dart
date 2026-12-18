@@ -221,22 +221,22 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    testWidgets('⋮ 메뉴는 「상단 고정」·「노트로 변환」·「태그」 세 줄뿐이다 (공유·삭제·첨부 등은 줄 자체가 없다)', (
+    testWidgets('⋮ 메뉴는 「상단 고정」·「노트로 변환」·「태그」와 별도 카드 「더 보기」뿐이다 (공유·삭제·첨부 등은 줄 자체가 없다)', (
       tester,
     ) async {
       final bed = await openChecklistApp(tester);
       await openRow(tester, '장보기');
       await openMore(tester);
-      for (final name in ['상단 고정', '노트로 변환', '태그']) {
+      for (final name in ['상단 고정', '노트로 변환', '태그', '더 보기']) {
         expect(find.text(name), findsOneWidget, reason: name);
       }
-      // 시트 안의 누를 것은 이 셋뿐이다 (줄마다 InkWell 하나).
+      // 시트 안의 누를 것은 이 넷뿐이다 (줄마다 InkWell 하나). 하위 할일 추가·부모 작업 연결은 4B-2 단계 4·5 가 같은 자리에 더한다.
       expect(
         find.descendant(
           of: find.byKey(const Key('detail-more-sheet')),
           matching: find.byType(InkWell),
         ),
-        findsNWidgets(3),
+        findsNWidgets(4),
       );
       await closeApp(tester, bed);
     });
