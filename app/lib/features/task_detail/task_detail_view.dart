@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_theme.dart';
+import '../../app/layout.dart' show isWideLayout;
 import '../../app/screen_strings.dart' as str;
 import '../../app/sync_session.dart';
 import '../../core/clock/scheduler.dart';
@@ -11,11 +12,16 @@ import '../../core/errors/error_messages.dart';
 import '../../core/rules/autosave/autosave.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
+import '../../core/rules/quick_add/draft.dart';
+import '../../core/rules/quick_add/initial_values.dart';
 import '../../core/rules/time/wall_clock.dart';
+import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../common/labeled_text_field.dart';
+import '../quick_add/quick_add.dart';
+import '../quick_add/quick_add_create.dart';
 import '../task_list/list_body.dart' show rowDateTexts;
 import '../task_list/rejection_text.dart';
 import '../task_list/task_row.dart';
@@ -26,6 +32,7 @@ import 'markdown_confirm.dart';
 import 'more_inner_sheet.dart';
 import 'more_sheet.dart';
 import 'move_dialog.dart';
+import 'subtask_flow.dart';
 import 'tag_widgets.dart';
 
 /// 할 일 상세 (spec §2 S7, 4B-1 계약 2·3단계, F3): 도구 막대(목록 이름)·날짜 줄·제목·본문·체크리스트 항목·하위 할 일 칸.
@@ -44,6 +51,7 @@ class TaskDetailView extends StatefulWidget {
     required this.onClose,
     this.handle,
     this.openedFromAllView = false,
+    this.quickAddBarEnabled = quickAddBarEnabledDefault,
   });
 
   /// 로그인한 사용자의 로컬 DB·엔진 묶음 (시트·팝업은 `ProviderScope` 위쪽 경로에 열리므로 명시해서 받는다).
@@ -59,6 +67,9 @@ class TaskDetailView extends StatefulWidget {
 
   /// 이 상세를 「전체」 보기에서 열었는가: 「저장 후 새로 만들기」의 한도 검사가 무료도 Pro 한도로 본다 (§5.3 1, A10 (3)).
   final bool openedFromAllView;
+
+  /// 「빠른 추가 바」 설정 값 (F5 5): 켜짐이면 하위 할 일 추가가 빠른 추가 팝업을, 꺼짐이면 새 상세를 연다. 설정 화면이 생기면 그 값을 넘긴다 (`subtask_flow.dart`).
+  final bool quickAddBarEnabled;
 
   @override
   State<TaskDetailView> createState() => TaskDetailViewState();
@@ -112,6 +123,11 @@ class TaskDetailViewState extends State<TaskDetailView> {
   /// 새로 만든 행을 처음 그릴 때 제목 칸에 포커스를 준다 (F4 7).
   bool _focusTitleWhenSeen = false;
 
+  /// 화면 기록 (F5 6): 지금 보이는 할 일 **아래에** 쌓인 할 일들 (맨 끝이 바로 이전). 비어 있으면 바닥이다.
+  /// 들어갈 때는 지금 할 일의 예약된 저장만 바로 실행하고 정리 판정은 하지 않는다 (그 할 일은 스택에 남아 돌아올 자리다, 평가 R2).
+  /// 정리 판정은 할 일이 상세에서 **빠질 때**(꺼내기·닫기·갈아 끼우기)만 한다.
+  final List<String> _trail = [];
+
   /// 이 행을 서버가 거절했다는 안내가 왔다 (Q125): 행이 사라져 상세가 닫히기 전에 안내를 읽을 시간을 준다.
   bool _rejectedHere = false;
   late AutosaveController _autosave;
@@ -146,14 +162,15 @@ class TaskDetailViewState extends State<TaskDetailView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.taskId != widget.taskId) {
       // 다른 할 일로 바뀐다 (C9): 이전 할 일의 예약된 저장을 먼저 실행한 뒤(그 할 일의 ID 로) 정리하고 새 할 일을 연다.
-      _unbind();
+      // 화면 기록에 쌓여 있던 할 일들도 모두 상세에서 빠진다.
+      _leaveAll();
       _bind(widget.taskId);
     }
   }
 
   @override
   void dispose() {
-    _unbind();
+    _leaveAll();
     _toastTimer?.cancel();
     _title.dispose();
     _body.dispose();
@@ -173,7 +190,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
         save: (t, b) => _lastSave = _save(id, t, b),
       );
 
-  void _bind(String id) {
+  void _bind(String id, {bool focusTitle = false}) {
     _boundId = id;
     _task = null;
     _list = null;
@@ -189,7 +206,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _original = const DetailOriginal(title: '', content: '');
     // 이 상세에서 새로 만든 행이면 열 때 사본은 빈 값이다 (행을 만든 순간의 값). 아니면 처음 읽은 행의 값으로 정한다 (`_onTasks`).
     _opened = _newHere.contains(id) ? const OpenedCopy(title: '', content: '') : null;
-    _focusTitleWhenSeen = _newHere.contains(id);
+    _focusTitleWhenSeen = focusTitle;
     _rejectedHere = false;
     _autosave = _makeAutosave(id, '', '');
     final store = widget.session.store;
@@ -220,12 +237,15 @@ class TaskDetailViewState extends State<TaskDetailView> {
       );
   }
 
-  /// 이 할 일이 **상세에서 빠진다** (닫기 네 길·시트 끌기·패널의 다른 행·갈아 끼우기 모두 여기를 지난다): 예약된 저장을 먼저 실행하고(Q108, C9)
-  /// 구독·예약을 정리한 뒤, 이 상세에서 새로 만든 빈 행이면 정리한다 (§5.2, H-r). 판정은 [shouldPurgeEmptyTask] 한 곳이다.
-  /// 정리는 저장이 끝난 뒤에, 구독을 끊은 뒤에 시작한다 (사라진 행을 보고 상세가 한 번 더 닫히지 않게).
-  void _unbind() {
+  /// 이 할 일이 상세에서 비켜난다. 예약된 저장을 먼저 실행하고(Q108, C9) 구독·예약을 정리한다.
+  ///
+  /// - [leaving] 이 참이면 **상세에서 빠진다** (닫기 네 길·시트 끌기·패널의 다른 행·갈아 끼우기·화면 기록에서 꺼내기가 모두 여기를 지난다):
+  ///   이 상세에서 새로 만든 빈 행이면 정리한다 (§5.2, H-r). 판정은 [shouldPurgeEmptyTask] 한 곳이다.
+  ///   정리는 저장이 끝난 뒤에, 구독을 끊은 뒤에 시작한다 (사라진 행을 보고 상세가 한 번 더 닫히지 않게). 돌려주는 Future 는 그 정리가 끝났을 때 끝난다.
+  /// - 거짓이면 **하위로 들어간다**: 저장만 하고 정리 판정은 하지 않으며 「새로 만든 행」 표시도 남긴다 (돌아올 자리).
+  Future<void> _unbind({bool leaving = true}) {
     final id = _boundId;
-    final created = _newHere.remove(id);
+    final created = leaving ? _newHere.remove(id) : false;
     final opened = _opened;
     final title = _title.text;
     final content = _body.text;
@@ -239,7 +259,45 @@ class TaskDetailViewState extends State<TaskDetailView> {
     }
     _subscriptions.clear();
     if (created && opened != null && newTaskInsertsRowOnOpen && _block == EditBlock.none) {
-      unawaited(_purgeIfEmpty(widget.session.engine, id, saving, opened, title, content));
+      return _purgeIfEmpty(widget.session.engine, id, saving, opened, title, content);
+    }
+    return Future<void>.value();
+  }
+
+  /// 상세 전체가 사라진다 (닫힘·다른 행으로 바뀜): 지금 할 일부터 시작해 화면 기록에 쌓인 할 일들도 위에서 아래로 차례로 상세에서 뺀다.
+  /// 앞의 정리가 끝난 뒤에 다음 판정을 한다 (하위가 정리되면 그 부모에는 딸린 행이 없어지므로).
+  void _leaveAll() {
+    var chain = _unbind();
+    for (final id in _trail.reversed) {
+      final created = _newHere.remove(id);
+      if (created && newTaskInsertsRowOnOpen) {
+        chain = _purgeParkedIfEmpty(widget.session.engine, widget.session.store, id, chain);
+      }
+    }
+    _trail.clear();
+    unawaited(chain);
+  }
+
+  /// 화면 기록에 쌓여 있던(저장은 들어갈 때 끝난) 새로 만든 행: [after] 가 끝난 뒤 지금 저장된 글이 비었고 딸린 행이 없으면 정리한다.
+  static Future<void> _purgeParkedIfEmpty(SyncEngine engine, LocalStore store, String id, Future<void> after) async {
+    try {
+      await after;
+      final row = await store.getRow('tasks', id);
+      if (row == null || row['deleted_at'] != null) {
+        return;
+      }
+      final dependents = await engine.taskHasDependents(id);
+      if (shouldPurgeEmptyTask(
+        createdInThisDetail: true,
+        opened: const OpenedCopy(title: '', content: ''),
+        title: '${row['title'] ?? ''}',
+        content: '${row['content'] ?? ''}',
+        hasDependents: dependents,
+      )) {
+        await engine.purgeEmptyTask(id);
+      }
+    } on Object {
+      // 닫는 길을 막지 않는다.
     }
   }
 
@@ -273,9 +331,10 @@ class TaskDetailViewState extends State<TaskDetailView> {
   /// 예약된 저장을 바로 실행한다 (닫을 때·갈아 끼울 때 위쪽 틀이 부른다).
   void flushPending() => _autosave.flushNow();
 
-  /// Esc 한 번의 처리 (B §4.4, 4B-1 평가 권장 3): 입력 막대의 태그 입력 칸이 떠 있으면 **칸만 닫고** 상세는 남는다. 아니면 상세를 닫는다.
+  /// Esc 한 번의 처리 (B §4.4, 4B-1 평가 권장 3, 4B-2 F5 6): 입력 막대의 태그 입력 칸이 떠 있으면 **칸만 닫고** 상세는 남는다.
+  /// 화면 기록이 둘 이상이면 **한 단계 뒤로** 간다. 바닥이면 상세를 닫는다.
   /// 시트·팝업은 이 위젯의 단축키가, 패널은 [DetailPanel] 의 키 처리가 같은 곳을 부른다. 위에 다른 창이 떠 있으면(메뉴·이동 창 등) 그 창의 몫이라 여기에 오지 않는다.
-  /// 칸이 닫혔으면 true.
+  /// 상세를 닫지 않고 처리했으면(칸 닫기·한 단계 뒤로) true.
   bool handleEscape() {
     if (_tagOpen) {
       setState(() {
@@ -284,8 +343,35 @@ class TaskDetailViewState extends State<TaskDetailView> {
       });
       return true;
     }
+    if (_trail.isNotEmpty) {
+      _popLevel();
+      return true;
+    }
     widget.onClose();
     return false;
+  }
+
+  /// 화면 기록에서 한 단계 뒤로 (`상세 뒤로`·Esc·안드로이드 뒤로가기): 지금 할 일은 상세에서 빠지므로(저장 → 정리 판정) 바로 이전 할 일로 돌아간다.
+  /// 바닥(기록이 없음)이면 상세를 닫는다.
+  void _popLevel() {
+    if (_trail.isEmpty) {
+      widget.onClose();
+      return;
+    }
+    final previous = _trail.removeLast();
+    unawaited(_unbind());
+    setState(() => _bind(previous));
+  }
+
+  /// 하위 할 일 [childId] 로 들어간다 (F5 6): 지금 할 일은 저장만 하고 정리 판정 없이 화면 기록에 쌓인다. [createdHere] 는 이 상세에서 막 만든 빈 행이라는 표시다.
+  void _enterChild(String childId, {bool createdHere = false}) {
+    final parentId = _boundId;
+    unawaited(_unbind(leaving: false));
+    _trail.add(parentId);
+    if (createdHere) {
+      _newHere.add(childId);
+    }
+    setState(() => _bind(childId, focusTitle: true));
   }
 
   /// 이 할 일(또는 그 항목·자손)의 쓰기를 서버가 거절해 로컬이 되돌려졌다 (§7.1, A11): 거절 코드를 문구 표로 바꿔 같은 토스트를 띄운다.
@@ -331,15 +417,24 @@ class TaskDetailViewState extends State<TaskDetailView> {
           if (!mounted) {
             return;
           }
+          // 화면 기록에 쌓인 할 일이 있으면 그 사이로 돌아간다. 바닥이면 닫는다.
+          void leave() {
+            if (_trail.isNotEmpty) {
+              _popLevel();
+            } else {
+              widget.onClose();
+            }
+          }
+
           if (_rejectedHere) {
             // 새 행 넣기를 서버가 거절했다 (Q125): 안내(토스트)가 이 상세 안에 뜨므로 읽을 시간만큼 두었다가 닫는다.
             widget.session.scheduler.after(noticeToastDuration, () {
               if (mounted) {
-                widget.onClose();
+                leave();
               }
             });
           } else {
-            widget.onClose();
+            leave();
           }
         });
       }
@@ -568,14 +663,20 @@ class TaskDetailViewState extends State<TaskDetailView> {
     // 시트·창이 닫히기 시작하면(뒤로가기·가림막·끌기·× 모두) 바로 저장한다. 정리(dispose)는 닫는 움직임이 끝난 뒤라 로컬 반영이
     // 그만큼 늦는다 (§5.2 Q108, sync-contract A1 「로컬 DB 우선」).
     return PopScope<Object?>(
+      // 화면 기록이 둘 이상이면 뒤로가기·가림막이 한 단계씩 되돌아가고, 바닥에서만 닫힌다 (F5 6). 시트 끌기·← 의 직접 닫기는 이 검사를 거치지 않고 전체를 닫는다.
+      canPop: _trail.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
           flushPending();
+        } else {
+          _popLevel();
         }
       },
       child: CallbackShortcuts(
+        // 패널은 `DetailPanel` 이 키를 직접 듣는다. 입력 칸에 포커스가 있을 때 이 단축키까지 같이 불리면 Esc 한 번에 두 단계가 돌아간다.
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): handleEscape,
+          if (widget.frame != DetailFrame.panel)
+            const SingleActivator(LogicalKeyboardKey.escape): handleEscape,
         },
         child: Focus(
           includeSemantics: false,
@@ -635,20 +736,23 @@ class TaskDetailViewState extends State<TaskDetailView> {
   }
 
   Widget _toolbar() {
-    final showBack = widget.frame != DetailFrame.sheet;
+    // 시트에는 ← 가 없다. 하위로 들어가 있으면(화면 기록 둘 이상) 모든 틀에 `상세 뒤로` ← 가 생기고, 바닥에서는 `상세 닫기` 이다.
+    final stacked = _trail.isNotEmpty;
+    final showBack = widget.frame != DetailFrame.sheet || stacked;
+    final back = stacked ? _popLevel : widget.onClose;
     return Padding(
       padding: EdgeInsets.fromLTRB(showBack ? 4 : 20, 4, 8, 4),
       child: Row(
         children: [
           if (showBack)
             Semantics(
-              label: str.a11yDetailClose,
+              label: stacked ? str.a11yDetailBack : str.a11yDetailClose,
               button: true,
-              onTap: widget.onClose,
+              onTap: back,
               excludeSemantics: true,
               child: IconButton(
                 icon: const Icon(Icons.arrow_back),
-                onPressed: widget.onClose,
+                onPressed: back,
               ),
             ),
           Expanded(
@@ -866,6 +970,14 @@ class TaskDetailViewState extends State<TaskDetailView> {
         tile: true,
         onSelected: () => unawaited(_togglePin()),
       ),
+      // 원본 순서(캡처 `19`): 하위 할일 추가 → 부모 작업 연결 → 노트로 변환 → 태그. 노트에는 앞 두 줄이 없다 (Q120 (2)).
+      if (kind != 'note')
+        DetailMenuEntry(
+          id: 'subtask-add',
+          label: str.menuSubtaskAdd,
+          icon: Icons.subdirectory_arrow_right,
+          onSelected: () => unawaited(_addSubtask()),
+        ),
       // 체크리스트 모드에는 「노트로 변환」이 없다 (항목이 있는 노트는 spec 에 없다, Q113).
       if (kind == 'text')
         DetailMenuEntry(
@@ -913,6 +1025,91 @@ class TaskDetailViewState extends State<TaskDetailView> {
     ]);
   }
 
+  // ── 하위 할 일 추가 (F5, §5.5) ─────────────────────────────────
+
+  /// 「하위 할일 추가」(⋮ 줄·하위 할 일 칸의 「+ 하위 할일 추가」 줄): 조상 수 검사(4 이면 막고 안내) → 지금 할 일 저장(정리 판정은 하지 않는다) →
+  /// 「빠른 추가 바」가 켜져 있으면 빠른 추가 팝업(결과 모드, 초기값 = 부모의 목록·부모는 지금 할 일·노트 아님), 꺼져 있으면 빈 하위 행을 만들어 새 상세로 간다.
+  Future<void> _addSubtask() async {
+    final task = _task;
+    if (task == null || task['kind'] == 'note' || guardEdit()) {
+      return;
+    }
+    final parentId = _boundId;
+    final listId = '${task['list_id']}';
+    final session = widget.session;
+    final rows = await session.store.allRows('tasks');
+    final parentOf = {for (final r in rows) r['id']! as String: r['parent_id'] as String?};
+    final route = subtaskAddRoute(
+      ancestors: ancestorCount(parentId, (id) => parentOf[id]),
+      barEnabled: widget.quickAddBarEnabled,
+    );
+    if (!mounted || _boundId != parentId) {
+      return;
+    }
+    if (route == SubtaskAddRoute.blocked) {
+      _showToast(str.subtaskBlockedNotice);
+      return;
+    }
+    await _flushSave(); // 지금 할 일은 이미 행으로 있다: 예약된 저장만 먼저 (C9, §5.5 3)
+    if (!mounted || _boundId != parentId) {
+      return;
+    }
+    final order = nextChildOrder([for (final c in _children) c['sort_order'] as num?]);
+    if (route == SubtaskAddRoute.newDetail) {
+      try {
+        final id = await session.engine.createTask(
+          '',
+          listId: listId,
+          parentId: parentId,
+          sortOrder: order,
+          revertOnReject: true,
+        );
+        if (id != null && mounted && _boundId == parentId) {
+          _enterChild(id, createdHere: true);
+        }
+      } on Object {
+        if (mounted) {
+          _showToast(str.saveFailedNotice);
+        }
+      }
+      return;
+    }
+    final childId = await showQuickAdd(
+      context,
+      wide: isWideLayout(MediaQuery.sizeOf(context).width),
+      store: session.store,
+      drafts: session.quickAddDrafts,
+      draftKey: QuickAddDraftKey.subtask,
+      resultMode: true,
+      onSubmit: (text) async {
+        try {
+          return await createFromQuickAdd(
+            session,
+            text,
+            initial: QuickAddInitial(listId: listId),
+            parentId: parentId,
+            sortOrder: order,
+          );
+        } on Object {
+          return null; // 입력한 글은 지우지 않는다
+        }
+      },
+    );
+    if (childId != null && mounted && _boundId == parentId) {
+      _enterChild(childId);
+    }
+  }
+
+  /// 하위 줄을 눌러 그 할 일로 들어간다 (H-l): 지금 할 일의 예약된 저장을 먼저 실행하고(C9) 화면 기록에 쌓는다.
+  Future<void> _openChild(String childId) async {
+    final parentId = _boundId;
+    await _flushSave();
+    if (!mounted || _boundId != parentId) {
+      return;
+    }
+    _enterChild(childId);
+  }
+
   // ── 저장 후 새로 만들기 (F4, §5.3) ─────────────────────────────
 
   /// 한도 검사 → 지금 할 일 저장 → 이전 할 일의 목록·모드로 새 빈 행을 **바로 뒤**에 만들기 → 상세를 새 할 일로 갈아 끼우고 제목 칸에 포커스.
@@ -958,10 +1155,11 @@ class TaskDetailViewState extends State<TaskDetailView> {
   }
 
   /// 이 상세를 [id] 의 할 일로 갈아 끼운다 (새로 만든 행으로): 이전 할 일은 상세에서 빠지므로 저장 → 정리 판정을 거친다.
+  /// 화면 기록이 둘 이상이면 맨 위 할 일만 바뀐다 (아래 기록은 그대로, `상세 뒤로` 는 이전 할 일로 간다).
   void _switchTo(String id) {
-    _unbind();
+    unawaited(_unbind());
     _newHere.add(id);
-    setState(() => _bind(id));
+    setState(() => _bind(id, focusTitle: true));
   }
 
   Widget _moreButton() {
@@ -1245,7 +1443,8 @@ class TaskDetailViewState extends State<TaskDetailView> {
               children: [for (final tag in tags) _tagChip(tag)],
             ),
           ],
-          if (_children.isNotEmpty) ...[
+          // 하위 할 일 칸 (노트에는 없다, Q120 (2)): 하위가 없어도 칸과 「+ 하위 할일 추가」 줄이 보인다.
+          if (!isNote) ...[
             const SizedBox(height: 16),
             _childrenCard(),
           ],
@@ -1348,7 +1547,8 @@ class TaskDetailViewState extends State<TaskDetailView> {
     ),
   );
 
-  /// 하위 할 일 칸 (읽기 전용): 있는 것만 연한 파랑 카드에 제목·완료 모양으로 보인다. 눌러도 아무 일 없으므로 버튼이 아니다 (4B-2 가 줄을 더한다).
+  /// 하위 할 일 칸 (캡처 `14`): 연한 파랑 카드 안에 하위 줄들(체크 모양 + 제목)과 맨 아래 「+ 하위 할일 추가」 줄.
+  /// 하위 줄은 체크 모양을 포함해 줄 전체가 `하위 {제목} 열기` 단추 하나다 (H-l, 체크 모양은 표시만 — 체크 동작은 스프린트 6). 제목 글자 노드는 따로 남는다.
   Widget _childrenCard() => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     decoration: BoxDecoration(
@@ -1356,56 +1556,87 @@ class TaskDetailViewState extends State<TaskDetailView> {
       borderRadius: BorderRadius.circular(12),
     ),
     child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final child in _children)
-          Semantics(
-            container: true,
-            label: '${child['title'] ?? ''}',
-            excludeSemantics: true,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+        for (final child in _children) _childRow(child),
+        Semantics(
+          label: str.menuSubtaskAdd,
+          button: true,
+          onTap: () => unawaited(_addSubtask()),
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: () => unawaited(_addSubtask()),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
               child: Row(
                 children: [
-                  Container(
-                    width: 18,
-                    height: 18,
-                    decoration: BoxDecoration(
-                      color: child['status'] == 'open'
-                          ? null
-                          : priorityColorOf(0),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(
-                        color: priorityColorOf(
-                          (child['priority'] as num?)?.toInt() ?? 0,
-                        ),
-                        width: 1.6,
-                      ),
-                    ),
-                    child: child['status'] == 'open'
-                        ? null
-                        : const Icon(
-                            Icons.check,
-                            size: 13,
-                            color: Colors.white,
-                          ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${child['title'] ?? ''}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        color: Color(0xFF222222),
-                      ),
-                    ),
+                  Icon(Icons.add, size: 20, color: appPrimaryColor),
+                  SizedBox(width: 8),
+                  Text(
+                    str.menuSubtaskAdd,
+                    style: TextStyle(fontSize: 16, color: appPrimaryColor),
                   ),
                 ],
               ),
             ),
           ),
+        ),
       ],
     ),
   );
+
+  Widget _childRow(JsonRow child) {
+    final id = child['id']! as String;
+    final title = '${child['title'] ?? ''}';
+    void open() => unawaited(_openChild(id));
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      button: true,
+      label: str.a11ySubtaskOpen(title),
+      onTap: open,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: open,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: child['status'] == 'open' ? null : priorityColorOf(0),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(
+                    color: priorityColorOf(
+                      (child['priority'] as num?)?.toInt() ?? 0,
+                    ),
+                    width: 1.6,
+                  ),
+                ),
+                child: child['status'] == 'open'
+                    ? null
+                    : const Icon(Icons.check, size: 13, color: Colors.white),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title.isEmpty ? str.emptyTitleText : title,
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: title.isEmpty
+                        ? const Color(inputHintColor)
+                        : const Color(0xFF222222),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   /// 안내(토스트): 상세 안에서 잠깐 뜬다. 자체 타이머로 닫는다 (SnackBar 는 접근성이 켜지면 저절로 닫히지 않는다, 4A-2 교훈).
   Widget _toastLayer() {

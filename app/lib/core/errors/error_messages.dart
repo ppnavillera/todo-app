@@ -37,10 +37,16 @@ const String genericRejectionText = '저장하지 못했습니다';
 const String listLimitRejectionText = '무료 목록의 개수 제한에 도달했습니다.';
 
 /// [Q7 결정 2026-11-08] 할 일 수 한도(`LIMIT_EXCEEDED`, 대상 할 일). `{Pro 한도}` 자리는 읽은 `plan_limits` 값이다.
-String taskLimitRejectionText(int proLimit) => '죄송합니다. 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 최대 $proLimit개의 할 일을 추가하세요.';
+String taskLimitRejectionText(int proLimit) =>
+    '죄송합니다. 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 최대 $proLimit개의 할 일을 추가하세요.';
 
 /// [Q7 결정 2026-11-08] 체크리스트 항목 수 한도(`LIMIT_EXCEEDED`, 대상 체크리스트 항목). `{Pro 한도}` 자리는 읽은 `plan_limits` 값이다.
-String checklistLimitRejectionText(int proLimit) => '죄송합니다. 하위 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 할일마다 최대 $proLimit개의 하위 할일을 추가하세요.';
+String checklistLimitRejectionText(int proLimit) =>
+    '죄송합니다. 하위 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 할일마다 최대 $proLimit개의 하위 할일을 추가하세요.';
+
+/// [임시, Q84·Q120 (1)] 하위 할 일의 깊이 한도(`DEPTH_EXCEEDED`, 서버 T4): 조상이 이미 4개라 하위 할 일을 더할 수 없다.
+/// 상세에서 「하위 할일 추가」를 누를 때의 안내와 오프라인으로 만든 하위가 복구 때 거절될 때의 안내가 같은 글이다 (4B-2 A26·R16).
+const String depthRejectionText = '하위 할일은 더 이상 추가할 수 없습니다.';
 
 /// 코드 → 화면 문구. [code] 앞뒤 공백은 무시한다.
 ///
@@ -59,10 +65,18 @@ String serverRejectionText(
     case ErrorCode.limitExceeded:
       return switch (target) {
         RejectedTarget.list => listLimitRejectionText,
-        RejectedTarget.task => proTaskLimit == null ? genericRejectionText : taskLimitRejectionText(proTaskLimit),
-        RejectedTarget.checklistItem => proChecklistLimit == null ? genericRejectionText : checklistLimitRejectionText(proChecklistLimit),
+        RejectedTarget.task =>
+          proTaskLimit == null
+              ? genericRejectionText
+              : taskLimitRejectionText(proTaskLimit),
+        RejectedTarget.checklistItem =>
+          proChecklistLimit == null
+              ? genericRejectionText
+              : checklistLimitRejectionText(proChecklistLimit),
         RejectedTarget.other => genericRejectionText,
       };
+    case ErrorCode.depthExceeded:
+      return depthRejectionText;
     case ErrorCode.listClosed:
       return isNote ? '보관된 목록의 메모는 편집할 수 없습니다.' : '보관된 목록의 작업은 편집할 수 없습니다.';
     case ErrorCode.inTrash:

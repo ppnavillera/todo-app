@@ -461,7 +461,7 @@ const String menuSubtaskAdd = '하위 할일 추가';
 const String menuParentLink = '부모 작업 연결';
 
 /// [임시, Q84·Q120 (1)] 조상이 이미 4개라 하위 할 일을 더할 수 없을 때의 토스트 (캡처 없음).
-const String subtaskBlockedNotice = '하위 할일은 더 이상 추가할 수 없습니다.';
+const String subtaskBlockedNotice = depthRejectionText;
 
 /// 하위로 들어간 상세의 ← (바닥에서는 `상세 닫기`, 계약 3장).
 const String a11yDetailBack = '상세 뒤로';
