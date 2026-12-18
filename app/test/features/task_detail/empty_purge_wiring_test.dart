@@ -1,9 +1,12 @@
+import 'package:flutter/services.dart' show LogicalKeyboardKey, TextInputAction;
 import 'package:flutter/widgets.dart' show Key, Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/data/remote/remote.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
+import '../../support/menu_steps.dart';
+import '../../support/sync_harness.dart';
 
 /// 새로 만든 빈 할 일의 정리가 「상세에서 빠진다」 한 곳에서 돈다 (spec §5.2, H-b·H-r, 4B-2 A11~A14·V15·V17).
 /// 정리는 서버로 `purge_tasks`(`p_empty_task_only: true`) 한 번으로 나간다 (00 §8.1).
@@ -211,17 +214,31 @@ void main() {
     });
 
     testWidgets(
-      '§5.2 V17 열자마자 닫기: 저장 후 추가 직후 바로 Esc 를 눌러도 정리되고 서버에는 새 행이 남지 않는다',
+      '§5.2 V17 열자마자 닫기: 저장 후 추가를 누른 채 만드는 도중에 Esc 로 닫아도 새 행은 정리되고 서버에도 남지 않는다 (경쟁)',
       (tester) async {
         final bed = await openApp(tester);
         await openRow(tester, '장보기');
         await tapAt(tester, semantics('상세 더보기'));
         await tapAt(tester, semantics('더 보기'));
         await tester.tap(semantics('저장 후 추가'));
-        await tester.pump(); // 기다리지 않고
-        await escapeAndWait(tester);
-        await settle(tester, rounds: 12);
-        expect(blanks(await rowsOf(tester, bed)), isEmpty);
+        // 안쪽 시트가 닫혀 「저장 후 추가」가 돌기 시작하지만, 메모리 DB 의 쓰기는 `runAsync` 밖에서는 끝나지 않는다 (만드는 도중).
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 600));
+        await afterClose(tester);
+        await afterClose(tester);
+        expect(detailRoot, findsNothing, reason: '상세는 닫혔다');
+        expect(
+          blanks(await rowsOf(tester, bed)),
+          isEmpty,
+          reason: '로컬에 빈 행이 남지 않는다',
+        );
+        expect(
+          bed.harness.remote.serverTasks.where((t) => t['title'] == ''),
+          isEmpty,
+          reason: '서버에도 남지 않는다',
+        );
+        expect(purgeCalls(bed), 1);
         await closeApp(tester, bed);
       },
     );
@@ -313,15 +330,138 @@ void main() {
     });
   });
 
-  testWidgets('§5.2 A14 ITEM-143 제목 없는 할 일은 목록에서 「제목 없음」으로 보인다', (
-    tester,
-  ) async {
-    final bed = await openApp(tester);
-    await openRow(tester, '장보기');
-    await saveAndAdd(tester);
-    await tester.enterText(detailBodyField, '본문만 있음');
-    await escapeAndWait(tester);
-    expect(semantics('제목 없음 열기'), findsOneWidget);
-    await closeApp(tester, bed);
+  group('§5.2 A12·A13 남은 갈래', () {
+    testWidgets(
+      '§5.2 A12 ⑤ 저장 후 추가로 만들고 한 글자를 넣어 남긴 행을 다시 열어 글을 모두 지우고 닫아도 남는다 (새로 만든 행 표시는 상세에서 빠질 때 끝난다)',
+      (tester) async {
+        final bed = await openApp(tester);
+        await openRow(tester, '장보기');
+        await saveAndAdd(tester);
+        await tester.enterText(detailTitleField, '글');
+        await escapeAndWait(tester);
+        expect(semantics('글 열기'), findsOneWidget);
+        await openRow(tester, '글');
+        await tester.enterText(detailTitleField, '');
+        await tester.enterText(detailBodyField, '');
+        await escapeAndWait(tester);
+        final rows = await rowsOf(tester, bed);
+        expect(
+          rows.where((r) => r['title'] == '' && r['deleted_at'] == null),
+          hasLength(1),
+          reason: '다시 연 행은 지워지지 않는다',
+        );
+        expect(purgeCalls(bed), 0);
+        await closeApp(tester, bed);
+      },
+    );
+
+    testWidgets('§5.2 A12 ②③ 제목만·본문만·딸린 행이 있는 기존 할 일의 글을 모두 지우고 닫아도 남는다', (
+      tester,
+    ) async {
+      final bed = await openApp(
+        tester,
+        seed: (b) {
+          b.harness.remote
+            ..addTask({
+              ...taskIn(
+                'only-title',
+                SyncHarness.inboxId,
+                title: '제목만',
+                sortOrder: 11,
+              ),
+              'content': '',
+            })
+            ..addTask({
+              ...taskIn(
+                'only-body',
+                SyncHarness.inboxId,
+                title: '',
+                sortOrder: 12,
+              ),
+              'content': '본문만',
+            })
+            ..addTask(
+              taskIn('parent', SyncHarness.inboxId, title: '부모', sortOrder: 13),
+            )
+            ..addTask(
+              taskIn(
+                'kid',
+                SyncHarness.inboxId,
+                title: '하위',
+                sortOrder: 14,
+                parentId: 'parent',
+              ),
+            );
+        },
+      );
+      await openRow(tester, '제목 없음');
+      await tester.enterText(detailBodyField, '');
+      await escapeAndWait(tester);
+      for (final title in ['제목만', '부모']) {
+        await openRow(tester, title);
+        await tester.enterText(detailTitleField, '');
+        await tester.enterText(detailBodyField, '');
+        await escapeAndWait(tester);
+      }
+      final ids = (await rowsOf(tester, bed)).map((r) => r['id']);
+      expect(ids, containsAll(['only-title', 'only-body', 'parent', 'kid']));
+      expect(purgeCalls(bed), 0);
+      await closeApp(tester, bed);
+    });
+
+    testWidgets(
+      '§5.2 A13 1400 패널에서 새 빈 할 일을 연 채 메뉴에서 다른 보기로 옮겨도 패널은 그대로 열려 있고, 그 뒤 Esc 로 닫을 때 정리된다 (보기 이동은 상세를 닫지 않는다)',
+      (tester) async {
+        final bed = await openApp(tester, size: const Size(1400, 900));
+        await openRow(tester, '장보기');
+        await saveAndAdd(tester);
+        expect(blanks(await rowsOf(tester, bed)), hasLength(1));
+        await tester.tap(menuLine('오늘'));
+        await afterClose(tester);
+        expect(detailRoot, findsOneWidget, reason: '보기를 옮겨도 패널은 열려 있다');
+        expect(
+          blanks(await rowsOf(tester, bed)),
+          hasLength(1),
+          reason: '아직 상세 안에 있는 새 행은 정리되지 않는다',
+        );
+        expect(purgeCalls(bed), 0);
+        await escapeAndWait(tester);
+        expect(blanks(await rowsOf(tester, bed)), isEmpty);
+        expect(purgeCalls(bed), 1);
+        await closeApp(tester, bed);
+      },
+    );
+
+    testWidgets(
+      '§5.2 A13 ④ 체크리스트로 만든 새 행에 항목을 하나 더하고 제목·본문 없이 닫아도 남는다 (딸린 행 보호)',
+      (tester) async {
+        final bed = await openChecklistApp(
+          tester,
+          seed: (b) {
+            b.harness.remote.installPurgeTasks();
+            seedChecklistTask(b, 'c1', '체크', ['하나'], sortOrder: 0.5);
+          },
+        );
+        await openRow(tester, '체크');
+        await saveAndAdd(tester);
+        final id = blanks(await rowsOf(tester, bed)).single['id']! as String;
+        expect(blanks(await rowsOf(tester, bed)).single['kind'], 'checklist');
+        await tester.enterText(itemFields.last, '새 항목');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await settle(tester, rounds: 10);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await escapeAndWait(tester);
+        final rows = await rowsOf(tester, bed);
+        expect(
+          rows.where((r) => r['id'] == id),
+          hasLength(1),
+          reason: '항목이 딸린 새 행은 남는다',
+        );
+        expect(purgeCalls(bed), 0);
+        await closeApp(tester, bed);
+      },
+    );
   });
 }

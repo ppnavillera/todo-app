@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
@@ -387,9 +389,24 @@ void main() {
             return null;
           };
           await addServerTask(h, 'a', extra: {'sort_order': 1.0});
+          final gate = h.remote.insertGate = Completer<void>(); // 넣기 응답을 붙잡아 둔다
           final id = (await h.engine.createTaskAfter('a')).taskId!;
+          await pumpEventQueue();
           await h.engine.purgeEmptyTask(id); // 응답을 기다리지 않고 바로
+          expect(await h.localTask(id), isNull, reason: '로컬은 바로 지워진다');
+          expect(
+            h.remote.callLog.where((c) => c == 'insert:$id'),
+            hasLength(1),
+            reason: '넣기는 나갔고 응답만 기다리는 중',
+          );
+          expect(h.remote.rpcCalls, isEmpty, reason: '정리는 넣기가 끝날 때까지 나가지 않는다');
+          gate.complete();
           await h.engine.idle();
+          expect(
+            h.remote.callLog.indexOf('insert:$id'),
+            lessThan(h.remote.callLog.indexOf('rpc:purge_tasks')),
+            reason: '넣기 → 정리 순서',
+          );
           expect(h.remote.serverTaskById(id), isNull);
           expect(await h.localTask(id), isNull);
           expect(await h.store.queueEntries(), isEmpty);
