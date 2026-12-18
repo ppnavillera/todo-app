@@ -937,6 +937,11 @@ class TaskDetailViewState extends State<TaskDetailView> {
       return;
     }
     if (!mounted || _boundId != previousId) {
+      // 새 행을 만드는 동안 이 상세가 닫혔다(열자마자 닫기, V17): 새 행은 아직 어떤 상세에도 열린 적이 없고 비어 있으므로 바로 정리한다.
+      // 대기열에서 넣기 뒤에 정리가 나간다 (넣기 → 정리 순서).
+      if (result.outcome == SaveAndNewOutcome.created) {
+        unawaited(engine.purgeEmptyTask(result.taskId!));
+      }
       return;
     }
     switch (result.outcome) {
