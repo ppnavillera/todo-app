@@ -214,6 +214,21 @@ class TaskDetailViewState extends State<TaskDetailView> {
   /// 예약된 저장을 바로 실행한다 (닫을 때·갈아 끼울 때 위쪽 틀이 부른다).
   void flushPending() => _autosave.flushNow();
 
+  /// Esc 한 번의 처리 (B §4.4, 4B-1 평가 권장 3): 입력 막대의 태그 입력 칸이 떠 있으면 **칸만 닫고** 상세는 남는다. 아니면 상세를 닫는다.
+  /// 시트·팝업은 이 위젯의 단축키가, 패널은 [DetailPanel] 의 키 처리가 같은 곳을 부른다. 위에 다른 창이 떠 있으면(메뉴·이동 창 등) 그 창의 몫이라 여기에 오지 않는다.
+  /// 칸이 닫혔으면 true.
+  bool handleEscape() {
+    if (_tagOpen) {
+      setState(() {
+        _tagOpen = false;
+        _tagText.clear();
+      });
+      return true;
+    }
+    widget.onClose();
+    return false;
+  }
+
   /// 이 할 일(또는 그 항목·자손)의 쓰기를 서버가 거절해 로컬이 되돌려졌다 (§7.1, A11): 거절 코드를 문구 표로 바꿔 같은 토스트를 띄운다.
   /// 값은 이미 서버 값으로 돌아갔다.
   void _onNotice(SyncNotice notice) {
@@ -479,7 +494,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
       },
       child: CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
+          const SingleActivator(LogicalKeyboardKey.escape): handleEscape,
         },
         child: Focus(
           includeSemantics: false,

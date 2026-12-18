@@ -166,6 +166,9 @@ class DetailPanel extends StatefulWidget {
 class _DetailPanelState extends State<DetailPanel> {
   ModalRoute<Object?>? _route;
 
+  /// Esc 를 상세에 넘기기 위한 열쇠 (태그 입력 칸이 떠 있으면 칸만 닫는다, B §4.4).
+  final _viewKey = GlobalKey<TaskDetailViewState>();
+
   @override
   void initState() {
     super.initState();
@@ -193,7 +196,12 @@ class _DetailPanelState extends State<DetailPanel> {
         _route?.isCurrent != true) {
       return false;
     }
-    widget.onClose();
+    final view = _viewKey.currentState;
+    if (view == null) {
+      widget.onClose();
+    } else {
+      view.handleEscape();
+    }
     return true;
   }
 
@@ -207,6 +215,7 @@ class _DetailPanelState extends State<DetailPanel> {
           border: Border(left: BorderSide(color: Color(0xFFE3E4E8))),
         ),
         child: TaskDetailView(
+          key: _viewKey,
           session: widget.session,
           taskId: widget.taskId,
           frame: DetailFrame.panel,
