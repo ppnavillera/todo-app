@@ -173,7 +173,7 @@
 | 7 | A32 부모 연결 안내 이름 `상세 안내` | **웹 고쳐짐**, 안드로이드 덤프 대기 | 웹 FULL A32 PASS, A31 깊이 막힘·A31-limit 한도 막힘 안내를 `상세 안내` 이름으로 찾음, INFO TOAST 「이름 「상세 안내」 8번, 이름 없이 글자 0번」(1회차는 이름 없는 노드). 위젯 테스트 `parent_search_test` 깊이 막힘에 `semantics('상세 안내')` 단언 |
 
 ### 사람 결정 반영 확인
-- **Q127 (3)**: 계약 단계 3(122행)·A18(262행)·10.4(436행)의 「Stack 으로 겹쳐 뜬다」가 「입력 칸과 도구 줄 사이의 고정 자리에 카드로 들어간다(2026-12-19 사람 결정 Q127 (3), `[추정]`)」로 고쳐졌고 「Stack 으로」 글자는 계약에 남지 않음(grep). 협상 기록에 2026-12-19 행, open-questions Q127 에 결정 문장과 「다음 안드로이드 단계에서 원본 「#」 후보 화면을 `capture-reference.sh` 로 한 장 → 다르면 4B-3」. 맞게 적힘.
+- **Q127 (3)**: 계약 단계 3(122행)·A18(262행)·10.4(436행)의 「Stack 으로 겹쳐 뜬다」가 「입력 칸과 도구 줄 사이의 고정 자리에 카드로 들어간다(2026-12-19 사람 결정 Q127 (3), `[추정]`)」로 고쳐졌고 「Stack 으로」 글자는 기준 문장에 남지 않음(grep — 협상 기록 477행의 옛 문장 인용뿐). 협상 기록에 2026-12-19 행, open-questions Q127 에 결정 문장과 「다음 안드로이드 단계에서 원본 「#」 후보 화면을 `capture-reference.sh` 로 한 장 → 다르면 4B-3」. 맞게 적힘.
 - **Q126**: open-questions Q126 에 「2026-12-19 사람 결정: 임시값(`Asia/Seoul`)으로 둔다. 스프린트 5 에서 Q92 와 함께 기기·앱 시간대로 바꾼다」, `policies.dart` `quickAddTimeZoneName` 주석에도 같은 줄. 맞게 적힘.
 
 ### 1번 약점 시험 (`sprint-4B-2-hashstress.mjs`, TEST_EMAIL, 새 계정·저장 0)
@@ -272,7 +272,7 @@
 - guard 통과, SWEEP 0건, 스크립트 **42개 모두 OK · FAIL 0 · 종료 0**(생성자 실행 40개 + 평가자 새 스크립트 `sprint-4B-2-a38.mjs`·`-hashstress.mjs` 둘, 둘 다 기본 SKIP). `sprint-1T.sh` 11·`sprint-2.sh` 21·`sprint-3.sh` 40·`sprint-3B.sh` 20·`sprint-3C.sh` 18·`sprint-4A-1.mjs` 17·`.sh` 13·`sprint-4A-2.sh` 10·`sprint-4B-1.sh` 9·`sprint-4B-2.sh` 8(기본 실행은 END `cb1c7ec` 로 A1~S10.4)·`sync-acceptance.mjs` 7(S0~S5).
 - 실행 중 호스트 load 가 19:43 80.9·20:04 53.8·20:10 55.6 까지 올랐다(사람 쪽 OBS·Zoom·브라우저·시스템 저장소 관리 — 평가자 프로세스 아님). 그래도 FAIL 0 이라 H5 판정이 필요 없었다.
 - A37: run-all 종료 0 + V11 풀 모드(4B-1 FULL 24·4B-1 nosem 46·4A-2 FULL 36·name-typing 12/12) 통과 → **웹 쪽 회귀 통과**. 안드로이드 회귀(V11 의 안드로이드 셋, A36)는 대기.
-- A40: (1) `sprint-4B-1.mjs` A10 의 옮긴 기대가 FULL 에서 통과 (2) 「+ 없음」 단언 없음(1회차 grep) (3) 새 평가자 스크립트 넷(`sprint-4B-2.sh`·`.mjs`·`-nosem.mjs`·`-hashstress.mjs`·`-a38.mjs`)이 run-all 에서 아무것도 남기지 않고 0. `sprint-4B-2-android.sh` 는 안드로이드 단계에서 만든다 → **안드로이드 줄만 대기**.
+- A40: (1) `sprint-4B-1.mjs` A10 의 옮긴 기대가 FULL 에서 통과 (2) 「+ 없음」 단언 없음(1회차 grep) (3) 평가자 스크립트 다섯(`sprint-4B-2.sh`·`.mjs`·`-nosem.mjs`·`-hashstress.mjs`·`-a38.mjs`)이 run-all 에서 아무것도 남기지 않고 0. `sprint-4B-2-android.sh` 는 안드로이드 단계에서 만든다 → **안드로이드 줄만 대기**.
 
 ## 동기화 (sync-contract, 이번 스프린트까지)
 - 웹 E2E: run-all `sync-acceptance.mjs` S0~S5 통과. 새 쓰기 경로의 웹 확인 A11(묘비·두 번째 브라우저)·A15·A33(오프라인 복구)·RACE·A10 (3)(서버 거절 되돌림) 통과.
