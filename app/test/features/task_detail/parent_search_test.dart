@@ -260,6 +260,11 @@ void main() {
       await tapAt(tester, semantics('부모 연결 확인'));
       expect(semantics('부모 연결 화면'), findsOneWidget);
       expect(find.text(depthRejectionText), findsOneWidget);
+      expect(
+        semantics('상세 안내'),
+        findsOneWidget,
+        reason: '§5.5 A32 막힘 안내의 접근성 이름은 「상세 안내」 다 (웹 getByRole 로 찾는 이름)',
+      );
       expect(confirmEnabled(tester), isTrue, reason: '✓ 는 그대로');
       final t1 = await localTask(tester, bed, 't1');
       expect(t1['parent_id'], isNull);

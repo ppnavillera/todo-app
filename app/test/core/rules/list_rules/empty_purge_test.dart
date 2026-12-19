@@ -7,53 +7,66 @@ void main() {
   const filledOpened = OpenedCopy(title: '장보기', content: '우유');
 
   // 4B-1 의 표(제목 비음/있음 × 본문 비음/있음): 이 상세에서 새로 만든 빈 행으로 읽어 같은 기대를 이어 쓴다.
-  group(
-    '§5.2 빈 할 일 정리 [확인] (F3 6): 제목·본문이 모두 비고 바뀐 것이 없을 때만 영구 삭제 (새로 만든 행)',
-    () {
-      bool purge(
-        String title,
-        String content, {
-        OpenedCopy opened = emptyOpened,
-        bool created = true,
-        bool dependents = false,
-      }) => shouldPurgeEmptyTask(
-        createdInThisDetail: created,
-        opened: opened,
-        title: title,
-        content: content,
-        hasDependents: dependents,
-      );
+  group('§5.2 빈 할 일 정리 [확인] (F3 6): 제목·본문이 모두 비고 바뀐 것이 없을 때만 영구 삭제 (새로 만든 행)', () {
+    bool purge(
+      String title,
+      String content, {
+      OpenedCopy opened = emptyOpened,
+      bool created = true,
+      bool dependents = false,
+    }) => shouldPurgeEmptyTask(
+      createdInThisDetail: created,
+      opened: opened,
+      title: title,
+      content: content,
+      hasDependents: dependents,
+    );
 
-      test(
-        '§5.2 F3 6 제목 비음 · 본문 비음 · 열 때도 비어 있음 → 삭제',
-        () => expect(purge('', ''), isTrue),
-      );
-      test(
-        '§5.2 제목 있음 · 본문 비음 → 삭제 안 함',
-        () => expect(purge('할 일', ''), isFalse),
-      );
-      test(
-        '§5.2 제목 비음 · 본문 있음 → 삭제 안 함 (ITEM-143: 본문만 있는 빈 제목은 남는다)',
-        () => expect(purge('', '본문'), isFalse),
-      );
-      test(
-        '§5.2 제목 있음 · 본문 있음 → 삭제 안 함',
-        () => expect(purge('a', 'b'), isFalse),
-      );
-      test('§5.2 Q108 쳤다 지워서 열 때 사본(빈 값)과 같아지면 삭제로 판정한다 (새로 만든 행)', () {
-        // 입력 중간 값은 'a' 였다가 지금은 ''. 비교는 열 때 사본과 한다.
-        expect(purge('', ''), isTrue);
-      });
-      test(
-        '§5.2 공백만 있는 제목은 비었다고 보지 않는다 (자르는 규칙이 없다, A13 ③ Q117)',
-        () => expect(purge(' ', ''), isFalse),
-      );
-      test(
-        '§5.2 공백만 있는 본문도 비었다고 보지 않는다 (A13 ③ Q117)',
-        () => expect(purge('', '  '), isFalse),
-      );
-    },
-  );
+    test(
+      '§5.2 F3 6 제목 비음 · 본문 비음 · 열 때도 비어 있음 → 삭제',
+      () => expect(purge('', ''), isTrue),
+    );
+    test(
+      '§5.2 제목 있음 · 본문 비음 → 삭제 안 함',
+      () => expect(purge('할 일', ''), isFalse),
+    );
+    test(
+      '§5.2 제목 비음 · 본문 있음 → 삭제 안 함 (ITEM-143: 본문만 있는 빈 제목은 남는다)',
+      () => expect(purge('', '본문'), isFalse),
+    );
+    test('§5.2 제목 있음 · 본문 있음 → 삭제 안 함', () => expect(purge('a', 'b'), isFalse));
+    test('§5.2 Q108 쳤다 지워서 열 때 사본(빈 값)과 같아지면 삭제로 판정한다 (새로 만든 행)', () {
+      // 입력 중간 값은 'a' 였다가 지금은 ''. 비교는 열 때 사본과 한다.
+      expect(purge('', ''), isTrue);
+    });
+    test(
+      '§5.2 공백만 있는 제목은 비었다고 보지 않는다 (자르는 규칙이 없다, A13 ③ Q117)',
+      () => expect(purge(' ', ''), isFalse),
+    );
+    test(
+      '§5.2 공백만 있는 본문도 비었다고 보지 않는다 (A13 ③ Q117)',
+      () => expect(purge('', '  '), isFalse),
+    );
+
+    // 4B-2 A13 단위 표 전체: 제목(빔/한 글자/공백) × 본문(빔/있음/공백) × 딸린 행(없음/있음 — 항목·하위 둘 다 같은 `hasDependents`).
+    // 정리하는 줄은 (빔, 빔, 딸린 행 없음) 하나뿐이다 (Q117: 공백은 비었다고 보지 않는다).
+    const titles = {'빔': '', '한 글자': 'a', '공백': ' '};
+    const contents = {'빔': '', '있음': '메모', '공백': '  '};
+    for (final t in titles.entries) {
+      for (final c in contents.entries) {
+        for (final dependents in [false, true]) {
+          final expected = t.key == '빔' && c.key == '빔' && !dependents;
+          test(
+            '§5.2 A13 표: 제목 ${t.key} · 본문 ${c.key} · 딸린 행 ${dependents ? '있음' : '없음'} → ${expected ? '정리' : '남김'}',
+            () => expect(
+              purge(t.value, c.value, dependents: dependents),
+              expected,
+            ),
+          );
+        }
+      }
+    }
+  });
 
   group('§5.2 Q124 H-r 열 때 사본과 새로 만든 행: 정리하는 경우는 넷이 모두 참일 때뿐', () {
     bool purge({
