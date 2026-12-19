@@ -40,7 +40,19 @@ async function shot(page, name) {
   await page.screenshot({ path: join(ART, `${PFX}-${name}.png`) }).catch(() => {});
   return `harness/checks/artifacts/${PFX}-${name}.png`;
 }
+// 앞 기준이 실패하며 남긴 창(빠른 추가·부모 연결·상세)을 닫고 시작한다(연쇄 실패 막기). 닫은 것은 INFO 로 남긴다.
+async function reset(page) {
+  for (let k = 0; k < 5; k++) {
+    const qa = await page.locator('flt-semantics[aria-label="빠른 추가"]').count().catch(() => 0);
+    const pl = await page.locator('flt-semantics[aria-label="부모 연결 화면"]').count().catch(() => 0);
+    const dt = await D.detailOpenCount(page).catch(() => 0);
+    if (!qa && !pl && !dt) return k;
+    await page.keyboard.press('Escape'); await sleep(600);
+  }
+  return -1;
+}
 async function check(id, fn, page) {
+  if (page) { const k = await reset(page); if (k) console.log(`INFO RESET ${id} 앞에서 남은 창을 Esc ${k}번으로 닫음`); }
   try {
     pass(id, await fn());
   } catch (e) {
@@ -83,11 +95,19 @@ async function visTexts(p) {
     .map((n) => ({ label: n.getAttribute('aria-label') || '', all: (n.innerText || '').trim(), role: n.getAttribute('role') || '' })));
 }
 const hasText = async (p, t) => (await visTexts(p)).some((n) => n.all === t || n.label === t || n.all.split('\n').includes(t));
+// 안내(토스트): 이름이 `상세 안내` 인 노드. 부모 연결 화면의 안내는 이름 없이 글자 「상세 안내 …」 로만 있어(1회차 발견, A32) 그 꼴도 따로 센다.
+const toastKinds = { labeled: 0, textOnly: 0 };
 async function toastNow(p) {
-  return p.evaluate(() => {
-    const ns = [...document.querySelectorAll('flt-semantics')].filter((x) => x.getAttribute('aria-label') === '상세 안내');
-    return ns.length ? ns.map((n) => (n.innerText || '').trim()).join(' | ') : null;
+  const r = await p.evaluate(() => {
+    const all = [...document.querySelectorAll('flt-semantics')];
+    const ns = all.filter((x) => x.getAttribute('aria-label') === '상세 안내');
+    if (ns.length) return { kind: 'labeled', text: ns.map((n) => (n.innerText || '').trim()).join(' | ') };
+    const t = all.filter((x) => !x.getAttribute('aria-label') && /^상세 안내 /.test((x.innerText || '').trim()) && ![...x.children].some((c) => /^상세 안내 /.test((c.innerText || '').trim())));
+    return t.length ? { kind: 'textOnly', text: t.map((n) => (n.innerText || '').trim()).join(' | ') } : null;
   });
+  if (!r) return null;
+  toastKinds[r.kind]++;
+  return r.text;
 }
 async function waitToast(p, text, limit = 6000) {
   const r = await until(async () => { const t = await toastNow(p); return t && t.includes(text) ? t : null; }, limit, 60);
@@ -302,8 +322,7 @@ async function account1() {
   const edge = await mkList('Edge', 5);
   const memo = await mkList('Memo', 6);
   const keepL = await mkList('보호', 7);
-  const oldL = await mkList('Old', 8);
-  const race = await mkList('Race', 9);
+  // 무료 계정은 보관 아닌 목록이 9개까지다(서버 T: max_lists). Old 는 보호에, Race 는 Off 에 합쳤다.
   const dep = await mkList('Depth', 10);
   const off = await mkList('Off', 11);
   const arc = await mkList('S4B2 보관', 12);
@@ -349,10 +368,10 @@ async function account1() {
   await ins(t, 'checklist_items', [{ task_id: K.hasItems.id, title: 'hi1', sort_order: 1, is_checked: false }]);
   K.hasChild = await T('HasChild', keepL, { sort_order: 23 });
   await T('HasChild-kid', keepL, { parent_id: K.hasChild.id, sort_order: 24 });
-  K.emptyOld = await T('', oldL, { content: '', start_local: localTs(dayOf(2)), is_all_day: true, sort_order: 1 });
+  K.emptyOld = await T('', keepL, { content: '', start_local: localTs(dayOf(2)), is_all_day: true, sort_order: 1 });
   const edgeSrc = await T('EdgeSrc', edge, { sort_order: 1 });
   const memoSrc = await T('MemoSrc', memo, { sort_order: 1 });
-  const raceSrc = await T('RaceSrc', race, { sort_order: 1 });
+  const raceSrc = await T('RaceSrc', off, { sort_order: 9 });
   const offSrc = await T('OffSrc', off, { sort_order: 1 });
   const offParent = await T('OffParent', off, { sort_order: 2 });
   const offLink = await T('OffLink', off, { sort_order: 3 });
@@ -543,10 +562,11 @@ async function account1() {
     const addItem = await tb(p, '항목 추가').count();
     out.push(`Trip prep → 새 상세 제목 포커스 ${s1.focus}(${s1.ms}ms), 서버 ${JSON.stringify(srv1.value)}·항목 ${items1}, 화면 「항목 추가」 ${addItem}`);
     await typeField(p, tb(p, '상세 제목'), 'TripNext');
-    await sleep(1500);
+    // 자동 저장은 계속 치면 간격이 늘어난다(§5.2 150·300·…·2500). 서버에 TripNext 가 닿은 뒤 화면 순서를 읽는다.
+    const so = await waitSrv(async () => { const r = await taskById(t, s1.id, 'sort_order,title'); return r?.title === 'TripNext' ? r : null; });
+    await until(async () => (await D.rowLocator(p, 'TripNext').count()) > 0, 5000);
     const titles = (await D.rowTitles(p)).map((x) => x.title);
     const i0 = titles.indexOf('Trip prep'), i1 = titles.indexOf('TripNext'), i2 = titles.indexOf('Meeting notes');
-    const so = await waitSrv(async () => { const r = await taskById(t, s1.id, 'sort_order,title'); return r?.title === 'TripNext' ? r : null; });
     const order = so.value ? `${(await taskById(t, trip.id, 'sort_order')).sort_order} < ${so.value.sort_order} < ${(await taskById(t, mtg.id, 'sort_order')).sort_order}` : '?';
     await D.closeDetail(p);
     out.push(`제목 TripNext 뒤 화면 순서 ${titles.join('·')}, 서버 ${order}`);
@@ -653,6 +673,20 @@ async function account1() {
     const plan = [
       [1280, 'b1', 'back', 0], [1280, 'b2', 'esc', 1000], [500, 'b3', 'scrim', 0], [500, 'b4', 'drag', 1000], [500, 'b5', 'esc', 0], [900, 'b6', 'back', 1000], [900, 'b7', 'scrim', 0],
     ];
+    // ④ EmptyOld 를 열었다 닫음 (먼저: 보호 목록의 「제목 없음」 행은 지금 ContentOnly 와 EmptyOld 둘뿐, 본문이 빈 쪽)
+    {
+      await goList(p, '보호');
+      const rows0 = await p.getByRole('button', { name: '제목 없음 열기', exact: true }).all();
+      let hit = false;
+      for (const row of rows0) {
+        await row.click(); await sleep(1000);
+        const body = await fieldValue(p, '상세 본문');
+        await closeBy(p, 'esc');
+        if (body === '') { hit = true; break; }
+      }
+      if (!hit) throw new Error('EmptyOld 를 못 찾음');
+      out.push('④ EmptyOld 열고 닫음');
+    }
     const pages = {};
     const pageFor = async (w) => {
       if (w === 1280) return p;
@@ -691,11 +725,6 @@ async function account1() {
       await closeBy(p, 'back');
       out.push('② ContentOnly');
     }
-    // ④ EmptyOld 를 열었다 닫음
-    await goList(p, 'Old');
-    await p.getByRole('button', { name: '제목 없음 열기', exact: true }).first().click(); await sleep(1200);
-    await closeBy(p, 'esc');
-    out.push('④ EmptyOld 열고 닫음');
     // ⑤ 저장 후 추가로 만들고 한 글자 넣어 남긴 행을 다시 열어 지우고 닫음
     await goList(p, '보호');
     await D.openDetailByRow(p, 'KeepAnchor');
@@ -866,7 +895,8 @@ async function account1() {
             shape = b ? (w < 600 ? (Math.abs(b.y + b.height - h) < 60 ? '아래 시트' : `y${Math.round(b.y)}`) : (Math.abs(b.x + b.width / 2 - w / 2) < 6 ? '가운데' : `x${Math.round(b.x)}`)) : '';
             await closeQuickAdd(r);
             // 단축키 n
-            await r.evaluate(() => document.activeElement?.blur?.()); await sleep(300);
+            // 글 칸이 아닌 빈 곳(머리 글줄의 빈 자리)을 누른 뒤 n (4A-1 A22 방식; 행·🗑 자리는 누르지 않는다)
+            await r.mouse.click(w < 600 ? Math.round(w * 0.6) : 800, 24); await sleep(300);
             await r.keyboard.press('n'); await sleep(800);
             const byKey = (await qaGroup(r).count()) > 0;
             if (byKey) await closeQuickAdd(r);
@@ -926,9 +956,12 @@ async function account1() {
     await typeField(p, qaField(p), '장보기', { delay: 30 });
     await btn(p, '빠른 추가 태그').click(); await sleep(600);
     const v1 = await qaField(p).inputValue();
-    const cands = await p.getByRole('button', { name: /^빠른 추가 태그 후보 / }).evaluateAll((ns) => ns.map((n) => n.getAttribute('aria-label')));
+    const cands = await p.getByRole('button', { name: /^빠른 추가 태그 후보 / }).evaluateAll((ns) => ns.filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('aria-label') || (n.innerText || '').trim()));
     await p.keyboard.type('ho', { delay: 60 }); await sleep(500);
-    const cands2 = await p.getByRole('button', { name: /^빠른 추가 태그 후보 / }).evaluateAll((ns) => ns.map((n) => n.getAttribute('aria-label')));
+    const vHo = await qaField(p).inputValue().catch(() => null);
+    const focusAfterHash = await activeName(p);
+    info('A18', `「#」 단추 뒤 포커스 ${focusAfterHash}, ho 친 뒤 칸 「${vHo}」`);
+    const cands2 = await p.getByRole('button', { name: /^빠른 추가 태그 후보 / }).evaluateAll((ns) => ns.filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('aria-label') || (n.innerText || '').trim()));
     await btn(p, '빠른 추가 태그 후보 home').click(); await sleep(500);
     const v2 = await qaField(p).inputValue();
     const n0 = net.inserts.length;
@@ -936,12 +969,13 @@ async function account1() {
     const ins1 = await until(async () => net.inserts.length > n0 ? net.inserts[net.inserts.length - 1] : null, SYNC_WAIT, 80);
     const r1 = (await waitSrv(async () => taskById(t, ins1.value.id, 'title,tags'))).value;
     out.push(`「장보기」 + # → 「${v1}」 후보 ${cands.length}개 → ho → ${cands2.join(',')} → 고름 「${v2}」 → 서버 ${JSON.stringify(r1)}`);
-    if (v1 !== '장보기 #' || !cands.includes('빠른 추가 태그 후보 home') || JSON.stringify(cands2) !== '["빠른 추가 태그 후보 home"]' || v2 !== '장보기 #home ' || r1?.title !== '장보기' || JSON.stringify(r1?.tags) !== '["home"]') throw new Error(out.join(' / '));
+    const v1b = await qaField(p).inputValue().catch(() => null);
+    const bad = [];
+    if (v1 !== '장보기 #' || !cands.includes('빠른 추가 태그 후보 home') || JSON.stringify(cands2) !== '["빠른 추가 태그 후보 home"]' || v2 !== '장보기 #home ' || r1?.title !== '장보기' || JSON.stringify(r1?.tags) !== '["home"]') bad.push(`단추 흐름: ${out[0]}`);
     // 기대값 표 (손으로 친 경우)
     const table = [['a #home b', 'a b', ['home']], ['#home 장보기', '장보기', ['home']], ['장보기 #home', '장보기', ['home']], ['#Home 장보기', '장보기', ['home']], ['#업무 보고', '보고', ['업무']],
       ['C# 공부', 'C# 공부', []], ['a#home', 'a#home', []], ['#home#work x', '#home#work x', []], ['a #zzz b', 'a #zzz b', []], ['#home #work x', 'x', ['home', 'work']], ['#home #home x', 'x', ['home']],
       ['#home', '#home', []], ['a  #home   b', 'a b', ['home']]];
-    const bad = [];
     for (const [input, title, tags] of table) {
       const rr = await qaSubmit(p, input, { delay: 10 });
       const srv = (await waitSrv(async () => taskById(t, rr.id, 'title,tags'))).value;
@@ -955,7 +989,7 @@ async function account1() {
     await closeQuickAdd(p);
     const st = (await waitSrv(async () => taskById(t, rt.id, 'title,tags'))).value;
     if (st?.title !== 'x' || JSON.stringify(st?.tags) !== '["home","work"]') bad.push(`home 보기 「x #work」 → ${JSON.stringify(st)}`);
-    out.push(`표 ${table.length + 1}줄 중 다름 ${bad.length} ${bad.join(' ; ')}`);
+    out.push(`표 ${table.length + 1}줄(손으로 친 경우) 확인, 다름 ${bad.length} ${bad.join(' ; ')}`);
     if (bad.length) throw new Error(out.join(' / '));
     return out.join(' / ');
   }, p);
@@ -1133,7 +1167,7 @@ async function account1() {
         const s1 = (await waitSrv(async () => taskById(t, c1.id, 'parent_id'))).value;
         const s2 = (await waitSrv(async () => taskById(t, c2.id, 'parent_id'))).value;
         out.push(`${w}: P 제목 서버 ${pSrv.ok} → C1 상세(포커스 ${f1.ok}·상세 뒤로 ${back1}) → C2 → 뒤로 「${at1}」 → Esc 「${at0}」(상세 닫기 ${closeName}·뒤로 ${backName}) → 닫힘 ${closed.ok}, C1.parent=P ${s1?.parent_id === stackP.id}, C2.parent=C1 ${s2?.parent_id === c1.id}`);
-        if (!pSrv.ok || !f1.ok || !back1 || at1 !== `C1-${w}` || at0 !== `StackP${k}` || !closeName || backName || !closed.ok || s1?.parent_id !== stackP.id || s2?.parent_id !== c1.id) throw new Error(out.join(' / '));
+        if (!pSrv.ok || !f1.ok || !back1 || at1 !== `C1-${w}` || at0 !== `StackP${k}` || (w >= 600 ? !closeName : closeName) || backName || !closed.ok || s1?.parent_id !== stackP.id || s2?.parent_id !== c1.id) throw new Error(out.join(' / '));
       } finally { await cw.close(); }
     }
     return out.join(' / ');
@@ -1334,7 +1368,12 @@ async function account1() {
   // ---- 5(1) 경쟁: 「저장 후 추가」 직후 상세를 닫는 좁은 틈 (Race 목록, 시도 여러 번) ----------------------------------------
   await check('RACE', async () => {
     const res = [];
-    await goList(p, 'Race');
+    await goList(p, 'Off');
+    const base = (await untitledIn(t, off.id)).map((x) => x.id).sort();
+    await sleep(1500);
+    const baseUi = await untitledRows(p);
+    await goList(q, 'Off'); await sleep(2500);
+    const baseQ = await untitledRows(q);
     for (const delay of [0, 0, 10, 25, 50, 80, 150]) {
       await D.openDetailByRow(p, 'RaceSrc');
       await openInner(p);
@@ -1348,15 +1387,14 @@ async function account1() {
       res.push({ delay, inserted: net.inserts.slice(n0).map((x) => x.id) });
     }
     await sleep(6000);
-    const left = await untitledIn(t, race.id);
+    const left = (await untitledIn(t, off.id)).map((x) => x.id).sort().filter((id) => !base.includes(id));
     const ids = res.flatMap((r) => r.inserted);
     let tomb = 0; for (const id of ids) tomb += (await tombstone(t, id)) ? 1 : 0;
-    await goList(q, 'Race');
     await sleep(3000);
     const second = await untitledRows(q);
     const shown = await untitledRows(p);
-    writeFileSync(join(ART, `${PFX}-race.json`), JSON.stringify({ res, left }, null, 1));
-    if (left.length || second || shown || tomb !== ids.length) throw new Error(`시도 ${res.length}번, 넣기 ${ids.length}건, 묘비 ${tomb}, 서버에 남은 빈 행 ${left.length}, 목록 ${shown}·두 번째 브라우저 ${second}`);
+    writeFileSync(join(ART, `${PFX}-race.json`), JSON.stringify({ res, left, base, baseUi, baseQ }, null, 1));
+    if (left.length || second !== baseQ || shown !== baseUi || tomb !== ids.length) throw new Error(`시도 ${res.length}번, 넣기 ${ids.length}건, 묘비 ${tomb}, 서버에 새로 남은 빈 행 ${left.length}, 목록 「제목 없음」 ${baseUi}→${shown}·두 번째 브라우저 ${baseQ}→${second}`);
     return `Esc 지연 ${res.map((r) => r.delay).join('·')}ms: 넣기 ${ids.length}건 모두 묘비, 서버·목록·두 번째 브라우저에 남은 빈 행 0 → artifacts/${PFX}-race.json`;
   }, p);
 
@@ -1465,10 +1503,16 @@ async function account2() {
     await D.openDetailByRow(p, 'Mover', { verify: true });
     await openMoreSheet(p); await mi(p, '부모 작업 연결').click(); await sleep(1000);
     await typeField(p, tb(p, '부모 검색'), 'b98-01', { delay: 20 }); await sleep(700);
-    await btn(p, '부모 후보 b98-01').click(); await sleep(300);
+    const listed = await p.getByRole('button', { name: /^부모 후보 / }).evaluateAll((ns) => ns.map((n) => `${n.getAttribute('aria-label')}:${n.getAttribute('aria-selected')}`));
+    await btn(p, '부모 후보 b98-01').click(); await sleep(400);
+    const selNow = await btn(p, '부모 후보 b98-01').getAttribute('aria-selected').catch(() => null);
+    const confirmDisabled = await btn(p, '부모 연결 확인').getAttribute('aria-disabled').catch(() => null);
     await btn(p, '부모 연결 확인').click();
-    const tl = await waitToast(p, LIMIT_TEXT, 5000);
+    const seenToasts = new Set();
+    const tl = (await until(async () => { const x = await toastNow(p); if (x) seenToasts.add(x); return x && x.includes(LIMIT_TEXT); }, 5000, 50)).ok;
+    await shot(p, 'a31-limit-after-confirm');
     const stillOpen = await byLabel(p, '부모 연결 화면').count();
+    info('A31-limit', `후보 ${listed.join(',')}, 고른 뒤 선택 ${selNow}·✓ aria-disabled ${confirmDisabled}, 본 안내 ${[...seenToasts].join(' | ') || '없음'}`);
     await sleep(2500);
     const sv = await taskById(t, mover.id, 'parent_id,list_id');
     const c = await openCount(t, b98.id);
@@ -1502,5 +1546,6 @@ if (pageErrors.length) {
   writeFileSync(join(ART, `${PFX}-pageerrors.txt`), pageErrors.join('\n\n'));
   fail('PE', `페이지 예외 ${pageErrors.length}건 → artifacts/${PFX}-pageerrors.txt`);
 } else pass('A4', '페이지 예외 0');
+info('TOAST', `안내를 찾은 방식: 이름 「상세 안내」 ${toastKinds.labeled}번, 이름 없이 글자 「상세 안내 …」 ${toastKinds.textOnly}번`);
 await browser.close();
 process.exit(failed ? 1 : 0);
