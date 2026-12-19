@@ -10,6 +10,7 @@ import '../../core/rules/quick_add/draft.dart';
 import '../../core/rules/quick_add/hash_tags.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart' show JsonRow;
+import '../../platform/input_focus/input_focus.dart';
 import '../task_detail/tag_widgets.dart' show liveTagNames;
 
 /// 빠른 추가 (spec §5.7, F2, 캡처 `10`·`11`, 4A-1 단계 3 + 4B-2 단계 3): 「무엇을 하고 싶으신가요?」 칸·「#」 태그 단추·보내기.
@@ -40,6 +41,7 @@ Future<String?> showQuickAdd(
   if (wide) {
     return showDialog<String?>(
       context: context,
+      barrierColor: quickAddScrimColor,
       builder: (_) => Dialog(
         insetPadding: const EdgeInsets.all(24),
         child: ConstrainedBox(
@@ -53,6 +55,7 @@ Future<String?> showQuickAdd(
     context: context,
     isScrollControlled: true,
     showDragHandle: false,
+    barrierColor: quickAddScrimColor,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
@@ -88,6 +91,7 @@ class _QuickAddPanel extends StatefulWidget {
 class _QuickAddPanelState extends State<_QuickAddPanel> {
   late final TextEditingController _controller;
   final _focus = FocusNode();
+  Timer? _refocusTimer;
 
   /// 만들어서 닫혔다: 닫을 때 글을 보관하지 않는다.
   bool _done = false;
@@ -106,6 +110,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
 
   @override
   void dispose() {
+    _refocusTimer?.cancel();
     if (!_done) {
       widget.drafts.keep(widget.draftKey, _controller.text); // 비어 있으면 보관을 지운다
     }
@@ -145,7 +150,17 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
       text: result.text,
       selection: TextSelection.collapsed(offset: result.cursor),
     );
-    _focus.requestFocus();
+    _returnFocusToField(result.cursor);
+  }
+
+  /// 단추를 누른 뒤 칸이 이어 칠 수 있게 포커스를 돌려준다 (웹 접근성 모드의 포커스 이탈은 `platform/input_focus` 가 다룬다, 필수 수정 1).
+  void _returnFocusToField(int cursor) {
+    _refocusTimer?.cancel();
+    _refocusTimer = returnFocusToTextField(
+      focusNode: _focus,
+      controller: _controller,
+      cursor: cursor,
+    );
   }
 
   void _pickCandidate(HashToken token, String name) {
@@ -154,7 +169,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
       text: result.text,
       selection: TextSelection.collapsed(offset: result.cursor),
     );
-    _focus.requestFocus();
+    _returnFocusToField(result.cursor);
   }
 
   @override
@@ -220,6 +235,19 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
                   child: IconButton.filled(
                     onPressed: () => unawaited(_submit()),
                     icon: const Icon(Icons.arrow_upward),
+                    // 원본 캡처 `11` 의 가로로 긴 알약 (필수 수정 6). 눌리는 자리는 48 높이까지 그대로 둔다.
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size(
+                        quickAddSendButtonWidth,
+                        quickAddSendButtonHeight,
+                      ),
+                      minimumSize: const Size(
+                        quickAddSendButtonWidth,
+                        quickAddSendButtonHeight,
+                      ),
+                      padding: EdgeInsets.zero,
+                      shape: const StadiumBorder(),
+                    ),
                   ),
                 ),
               ],
@@ -276,7 +304,7 @@ class _HashCandidates extends StatelessWidget {
                 maxHeight: quickAddCandidateMaxHeight,
               ),
               decoration: BoxDecoration(
-                color: const Color(0xFFF4F5F7),
+                color: quickAddCandidateBackground,
                 borderRadius: BorderRadius.circular(popupCardRadius),
               ),
               child: Material(

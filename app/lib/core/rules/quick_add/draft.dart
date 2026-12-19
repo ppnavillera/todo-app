@@ -4,14 +4,12 @@
 /// 공백만 있는 글은 빈 칸으로 보고 보관하지 않는다 (Q61: 공백 제목은 저장이 막히므로 닫은 뒤 되살아나 뒤 입력에 붙지 않게 한다).
 library;
 
-import '../policies/policies.dart';
-
 /// 입력을 보관하는 열쇠: 일반 빠른 추가와 하위 할 일 전용 팝업은 섞이지 않는다 (§5.7 「결과는 요청 키로 …」).
 enum QuickAddDraftKey { general, subtask }
 
 class QuickAddDrafts {
-  QuickAddDrafts({String scope = quickAddDraftScope})
-    : assert(scope == 'app-session', '지금은 앱이 켜져 있는 동안만 보관한다');
+  /// 보관 범위는 `quickAddDraftScope`(`policies.dart`, `app-session`) 하나뿐이라 따로 받지 않는다: 이 모듈은 앱이 켜져 있는 동안만 메모리에 둔다.
+  QuickAddDrafts();
 
   final Map<QuickAddDraftKey, String> _drafts = {};
 

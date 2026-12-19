@@ -1,6 +1,8 @@
 /// 반응형 틀의 폭 기준과 크기 (B-flutter §4.4, 계약 단계 3). 이름 있는 상수로만 쓴다.
 library;
 
+import 'package:flutter/painting.dart' show Color;
+
 /// 이 폭(논리 픽셀) 이상이면 왼쪽 고정 메뉴 + 목록의 2단, 미만이면 1단(서랍 메뉴). 600 에서 2단이 된다.
 /// 1200 이상도 이번에는 같은 2단이다 (상세 패널은 4B, 계약 O8).
 const double wideLayoutMinWidth = 600;
@@ -88,10 +90,26 @@ bool isDetailPanelLayout(double width) => width >= detailPanelMinWidth;
 const double quickAddCandidateMaxHeight = 132;
 const double quickAddToolGap = 28;
 
+/// 「#」 후보 카드의 바탕 (입력 칸 바로 아래 고정 자리, Q127 (3) `[추정]`: 원본 후보 화면 캡처 없음. 흰 시트 위에서 카드가 구분되는 옅은 회색).
+const Color quickAddCandidateBackground = Color(0xFFF4F5F7);
+
+/// 빠른 추가 뒤의 가림막. 캡처 `11-quickadd-title` 에서 바탕 (242,243,247) 이 (165,166,170) 으로 보여 검정 투명도 약 32% 다
+/// (Flutter 기본 가림막은 54% 라 훨씬 어둡다, 4B-2 검수 1회차 필수 수정 6).
+const Color quickAddScrimColor = Color(0x51000000);
+
+/// 빠른 추가 보내기 단추는 캡처 `11` 에서 가로로 긴 알약이다 (약 105×78px ÷ 2.625 ≈ 40×30dp, 위치·색은 그대로).
+const double quickAddSendButtonWidth = 40;
+const double quickAddSendButtonHeight = 30;
+
 // ── 부모 연결 화면 (4B-2 계약 단계 5, 원본 캡처 `22`: 화면 전체를 덮는 아래 시트) ──
 
 /// 넓은 화면에서 부모 연결 시트의 높이(화면 높이의 비율, 좁은 화면은 전체), 후보 줄 왼쪽 목록 색 띠의 폭, 둥근 선택 표시의 지름, 후보 카드 모서리 반경 `[임시, Q84]`.
 const double parentLinkSheetHeightFraction = 0.9;
 const double parentCandidateStripWidth = 4;
+
+/// 후보 줄 안쪽 여백: 캡처 `22` 에서 줄 높이 약 63dp(165px ÷ 2.625), 제목 줄 가운데가 줄 위에서 약 31dp, 목록 이름이 줄 오른쪽 끝에서 약 20dp 안쪽.
+const double parentCandidateTopPadding = 18;
+const double parentCandidateRightPadding = 20;
+const double parentCandidateBottomPadding = 0;
 const double parentSelectMarkSize = 24;
 const double parentCandidateCardRadius = 14;

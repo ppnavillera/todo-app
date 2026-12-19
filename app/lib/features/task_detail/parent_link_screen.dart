@@ -313,18 +313,23 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
             left: 24,
             right: 24,
             bottom: 24,
+            // 상세의 안내(`task_detail_view.dart` `_toastLayer`)와 같은 구조: 바깥 노드가 이름 「상세 안내」 를 가지고,
+            // 글자는 안쪽 알림 노드에 둔다 (한 노드에 이름과 liveRegion 을 같이 두면 웹 DOM 에 aria-label 이 생기지 않는다, 4B-2 검수 1회차 필수 수정 7).
             child: Semantics(
-              container: true,
-              liveRegion: true,
               label: str.a11yDetailNotice,
+              container: true,
+              explicitChildNodes: true,
               child: Material(
                 color: const Color(0xE6222222),
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Text(
-                    _notice!,
-                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _notice!,
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
+                    ),
                   ),
                 ),
               ),
@@ -439,7 +444,12 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
                 color: strip ?? Colors.transparent,
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 14, 12, 0),
+                padding: const EdgeInsets.fromLTRB(
+                  12,
+                  parentCandidateTopPadding,
+                  12,
+                  0,
+                ),
                 child: Align(
                   alignment: Alignment.topCenter,
                   child: Container(
@@ -458,9 +468,15 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
               ),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 14, 16, 10),
+                  padding: const EdgeInsets.fromLTRB(
+                    0,
+                    parentCandidateTopPadding,
+                    parentCandidateRightPadding,
+                    parentCandidateBottomPadding,
+                  ),
+                  // 꽉 채워야 아래 줄의 목록 이름이 후보 줄의 오른쪽 끝에 붙는다 (캡처 `22`, 필수 수정 4).
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
                         task.title.isEmpty ? str.emptyTitleText : task.title,
@@ -473,7 +489,6 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
                               : const Color(0xFF222222),
                         ),
                       ),
-                      const SizedBox(height: 14),
                       Row(
                         children: [
                           if (date != null)
