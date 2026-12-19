@@ -1229,7 +1229,7 @@ async function account1() {
   }, p);
 
   // ---- A30·A31 부모 연결 -----------------------------------------------------------------------------------------
-  const cands = async (r) => r.getByRole('button', { name: /^부모 후보 / }).evaluateAll((ns) => ns.map((n) => ({ l: n.getAttribute('aria-label').replace(/^부모 후보 /, ''), sel: n.getAttribute('aria-selected') ?? n.getAttribute('aria-checked') ?? n.getAttribute('aria-pressed') })));
+  const cands = async (r) => r.getByRole('button', { name: /^부모 후보 / }).evaluateAll((ns) => ns.map((n) => ({ l: n.getAttribute('aria-label').replace(/^부모 후보 /, ''), sel: n.getAttribute('aria-selected') ?? n.getAttribute('aria-current') ?? n.getAttribute('aria-checked') })));  // Flutter 웹은 고른 단추를 aria-current 로 낸다(1회차 확인)
   const confirmOn = async (r) => (await btn(r, '부모 연결 확인').getAttribute('aria-disabled').catch(() => 'x')) !== 'true';
   async function openLink(r, title) {
     await goList(r, title.list);
@@ -1538,7 +1538,7 @@ async function account2() {
     await typeField(p, tb(p, '부모 검색'), 'b98-01', { delay: 20 }); await sleep(700);
     const listed = await p.getByRole('button', { name: /^부모 후보 / }).evaluateAll((ns) => ns.map((n) => `${n.getAttribute('aria-label')}:${n.getAttribute('aria-selected')}`));
     await btn(p, '부모 후보 b98-01').click(); await sleep(400);
-    const selNow = await btn(p, '부모 후보 b98-01').getAttribute('aria-selected').catch(() => null);
+    const selNow = await btn(p, '부모 후보 b98-01').getAttribute('aria-current').catch(() => null);
     const confirmDisabled = await btn(p, '부모 연결 확인').getAttribute('aria-disabled').catch(() => null);
     await btn(p, '부모 연결 확인').click();
     const seenToasts = new Set();
