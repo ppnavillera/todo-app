@@ -2,4 +2,5 @@
 /// 웹이 아니면 아무 일도 하지 않는다. 플랫폼 분기는 이 폴더에서만 한다 (CLAUDE.md §3).
 library;
 
-export 'url_strategy_stub.dart' if (dart.library.js_interop) 'url_strategy_web.dart';
+export 'url_strategy_stub.dart'
+    if (dart.library.js_interop) 'url_strategy_web.dart';

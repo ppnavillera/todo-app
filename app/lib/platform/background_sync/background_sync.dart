@@ -6,4 +6,5 @@
 library;
 
 export 'background_sync_api.dart';
-export 'background_sync_stub.dart' if (dart.library.io) 'android/background_sync_android.dart';
+export 'background_sync_stub.dart'
+    if (dart.library.io) 'android/background_sync_android.dart';

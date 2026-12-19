@@ -21,8 +21,7 @@ class _CancelPlugin implements PeriodicWorkPlugin {
     required Duration initialDelay,
     required PeriodicExistingPolicy existing,
     required bool requiresNetwork,
-  }) async =>
-      registerCalls++;
+  }) async => registerCalls++;
 
   @override
   Future<void> cancelByUniqueName(String uniqueName) async {

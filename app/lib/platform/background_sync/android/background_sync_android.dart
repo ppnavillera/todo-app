@@ -30,11 +30,16 @@ const String mainSessionPortName = 'sync-main-session';
 
 BackgroundSync createBackgroundSync() => AndroidBackgroundSync();
 
-class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSync {
+class AndroidBackgroundSync
+    with WidgetsBindingObserver
+    implements BackgroundSync {
   AndroidBackgroundSync();
 
   final ReceivePort _port = ReceivePort();
-  late final MainSessionRegistrar _registrar = MainSessionRegistrar(registry: const NameServerSessionRegistry(), port: _port.sendPort);
+  late final MainSessionRegistrar _registrar = MainSessionRegistrar(
+    registry: const NameServerSessionRegistry(),
+    port: _port.sendPort,
+  );
   bool _started = false;
 
   GoTrueClient get _auth => Supabase.instance.client.auth;
@@ -51,7 +56,10 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
       _listen();
       _registrar.sync(hasSession: _hasSession);
       WidgetsBinding.instance.addObserver(this);
-      await registerPeriodicPull(const _WorkmanagerPlugin(), hasSession: _hasSession);
+      await registerPeriodicPull(
+        const _WorkmanagerPlugin(),
+        hasSession: _hasSession,
+      );
     } on Object {
       // 등록이 안 돼도 앱은 계속 쓴다. 다음 시작에 다시 시도한다. 새 로그를 남기지 않는다(3C 계약 「공통 약속」: 표지 넷뿐).
     }
@@ -65,14 +73,16 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
     _started = false;
     WidgetsBinding.instance.removeObserver(this);
     // 다음 세션이 이미 다른 포트를 올렸을 수 있다: 이름이 아직 내 포트일 때만 지우고 내 포트를 닫는다.
-    if (IsolateNameServer.lookupPortByName(mainSessionPortName) == _port.sendPort) {
+    if (IsolateNameServer.lookupPortByName(mainSessionPortName) ==
+        _port.sendPort) {
       IsolateNameServer.removePortNameMapping(mainSessionPortName);
     }
     _port.close();
   }
 
   @override
-  Future<void> cancelPeriodic() => cancelPeriodicPull(const _WorkmanagerPlugin());
+  Future<void> cancelPeriodic() =>
+      cancelPeriodicPull(const _WorkmanagerPlugin());
 
   void _listen() {
     final responder = MainSessionResponder(
@@ -87,7 +97,10 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
         }
         return _tokensOf(fresh);
       },
-      expiry: const SessionExpiry(clock: SystemClock(), marginSeconds: sdkSessionExpiryMarginSeconds),
+      expiry: const SessionExpiry(
+        clock: SystemClock(),
+        marginSeconds: sdkSessionExpiryMarginSeconds,
+      ),
       scheduler: const SystemScheduler(),
     );
     _port.listen((message) async {
@@ -97,8 +110,11 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
     });
   }
 
-  static SessionTokens _tokensOf(Session session) =>
-      SessionTokens(userId: session.user.id, accessToken: session.accessToken, expiresAtSeconds: session.expiresAt ?? 0);
+  static SessionTokens _tokensOf(Session session) => SessionTokens(
+    userId: session.user.id,
+    accessToken: session.accessToken,
+    expiresAtSeconds: session.expiresAt ?? 0,
+  );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -107,7 +123,9 @@ class AndroidBackgroundSync with WidgetsBindingObserver implements BackgroundSyn
         _registrar.sync(hasSession: _hasSession);
       case AppLifecycleState.detached:
         _registrar.detach();
-      case AppLifecycleState.inactive || AppLifecycleState.hidden || AppLifecycleState.paused:
+      case AppLifecycleState.inactive ||
+          AppLifecycleState.hidden ||
+          AppLifecycleState.paused:
         break;
     }
   }
@@ -118,7 +136,10 @@ class NameServerSessionRegistry implements SessionPortRegistry {
   const NameServerSessionRegistry();
 
   @override
-  bool register(Object port) => IsolateNameServer.registerPortWithName(port as SendPort, mainSessionPortName);
+  bool register(Object port) => IsolateNameServer.registerPortWithName(
+    port as SendPort,
+    mainSessionPortName,
+  );
 
   @override
   void remove() {
@@ -135,7 +156,10 @@ class NameServerSessionChannel implements MainSessionChannel {
   Object? lookup() => IsolateNameServer.lookupPortByName(mainSessionPortName);
 
   @override
-  Future<Map<String, String>> request(Object port, {required Future<void> abandoned}) async {
+  Future<Map<String, String>> request(
+    Object port, {
+    required Future<void> abandoned,
+  }) async {
     final reply = ReceivePort();
     unawaited(abandoned.then((_) => reply.close()));
     (port as SendPort).send(reply.sendPort);
@@ -154,7 +178,8 @@ class _WorkmanagerPlugin implements PeriodicWorkPlugin {
   const _WorkmanagerPlugin();
 
   @override
-  Future<void> initialize() => Workmanager().initialize(backgroundCallbackDispatcher);
+  Future<void> initialize() =>
+      Workmanager().initialize(backgroundCallbackDispatcher);
 
   @override
   Future<void> registerPeriodic({
@@ -164,19 +189,22 @@ class _WorkmanagerPlugin implements PeriodicWorkPlugin {
     required Duration initialDelay,
     required PeriodicExistingPolicy existing,
     required bool requiresNetwork,
-  }) =>
-      Workmanager().registerPeriodicTask(
-        uniqueName,
-        taskName,
-        frequency: frequency,
-        initialDelay: initialDelay,
-        constraints: requiresNetwork ? Constraints(networkType: NetworkType.connected) : null,
-        existingWorkPolicy:
-            existing == PeriodicExistingPolicy.keep ? ExistingPeriodicWorkPolicy.keep : ExistingPeriodicWorkPolicy.update,
-      );
+  }) => Workmanager().registerPeriodicTask(
+    uniqueName,
+    taskName,
+    frequency: frequency,
+    initialDelay: initialDelay,
+    constraints: requiresNetwork
+        ? Constraints(networkType: NetworkType.connected)
+        : null,
+    existingWorkPolicy: existing == PeriodicExistingPolicy.keep
+        ? ExistingPeriodicWorkPolicy.keep
+        : ExistingPeriodicWorkPolicy.update,
+  );
 
   @override
-  Future<void> cancelByUniqueName(String uniqueName) => Workmanager().cancelByUniqueName(uniqueName);
+  Future<void> cancelByUniqueName(String uniqueName) =>
+      Workmanager().cancelByUniqueName(uniqueName);
 }
 
 /// WorkManager 가 작업 때마다(앱 프로세스 안의 둘째 엔진, 프로세스가 죽었으면 새로 띄워) 부르는 진입점.
@@ -200,10 +228,18 @@ Future<BackgroundPullResult> _runPeriodicPull() async {
   final source = BackgroundSessionSource(
     channel: const NameServerSessionChannel(),
     storage: SdkSessionStorage(
-      storage: SharedPreferencesLocalStorage(persistSessionKey: sdkSessionStorageKey(_supabaseUrl)),
-      newAuth: () => newRefreshOnlyAuth(supabaseUrl: _supabaseUrl, anonKey: _supabaseAnonKey),
+      storage: SharedPreferencesLocalStorage(
+        persistSessionKey: sdkSessionStorageKey(_supabaseUrl),
+      ),
+      newAuth: () => newRefreshOnlyAuth(
+        supabaseUrl: _supabaseUrl,
+        anonKey: _supabaseAnonKey,
+      ),
     ),
-    expiry: const SessionExpiry(clock: clock, marginSeconds: sdkSessionExpiryMarginSeconds),
+    expiry: const SessionExpiry(
+      clock: clock,
+      marginSeconds: sdkSessionExpiryMarginSeconds,
+    ),
     scheduler: scheduler,
     log: debugPrint,
   );
@@ -211,7 +247,8 @@ Future<BackgroundPullResult> _runPeriodicPull() async {
   try {
     return await runPeriodicPull(
       obtainSession: source.obtain,
-      openStore: (userId) async => DriftLocalStore(openAppDatabase(userId), scheduler: scheduler),
+      openStore: (userId) async =>
+          DriftLocalStore(openAppDatabase(userId), scheduler: scheduler),
       createRemote: (tokens) {
         // 이 클라이언트는 로그인 상태를 갖지 않는다: 받은 접근 토큰만 붙여 행을 읽는다. 구독하지 않는다.
         final created = client = SupabaseClient(

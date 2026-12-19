@@ -1,19 +1,25 @@
 import 'dart:async';
 
+import 'package:flutter/semantics.dart' show SemanticsBinding;
 import 'package:flutter/widgets.dart';
 
 /// 웹 엔진은 입력 요소가 포커스를 잃을 때 그 요소를 화면 뿌리로 넘기는 일을 한 박자 늦게(타이머로) 한다. 단추를 누른 직후 곧바로 칸에
 /// 포커스를 돌려주면 그 늦은 일이 돌려받은 포커스를 다시 빼앗는다. 늦은 일은 단추를 누르기 전에 이미 예약돼 있으므로, 돌려주는 일을
-/// 이 시간 뒤의 타이머로 미룬다 (타이머는 예약 시각 순으로 돈다). 디버그 빌드에서 재 본 값이라 `[임시]` 다 (Q127 (4) 에 적음).
+/// 이 시간 뒤의 타이머로 미룬다 (타이머는 예약 시각 순으로 돈다). 디버그 빌드에서 재 본 값(타이머가 한 박자 늦게 도는 시간은 화면 일이 길수록 늘어나지만 순서는 바뀌지 않는다)이라 `[임시]` 다.
 const Duration webInputRefocusDelay = Duration(milliseconds: 60);
 
-/// 칸이 이어 칠 수 있게 포커스를 돌려준다: 지금 Flutter 쪽 포커스를 놓았다가 [webInputRefocusDelay] 뒤에 다시 잡고 커서를 [cursor] 에 둔다.
+/// 칸이 이어 칠 수 있게 포커스를 돌려준다. 접근성이 꺼져 있으면(입력 요소가 화면 위에 따로 있어 단추가 포커스를 가져가지 않는다) `requestFocus()` 한 번뿐이다.
+/// 접근성이 켜져 있으면: 지금 Flutter 쪽 포커스를 놓았다가 [webInputRefocusDelay] 뒤에 다시 잡고 커서를 [cursor] 에 둔다.
 /// 포커스를 놓았다 잡아야 입력 연결이 새로 열려 브라우저 포커스도 입력 요소로 돌아온다. 돌려주는 타이머는 칸이 사라질 때 취소한다.
 Timer? returnFocusToTextField({
   required FocusNode focusNode,
   required TextEditingController controller,
   required int cursor,
 }) {
+  if (!SemanticsBinding.instance.semanticsEnabled) {
+    focusNode.requestFocus();
+    return null;
+  }
   focusNode.unfocus();
   return Timer(webInputRefocusDelay, () {
     focusNode.requestFocus();

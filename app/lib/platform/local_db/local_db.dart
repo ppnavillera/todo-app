@@ -5,4 +5,5 @@
 /// 안드로이드·VM 은 늘 영속이라 아무것도 하지 않는다.
 library;
 
-export 'local_db_stub.dart' if (dart.library.js_interop) 'web/local_db_web.dart';
+export 'local_db_stub.dart'
+    if (dart.library.js_interop) 'web/local_db_web.dart';

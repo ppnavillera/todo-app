@@ -501,10 +501,11 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
                                     : const Color(rowDateOtherColor),
                               ),
                             ),
-                          const Spacer(),
-                          Flexible(
+                          // Spacer 와 Flexible 을 같이 쓰면 남은 폭을 반씩 나눠 글자가 줄 가운데에서 시작한다. 남은 폭을 다 받고 오른쪽 끝에 붙인다 (캡처 `22`).
+                          Expanded(
                             child: Text(
                               listName,
+                              textAlign: TextAlign.end,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(

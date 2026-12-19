@@ -23,12 +23,15 @@ import '../../../data/sync/session_link.dart';
 const int sdkSessionExpiryMarginSeconds = 30;
 
 /// `Supabase.initialize` 가 세션을 저장하는 키 (`supabase_flutter` 2.18.3 `supabase.dart` 142행): `sb-<프로젝트 앞부분>-auth-token`.
-String sdkSessionStorageKey(String supabaseUrl) => 'sb-${Uri.parse(supabaseUrl).host.split('.').first}-auth-token';
+String sdkSessionStorageKey(String supabaseUrl) =>
+    'sb-${Uri.parse(supabaseUrl).host.split('.').first}-auth-token';
 
 class SdkSessionStorage implements SessionStorage {
-  SdkSessionStorage({required LocalStorage storage, required GoTrueClient Function() newAuth})
-      : _storage = storage,
-        _newAuth = newAuth;
+  SdkSessionStorage({
+    required LocalStorage storage,
+    required GoTrueClient Function() newAuth,
+  }) : _storage = storage,
+       _newAuth = newAuth;
 
   final LocalStorage _storage;
   final GoTrueClient Function() _newAuth;
@@ -44,7 +47,9 @@ class SdkSessionStorage implements SessionStorage {
       return null;
     }
     final json = jsonDecode(raw);
-    final session = json is Map<String, dynamic> ? Session.fromJson(json) : null;
+    final session = json is Map<String, dynamic>
+        ? Session.fromJson(json)
+        : null;
     if (session == null) {
       return null;
     }
@@ -69,7 +74,11 @@ class SdkSessionStorage implements SessionStorage {
         throw StateError('갱신 응답에 세션이 없다');
       }
       await _storage.persistSession(jsonEncode(fresh.toJson()));
-      return SessionTokens(userId: fresh.user.id, accessToken: fresh.accessToken, expiresAtSeconds: fresh.expiresAt ?? 0);
+      return SessionTokens(
+        userId: fresh.user.id,
+        accessToken: fresh.accessToken,
+        expiresAtSeconds: fresh.expiresAt ?? 0,
+      );
     } finally {
       auth.dispose();
     }
@@ -77,8 +86,11 @@ class SdkSessionStorage implements SessionStorage {
 }
 
 /// 갱신 요청용 클라이언트: 자동 갱신 타이머 없음, 링크 감지 없음. `SupabaseClient` 가 gotrue 를 만드는 방식과 같은 머리글을 쓴다.
-GoTrueClient newRefreshOnlyAuth({required String supabaseUrl, required String anonKey}) => GoTrueClient(
-      url: '$supabaseUrl/auth/v1',
-      headers: {'apikey': anonKey, 'Authorization': 'Bearer $anonKey'},
-      autoRefreshToken: false,
-    );
+GoTrueClient newRefreshOnlyAuth({
+  required String supabaseUrl,
+  required String anonKey,
+}) => GoTrueClient(
+  url: '$supabaseUrl/auth/v1',
+  headers: {'apikey': anonKey, 'Authorization': 'Bearer $anonKey'},
+  autoRefreshToken: false,
+);

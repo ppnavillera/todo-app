@@ -13,7 +13,11 @@ extension type _Navigator(JSObject _) implements JSObject {
 }
 
 extension type _LockManager(JSObject _) implements JSObject {
-  external JSPromise<JSAny?> request(String name, JSObject options, JSFunction callback);
+  external JSPromise<JSAny?> request(
+    String name,
+    JSObject options,
+    JSFunction callback,
+  );
 }
 
 @JS('AbortController')
@@ -26,13 +30,16 @@ extension type _AbortController._(JSObject _) implements JSObject {
 /// 웹: 브라우저 Web Locks 로 보내기 권한을 한 탭에만 준다 (Q33). `navigator.locks` 가 없으면 늘 권한 있음 (Q63 (2)).
 SendLock createSendLock(String userId) {
   final locks = _navigator.locks;
-  return locks == null ? const AlwaysSendLock() : WebLocksSendLock(locks: locks, name: sendLockName(userId));
+  return locks == null
+      ? const AlwaysSendLock()
+      : WebLocksSendLock(locks: locks, name: sendLockName(userId));
 }
 
 /// 요청은 엔진 시작 때 한 번 걸어 둔다. 얻으면 끝나지 않는 약속을 쥐고 있다가 [release] 에서 놓는다.
 /// 탭이 닫히면 브라우저가 잠금을 놓고 기다리던 다른 탭이 이어받는다. 컨텍스트를 나눠 연 브라우저는 잠금 관리자도 따로다.
 class WebLocksSendLock implements SendLock {
-  WebLocksSendLock({required Object locks, required this.name}) : _locks = locks as _LockManager;
+  WebLocksSendLock({required Object locks, required this.name})
+    : _locks = locks as _LockManager;
 
   final _LockManager _locks;
   final String name;
@@ -45,7 +52,10 @@ class WebLocksSendLock implements SendLock {
   bool get isCoordinated => true;
 
   @override
-  void acquire({required void Function() onGranted, required void Function() onRevoked}) {
+  void acquire({
+    required void Function() onGranted,
+    required void Function() onRevoked,
+  }) {
     if (_requested) {
       return;
     }
@@ -59,7 +69,12 @@ class WebLocksSendLock implements SendLock {
       return held.future.toJS;
     }).toJS;
     // 기다리다 취소(AbortError)돼도 처리되지 않은 오류로 번지지 않게 한다.
-    unawaited(_locks.request(name, options, callback).toDart.then<void>((_) {}, onError: (Object _) {}));
+    unawaited(
+      _locks
+          .request(name, options, callback)
+          .toDart
+          .then<void>((_) {}, onError: (Object _) {}),
+    );
   }
 
   @override

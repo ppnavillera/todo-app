@@ -34,7 +34,10 @@ abstract interface class PeriodicWorkPlugin {
 
 /// 세션이 있을 때만 초기화하고 주기 작업을 등록한다. 없으면 플러그인을 건드리지 않는다.
 /// 두 번 불러도 같은 인자(고유 이름·간격·첫 지연·유지)라 작업은 하나이고 첫 지연은 처음 한 번만 걸린다.
-Future<void> registerPeriodicPull(PeriodicWorkPlugin plugin, {required bool hasSession}) async {
+Future<void> registerPeriodicPull(
+  PeriodicWorkPlugin plugin, {
+  required bool hasSession,
+}) async {
   if (!hasSession) {
     return;
   }

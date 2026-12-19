@@ -4,4 +4,5 @@
 /// 웹이 아니거나 `navigator.locks` 가 없는 환경은 늘 권한 있음이다 (Q63 (2)).
 library;
 
-export 'send_lock_stub.dart' if (dart.library.js_interop) 'web/send_lock_web.dart';
+export 'send_lock_stub.dart'
+    if (dart.library.js_interop) 'web/send_lock_web.dart';
