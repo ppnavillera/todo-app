@@ -51,6 +51,7 @@ try {
     await a.keyboard.press('Escape'); await L.sleep(300);
     if (await D.detailOpenCount(a)) await D.closeDetail(a);
     P.rowC = await center(D.rowLocator(a, tC.title)); await D.openDetailByRow(a, tC.title);
+    await a.screenshot({ path: join(L.ART, `sprint-4B-1-nosem-${w}-sem-checklist-open.png`) }); // 4B-2 2회차: 두 빌드의 체크리스트 상세 자리 비교용
     P.item = await center(tb(a, '항목 제목')); P.itemAdd = await center(tb(a, '항목 추가'));
     await a.keyboard.press('Escape'); await L.sleep(300);
     if (await D.detailOpenCount(a)) await D.closeDetail(a);
@@ -87,15 +88,23 @@ try {
     await b.mouse.click(...P.tagIcon); await L.sleep(700);
     await typeAt(P.tag, '태그', { clear: true });
     await b.mouse.click(...P.tagIcon); await L.sleep(500);
+    await b.screenshot({ path: join(L.ART, `sprint-4B-1-nosem-${w}-after-tagicon2.png`) }); // 4B-2 2회차 조사
     await b.mouse.click(...P.more); await L.sleep(800); await b.mouse.click(...P.moreTag); await L.sleep(900);
     await typeAt(P.newTag, '새 태그 이름', { clear: true });
     await b.mouse.click(...P.cancel); await L.sleep(600);
+    await b.screenshot({ path: join(L.ART, `sprint-4B-1-nosem-${w}-after-cancel.png`) }); // 4B-2 2회차 조사
     await b.mouse.click(...P.move); await L.sleep(900);
     await typeAt(P.search, '목록 검색', { clear: true });
     await b.screenshot({ path: join(L.ART, `sprint-4B-1-nosem-${w}-search.png`) });
     await b.mouse.click(...P.moveClose); await L.sleep(600);
+    await b.screenshot({ path: join(L.ART, `sprint-4B-1-nosem-${w}-after-move-close.png`) }); // 4B-2 2회차 조사
     await b.mouse.click(...P.title); await L.sleep(300); await b.keyboard.press('Escape'); await L.sleep(1500);
+    // 4B-2 2회차(V4 의도된 변경): 폭 600 미만 시트에서 태그 입력 칸이 떠 있으면 Esc 는 칸만 닫는다(4B-2 A8·사람 결정 5).
+    // 위 태그 아이콘 두 번째 누름은 칸이 열린 배치에서 아이콘 자리가 옮겨져 칸을 닫지 못하므로, 상세를 닫으려면 Esc 가 한 번 더 필요하다(목록에서는 Esc 가 아무 일도 안 함).
+    await b.keyboard.press('Escape'); await L.sleep(1200);
+    await b.screenshot({ path: join(L.ART, `sprint-4B-1-nosem-${w}-after-title-esc.png`) }); // 4B-2 2회차 조사
     await b.mouse.click(...P.rowC); await L.sleep(1500);
+    await b.screenshot({ path: join(L.ART, `sprint-4B-1-nosem-${w}-nosem-checklist-open.png`) }); // 4B-2 2회차: 두 빌드의 체크리스트 상세 자리 비교용
     await typeAt(P.item, '항목 제목');
     await typeAt(P.itemAdd, '항목 추가', { clear: true });
     await b.screenshot({ path: join(L.ART, `sprint-4B-1-nosem-${w}-checklist.png`) });

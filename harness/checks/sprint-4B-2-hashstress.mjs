@@ -21,6 +21,8 @@ const E = L.loadEnv();
 const R = L.makeRest(E);
 const { sleep, until, btn } = L;
 const PFX = process.env.SPRINT4B2_PFX ?? 'sprint-4B-2-r2';
+// SPRINT4B2_STRESS_ONLY=S2 처럼 주면 그 줄만(S1·S2 만 고를 수 있다. S3~S5 는 ONLY 가 있으면 건너뜀)
+const ONLY = process.env.SPRINT4B2_STRESS_ONLY ? process.env.SPRINT4B2_STRESS_ONLY.split(',') : null;
 const TAG = `hs${Date.now() % 100000}`;
 const pe = [];
 const out = [];
@@ -58,7 +60,7 @@ try {
       await L.login(p, E.email, E.password, openFlutter);
       await openQA(p);
       // S1 단추 직후 바로 치기
-      for (const gap of [0, 20, 40, 80, 150]) {
+      for (const gap of (ONLY && !ONLY.includes('S1')) ? [] : [0, 20, 40, 80, 150]) {
         await clearField(p);
         await btn(p, '빠른 추가 태그').click();
         if (gap) await sleep(gap);
@@ -67,8 +69,8 @@ try {
         const v = await val(p);
         rec(v === '#ab12' ? 'PASS' : 'FAIL', `S1-${w}-${gap}ms`, `단추 뒤 ${gap}ms 뒤 「ab12」 → 칸 「${v}」(기대 「#ab12」), 포커스 ${await active(p)}`, { w, gap, v });
       }
-      // S2 CPU 느리게
-      for (const [rate, gaps] of [[6, [300, 600]], [20, [300, 600]]]) {
+      // S2 CPU 느리게 (2회차 추가: 80·150ms — 손실 구간이 CPU 속도에 따라 늘어나는지)
+      if (!ONLY || ONLY.includes('S2')) for (const [rate, gaps] of [[6, [80, 150, 300, 600]], [20, [80, 150, 300, 600]]]) {
         await cdp.send('Emulation.setCPUThrottlingRate', { rate });
         for (const gap of gaps) {
           await clearField(p);
@@ -82,6 +84,7 @@ try {
         await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
         await sleep(500);
       }
+      if (!ONLY) {
       // S3 연속 「#」
       await clearField(p);
       await btn(p, '빠른 추가 태그').click(); await sleep(50); await btn(p, '빠른 추가 태그').click();
@@ -111,6 +114,7 @@ try {
         await p.keyboard.type('cd', { delay: 15 }); await sleep(400);
         const v = await val(p);
         rec('INFO', `S5-${w}-${gap}ms`, `칸 「ab」 → Tab(포커스 「${focusedName}」) → Enter → ${gap}ms → 「cd」 → 칸 「${v}」`, { w, gap, v, focusedName });
+      }
       }
       await clearField(p);
       await p.keyboard.press('Escape'); await sleep(500);
