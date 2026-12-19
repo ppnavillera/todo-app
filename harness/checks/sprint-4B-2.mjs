@@ -343,6 +343,7 @@ async function account1() {
   for (const [k, title, content, so] of [['b1', '지울 글 1', '본문 1', 1], ['b2', '지울 글 2', '본문 2', 2], ['b3', '지울 글 3', '본문 3', 3], ['b4', '지울 글 4', '본문 4', 4], ['b5', '지울 글 5', '본문 5', 5],
     ['b6', '지울 글 6', '본문 6', 6], ['b7', '지울 글 7', '본문 7', 7], ['b8', '지울 글 8', '본문 8', 8], ['b9', '지울 글 9', '본문 9', 9]]) K[k] = await T(title, keepL, { content, sort_order: so });
   K.titleOnly = await T('TitleOnly', keepL, { sort_order: 20 });
+  const anchor = await T('KeepAnchor', keepL, { sort_order: 30 }); // 아무도 고치지 않는 행: ⑤ 의 출발점·⑥ 의 갈아 끼울 대상
   K.contentOnly = await T('', keepL, { content: 'ContentOnly 본문', sort_order: 21 });
   K.hasItems = await T('HasItems', keepL, { kind: 'checklist', content: '', sort_order: 22 });
   await ins(t, 'checklist_items', [{ task_id: K.hasItems.id, title: 'hi1', sort_order: 1, is_checked: false }]);
@@ -379,9 +380,10 @@ async function account1() {
         const ours = await darkest(s, box);
         const want = [209, 209, 209];
         const d = Math.max(...ours.map((v, i) => Math.abs(v - want[i])));
-        const lit = /Color\(0x[0-9A-Fa-f]{8}\)/.test(readFileSync(join(L.ROOT, 'app/lib/features/quick_add/quick_add.dart'), 'utf8').split('_HashCandidates')[0]);
-        writeFileSync(join(ART, `${PFX}-hint-color.log`), JSON.stringify({ box, ours, want, d }) + '\n');
-        if (d > 10 || lit) throw new Error(`안내 글 가장 진한 픽셀 ${ours} (원본 209,209,209 과 채널 차 ${d}), 칸 위 리터럴 색 ${lit}`);
+        const lits = readFileSync(join(L.ROOT, 'app/lib/features/quick_add/quick_add.dart'), 'utf8').split('\n').map((l, i) => [i + 1, l.split('//')[0]]).filter(([, l]) => /Color\(0x[0-9A-Fa-f]{8}\)/.test(l)).map(([i, l]) => `quick_add.dart:${i} ${l.trim()}`);
+        const lit = lits.length > 0;
+        writeFileSync(join(ART, `${PFX}-hint-color.log`), JSON.stringify({ box, ours, want, d, lits }) + '\n');
+        if (d > 10 || lit) throw new Error(`안내 글 가장 진한 픽셀 ${ours} (원본 209,209,209 과 채널 차 ${d}), quick_add.dart 의 Color(0x…) 리터럴 ${lits.join(' ; ') || '없음'} (계약 A21: 리터럴이 없다)`);
         return `411×840×2.625 기본함 빠른 추가 빈 칸: 안내 글 가장 진한 픽셀 (${ours}) — 원본 (209,209,209) 과 채널 차 ${d} ≤ 10, quickAddHintColor 상수 사용 → artifacts/${PFX}-hint-color.log`;
       }, s);
       await s.keyboard.type('New task', { delay: 20 }); await sleep(700); await shot(s, 'shot-11-quickadd-title');
@@ -696,7 +698,7 @@ async function account1() {
     out.push('④ EmptyOld 열고 닫음');
     // ⑤ 저장 후 추가로 만들고 한 글자 넣어 남긴 행을 다시 열어 지우고 닫음
     await goList(p, '보호');
-    await D.openDetailByRow(p, 'TitleOnly');
+    await D.openDetailByRow(p, 'KeepAnchor');
     const s5 = await saveAndNew(p);
     await p.keyboard.type('Keep5', { delay: 30 });
     await closeBy(p, 'back');
@@ -713,8 +715,10 @@ async function account1() {
         await goList(r, '보호');
         await D.openDetailByRow(r, '지울 글 8', { verify: true });
         await clearBoth(r);
-        await D.rowLocator(r, 'HasChild').click().catch(async () => D.rowLocator(r, '지울 글 9').click());
+        await D.rowLocator(r, 'KeepAnchor').click();
         await sleep(1500);
+        const swapped = await fieldValue(r, '상세 제목');
+        if (swapped !== 'KeepAnchor') throw new Error(`⑥ 갈아 끼운 뒤 상세 제목 「${swapped}」`);
         await D.closeDetail(r).catch(() => {});
       } finally { await cw.close(); }
       out.push('⑥ 1400 지울 글 8 비우고 다른 행으로 갈아 끼움');
@@ -862,7 +866,7 @@ async function account1() {
             shape = b ? (w < 600 ? (Math.abs(b.y + b.height - h) < 60 ? '아래 시트' : `y${Math.round(b.y)}`) : (Math.abs(b.x + b.width / 2 - w / 2) < 6 ? '가운데' : `x${Math.round(b.x)}`)) : '';
             await closeQuickAdd(r);
             // 단축키 n
-            await r.mouse.click(w - 20, h / 2); await sleep(300);
+            await r.evaluate(() => document.activeElement?.blur?.()); await sleep(300);
             await r.keyboard.press('n'); await sleep(800);
             const byKey = (await qaGroup(r).count()) > 0;
             if (byKey) await closeQuickAdd(r);
