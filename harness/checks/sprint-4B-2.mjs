@@ -154,6 +154,13 @@ async function goList(p, name) {
   await (name === '업무' ? SEL.row(p, name).last() : SEL.row(p, name).first()).click();
   await sleep(1300);
 }
+// 태그 보기: 메뉴의 「태그」 줄은 펼침/접힘 토글이다. 이미 펼쳐져 있으면(앞 기준이 펼침) 다시 누르면 접혀 태그 줄이 사라진다
+// (2회차: 1회차·생성자 실행의 A18 「태그 보기 이동」 20초 시간 초과 원인). 태그 줄이 안 보일 때만 「태그」 를 누른다.
+async function goTag(p, name) {
+  if ((await SEL.row(p, '태그').count()) === 0 && (await SEL.menuOpen(p).count()) > 0) { await SEL.menuOpen(p).click(); await sleep(700); }
+  if ((await SEL.row(p, name).count()) === 0) { await SEL.row(p, '태그').first().click(); await sleep(700); }
+  await goList(p, name);
+}
 async function openMoreSheet(p) {
   await btn(p, '상세 더보기').click();
   const r = await until(async () => (await mi(p, '더 보기').count()) > 0, 5000, 80);
@@ -890,8 +897,7 @@ async function account1() {
       try {
         await L.openLoggedIn(r, openFlutter);
         for (const v of ['기본함', '업무', '오늘', '내일', '다음 7일', '전체', 'home', 'Project']) {
-          if (v === 'home') { await goList(r, '태그'); await sleep(400); }
-          await goList(r, v);
+          if (v === 'home') await goTag(r, v); else await goList(r, v);
           const plus = await qaOpen(r).count();
           let opened = false, shape = '';
           if (plus) {
@@ -928,8 +934,7 @@ async function account1() {
     };
     const made = [];
     for (const v of Object.keys(want)) {
-      if (v === 'home') { await goList(p, '태그'); await sleep(400); }
-      await goList(p, v);
+      if (v === 'home') await goTag(p, v); else await goList(p, v);
       await openQuickAdd(p);
       const title = `QA17 ${v}`;
       const r = await qaSubmit(p, title);
@@ -1013,7 +1018,7 @@ async function account1() {
     }
     await closeQuickAdd(p);
     // 태그 보기(home)에서 「x #work」
-    await goList(p, '태그'); await sleep(400); await goList(p, 'home');
+    await goTag(p, 'home');
     await openQuickAdd(p);
     const rt = await qaSubmit(p, 'x #work');
     await closeQuickAdd(p);
@@ -1285,6 +1290,8 @@ async function account1() {
     await p.keyboard.press('Escape'); await sleep(900);
     const closedEsc = (await byLabel(p, '부모 연결 화면').count()) === 0 && (await detailCount(p)) === 1;
     await openMoreSheet(p); await mi(p, '부모 작업 연결').click(); await sleep(1000);
+    // 후보가 길면 P-cand 가 화면 밖(접근성 노드 없음)이라 검색으로 좁힌 뒤 누른다(2회차: 생성자 실행의 A30 시간 초과 원인)
+    await typeField(p, tb(p, '부모 검색'), 'P-cand', { delay: 20 }); await sleep(600);
     await btn(p, '부모 후보 P-cand').click(); await sleep(300);
     await btn(p, '부모 연결 닫기').click(); await sleep(900);
     const closedX = (await byLabel(p, '부모 연결 화면').count()) === 0;

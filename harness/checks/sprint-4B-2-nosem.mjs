@@ -74,6 +74,13 @@ try {
       await typeAt(P.qa, '새 할 일 제목 #ho+me', ['#ho', 'me'], '#home', { delay });
       await typeAt(P.qa, '새 할 일 제목 「#」 단추 뒤', 'ab12', '#ab12', { delay, before: async () => { await b.mouse.click(...P.hash); await L.sleep(400); } });
     }
+    // 2회차 INFO(판정 아님): 「#」 단추를 누르자마자(0ms) 치면 접근성 끈 경로에서도 글자가 빠지는가 — 접근성 켠 경로의 60ms 창과 비교용
+    {
+      await b.keyboard.press('ControlOrMeta+A'); await b.keyboard.press('Backspace');
+      await b.mouse.click(...P.hash);
+      await b.keyboard.type('ab12', { delay: 15 }); await L.sleep(400);
+      console.log(`INFO NOSEM ${w} 「#」 단추 뒤 0ms 「ab12」: 「${await val()}」`);
+    }
     await b.screenshot({ path: join(L.ART, `sprint-4B-2-nosem-${w}-quickadd.png`) });
     await b.keyboard.press('ControlOrMeta+A'); await b.keyboard.press('Backspace');
     await b.keyboard.press('Escape'); await L.sleep(800);
