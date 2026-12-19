@@ -51,7 +51,10 @@ async function reset(page) {
   }
   return -1;
 }
+// SPRINT4B2_CHECKS=A17,A18 처럼 주면 그 기준만 돈다(같은 회차 안에서 평가자 스크립트 결함으로 못 본 기준만 다시 잴 때).
+const ONLY_CHECKS = process.env.SPRINT4B2_CHECKS ? process.env.SPRINT4B2_CHECKS.split(',') : null;
 async function check(id, fn, page) {
+  if (ONLY_CHECKS && !ONLY_CHECKS.includes(id)) return;
   if (page) { const k = await reset(page); if (k) console.log(`INFO RESET ${id} 앞에서 남은 창을 Esc ${k}번으로 닫음`); }
   try {
     pass(id, await fn());
@@ -100,14 +103,16 @@ const toastKinds = { labeled: 0, textOnly: 0 };
 async function toastNow(p) {
   const r = await p.evaluate(() => {
     const all = [...document.querySelectorAll('flt-semantics')];
-    const ns = all.filter((x) => x.getAttribute('aria-label') === '상세 안내');
-    if (ns.length) return { kind: 'labeled', text: ns.map((n) => (n.innerText || '').trim()).join(' | ') };
-    const t = all.filter((x) => !x.getAttribute('aria-label') && /^상세 안내 /.test((x.innerText || '').trim()) && ![...x.children].some((c) => /^상세 안내 /.test((c.innerText || '').trim())));
-    return t.length ? { kind: 'textOnly', text: t.map((n) => (n.innerText || '').trim()).join(' | ') } : null;
+    const ns = all.filter((x) => x.getAttribute('aria-label') === '상세 안내').map((n) => (n.innerText || '').trim()).filter(Boolean);
+    const t = all.filter((x) => !x.getAttribute('aria-label') && /^상세 안내\s/.test((x.innerText || '').trim()) && ![...x.querySelectorAll('flt-semantics')].some((c) => /^상세 안내\s/.test((c.innerText || '').trim())))
+      .map((n) => (n.innerText || '').trim());
+    if (!ns.length && !t.length) return null;
+    return { labeled: ns.join(' | '), textOnly: t.join(' | ') };
   });
   if (!r) return null;
-  toastKinds[r.kind]++;
-  return r.text;
+  if (r.labeled) toastKinds.labeled++;
+  if (r.textOnly) toastKinds.textOnly++;
+  return [r.labeled, r.textOnly].filter(Boolean).join(' | ');
 }
 async function waitToast(p, text, limit = 6000) {
   const r = await until(async () => { const t = await toastNow(p); return t && t.includes(text) ? t : null; }, limit, 60);
@@ -142,10 +147,11 @@ async function activeName(p) {
     return '(이름 없음)';
   });
 }
+// 「업무」는 태그 이름과 목록 이름이 같다(A18 표). 태그 줄이 메뉴에서 먼저 오므로 목록 「업무」는 마지막 줄을 누른다.
 async function goList(p, name) {
   const menuVisible = (await SEL.row(p, name).count()) > 0;
   if (!menuVisible && (await SEL.menuOpen(p).count()) > 0) { await SEL.menuOpen(p).click(); await sleep(700); }
-  await SEL.row(p, name).first().click();
+  await (name === '업무' ? SEL.row(p, name).last() : SEL.row(p, name).first()).click();
   await sleep(1300);
 }
 async function openMoreSheet(p) {
@@ -385,7 +391,7 @@ async function account1() {
   await c0.close();
 
   // ---- 6장 원본 비교 화면 (411×840 ×2.625) + A21 안내 글 색 ------------------------------------------------
-  {
+  if (!ONLY_CHECKS || ONLY_CHECKS.includes('SHOT')) {
     const { ctx: cs, p: s } = await newPage('a1-shot', { w: 411, h: 840, dpr: 2.625, state });
     try {
       await L.openLoggedIn(s, openFlutter);
@@ -393,7 +399,7 @@ async function account1() {
       await until(async () => (await D.rowLocator(s, 'Groceries').count()) > 0, SYNC_WAIT);
       await sleep(1500);
       await openQuickAdd(s); await sleep(900); await shot(s, 'shot-10-quickadd-empty');
-      await check('A21', async () => {
+      await check('A21', async () => {  // page 인자를 넘기지 않는다: 열어 둔 빠른 추가를 reset 이 닫지 않게
         const f = await qaField(s).boundingBox();
         const box = { x: f.x + 8, y: f.y + 4, width: Math.min(200, f.width * 0.7), height: Math.max(8, f.height - 8) };
         const ours = await darkest(s, box);
@@ -404,7 +410,7 @@ async function account1() {
         writeFileSync(join(ART, `${PFX}-hint-color.log`), JSON.stringify({ box, ours, want, d, lits }) + '\n');
         if (d > 10 || lit) throw new Error(`안내 글 가장 진한 픽셀 ${ours} (원본 209,209,209 과 채널 차 ${d}), quick_add.dart 의 Color(0x…) 리터럴 ${lits.join(' ; ') || '없음'} (계약 A21: 리터럴이 없다)`);
         return `411×840×2.625 기본함 빠른 추가 빈 칸: 안내 글 가장 진한 픽셀 (${ours}) — 원본 (209,209,209) 과 채널 차 ${d} ≤ 10, quickAddHintColor 상수 사용 → artifacts/${PFX}-hint-color.log`;
-      }, s);
+      });
       await s.keyboard.type('New task', { delay: 20 }); await sleep(700); await shot(s, 'shot-11-quickadd-title');
       await s.keyboard.press('ControlOrMeta+A'); await s.keyboard.press('Backspace');
       await closeQuickAdd(s, 'scrim');
@@ -952,26 +958,50 @@ async function account1() {
     const out = [];
     await goList(p, '기본함');
     await openQuickAdd(p);
-    // 단추 → 후보 → 고르기
-    await typeField(p, qaField(p), '장보기', { delay: 30 });
-    await btn(p, '빠른 추가 태그').click(); await sleep(600);
-    const v1 = await qaField(p).inputValue();
-    const cands = await p.getByRole('button', { name: /^빠른 추가 태그 후보 / }).evaluateAll((ns) => ns.filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('aria-label') || (n.innerText || '').trim()));
-    await p.keyboard.type('ho', { delay: 60 }); await sleep(500);
-    const vHo = await qaField(p).inputValue().catch(() => null);
-    const focusAfterHash = await activeName(p);
-    info('A18', `「#」 단추 뒤 포커스 ${focusAfterHash}, ho 친 뒤 칸 「${vHo}」`);
-    const cands2 = await p.getByRole('button', { name: /^빠른 추가 태그 후보 / }).evaluateAll((ns) => ns.filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('aria-label') || (n.innerText || '').trim()));
-    await btn(p, '빠른 추가 태그 후보 home').click(); await sleep(500);
-    const v2 = await qaField(p).inputValue();
-    const n0 = net.inserts.length;
-    await p.keyboard.press('Enter');
-    const ins1 = await until(async () => net.inserts.length > n0 ? net.inserts[net.inserts.length - 1] : null, SYNC_WAIT, 80);
-    const r1 = (await waitSrv(async () => taskById(t, ins1.value.id, 'title,tags'))).value;
-    out.push(`「장보기」 + # → 「${v1}」 후보 ${cands.length}개 → ho → ${cands2.join(',')} → 고름 「${v2}」 → 서버 ${JSON.stringify(r1)}`);
-    const v1b = await qaField(p).inputValue().catch(() => null);
+    // 단추 → 후보 → 고르기 (단추 흐름이 실패해도 아래 표는 계속 본다)
     const bad = [];
-    if (v1 !== '장보기 #' || !cands.includes('빠른 추가 태그 후보 home') || JSON.stringify(cands2) !== '["빠른 추가 태그 후보 home"]' || v2 !== '장보기 #home ' || r1?.title !== '장보기' || JSON.stringify(r1?.tags) !== '["home"]') bad.push(`단추 흐름: ${out[0]}`);
+    try {
+      await typeField(p, qaField(p), '장보기', { delay: 30 });
+      await btn(p, '빠른 추가 태그').click(); await sleep(600);
+      const v1 = await qaField(p).inputValue();
+      const cands = await p.getByRole('button', { name: /^빠른 추가 태그 후보 / }).evaluateAll((ns) => ns.filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('aria-label') || (n.innerText || '').trim()));
+      await p.keyboard.type('ho', { delay: 60 }); await sleep(500);
+      const vHo = await qaField(p).inputValue().catch(() => null);
+      const focusAfterHash = await activeName(p);
+      info('A18', `「#」 단추 뒤 포커스 ${focusAfterHash}, ho 친 뒤 칸 「${vHo}」`);
+      const cands2 = await p.getByRole('button', { name: /^빠른 추가 태그 후보 / }).evaluateAll((ns) => ns.filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('aria-label') || (n.innerText || '').trim()));
+      await btn(p, '빠른 추가 태그 후보 home').click(); await sleep(500);
+      const v2 = await qaField(p).inputValue();
+      const n0 = net.inserts.length;
+      await p.keyboard.press('Enter');
+      const ins1 = await until(async () => net.inserts.length > n0 ? net.inserts[net.inserts.length - 1] : null, SYNC_WAIT, 80);
+      const r1 = (await waitSrv(async () => taskById(t, ins1.value.id, 'title,tags'))).value;
+      out.push(`「장보기」 + # → 「${v1}」 후보 ${cands.length}개 → ho → ${cands2.join(',')} → 고름 「${v2}」 → 서버 ${JSON.stringify(r1)}`);
+      if (v1 !== '장보기 #' || !cands.includes('빠른 추가 태그 후보 home') || JSON.stringify(cands2) !== '["빠른 추가 태그 후보 home"]' || v2 !== '장보기 #home ' || r1?.title !== '장보기' || JSON.stringify(r1?.tags) !== '["home"]') bad.push(`단추 흐름: ${out[0]}`);
+    } catch (e) {
+      bad.push(`단추 흐름 중단: ${first(e)}`);
+      await shot(p, 'a18-button-flow');
+      if (!(await qaGroup(p).count())) await openQuickAdd(p);
+    }
+    // 단추 흐름 B: 「#」 단추 뒤 칸을 다시 눌러 포커스를 준 뒤 「ho」 → 후보가 걸러지고 고르면 채워지는가(포커스 문제와 따로 본다)
+    try {
+      await typeField(p, qaField(p), '우유', { delay: 30 });
+      await btn(p, '빠른 추가 태그').click(); await sleep(500);
+      await qaField(p).click(); await sleep(300); await p.keyboard.press('End');
+      await p.keyboard.type('ho', { delay: 60 }); await sleep(600);
+      const c2 = await p.getByRole('button', { name: /^빠른 추가 태그 후보 / }).evaluateAll((ns) => ns.filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('aria-label') || (n.innerText || '').trim()));
+      await btn(p, '빠른 추가 태그 후보 home').click(); await sleep(500);
+      const vb = await qaField(p).inputValue();
+      const n0 = net.inserts.length;
+      await p.keyboard.press('Enter');
+      const ib = await until(async () => net.inserts.length > n0 ? net.inserts[net.inserts.length - 1] : null, SYNC_WAIT, 80);
+      const rb = (await waitSrv(async () => taskById(t, ib.value.id, 'title,tags'))).value;
+      out.push(`흐름 B(칸 다시 누름): 후보 ${c2.join(',')} → 「${vb}」 → 서버 ${JSON.stringify(rb)}`);
+      if (JSON.stringify(c2) !== '["빠른 추가 태그 후보 home"]' || vb !== '우유 #home ' || rb?.title !== '우유' || JSON.stringify(rb?.tags) !== '["home"]') bad.push(`흐름 B: ${out[out.length - 1]}`);
+    } catch (e) {
+      bad.push(`흐름 B 중단: ${first(e)}`);
+      if (!(await qaGroup(p).count())) await openQuickAdd(p);
+    }
     // 기대값 표 (손으로 친 경우)
     const table = [['a #home b', 'a b', ['home']], ['#home 장보기', '장보기', ['home']], ['장보기 #home', '장보기', ['home']], ['#Home 장보기', '장보기', ['home']], ['#업무 보고', '보고', ['업무']],
       ['C# 공부', 'C# 공부', []], ['a#home', 'a#home', []], ['#home#work x', '#home#work x', []], ['a #zzz b', 'a #zzz b', []], ['#home #work x', 'x', ['home', 'work']], ['#home #home x', 'x', ['home']],
@@ -1180,7 +1210,7 @@ async function account1() {
     const db = await detailBox(p);
     const inDetail = (await nodes(p)).filter((n) => db && n.x >= db.x - 1 && n.y >= db.y - 1);
     const rowBtn = inDetail.filter((n) => n.role === 'button' && n.label === '하위 Research 열기');
-    const addRow = inDetail.filter((n) => n.role === 'button' && n.label === '하위 할일 추가');
+    const addRow = { length: await p.getByRole('button', { name: '하위 할일 추가', exact: true }).count() };
     await btn(p, '하위 Research 열기').click(); await sleep(1000);
     const v = await fieldValue(p, '상세 제목');
     await btn(p, '상세 뒤로').click(); await sleep(800);
@@ -1213,11 +1243,14 @@ async function account1() {
     // 후보가 길면 화면 밖에 있을 수 있어 굴리며 모은다
     const seen = new Map();
     const box = await byLabel(r, '부모 연결 화면').first().boundingBox();
-    for (let k = 0; k < 12; k++) {
+    let still = 0;
+    for (let k = 0; k < 60 && still < 4; k++) {
+      const before = seen.size;
       for (const c of await cands(r)) seen.set(c.l, c.sel);
-      await r.mouse.move(box.x + box.width / 2, box.y + box.height * 0.7); await r.mouse.wheel(0, 400); await sleep(250);
+      still = seen.size === before ? still + 1 : 0;
+      await r.mouse.move(box.x + box.width / 2, box.y + box.height * 0.7); await r.mouse.wheel(0, 300); await sleep(300);
     }
-    for (let k = 0; k < 12; k++) { await r.mouse.wheel(0, -400); await sleep(120); }
+    for (let k = 0; k < 60; k++) { await r.mouse.wheel(0, -600); await sleep(60); }
     return [...seen.keys()];
   }
   await check('A30', async () => {
