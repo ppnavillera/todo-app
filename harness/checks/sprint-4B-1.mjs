@@ -450,7 +450,7 @@ async function account1() {
     try {
       await L.openLoggedIn(q, openFlutter);
       await until(async () => (await D.rowLocator(q, 'FullE').count()) > 0, SYNC_WAIT);
-      await D.openDetailByRow(q, 'FullE');
+      await D.openDetailByRow(q, 'FullE', { verify: true }); // 4B-2 2회차: 다른 행이 열리면 여기서 멈춘다(제목을 바꿔 뒤 기준을 깨지 않게)
       const drag = async (fromY, toY) => { await q.mouse.move(250, fromY); await q.mouse.down(); for (let k = 1; k <= 12; k++) { await q.mouse.move(250, fromY + ((toY - fromY) * k) / 12); await sleep(16); } await q.mouse.up(); await sleep(700); };
       const b0 = await detailBox(q);
       let full = null;

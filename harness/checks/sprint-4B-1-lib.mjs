@@ -79,6 +79,14 @@ export async function openDetailByRow(page, title, { limit = 20000, verify = fal
     box = b;
   }
   const vp = page.viewportSize();
+  // 4B-2 검수 2회차: 굴린 뒤 행 노드가 화면 아래·위 밖(캐시 영역)에 있으면 `row.click()` 이 Flutter 화면을 굴리지 못해 다른 행을 눌렀다
+  // (폭 500 에서 FullE 대신 OffP 가 열려 제목이 바뀜). 행이 화면 안에 들어올 때까지 휠로 조금씩 굴린 뒤 그 자리를 누른다.
+  for (let k = 0; k < 12 && box && (box.y < 0 || box.y + box.height > vp.height); k++) {
+    await page.mouse.move(Math.max(box.x + 60, 10), Math.min(Math.max(vp.height / 2, 80), vp.height - 60));
+    await page.mouse.wheel(0, box.y < 0 ? -200 : 200);
+    await sleep(350);
+    box = await row.boundingBox().catch(() => null);
+  }
   if (box && box.y >= 0 && box.y + box.height <= vp.height) await page.mouse.click(box.x + Math.min(40, box.width / 2), box.y + box.height / 2);
   else await row.click();
   const open = await until(async () => (await detailOpenCount(page)) > 0, 8000);
