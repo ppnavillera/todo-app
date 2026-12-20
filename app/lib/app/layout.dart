@@ -106,6 +106,9 @@ const double quickAddCandidateSafeGap = 8;
 
 /// 「#」 후보 카드의 바탕 (캡처 `10b`: 흰 바탕에 그림자) 과 첫 줄 강조 알약의 바탕(옅은 회색, 모양만).
 const Color quickAddCandidateBackground = Color(0xFFFFFFFF);
+
+/// 겹쳐 뜨는 「#」 후보 카드의 그림자 색 (4B-3 단계 1: 카드가 시트 위에 뜨므로 그림자로 떨어져 보인다).
+const Color quickAddCandidateShadow = Color(0x33000000);
 const Color quickAddCandidateHighlight = Color(0xFFF7F7F9);
 
 /// 빠른 추가 뒤의 가림막. 캡처 `11-quickadd-title` 에서 바탕 (242,243,247) 이 (165,166,170) 으로 보여 검정 투명도 약 32% 다

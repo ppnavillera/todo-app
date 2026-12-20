@@ -370,7 +370,7 @@ class _CandidateCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(popupCardRadius),
               boxShadow: const [
                 BoxShadow(
-                  color: Color(0x33000000),
+                  color: quickAddCandidateShadow,
                   blurRadius: 12,
                   offset: Offset(0, 3),
                 ),
