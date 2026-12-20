@@ -368,13 +368,17 @@ try:
     def tap_below_sb(node):
         y = node[4] if node[5][1] >= sbh else min(node[5][3] - 4, sbh + 6)
         adb('shell', 'input', 'tap', str(node[3]), str(y))
-    tap(conf); time.sleep(1.5)
-    nt = dump() or []
-    center_ok = any('하위 할일은 더 이상' in (x[1] or '') + (x[2] or '') for x in nt) or (task(tok, tSelf['id'], 'parent_id') or {}).get('parent_id') is not None
+    # 3회차: 가운데 탭 뒤 곧바로(sleep 없이) 덤프를 되풀이해 안내를 찾는다(안내는 잠깐 떠 있다 — 2회차 판독은 1.5초 쉬어 놓칠 수 있었다).
+    tap(conf)
+    center_ok = False; t_c = time.time() + 6
+    while time.time() < t_c and not center_ok:
+        nt = dump() or []
+        center_ok = any('하위 할일은 더 이상' in (x[1] or '') + (x[2] or '') for x in nt)
+    if center_ok: toast_center = nt; note(nt, '부모 연결 막힘 안내(가운데 탭)'); screencap('parent-depth-toast-center')
     times['center_tap'] = (conf[5], center_ok)
-    step(f'8 ✓ 가운데({conf[3]},{conf[4]}) 탭 → 반응 {center_ok}')
-    if not center_ok:
-        tap_below_sb(find_name(dump(), '부모 연결 확인') or conf)
+    step(f'8 ✓ 가운데({conf[3]},{conf[4]}) 탭 → 깊이 막힘 안내 보임 {center_ok}')
+    time.sleep(3.5)   # 안내가 사라진 뒤 아래 판정용으로 한 번 더 누른다
+    tap_below_sb(find_name(dump(), '부모 연결 확인') or conf)
     toast = None; toast_raw = []
     t_end = time.time() + 6
     while time.time() < t_end and toast is None:
@@ -394,6 +398,18 @@ try:
     closed = wait_screen(lambda n: not (has_name(n, '부모 연결 화면') or has_name(n, '부모 검색')), 10)
     r8 = until(lambda: (task(tok, tSelf['id'], 'parent_id') or {}).get('parent_id') == tPc['id'], 25)
     res['8b 후보 고르면 ✓ 켜짐 → ✓ → 화면 닫힘 → REST parent_id'] = off0 and on1 and not self_listed and bool(r8) and not (has_name(closed, '부모 연결 화면'))
+    # 3회차: ✕ 가운데 탭으로 닫히는가(필수 수정 8)
+    x_ok = None
+    nodes = dump()
+    if detail_open(nodes):
+        tap(find_name(nodes, '상세 더보기'))
+        nodes = wait_screen(lambda n: has_name(n, '부모 작업 연결'), 15); tap(find_name(nodes, '부모 작업 연결'))
+        nodes = wait_screen(lambda n: has_name(n, '부모 연결 닫기'), 15); xc = find_name(nodes, '부모 연결 닫기')
+        tap(xc)
+        nn = wait_screen(lambda n: not has_name(n, '부모 연결 닫기'), 6)
+        x_ok = not has_name(nn, '부모 연결 닫기') and detail_open(nn)
+        times['x_center'] = (xc[5], x_ok)
+        step(f'8 ✕ 가운데({xc[3]},{xc[4]}) 탭 → 닫힘·상세 남음 {x_ok}')
     nodes = dump()
     if detail_open(nodes): close_detail()
     # ── 9 설정 → 로그아웃 ──
@@ -411,8 +427,9 @@ try:
     sb, bl = times.get('send_bounds'), times.get('send_blue')
     out(f'INFO MF6 보내기 「할 일 추가」 노드 bounds {sb}' + (f' ({sb[2]-sb[0]}×{sb[3]-sb[1]}px)' if sb else '') + f', 화면 파랑 영역 x{bl[0]}~{bl[1]}·y{bl[2]}~{bl[3]} = {bl[4]}×{bl[5]}px' if bl else f'INFO MF6 보내기 노드 bounds {sb}, 파랑 영역 못 잼')
     (PASS if bl and 95 <= bl[4] <= 115 and 70 <= bl[5] <= 86 else FAIL)('MF6(안드로이드)', f'보내기 알약 파랑 {bl and f"{bl[4]}×{bl[5]}px"}(원본 약 104×78px = 40×30dp ×2.625) → artifacts/{PFX}-quickadd-send.png')
-    ct = times.get('center_tap')
-    (PASS if ct and ct[1] else FAIL)('MF-SB(안드로이드)', f'부모 연결 화면 ✓ 노드 {ct and ct[0]} 가 상태 표시줄(높이 {times.get("parent_header", (None,))[0]}px) 아래로 들어가, 가운데 탭에 반응 {ct and ct[1]}(화면 {PFX}-parent-screen.png)')
+    ct = times.get('center_tap'); xc_ = times.get('x_center'); ph = times.get('parent_header') or (0, {})
+    tops_ok = all(v and v[1] >= ph[0] for k, v in ph[1].items() if k in ('부모 연결 닫기', '부모 연결 확인'))
+    (PASS if ct and ct[1] and xc_ and xc_[1] and tops_ok else FAIL)('MF-SB(안드로이드)', f'상태 표시줄 {ph[0]}px, 머리 bounds {ph[1]} → 위 끝 ≥ 상태 표시줄 {tops_ok}; ✓ 가운데 탭 → 깊이 막힘 안내 {ct and ct[1]}, ✕ 가운데 탭 → 닫힘 {xc_ and xc_[1]} (확정은 8b, 화면 {PFX}-parent-screen.png)')
     out(f'INFO PARENT-HEADER 상태 표시줄 높이·부모 연결 화면 머리 bounds {times.get("parent_header")}')
     (PASS if res.get('8a 깊이 넘는 후보 ✓ → 안내 노드 content-desc 「상세 안내」·화면 열린 채·서버 parent 그대로') else FAIL)('MF7(안드로이드)', f'부모 연결 깊이 막힘 안내 노드 {times.get("toast_nodes")}')
     want = ['더 보기', '더 보기 메뉴', '더 보기 닫기', '저장 후 추가', '하위 할일 추가', '부모 작업 연결', f'하위 {CT} 열기', '상세 뒤로', '부모 연결 화면', '부모 연결 닫기', '부모 연결 확인', '부모 검색', f'부모 후보 Dz4{S}', '빠른 추가 태그', f'빠른 추가 태그 후보 {TAG}', '상세 안내', '빠른 추가', '할 일 추가', '상세 제목', '상세 본문']   # 4A-1 의 `새 할 일 제목` 은 안드로이드 덤프의 EditText 에 이름이 없다(INFO 로만)
