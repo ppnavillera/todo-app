@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -27,6 +28,26 @@ class SupabaseRemote implements Remote {
   /// 지금 세대의 끊기 신호. 모든 REST 요청에 붙인다 (`abortSignal`). [resetConnections] 가 끝내면 그 요청들이 끊긴다.
   Completer<void> _abort = Completer<void>();
   bool _closed = false;
+
+  /// 첨부 비공개 버킷 이름 (00 §2.2·§3).
+  static const String _attachmentsBucket = 'attachments';
+
+  @override
+  Future<void> uploadAttachmentObject(String path, Uint8List bytes, String contentType) => _guard(() async {
+        // upsert: false — 버킷 정책에 update 가 없다 (00 §3). 같은 경로가 이미 있으면 거절된다.
+        await _rest.storage
+            .from(_attachmentsBucket)
+            .uploadBinary(path, bytes, fileOptions: FileOptions(contentType: contentType, upsert: false));
+      });
+
+  @override
+  Future<String> createAttachmentUrl(String path, int seconds) =>
+      _guard(() => _rest.storage.from(_attachmentsBucket).createSignedUrl(path, seconds));
+
+  @override
+  Future<void> removeAttachmentObjects(List<String> paths) => _guard(() async {
+        await _rest.storage.from(_attachmentsBucket).remove(paths);
+      });
 
   @override
   void resetConnections() {
@@ -226,6 +247,9 @@ class SupabaseRemote implements Remote {
         code: e.code,
         details: details == null ? null : (details is String ? details : jsonEncode(details)),
       );
+    } on StorageException catch (e) {
+      // 메시지에는 경로·주소가 들어 있을 수 있어 버리고 상태만 남긴다 (서명 주소·토큰이 새지 않게, 4B-3 A24).
+      throw RemoteException(status: int.tryParse(e.statusCode ?? ''), message: 'STORAGE_ERROR');
     } on FunctionException catch (e) {
       throw RemoteException(status: e.status, message: e.reasonPhrase ?? 'FUNCTION_ERROR');
     } on AuthException catch (e) {

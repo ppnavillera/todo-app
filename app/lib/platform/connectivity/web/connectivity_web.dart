@@ -4,6 +4,13 @@ import 'dart:js_interop';
 @JS('window')
 external _Window get _window;
 
+@JS('navigator')
+external _Navigator get _navigator;
+
+extension type _Navigator(JSObject _) implements JSObject {
+  external bool get onLine;
+}
+
 extension type _Window(JSObject _) implements JSObject {
   external void addEventListener(String type, JSFunction listener);
   external void removeEventListener(String type, JSFunction listener);
@@ -20,3 +27,6 @@ Stream<void> networkRecoveryEvents() {
   listener = ((JSAny? _) => controller.add(null)).toJS;
   return controller.stream;
 }
+
+/// 웹: 브라우저가 연결돼 있다고 보는가 (`navigator.onLine`). 첨부는 온라인에서만 되므로(Q122 (1)) 선택 창을 열기 전에 본다.
+Future<bool> networkIsOnline() async => _navigator.onLine;

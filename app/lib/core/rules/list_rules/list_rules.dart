@@ -3,6 +3,7 @@
 /// B-flutter.md §2. 스프린트 1T 의 `isNotDeleted`·`withoutDeleted` 와 이 파일의 가져오기 경로는 그대로 유지한다.
 library;
 
+export 'attachment_lines.dart';
 export 'attachment_mime.dart';
 export 'attachment_rules.dart';
 export 'checklist_order.dart';

@@ -30,3 +30,12 @@ Stream<void> networkRecoveryEvents() {
     }
   });
 }
+
+/// 안드로이드: 연결 종류가 하나라도 있는가 (`connectivity_plus` 의 현재 상태). 조회가 실패하면 연결된 것으로 본다 (서버 요청이 실패로 알린다).
+Future<bool> networkIsOnline() async {
+  try {
+    return connectionTypes(await Connectivity().checkConnectivity()).isNotEmpty;
+  } on Object {
+    return true;
+  }
+}

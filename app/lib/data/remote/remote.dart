@@ -3,6 +3,8 @@
 /// 실제 구현은 `supabase_remote.dart`, 테스트는 메모리 가짜를 쓴다 (sync-contract §1.3).
 library;
 
+import 'dart:typed_data';
+
 /// 서버와 로컬이 주고받는 행. 키는 서버 열 이름 그대로(snake_case)이고 값은 JSON 값이다
 /// (시각은 서버가 준 문자열, 배열은 리스트).
 typedef JsonRow = Map<String, Object?>;
@@ -102,6 +104,18 @@ abstract interface class Remote {
     required void Function() onConnected,
     required void Function() onReady,
   });
+
+  // ── 첨부 저장소 (00 §2.2·§3, 4B-3) ────────────────────────────────────
+
+  /// 비공개 버킷 `attachments` 의 [path](`{user_id}/{task_id}/{id}`)에 객체를 올린다. 정책에 update 가 없어 덮어쓰기(upsert)를 하지 않는다.
+  /// 오류 메시지에 주소·파일 내용을 싣지 않는다.
+  Future<void> uploadAttachmentObject(String path, Uint8List bytes, String contentType);
+
+  /// [path] 의 짧은 서명 주소를 만든다 ([seconds] 뒤 만료). 돌려준 문자열은 토큰을 담으므로 로그·예외에 남기지 않는다.
+  Future<String> createAttachmentUrl(String path, int seconds);
+
+  /// 객체들을 지운다 (올리기 실패 보상·스프린트 6 의 R6 경로 처리). 없는 객체는 무시된다.
+  Future<void> removeAttachmentObjects(List<String> paths);
 
   // ── 연결 (00 §8.1, Q74) ───────────────────────────────────────────────
 

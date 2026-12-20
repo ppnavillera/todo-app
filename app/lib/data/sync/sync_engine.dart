@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../../core/clock/clock.dart';
 import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_codes.dart';
+import '../../core/rules/list_rules/attachment_lines.dart';
+import '../../core/rules/list_rules/attachment_mime.dart';
+import '../../core/rules/list_rules/attachment_rules.dart';
 import '../../core/rules/list_rules/checklist_progress.dart';
 import '../../core/rules/list_rules/checklist_split.dart';
 import '../../core/rules/list_rules/checklist_uncheck.dart';
@@ -16,6 +20,8 @@ import '../../core/rules/list_rules/parent_candidates.dart';
 import '../../core/rules/list_rules/pin_targets.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
+import '../../platform/files/file_picker_port.dart';
+import '../../platform/links/link_opener_port.dart';
 import '../local/local_store.dart';
 import '../local/table_keys.dart';
 import '../remote/error_mapping.dart';
@@ -28,6 +34,7 @@ import 'send_lock.dart';
 import 'sync_notice.dart';
 import 'timestamps.dart';
 
+part 'sync_engine_attachment.dart';
 part 'sync_engine_create.dart';
 part 'sync_engine_detail.dart';
 
@@ -51,6 +58,7 @@ class SyncEngine {
     required SessionRefresher sessions,
     required IdGenerator newId,
     SendLock? sendLock,
+    Future<bool> Function()? isOnline,
   })  : _remote = GuardedRemote(remote, scheduler: scheduler, timeout: const Duration(milliseconds: remoteRequestTimeoutMs)),
         _store = store,
         _clock = clock,
@@ -58,6 +66,7 @@ class SyncEngine {
         _sessions = sessions,
         _newId = newId,
         _lock = sendLock ?? const AlwaysSendLock(),
+        _isOnline = isOnline,
         _permission = !(sendLock?.isCoordinated ?? false);
 
   final String userId;
@@ -70,6 +79,12 @@ class SyncEngine {
   final SessionRefresher _sessions;
   final IdGenerator _newId;
   final SendLock _lock;
+
+  /// 지금 인터넷에 연결돼 있는가 (첨부는 온라인에서만, Q122 (1)). 없으면 늘 연결된 것으로 본다 (서버 요청이 실패로 알린다).
+  final Future<bool> Function()? _isOnline;
+
+  /// 첨부 올리는 중 표지·서명 주소 보관 (메모리, 4B-3).
+  final _AttachmentState _attachmentState = _AttachmentState();
 
   final StreamController<SyncNotice> _notices = StreamController<SyncNotice>.broadcast();
   final StreamController<bool> _permissionChanges = StreamController<bool>.broadcast();
@@ -261,6 +276,7 @@ class SyncEngine {
     unawaited(_notices.close());
     unawaited(_permissionChanges.close());
     unawaited(_pullFailedChanges.close());
+    _attachmentState.dispose();
   }
 
   /// 진행 중인 당겨오기·전송이 모두 끝날 때까지 기다린다 (테스트용).
@@ -1370,6 +1386,10 @@ class SyncEngine {
             other,
       ];
 
+  /// 이 항목이 [table] 의 [id] 행을 지우는 `delete_row` 인가 (올리기 실패 보상, 4B-3).
+  bool _isDeleteOf(QueueEntry entry, String table, String id) =>
+      entry.kind == queueDeleteRow && entry.payload['table'] == table && entry.payload['id'] == id;
+
   bool _isPurgeOf(QueueEntry entry, String id) {
     if (!entry.isPending || entry.kind != queueRpc || entry.payload['name'] != _purgeRpcName) {
       return false;
@@ -1766,6 +1786,9 @@ class SyncEngine {
     if (local == null) {
       if (table == 'tasks' && pending.any((entry) => _isPurgeOf(entry, key))) {
         return; // 빈 할 일 정리(R6)를 보내는 중인 행: 서버에 아직 있어도 로컬에서 되살리지 않는다
+      }
+      if (table == 'attachments' && pending.any((entry) => _isDeleteOf(entry, 'attachments', key))) {
+        return; // 올리기 실패 보상 지우기를 보내는 중인 첨부 행: 서버에 아직 있어도 로컬에서 되살리지 않는다 (4B-3)
       }
       await _store.putRow(table, server);
       if (table == 'pins') {
