@@ -187,4 +187,41 @@ void main() {
       );
     });
   });
+
+  group('§5.2 4B-3 첨부가 있으면 정리하지 않는다 (A31, A20 ⑨, Q117)', () {
+    bool purge({
+      required int attachments,
+      bool dependents = false,
+      bool keepsWithDependents = true,
+    }) => shouldPurgeEmptyTask(
+      createdInThisDetail: true,
+      opened: const OpenedCopy(title: '', content: ''),
+      title: '',
+      content: '',
+      hasDependents: dependents,
+      attachmentCount: attachments,
+      keepsWithDependents: keepsWithDependents,
+    );
+
+    test(
+      '§5.2 제목·본문이 비어도 첨부(올리는 중 포함) 1개가 있으면 정리하지 않는다',
+      () => expect(purge(attachments: 1), isFalse),
+    );
+    test(
+      '§5.2 첨부 0개·딸린 행 없음이면 4B-2 대로 정리한다 (회귀)',
+      () => expect(purge(attachments: 0), isTrue),
+    );
+    test(
+      '§5.2 첨부 20개여도 정리하지 않는다',
+      () => expect(purge(attachments: 20), isFalse),
+    );
+    test(
+      '§5.2 딸린 행 보호를 끄면 첨부가 있어도 정리한다 — 규칙이 정책을 따른다',
+      () => expect(purge(attachments: 1, keepsWithDependents: false), isTrue),
+    );
+    test(
+      '§5.2 첨부와 딸린 행이 함께 있어도 정리하지 않는다',
+      () => expect(purge(attachments: 2, dependents: true), isFalse),
+    );
+  });
 }

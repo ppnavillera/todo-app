@@ -150,4 +150,29 @@ void main() {
       );
     });
   });
+
+  group('§5.8 Q7 결정 ② 첨부 한도 문구 (ITEM-155, 4B-3 A19 ⑮)', () {
+    test('§5.8 할 일당 첨부 한도 = 「죄송합니다. 해당 할 일의 첨부파일의 개수가 이미 초과되었습니다.」', () {
+      expect(
+        attachmentPerTaskLimitText,
+        '죄송합니다. 해당 할 일의 첨부파일의 개수가 이미 초과되었습니다.',
+      );
+    });
+
+    test('§5.8 하루 업로드 한도: 앞 %d = 오늘 더 올릴 수 있는 수, 뒤 %d = 하루 한도 (값은 인자에서 채운다)', () {
+      expect(
+        attachmentDailyLimitText(remaining: 0, limit: 1),
+        '죄송합니다, 오늘은 0개의 첨부 파일을 더 업로드할 수 있습니다 (일일 첨부 파일 제한: 1개)',
+      );
+      expect(
+        attachmentDailyLimitText(remaining: 0, limit: 199),
+        '죄송합니다, 오늘은 0개의 첨부 파일을 더 업로드할 수 있습니다 (일일 첨부 파일 제한: 199개)',
+      );
+      expect(
+        attachmentDailyLimitText(remaining: 3, limit: 7),
+        '죄송합니다, 오늘은 3개의 첨부 파일을 더 업로드할 수 있습니다 (일일 첨부 파일 제한: 7개)',
+        reason: '숫자는 코드에 박혀 있지 않고 인자 값 그대로 들어간다',
+      );
+    });
+  });
 }
