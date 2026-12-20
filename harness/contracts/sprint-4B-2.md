@@ -434,6 +434,7 @@
 - 기존 테스트 이름 유지(`sprint-3.sh`·`3B`·`3C`·`4A-1`·`4A-2`·`4B-1` 이 이름·정규식으로 부른다): 4B-1 10.4 의 목록 전부(`edit_dialog_test` 의 SAVE-A11Y 세 변형·`Q61`·`Q73`, `app/responsive_test.dart` 의 `B §4.4 폭 …:`, `Q65`·`Q69`·`Q70`·`Q71`·`Q76` 이름 테스트 등)와 4B-1 에서 새로 만든 `detail_layout_test`·`popup_shape_test`·`switch_flush_test`·`priority_pin_test`·`hint_color_test` 의 이름.
 - `sprint-4A-1.sh`·`sprint-4A-2.sh` A3 의 조건: `in_policies` 상수의 § 와 표시 주석, `priorityGroupNames`·`newTaskAtTop`·`sortDirectionChoiceKeys` 는 `policies.dart` 밖, `complete_refresh.dart` 의 `Duration(milliseconds: 150)`, **`lib/data`·`features`·`platform`·`app` 에 3000·5000·15000 숫자 금지**. `quickAddKeepsOpenAfterSave`·`newTaskShortcutKey` 주석도 그대로 둔다.
 - 기존 접근성 이름 3개(`빠른 추가`·`새 할 일 제목`·`할 일 추가`)와 `빠른 추가 열기` 는 바꾸지 않는다. 새 입력 칸은 모두 `LabeledTextField`/`NameTextField` 류(글이 생겨도 Semantics 구조가 안 바뀜). **새 오버레이(검색 결과·「더 보기」 안쪽 시트)는 Stack/모달 라우트로 겹치고 `OverlayPortal` 을 쓰지 않는다. 「#」 후보 목록은 겹치지 않고 입력 칸과 도구 줄 사이의 고정 자리에 들어간다(2026-12-19 사람 결정 Q127 (3)).**
+- **2026-12-20 원본 캡처 확인(Q127 (3))**: 원본 빠른 추가의 「#」 후보 화면(`harness/reference/10b-quickadd-hash.png`)에서 후보 카드는 입력 시트 바로 위에 시트 밖으로 겹쳐 뜬다(왼쪽 정렬, 도구 줄은 그 아래 그대로) — 우리 고정 자리와 다르다. 이 스프린트에서는 고정 자리를 유지하고 4B-3 에서 다시 본다.
 - `harness/checks/` 를 고치지 않는다. `lib/dev` 는 바꾸지 않는다(`sprint-1T.sh` A29). 비밀값을 코드·`.env.example` 에 적지 않는다(`.env.example` 에는 변수 이름만). **`pubspec.yaml`·`pubspec.lock` 을 건드리지 않는다.**
 
 ## 11. 품질 기준에 걸리는 것, 크기와 위험
