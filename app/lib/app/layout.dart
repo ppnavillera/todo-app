@@ -84,14 +84,29 @@ const double popupDialogMaxWidth = 400;
 /// 이 폭을 기준으로 상세가 오른쪽 패널인가.
 bool isDetailPanelLayout(double width) => width >= detailPanelMinWidth;
 
-// ── 빠른 추가 도구 줄·「#」 후보 (4B-2 계약 단계 3) ──
+// ── 빠른 추가 도구 줄·「#」 후보 (4B-2 계약 단계 3, 4B-3 단계 1: 입력 시트 위에 겹쳐 뜬다, 캡처 `10b`) ──
 
-/// 「#」 후보 카드의 최대 높이(넘으면 스크롤)와 후보가 없을 때 칸과 도구 줄 사이의 간격.
+/// 「#」 후보 카드의 최대 높이(넘으면 안에서 스크롤)와 후보가 없을 때(와 있을 때도) 칸과 도구 줄 사이의 간격.
+/// 카드는 시트 밖 위에 겹쳐 뜨므로 카드가 나타나도 이 간격은 변하지 않는다.
 const double quickAddCandidateMaxHeight = 132;
 const double quickAddToolGap = 28;
 
-/// 「#」 후보 카드의 바탕 (입력 칸 바로 아래 고정 자리, Q127 (3) `[추정]`: 원본 후보 화면 캡처 없음. 흰 시트 위에서 카드가 구분되는 옅은 회색).
-const Color quickAddCandidateBackground = Color(0xFFF4F5F7);
+/// 「#」 후보 카드: 카드 왼쪽이 시트(대화상자) 왼쪽에서 떨어진 거리(캡처 `10b`: 약 136px ÷ 2.625 ≈ 52dp), 폭(캡처 `10b` 515px ≈ 196dp, 태그 후보 카드 폭과 같은 값),
+/// 줄 높이(캡처 105px ≈ 40dp), 카드 위·아래 안쪽 여백(첫 줄 위 약 10dp), 줄 글자 왼쪽 안쪽 여백(카드 왼쪽에서 약 20dp), 첫 줄 강조 알약의 가로 안쪽 여백과 반경(`[임시, Q133]`).
+const double quickAddCandidateLeft = 52;
+const double quickAddCandidateWidth = tagCandidateCardWidth;
+const double quickAddCandidateRowHeight = 40;
+const double quickAddCandidateVerticalPadding = 10;
+const double quickAddCandidateTextInset = 20;
+const double quickAddCandidateHighlightInset = 10;
+const double quickAddCandidateHighlightRadius = 12;
+
+/// 카드가 화면 위쪽(안전 영역)에서 띄우는 최소 간격(dp). 카드가 들어갈 자리가 [quickAddCandidateRowHeight] 보다 작으면 카드를 그리지 않는다 (`[임시, Q133]`).
+const double quickAddCandidateSafeGap = 8;
+
+/// 「#」 후보 카드의 바탕 (캡처 `10b`: 흰 바탕에 그림자) 과 첫 줄 강조 알약의 바탕(옅은 회색, 모양만).
+const Color quickAddCandidateBackground = Color(0xFFFFFFFF);
+const Color quickAddCandidateHighlight = Color(0xFFF7F7F9);
 
 /// 빠른 추가 뒤의 가림막. 캡처 `11-quickadd-title` 에서 바탕 (242,243,247) 이 (165,166,170) 으로 보여 검정 투명도 약 32% 다
 /// (Flutter 기본 가림막은 54% 라 훨씬 어둡다, 4B-2 검수 1회차 필수 수정 6).
