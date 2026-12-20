@@ -356,7 +356,8 @@ void main() {
         // 하위 할 일 칸의 「+ 하위 할일 추가」 줄은 있다 (§5.5, 4B-2). 「제목 없음 열기」 줄(하위)은 없다.
         expect(find.text('하위 할일 추가'), findsOneWidget);
         expect(semantics('하위 제목 없음 열기'), findsNothing);
-        expect(find.byIcon(Icons.attach_file), findsNothing);
+        // 4B-3: 입력 막대에 📎 가 하나 있다 (⋮ 시트는 닫혀 있다).
+        expect(find.byIcon(Icons.attach_file), findsOneWidget);
         await closeApp(tester, bed);
       },
     );
