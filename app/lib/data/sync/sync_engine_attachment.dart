@@ -104,6 +104,9 @@ class _AttachmentState {
       StreamController<List<UploadingAttachment>>.broadcast();
   final Map<String, _SignedUrl> urls = {};
 
+  /// 받는 중인 서명 요청 (같은 첨부를 포인터·클릭이 잇달아 불러도 요청은 하나).
+  final Map<String, Future<Uri?>> pendingUrls = {};
+
   void emit() {
     if (!changes.isClosed) {
       changes.add(List.unmodifiable(uploading.values));
@@ -112,6 +115,7 @@ class _AttachmentState {
 
   void dispose() {
     urls.clear();
+    pendingUrls.clear();
     unawaited(changes.close());
   }
 }
@@ -225,6 +229,15 @@ extension SyncEngineAttachment on SyncEngine {
     };
   }
 
+  /// 판정 결과를 안내에 쓸 수 있는 모양으로: 올릴 수 있으면 null, 아니면 막은 이유(하루 한도면 한도 값 포함). 서버 요청 없음.
+  Future<AttachResult?> attachBlock(String taskId) async {
+    final gate = await attachGate(taskId);
+    if (gate == AttachGate.allowed) {
+      return null;
+    }
+    return _gateResult(gate, await _attachmentFacts(taskId));
+  }
+
   /// 파일 하나를 고르고 올린다 (ITEM-154 step 1·3, 00 §5.3). 순서:
   /// 판정(연결·한도) → 고르기(취소면 끝) → 크기 검사 → 그 할 일이 서버에 있을 때까지 기다림 → **행을 서버에 먼저 넣기**(T6 한도) →
   /// 객체 올리기 → 서버 행을 읽어 로컬에 넣기. 어디서든 실패하면 로컬 행을 지우고 `delete_row` 를 대기열에 넣고 객체 지우기를 한 번 시도한다
@@ -310,16 +323,7 @@ extension SyncEngineAttachment on SyncEngine {
         ),
       );
     }
-    final Uint8List bytes;
-    try {
-      bytes = await picked.readBytes();
-    } on Object {
-      return const AttachResult(AttachOutcome.readFailed);
-    }
-    if (!await _awaitTaskOnServer(taskId)) {
-      return const AttachResult(AttachOutcome.notFound);
-    }
-
+    // 올리는 중 표지는 파일을 읽기 전에 단다: 읽기·할 일이 서버에 닿기를 기다리는 동안 상세가 닫혀도 빈 할 일 정리가 이 첨부를 센다 (4B-3 A31).
     final id = _newId();
     final path = attachmentStoragePath(userId, taskId, id);
     final mime = attachmentMimeType(picked.name);
@@ -331,6 +335,17 @@ extension SyncEngineAttachment on SyncEngine {
       startedAt: _clock.now(),
     );
     _attachmentState.emit();
+    final Uint8List bytes;
+    try {
+      bytes = await picked.readBytes();
+    } on Object {
+      _endUploading(id);
+      return const AttachResult(AttachOutcome.readFailed);
+    }
+    if (!await _awaitTaskOnServer(taskId)) {
+      _endUploading(id);
+      return const AttachResult(AttachOutcome.notFound);
+    }
 
     // 행 먼저 (T6 한도 검사, 00 §5.3). 대기열을 거치지 않고 지금 원격에 직접 쓰고 결과를 기다린다.
     try {
@@ -484,11 +499,23 @@ extension SyncEngineAttachment on SyncEngine {
 
   /// 서명 주소를 받아 둔다 (웹이 포인터가 올라오거나 눌릴 때·키보드 포커스가 올 때 미리 부른다). 쓸 수 있는 것이 있으면 새로 받지 않는다.
   /// 받지 못하면(행이 없음·객체가 없음·네트워크) null — 오류·주소를 기록하지 않는다.
-  Future<Uri?> signedAttachmentUri(String attachmentId) async {
+  Future<Uri?> signedAttachmentUri(String attachmentId) {
     final cached = cachedAttachmentUri(attachmentId);
     if (cached != null) {
-      return cached;
+      return Future<Uri?>.value(cached);
     }
+    final pending = _attachmentState.pendingUrls[attachmentId];
+    if (pending != null) {
+      return pending;
+    }
+    final request = _requestAttachmentUri(attachmentId);
+    _attachmentState.pendingUrls[attachmentId] = request;
+    return request.whenComplete(() {
+      _attachmentState.pendingUrls.remove(attachmentId);
+    });
+  }
+
+  Future<Uri?> _requestAttachmentUri(String attachmentId) async {
     final row = await _store.getRow('attachments', attachmentId);
     final path = row?['storage_path'];
     if (row == null ||
