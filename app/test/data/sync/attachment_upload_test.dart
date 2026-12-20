@@ -656,14 +656,17 @@ void main() {
       },
     );
 
-    test('같은 첨부의 서명 요청이 받는 중이면 요청을 새로 보내지 않고 같은 결과를 받는다 (pointerdown 과 click 이 잇달아)', () async {
-      final id = await uploaded();
-      final first = h.engine.signedAttachmentUri(id);
-      final second = h.engine.signedAttachmentUri(id);
-      expect(await first, isNotNull);
-      expect(await second, await first);
-      expect(h.remote.signedPaths, hasLength(1));
-    });
+    test(
+      '같은 첨부의 서명 요청이 받는 중이면 요청을 새로 보내지 않고 같은 결과를 받는다 (pointerdown 과 click 이 잇달아)',
+      () async {
+        final id = await uploaded();
+        final first = h.engine.signedAttachmentUri(id);
+        final second = h.engine.signedAttachmentUri(id);
+        expect(await first, isNotNull);
+        expect(await second, await first);
+        expect(h.remote.signedPaths, hasLength(1));
+      },
+    );
 
     test('서명 시간(초)은 정책 상수로 요청한다 — 열기 포트는 서명 주소 하나만 받는다', () async {
       final id = await uploaded();
@@ -683,11 +686,11 @@ void main() {
       '서명이 실패하면(객체 없음·네트워크) 열지 않고 false 다 — 열 수 없는 행(고아)도 앱이 멀쩡하다 (A25)',
       () async {
         h.remote.addAttachment(
-        'orphan',
-        't1',
-        withObject: false,
-        createdAt: '2026-11-01T00:00:00.000000Z',
-      );
+          'orphan',
+          't1',
+          withObject: false,
+          createdAt: '2026-11-01T00:00:00.000000Z',
+        );
         await h.engine.pull();
         await h.engine.idle();
         final opener = FakeLinkOpener();
