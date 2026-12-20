@@ -15,7 +15,9 @@ void main() {
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 500));
     await settle(tester, rounds: 10);
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
     await settle(tester);
   }
 
@@ -33,30 +35,44 @@ void main() {
     return bed;
   }
 
-  int purgeCalls(AppTestBed bed) => bed.harness.remote.rpcCalls.where((c) => c.name == 'purge_tasks').length;
+  int purgeCalls(AppTestBed bed) =>
+      bed.harness.remote.rpcCalls.where((c) => c.name == 'purge_tasks').length;
 
-  Future<List<Map<String, Object?>>> blanks(WidgetTester tester, AppTestBed bed) async {
+  Future<List<Map<String, Object?>>> blanks(
+    WidgetTester tester,
+    AppTestBed bed,
+  ) async {
     final rows = (await tester.runAsync(() => bed.harness.localTasks()))!;
-    return rows.where((r) => r['title'] == '' && r['deleted_at'] == null).toList();
+    return rows
+        .where((r) => r['title'] == '' && r['deleted_at'] == null)
+        .toList();
   }
 
-  testWidgets('§5.2 A31 (1) 새 빈 할 일에 첨부를 올린 뒤 닫으면 정리되지 않고 행과 첨부가 남는다 (purge_tasks 0)', (tester) async {
-    final bed = await openNewBlank(tester);
-    expect(await blanks(tester, bed), hasLength(1));
-    bed.filePicker.next = bed.filePicker.file('keep.png', bytes: Uint8List(8));
-    await tapSettled(tester, semantics('첨부 추가'));
-    await tapSettled(tester, semantics('파일'));
-    await letUploadFinish(tester);
-    expect(semantics('첨부 keep.png'), findsOneWidget);
-    await pressEscape(tester);
-    await afterClose(tester);
-    expect(purgeCalls(bed), 0);
-    expect(await blanks(tester, bed), hasLength(1), reason: '제목 없음 행이 남는다');
-    expect(bed.harness.remote.tables['attachments'], hasLength(1));
-    await closeApp(tester, bed);
-  });
+  testWidgets(
+    '§5.2 A31 (1) 새 빈 할 일에 첨부를 올린 뒤 닫으면 정리되지 않고 행과 첨부가 남는다 (purge_tasks 0)',
+    (tester) async {
+      final bed = await openNewBlank(tester);
+      expect(await blanks(tester, bed), hasLength(1));
+      bed.filePicker.next = bed.filePicker.file(
+        'keep.png',
+        bytes: Uint8List(8),
+      );
+      await tapSettled(tester, semantics('첨부 추가'));
+      await tapSettled(tester, semantics('파일'));
+      await letUploadFinish(tester);
+      expect(semantics('첨부 keep.png'), findsOneWidget);
+      await pressEscape(tester);
+      await afterClose(tester);
+      expect(purgeCalls(bed), 0);
+      expect(await blanks(tester, bed), hasLength(1), reason: '제목 없음 행이 남는다');
+      expect(bed.harness.remote.tables['attachments'], hasLength(1));
+      await closeApp(tester, bed);
+    },
+  );
 
-  testWidgets('§5.2 A31 (2) 올리는 중에 상세를 닫아도 올리기는 계속되고 끝난 뒤 행과 첨부가 남는다 (정리 0)', (tester) async {
+  testWidgets('§5.2 A31 (2) 올리는 중에 상세를 닫아도 올리기는 계속되고 끝난 뒤 행과 첨부가 남는다 (정리 0)', (
+    tester,
+  ) async {
     final bed = await openNewBlank(tester);
     final gate = bed.harness.remote.uploadGate = Completer<void>();
     bed.filePicker.next = bed.filePicker.file('slow.png', bytes: Uint8List(8));
@@ -74,7 +90,9 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('§5.2 A31 (3) 회귀: 첨부 없는 빈 새 할 일은 4B-2 대로 닫으면 정리된다', (tester) async {
+  testWidgets('§5.2 A31 (3) 회귀: 첨부 없는 빈 새 할 일은 4B-2 대로 닫으면 정리된다', (
+    tester,
+  ) async {
     final bed = await openNewBlank(tester);
     expect(await blanks(tester, bed), hasLength(1));
     await pressEscape(tester);

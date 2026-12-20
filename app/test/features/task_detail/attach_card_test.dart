@@ -21,7 +21,14 @@ void main() {
     Size size = const Size(500, 900),
     void Function(AppTestBed bed)? seed,
   }) async {
-    final bed = await openAttachApp(tester, pro: pro, perTask: perTask, perDay: perDay, size: size, seed: seed);
+    final bed = await openAttachApp(
+      tester,
+      pro: pro,
+      perTask: perTask,
+      perDay: perDay,
+      size: size,
+      seed: seed,
+    );
     await openRow(tester, '장보기');
     return bed;
   }
@@ -29,39 +36,55 @@ void main() {
   Future<void> openCard(WidgetTester tester) => tapSettled(tester, clip());
 
   group('§5.8 첨부 카드 (캡처 23, A44)', () {
-    testWidgets('§5.8 📎 는 태그·모드 전환 다음 셋째 자리이고, 누르면 📎 위에 두 줄 「사진 선택」·「파일」(위 → 아래)이 뜬다', (tester) async {
-      final bed = await open(tester);
-      final tag = tester.getRect(semantics('태그 입력'));
-      final mode = tester.getRect(semantics('체크리스트로 변환'));
-      final button = tester.getRect(clip());
-      expect(tag.left, lessThan(mode.left));
-      expect(mode.left, lessThan(button.left), reason: '캡처 14b: 태그·체크리스트·📎');
-      await openCard(tester);
-      final photo = tester.getRect(semantics('사진 선택'));
-      final file = tester.getRect(semantics('파일'));
-      expect(photo.top, lessThan(file.top));
-      expect(file.bottom, lessThanOrEqualTo(button.top), reason: '카드는 📎 위에 뜬다');
-      expect(find.text('사진 선택'), findsOneWidget);
-      expect(find.text('파일'), findsOneWidget);
-      expect(bed.filePicker.pickCalls, isEmpty, reason: '카드가 떠 있는 동안 파일 선택 창은 열리지 않는다');
-      await closeApp(tester, bed);
-    });
+    testWidgets(
+      '§5.8 📎 는 태그·모드 전환 다음 셋째 자리이고, 누르면 📎 위에 두 줄 「사진 선택」·「파일」(위 → 아래)이 뜬다',
+      (tester) async {
+        final bed = await open(tester);
+        final tag = tester.getRect(semantics('태그 입력'));
+        final mode = tester.getRect(semantics('체크리스트로 변환'));
+        final button = tester.getRect(clip());
+        expect(tag.left, lessThan(mode.left));
+        expect(mode.left, lessThan(button.left), reason: '캡처 14b: 태그·체크리스트·📎');
+        await openCard(tester);
+        final photo = tester.getRect(semantics('사진 선택'));
+        final file = tester.getRect(semantics('파일'));
+        expect(photo.top, lessThan(file.top));
+        expect(
+          file.bottom,
+          lessThanOrEqualTo(button.top),
+          reason: '카드는 📎 위에 뜬다',
+        );
+        expect(find.text('사진 선택'), findsOneWidget);
+        expect(find.text('파일'), findsOneWidget);
+        expect(
+          bed.filePicker.pickCalls,
+          isEmpty,
+          reason: '카드가 떠 있는 동안 파일 선택 창은 열리지 않는다',
+        );
+        await closeApp(tester, bed);
+      },
+    );
 
-    testWidgets('§5.8 카드 모양: 폭 199·줄 간격 40·카드 아래 끝이 📎 위 끝보다 19 위 (캡처 23, dp)', (tester) async {
-      final bed = await open(tester);
-      final button = tester.getRect(clip());
-      await openCard(tester);
-      final photo = tester.getRect(semantics('사진 선택'));
-      final file = tester.getRect(semantics('파일'));
-      expect(file.top - photo.top, 40);
-      final card = tester.getRect(find.byType(Material).last);
-      expect(button.top - card.bottom, closeTo(19, 1));
-      expect(button.left - card.left, closeTo(11, 1));
-      expect(card.width, closeTo(199, 1));
-      await closeApp(tester, bed);
-    });
+    testWidgets(
+      '§5.8 카드 모양: 폭 199·줄 간격 40·카드 아래 끝이 📎 위 끝보다 19 위 (캡처 23, dp)',
+      (tester) async {
+        final bed = await open(tester);
+        final button = tester.getRect(clip());
+        await openCard(tester);
+        final photo = tester.getRect(semantics('사진 선택'));
+        final file = tester.getRect(semantics('파일'));
+        expect(file.top - photo.top, 40);
+        final card = tester.getRect(find.byType(Material).last);
+        expect(button.top - card.bottom, closeTo(19, 1));
+        expect(button.left - card.left, closeTo(11, 1));
+        expect(card.width, closeTo(199, 1));
+        await closeApp(tester, bed);
+      },
+    );
 
-    testWidgets('§5.8 「사진 선택」은 PickKind.image, 「파일」은 PickKind.any 로 고르기를 연다', (tester) async {
+    testWidgets('§5.8 「사진 선택」은 PickKind.image, 「파일」은 PickKind.any 로 고르기를 연다', (
+      tester,
+    ) async {
       final bed = await open(tester, pro: true);
       await openCard(tester);
       await tapSettled(tester, semantics('사진 선택'));
@@ -73,7 +96,9 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    testWidgets('§5.8 카드 밖을 누르거나 Esc 를 누르면 카드만 닫히고 고르기는 열리지 않는다 (상세는 남는다)', (tester) async {
+    testWidgets('§5.8 카드 밖을 누르거나 Esc 를 누르면 카드만 닫히고 고르기는 열리지 않는다 (상세는 남는다)', (
+      tester,
+    ) async {
       final bed = await open(tester);
       await openCard(tester);
       expect(semantics('파일'), findsOneWidget);
@@ -92,21 +117,32 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    testWidgets('§5.8 ⋮ → 「첨부」: 시트가 닫히고 같은 카드가 📎 위에 뜬다 [추정, Q134]', (tester) async {
+    testWidgets('§5.8 ⋮ → 「첨부」: 시트가 닫히고 같은 카드가 📎 위에 뜬다 [추정, Q134]', (
+      tester,
+    ) async {
       final bed = await open(tester);
       await tapSettled(tester, semantics('상세 더보기'));
       await tapSettled(tester, semantics('첨부'));
       expect(find.byKey(const Key('detail-more-sheet')), findsNothing);
       expect(semantics('사진 선택'), findsOneWidget);
       expect(semantics('파일'), findsOneWidget);
-      expect(tester.getRect(semantics('파일')).bottom, lessThanOrEqualTo(tester.getRect(clip()).top));
+      expect(
+        tester.getRect(semantics('파일')).bottom,
+        lessThanOrEqualTo(tester.getRect(clip()).top),
+      );
       await closeApp(tester, bed);
     });
 
-    testWidgets('§5.8 태그 입력 칸이 열린 채 ⋮ → 「첨부」: 칸을 닫고 📎 위에 카드를 연다 [추정, Q134]', (tester) async {
+    testWidgets('§5.8 태그 입력 칸이 열린 채 ⋮ → 「첨부」: 칸을 닫고 📎 위에 카드를 연다 [추정, Q134]', (
+      tester,
+    ) async {
       final bed = await open(tester);
       await tapSettled(tester, semantics('태그 입력'));
-      expect(semantics('첨부 추가'), findsNothing, reason: '태그 칸이 열린 동안 막대는 칸이다 (📎 숨김)');
+      expect(
+        semantics('첨부 추가'),
+        findsNothing,
+        reason: '태그 칸이 열린 동안 막대는 칸이다 (📎 숨김)',
+      );
       await tapSettled(tester, semantics('상세 더보기'));
       await tapSettled(tester, semantics('첨부'));
       expect(semantics('파일'), findsOneWidget);
@@ -129,7 +165,9 @@ void main() {
   });
 
   group('§5.8 판정이 카드보다 먼저 (A27·A28)', () {
-    testWidgets('§5.8 오프라인이면 📎·⋮ 어느 길로도 카드·고르기 없이 안내만 뜨고 서버 요청이 없다', (tester) async {
+    testWidgets('§5.8 오프라인이면 📎·⋮ 어느 길로도 카드·고르기 없이 안내만 뜨고 서버 요청이 없다', (
+      tester,
+    ) async {
       final bed = await open(tester);
       bed.harness.net.online = false;
       final callsBefore = bed.harness.remote.callLog.length;
@@ -147,47 +185,78 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    testWidgets('§5.8 무료 하루 한도에 닿으면 카드·고르기 없이 원본 문구 「…0개의… (일일 첨부 파일 제한: 1개)」 가 뜬다 (A28)', (tester) async {
-      final bed = await open(tester, seed: (b) => b.harness.remote.addAttachment('old', 't2', createdAt: '2026-11-10T07:00:00.000000+00:00'));
-      await bed.harness.engine.pull();
-      await settle(tester);
-      await openCard(tester);
-      expect(
-        find.text('죄송합니다, 오늘은 0개의 첨부 파일을 더 업로드할 수 있습니다 (일일 첨부 파일 제한: 1개)'),
-        findsOneWidget,
-      );
-      expect(semantics('사진 선택'), findsNothing);
-      await tester.pump(const Duration(seconds: 6));
-      await tapSettled(tester, semantics('상세 더보기'));
-      await tapSettled(tester, semantics('첨부'));
-      expect(semantics('사진 선택'), findsNothing);
-      expect(bed.filePicker.pickCalls, isEmpty);
-      await tester.pump(const Duration(seconds: 6));
-      await closeApp(tester, bed);
-    });
+    testWidgets(
+      '§5.8 무료 하루 한도에 닿으면 카드·고르기 없이 원본 문구 「…0개의… (일일 첨부 파일 제한: 1개)」 가 뜬다 (A28)',
+      (tester) async {
+        final bed = await open(
+          tester,
+          seed: (b) => b.harness.remote.addAttachment(
+            'old',
+            't2',
+            createdAt: '2026-11-10T07:00:00.000000+00:00',
+          ),
+        );
+        await bed.harness.engine.pull();
+        await settle(tester);
+        await openCard(tester);
+        expect(
+          find.text('죄송합니다, 오늘은 0개의 첨부 파일을 더 업로드할 수 있습니다 (일일 첨부 파일 제한: 1개)'),
+          findsOneWidget,
+        );
+        expect(semantics('사진 선택'), findsNothing);
+        await tester.pump(const Duration(seconds: 6));
+        await tapSettled(tester, semantics('상세 더보기'));
+        await tapSettled(tester, semantics('첨부'));
+        expect(semantics('사진 선택'), findsNothing);
+        expect(bed.filePicker.pickCalls, isEmpty);
+        await tester.pump(const Duration(seconds: 6));
+        await closeApp(tester, bed);
+      },
+    );
 
-    testWidgets('§5.8 할 일의 첨부가 가득이면 카드 없이 「…첨부파일의 개수가 이미 초과되었습니다.」 가 뜬다 (A30)', (tester) async {
-      final bed = await open(
-        tester,
-        pro: true,
-        perTask: 2,
-        seed: (b) => b.harness.remote
-          ..addAttachment('a1', 't1', fileName: 'one.png', createdAt: '2026-11-09T07:00:00.000000+00:00')
-          ..addAttachment('a2', 't1', fileName: 'two.png', createdAt: '2026-11-09T08:00:00.000000+00:00'),
-      );
-      await openCard(tester);
-      expect(find.text('죄송합니다. 해당 할 일의 첨부파일의 개수가 이미 초과되었습니다.'), findsOneWidget);
-      expect(semantics('사진 선택'), findsNothing);
-      expect(bed.filePicker.pickCalls, isEmpty);
-      await tester.pump(const Duration(seconds: 6));
-      await closeApp(tester, bed);
-    });
+    testWidgets(
+      '§5.8 할 일의 첨부가 가득이면 카드 없이 「…첨부파일의 개수가 이미 초과되었습니다.」 가 뜬다 (A30)',
+      (tester) async {
+        final bed = await open(
+          tester,
+          pro: true,
+          perTask: 2,
+          seed: (b) => b.harness.remote
+            ..addAttachment(
+              'a1',
+              't1',
+              fileName: 'one.png',
+              createdAt: '2026-11-09T07:00:00.000000+00:00',
+            )
+            ..addAttachment(
+              'a2',
+              't1',
+              fileName: 'two.png',
+              createdAt: '2026-11-09T08:00:00.000000+00:00',
+            ),
+        );
+        await openCard(tester);
+        expect(
+          find.text('죄송합니다. 해당 할 일의 첨부파일의 개수가 이미 초과되었습니다.'),
+          findsOneWidget,
+        );
+        expect(semantics('사진 선택'), findsNothing);
+        expect(bed.filePicker.pickCalls, isEmpty);
+        await tester.pump(const Duration(seconds: 6));
+        await closeApp(tester, bed);
+      },
+    );
   });
 
   group('§5.8 고른 뒤 (A22·A27)', () {
-    testWidgets('§5.8 파일을 고르면 첨부 칸에 줄 「첨부 {이름}」이 생기고 서버에 행과 객체가 있다', (tester) async {
+    testWidgets('§5.8 파일을 고르면 첨부 칸에 줄 「첨부 {이름}」이 생기고 서버에 행과 객체가 있다', (
+      tester,
+    ) async {
       final bed = await open(tester);
-      bed.filePicker.next = bed.filePicker.file('harness.png', bytes: Uint8List(2048));
+      bed.filePicker.next = bed.filePicker.file(
+        'harness.png',
+        bytes: Uint8List(2048),
+      );
       await openCard(tester);
       await tapSettled(tester, semantics('파일'));
       await letUploadFinish(tester);
@@ -199,9 +268,14 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    testWidgets('§5.8 한도(10 MiB)보다 1바이트 큰 파일은 안내만 뜨고 올리기 요청이 없다 (A27 (3))', (tester) async {
+    testWidgets('§5.8 한도(10 MiB)보다 1바이트 큰 파일은 안내만 뜨고 올리기 요청이 없다 (A27 (3))', (
+      tester,
+    ) async {
       final bed = await open(tester);
-      bed.filePicker.next = bed.filePicker.file('big.bin', size: 10 * 1024 * 1024 + 1);
+      bed.filePicker.next = bed.filePicker.file(
+        'big.bin',
+        size: 10 * 1024 * 1024 + 1,
+      );
       await openCard(tester);
       await tapSettled(tester, semantics('파일'));
       await letUploadFinish(tester);
@@ -224,9 +298,13 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    testWidgets('§5.8 올리기가 실패하면 「첨부하지 못했습니다.」 가 뜨고 칸에 줄이 남지 않는다 (A26)', (tester) async {
+    testWidgets('§5.8 올리기가 실패하면 「첨부하지 못했습니다.」 가 뜨고 칸에 줄이 남지 않는다 (A26)', (
+      tester,
+    ) async {
       final bed = await open(tester);
-      bed.harness.remote.uploadErrors.add(const RemoteException(status: 500, message: 'STORAGE_ERROR'));
+      bed.harness.remote.uploadErrors.add(
+        const RemoteException(status: 500, message: 'STORAGE_ERROR'),
+      );
       bed.filePicker.next = bed.filePicker.file('fail.png', size: 4);
       await openCard(tester);
       await tapSettled(tester, semantics('파일'));

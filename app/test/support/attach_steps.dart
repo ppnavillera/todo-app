@@ -28,7 +28,10 @@ Future<AppTestBed> openAttachApp(
           row['max_attachments'] = perTask;
         }
       }
-      remote.installAttachmentTriggers(perTask: perTask ?? 20, perDay: perDay ?? (pro ? 199 : 1));
+      remote.installAttachmentTriggers(
+        perTask: perTask ?? 20,
+        perDay: perDay ?? (pro ? 199 : 1),
+      );
       seed?.call(bed);
     },
   );
@@ -44,6 +47,8 @@ Future<void> tapSettled(WidgetTester tester, Finder finder) async {
 
 /// 시험 본문 끝에서: 올리는 일이 끝나기를 실제 비동기로 한 번 더 기다린다.
 Future<void> letUploadFinish(WidgetTester tester) async {
-  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 50)),
+  );
   await settle(tester, rounds: 10);
 }
