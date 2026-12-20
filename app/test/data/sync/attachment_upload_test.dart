@@ -656,6 +656,15 @@ void main() {
       },
     );
 
+    test('같은 첨부의 서명 요청이 받는 중이면 요청을 새로 보내지 않고 같은 결과를 받는다 (pointerdown 과 click 이 잇달아)', () async {
+      final id = await uploaded();
+      final first = h.engine.signedAttachmentUri(id);
+      final second = h.engine.signedAttachmentUri(id);
+      expect(await first, isNotNull);
+      expect(await second, await first);
+      expect(h.remote.signedPaths, hasLength(1));
+    });
+
     test('서명 시간(초)은 정책 상수로 요청한다 — 열기 포트는 서명 주소 하나만 받는다', () async {
       final id = await uploaded();
       final opener = FakeLinkOpener();
