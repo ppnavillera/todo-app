@@ -139,3 +139,20 @@ const double parentCandidateSubFontSize = 14;
 const double parentCandidateSubLineHeight = 16.8;
 const double parentCandidateLineGap = 5.5;
 const double parentCandidateCardRadius = 14;
+
+// ── 첨부 (4B-3 단계 5, 원본 캡처 `23`: 입력 막대 📎 위에 뜨는 카드, ÷2.625 한 dp) ──
+
+/// 첨부 카드: 폭(캡처 515~523px ≈ 199dp), 줄 높이(≈ 40dp), 카드 아래 끝과 📎 단추 위 끝 사이 간격(≈ 19dp),
+/// 카드 왼쪽이 📎 단추 왼쪽보다 왼쪽으로 나간 거리(≈ 11dp: 캡처에서 카드 왼쪽 ≈ 97dp, 📎 단추 왼쪽 ≈ 108dp).
+/// 팝업 메뉴 항목 위아래 여백(`showMenu` 의 PopupMenu 안쪽 여백)은 8dp 라 카드 높이 = 줄 수 × 줄 높이 + 16.
+const double attachCardWidth = 199;
+const double attachCardRowHeight = 40;
+const double attachCardGap = 19;
+const double attachCardLeftShift = 11;
+const double attachCardVerticalPadding = 8;
+
+/// 첨부 칸 한 줄: 아이콘 크기, 줄 안쪽 가로 여백, 위아래 여백, 파일 이름 글자 크기 `[임시, Q129]` (성공한 칸의 캡처가 없다).
+const double attachRowIconSize = 24;
+const double attachRowVerticalPadding = 10;
+const double attachRowFontSize = 15;
+const double attachRowSubFontSize = 13;

@@ -4,7 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_theme.dart';
-import '../../app/layout.dart' show isWideLayout;
+import '../../app/layout.dart'
+    show
+        attachCardGap,
+        attachCardLeftShift,
+        attachCardRowHeight,
+        attachCardVerticalPadding,
+        attachCardWidth,
+        isWideLayout;
 import '../../app/screen_strings.dart' as str;
 import '../../app/sync_session.dart';
 import '../../core/clock/scheduler.dart';
@@ -19,6 +26,7 @@ import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
+import '../../platform/files/file_picker_port.dart';
 import '../common/labeled_text_field.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
@@ -26,6 +34,7 @@ import '../task_list/list_body.dart' show rowDateTexts;
 import '../task_list/rejection_text.dart';
 import '../task_list/task_row.dart';
 import 'anchored_menu.dart';
+import 'attachment_section.dart';
 import 'checklist_section.dart';
 import 'detail_frame.dart';
 import 'markdown_confirm.dart';
@@ -146,6 +155,13 @@ class TaskDetailViewState extends State<TaskDetailView> {
   /// 열린 할 일의 자손 ID (이동·고정이 일부만 거절될 때 그 안내가 이 상세 것인지 알아보는 데 쓴다).
   Set<String> _descendants = const {};
 
+  /// 이 할 일의 첨부 행(로컬)과 올리는 중인 첨부 (메모리 표지). 첨부 칸의 줄은 이 둘로 계산한다 (`attachmentLines`, §5.8·R11).
+  List<AttachmentRecord> _attachRows = const [];
+  List<UploadingAttachment> _uploading = const [];
+
+  /// 입력 막대 📎 의 자리 (첨부 카드가 이 단추 위에 뜬다, 캡처 `23`).
+  final GlobalKey _attachKey = GlobalKey();
+
   /// 입력 막대의 태그 입력 칸이 열려 있는가. 칸의 글자는 칸 위 후보 카드가 같이 본다.
   bool _tagOpen = false;
   final TextEditingController _tagText = TextEditingController();
@@ -201,6 +217,8 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _closeRequested = false;
     _frozen = null;
     _descendants = const {};
+    _attachRows = const [];
+    _uploading = widget.session.engine.uploadingAttachments;
     _title.clear();
     _body.clear();
     _tagText.clear();
@@ -235,6 +253,23 @@ class TaskDetailViewState extends State<TaskDetailView> {
                 ]..sort(_bySortOrder);
               }),
             ),
+      )
+      ..add(
+        store
+            .watchRows('attachments')
+            .listen(
+              (rows) => setState(() {
+                _attachRows = [
+                  for (final r in rows)
+                    if (r['task_id'] == _boundId) AttachmentRecord.fromRow(r),
+                ];
+              }),
+            ),
+      )
+      ..add(
+        widget.session.engine.uploadingChanges.listen(
+          (items) => setState(() => _uploading = items),
+        ),
       );
   }
 
@@ -252,6 +287,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
     final content = _body.text;
     _holdTimer?.cancel();
     _holdTimer = null;
+    widget.session.engine.discardAttachmentUris(id);
     _autosave.flushNow();
     final saving = _lastSave;
     _autosave.dispose();
@@ -294,6 +330,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
         title: '${row['title'] ?? ''}',
         content: '${row['content'] ?? ''}',
         hasDependents: dependents,
+        attachmentCount: await engine.taskAttachmentCount(id),
       )) {
         await engine.purgeEmptyTask(id);
       }
@@ -321,6 +358,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
         title: title,
         content: content,
         hasDependents: dependents,
+        attachmentCount: await engine.taskAttachmentCount(id),
       )) {
         await engine.purgeEmptyTask(id);
       }
@@ -1001,6 +1039,14 @@ class TaskDetailViewState extends State<TaskDetailView> {
           icon: Icons.check_box_outlined,
           onSelected: () => unawaited(_convertKind(toNote: false)),
         ),
+      // 「첨부」 (캡처 `19`: 노트로 변환과 태그 사이). 노트에도 있다 `[임시, Q129]`. 누르면 시트가 닫히고 판정 → 첨부 카드 (Q134).
+      if (kind != 'note' || attachmentAllowedOnNotes)
+        DetailMenuEntry(
+          id: 'attach',
+          label: str.menuAttach,
+          icon: Icons.attach_file,
+          onSelected: () => unawaited(_startAttach()),
+        ),
       DetailMenuEntry(
         id: 'tag',
         label: str.menuTag,
@@ -1272,6 +1318,19 @@ class TaskDetailViewState extends State<TaskDetailView> {
                   onPressed: () => unawaited(_toggleMode()),
                 ),
               ),
+            // 📎 는 셋째 자리 (캡처 `14b`·`23`). 노트에도 있다 `[임시, Q129]`.
+            if (kind != 'note' || attachmentAllowedOnNotes)
+              Semantics(
+                label: str.a11yAttachAdd,
+                button: true,
+                onTap: () => unawaited(_startAttach()),
+                excludeSemantics: true,
+                child: IconButton(
+                  key: _attachKey,
+                  icon: const Icon(Icons.attach_file),
+                  onPressed: () => unawaited(_startAttach()),
+                ),
+              ),
           ],
         ],
       ),
@@ -1458,6 +1517,16 @@ class TaskDetailViewState extends State<TaskDetailView> {
               formatter: _blockingFormatter,
             ),
           ],
+          // 첨부 칸: 체크리스트·본문 아래, 태그 줄 바로 위 (캡처 `24` 의 위치, `[추정]`). 줄이 하나도 없으면 그리지 않는다.
+          if (_attachmentLines().isNotEmpty) ...[
+            const SizedBox(height: 16),
+            AttachmentSection(
+              lines: _attachmentLines(),
+              onOpen: (id) => unawaited(_openAttachment(id)),
+              onPrefetch: (id) =>
+                  unawaited(widget.session.engine.signedAttachmentUri(id)),
+            ),
+          ],
           if (tags.isNotEmpty) ...[
             const SizedBox(height: 16),
             Wrap(
@@ -1474,6 +1543,139 @@ class TaskDetailViewState extends State<TaskDetailView> {
         ],
       ),
     );
+  }
+
+  // ── 첨부 (spec §5.8, ITEM-154·155, 4B-3) ─────────────────────────────
+
+  List<AttachmentLine> _attachmentLines() => attachmentLines(
+    taskId: _boundId,
+    rows: _attachRows,
+    uploading: [
+      for (final item in _uploading)
+        if (item.taskId == _boundId) item.mark,
+    ],
+  );
+
+  /// 「첨부」(⋮ 줄)·📎: 편집 막힘 → **오프라인·한도 판정(카드·파일 선택 창보다 먼저, 캡처 `27`)** → 카드(사진 선택·파일) → 고르기 → 올리기.
+  /// 막히면 안내만 띄우고 카드·선택 창은 열지 않는다.
+  Future<void> _startAttach() async {
+    if (_task == null || guardEdit()) {
+      return;
+    }
+    final engine = widget.session.engine;
+    final taskId = _boundId;
+    final block = await engine.attachBlock(taskId);
+    if (!mounted || taskId != _boundId) {
+      return;
+    }
+    if (block != null) {
+      _showToast(_attachNoticeText(block));
+      return;
+    }
+    final PickKind? kind;
+    if (attachmentEntryShowsKindCard) {
+      kind = await _showAttachCard();
+    } else {
+      kind = PickKind.any;
+    }
+    if (kind == null || !mounted || taskId != _boundId) {
+      return;
+    }
+    final picker = widget.session.filePicker;
+    if (picker == null) {
+      _showToast(str.attachReadFailedNotice);
+      return;
+    }
+    final result = await engine.attachFile(taskId, picker, kind);
+    if (!mounted) {
+      return;
+    }
+    final text = _attachNoticeText(result);
+    if (text.isNotEmpty) {
+      _showToast(text);
+    }
+  }
+
+  /// 첨부 카드 (캡처 `23`): 📎 **위**에 두 줄 「사진 선택」·「파일」. 고른 갈래를 돌려주고 밖을 누르거나 Esc 면 null (아무 일 없음).
+  /// 태그 입력 칸이 열려 있어 📎 가 숨어 있으면(⋮ 에서 들어온 경우) 칸을 닫고 막대가 다시 그려진 뒤에 연다 (Q134).
+  Future<PickKind?> _showAttachCard() async {
+    if (_tagOpen) {
+      setState(() {
+        _tagOpen = false;
+        _tagText.clear();
+      });
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final anchor = _attachKey.currentContext;
+    if (anchor == null || !anchor.mounted) {
+      return null;
+    }
+    PickKind? picked;
+    await showAnchoredMenu(
+      anchor,
+      [
+        DetailMenuEntry(
+          id: 'attach-image',
+          label: str.attachCardPhoto,
+          icon: Icons.image_outlined,
+          onSelected: () => picked = PickKind.image,
+        ),
+        DetailMenuEntry(
+          id: 'attach-file',
+          label: str.attachCardFile,
+          icon: Icons.folder_outlined,
+          onSelected: () => picked = PickKind.any,
+        ),
+      ],
+      placement: const AnchoredMenuPlacement(
+        width: attachCardWidth,
+        rowHeight: attachCardRowHeight,
+        gap: attachCardGap,
+        leftShift: attachCardLeftShift,
+        verticalPadding: attachCardVerticalPadding,
+      ),
+    );
+    return picked;
+  }
+
+  /// 판정·올리기 결과의 안내 글자. 올렸거나 취소했으면 빈 글자(안내 없음).
+  String _attachNoticeText(AttachResult result) {
+    return switch (result.outcome) {
+      AttachOutcome.uploaded || AttachOutcome.cancelled => '',
+      AttachOutcome.offline => str.attachOfflineNotice,
+      AttachOutcome.perTaskLimit => attachmentPerTaskLimitText,
+      AttachOutcome.dailyLimit =>
+        result.dailyLimit == null
+            ? str.attachFailedNotice
+            : attachmentDailyLimitText(
+                remaining: 0,
+                limit: result.dailyLimit!,
+              ),
+      AttachOutcome.tooLarge =>
+        result.maxBytes == null
+            ? str.attachFailedNotice
+            : str.attachTooLargeNotice(
+                result.maxBytes! ~/ (bytesPerKiB * bytesPerKiB),
+              ),
+      AttachOutcome.readFailed => str.attachReadFailedNotice,
+      AttachOutcome.failed || AttachOutcome.notFound => str.attachFailedNotice,
+    };
+  }
+
+  /// 첨부 줄을 눌러 연다: 서명 주소(미리 받은 것이 있으면 곧바로)를 외부 앱·새 탭으로 연다. 못 열면 안내하고 앱은 그대로다 (A25).
+  Future<void> _openAttachment(String id) async {
+    final opener = widget.session.linkOpener;
+    var opened = false;
+    if (opener != null) {
+      try {
+        opened = await widget.session.engine.openAttachment(id, opener);
+      } on Object {
+        opened = false;
+      }
+    }
+    if (!opened && mounted) {
+      _showToast(str.attachOpenFailedNotice);
+    }
   }
 
   Widget _dateRow(JsonRow task, bool isChecklist) {

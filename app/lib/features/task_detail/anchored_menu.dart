@@ -41,20 +41,38 @@ class DetailMenuEntry {
 
 /// 단추 [anchor] 를 덮으며 흰 팝업을 연다 (우선순위, 캡처 `16`: 왼쪽 색 아이콘·글자, 고른 줄의 오른쪽 끝 파란 ✓).
 /// 고른 줄의 [DetailMenuEntry.onSelected] 를 부른다.
+///
+/// [placement] 가 있으면(첨부 카드, 캡처 `23`) 단추를 덮지 않고 단추 **위**에 [AnchoredMenuPlacement.width] 폭으로 띄운다:
+/// 카드 아래 끝이 단추 위 끝보다 [AnchoredMenuPlacement.gap] 위, 왼쪽은 단추 왼쪽보다 [AnchoredMenuPlacement.leftShift] 왼쪽이다.
 Future<void> showAnchoredMenu(
   BuildContext anchor,
-  List<DetailMenuEntry> entries,
-) async {
+  List<DetailMenuEntry> entries, {
+  AnchoredMenuPlacement? placement,
+}) async {
   final box = anchor.findRenderObject()! as RenderBox;
   final overlay =
       Navigator.of(anchor).overlay!.context.findRenderObject()! as RenderBox;
-  final position = RelativeRect.fromRect(
-    Rect.fromPoints(
-      box.localToGlobal(Offset.zero, ancestor: overlay),
-      box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay),
-    ),
-    Offset.zero & overlay.size,
+  final anchorTopLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+  final anchorBottomRight = box.localToGlobal(
+    box.size.bottomRight(Offset.zero),
+    ancestor: overlay,
   );
+  final RelativeRect position;
+  if (placement == null) {
+    position = RelativeRect.fromRect(
+      Rect.fromPoints(anchorTopLeft, anchorBottomRight),
+      Offset.zero & overlay.size,
+    );
+  } else {
+    final height =
+        entries.length * placement.rowHeight + 2 * placement.verticalPadding;
+    final left = anchorTopLeft.dx - placement.leftShift;
+    final top = anchorTopLeft.dy - placement.gap - height;
+    position = RelativeRect.fromRect(
+      Rect.fromLTWH(left, top, placement.width, height),
+      Offset.zero & overlay.size,
+    );
+  }
   final picked = await showMenu<String>(
     context: anchor,
     position: position,
@@ -63,14 +81,15 @@ Future<void> showAnchoredMenu(
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(popupCardRadius),
     ),
-    constraints: const BoxConstraints(
-      minWidth: priorityMenuWidth,
-      maxWidth: priorityMenuWidth,
+    constraints: BoxConstraints(
+      minWidth: placement?.width ?? priorityMenuWidth,
+      maxWidth: placement?.width ?? priorityMenuWidth,
     ),
     items: [
       for (final entry in entries)
         PopupMenuItem<String>(
           value: entry.id,
+          height: placement?.rowHeight ?? kMinInteractiveDimension,
           child: Semantics(
             label: entry.semanticLabel ?? entry.label,
             selected: entry.selected,
@@ -97,4 +116,27 @@ Future<void> showAnchoredMenu(
       entry.onSelected();
     }
   }
+}
+
+/// 단추 위에 카드로 띄울 때의 크기 (첨부 카드, `layout.dart` 의 `attachCard*`).
+class AnchoredMenuPlacement {
+  const AnchoredMenuPlacement({
+    required this.width,
+    required this.rowHeight,
+    required this.gap,
+    required this.leftShift,
+    required this.verticalPadding,
+  });
+
+  final double width;
+  final double rowHeight;
+
+  /// 카드 아래 끝과 단추 위 끝 사이.
+  final double gap;
+
+  /// 카드 왼쪽이 단추 왼쪽보다 왼쪽으로 나간 거리.
+  final double leftShift;
+
+  /// 줄 목록 위아래 여백 (`showMenu` 의 팝업 안쪽 여백).
+  final double verticalPadding;
 }

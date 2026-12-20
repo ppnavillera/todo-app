@@ -12,6 +12,8 @@ import '../data/sync/sync_engine.dart';
 import '../platform/auth_redirect/auth_redirect.dart';
 import '../platform/background_sync/background_sync.dart';
 import '../platform/connectivity/connectivity.dart';
+import '../platform/files/files.dart';
+import '../platform/links/links.dart';
 import '../platform/send_lock/send_lock.dart';
 import 'app_services.dart';
 import 'sync_session.dart';
@@ -46,12 +48,15 @@ AppServices createProductionServices({required String url, required String anonK
         sessions: auth,
         newId: secureUuidGenerator(),
         sendLock: createSendLock(userId), // 웹: 탭 둘 중 한 탭만 대기열을 보낸다 (Q33)
+        isOnline: networkIsOnline, // 첨부는 온라인에서만 올린다 (Q122 (1))
       );
       return SyncSession(
         userId: userId,
         store: store,
         engine: engine,
         networkRecovery: networkRecoveryEvents(),
+        filePicker: createFilePicker(),
+        linkOpener: createLinkOpener(),
         backgroundSync: createBackgroundSync(), // 안드로이드: 주기 당겨오기 작업 등록 + 본체 세션 응답 (Q65·Q70), 웹: 아무것도 안 함
       );
     },

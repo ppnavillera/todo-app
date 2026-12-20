@@ -480,3 +480,29 @@ String a11yParentCandidate(String title) => '부모 후보 ${title.isEmpty ? emp
 const String parentLinkTitle = '부모 작업 연결';
 const String parentSearchHint = '검색';
 const String parentCandidatesHeader = '다른 상위 작업 연결';
+
+// ── 첨부 (spec §5.8, 4B-3) ──
+
+/// [확인: 원본 화면 `19`] ⋮ 의 「첨부」 줄 (「노트로 변환」과 「태그」 사이).
+const String menuAttach = '첨부';
+
+/// 첨부 접근성 이름 (계약 3장): 입력 막대 📎 `첨부 추가`, 칸 묶음 `첨부 목록`, 열 수 있는 줄 `첨부 {파일 이름}`, 올리는 중 줄 `첨부 {파일 이름} 올리는 중`.
+const String a11yAttachAdd = '첨부 추가';
+const String a11yAttachList = '첨부 목록';
+String a11yAttachItem(String fileName) => '첨부 $fileName';
+String a11yAttachUploading(String fileName) => '첨부 $fileName 올리는 중';
+
+/// [확인: 원본 화면 `23`] 첨부 카드의 두 줄 (원본 순서·글자). 사진 찍기·녹음·문서 스캔은 만들지 않는다 (ITEM-399·400·401, Q134).
+/// 접근성 이름도 같은 글자다.
+const String attachCardPhoto = '사진 선택';
+const String attachCardFile = '파일';
+
+/// [임시, Q129] 올리는 중 줄의 글자와 첨부 안내 (캡처 없음).
+const String attachUploadingText = '올리는 중…';
+const String attachOfflineNotice = '연결이 없어 첨부할 수 없습니다.';
+const String attachFailedNotice = '첨부하지 못했습니다.';
+const String attachReadFailedNotice = '파일을 읽지 못했습니다.';
+const String attachOpenFailedNotice = '파일을 열 수 없습니다.';
+
+/// [임시, Q130] 파일 크기 한도를 넘었을 때 (한도는 요금제의 크기 한도를 MB 로 바꾼 값이다).
+String attachTooLargeNotice(int megabytes) => '파일이 너무 큽니다. 최대 ${megabytes}MB 까지 첨부할 수 있습니다.';

@@ -159,16 +159,7 @@ extension SyncEngineAttachment on SyncEngine {
   _attachmentFacts(String taskId) async {
     final rows = await _store.allRows('attachments');
     final records = [
-      for (final row in rows)
-        AttachmentRecord(
-          id: '${row['id']}',
-          taskId: '${row['task_id']}',
-          fileName: '${row['file_name'] ?? ''}',
-          mimeType: row['mime_type'] as String?,
-          size: (row['size'] as num?)?.toInt(),
-          createdAt: '${row['created_at'] ?? ''}',
-          isDeleted: row['deleted_at'] != null,
-        ),
+      for (final row in rows) AttachmentRecord.fromRow(row),
     ];
     final uploading = _attachmentState.uploading.values;
     final seen = {for (final row in records) row.id};
@@ -564,16 +555,7 @@ extension SyncEngineAttachment on SyncEngine {
   /// 이 할 일에 딸린 첨부 수 (삭제 표시 아닌 행 + 올리는 중). 빈 할 일 정리 판정이 쓴다 (§5.2, 4B-3 A31).
   Future<int> taskAttachmentCount(String taskId) async {
     final records = [
-      for (final row in await _store.allRows('attachments'))
-        AttachmentRecord(
-          id: '${row['id']}',
-          taskId: '${row['task_id']}',
-          fileName: '${row['file_name'] ?? ''}',
-          mimeType: row['mime_type'] as String?,
-          size: (row['size'] as num?)?.toInt(),
-          createdAt: '${row['created_at'] ?? ''}',
-          isDeleted: row['deleted_at'] != null,
-        ),
+      for (final row in await _store.allRows('attachments')) AttachmentRecord.fromRow(row),
     ];
     return validAttachmentCount(
       taskId: taskId,

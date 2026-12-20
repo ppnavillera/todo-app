@@ -19,6 +19,17 @@ class AttachmentRecord {
     required this.isDeleted,
   });
 
+  /// 로컬 `attachments` 행(JSON 모양)에서 만든다.
+  factory AttachmentRecord.fromRow(Map<String, Object?> row) => AttachmentRecord(
+    id: '${row['id']}',
+    taskId: '${row['task_id']}',
+    fileName: '${row['file_name'] ?? ''}',
+    mimeType: row['mime_type'] as String?,
+    size: (row['size'] as num?)?.toInt(),
+    createdAt: '${row['created_at'] ?? ''}',
+    isDeleted: row['deleted_at'] != null,
+  );
+
   final String id;
   final String taskId;
   final String fileName;
