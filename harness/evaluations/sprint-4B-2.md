@@ -368,3 +368,16 @@
 
 ### 이 회차 일회용 계정
 - 웹 단계 14개(`harness-s4b2-*` 2 · `harness-s4b1-*` 8 · `harness-s4a2-*` 4), 안드로이드 단계 0(TEST_EMAIL). 합계 **14**.
+
+# 3회차 (마지막, 실패 횟수 2/3 에서 시작 — 진행 중)
+
+- 평가자: evaluator, 실제로 돈 모델 **Opus 5.5 (`claude-opus-5-5`)**. 2026-12-20 11:57~.
+- 대상: 수정 회차 2 — `59ea41c`(fix: `parent_link_screen.dart` `showParentLinkScreen` 이 창의 상태 표시줄 높이를 읽어 시트 안쪽 위를 비움)·`4fe7c69`(위젯 테스트 `parent_link_status_bar_test.dart` 411·1400 × 위 여백 50)·`d468fca`·`9390461`(문서). 마지막 `app/` 커밋 `4fe7c69`. 앱 코드는 고치지 않았다.
+- 평가자 스크립트: `sprint-4B-2.sh` END 기본값 `4fe7c69` 로.
+- **호스트가 자리 비움으로 잠들었다**(pmset: 12:11 Idle Sleep → 12:21 DarkWake → 12:22 Sleep → 12:38 DarkWake, 그 뒤 12:46 경~13:02 경도). 그 동안 돈 웹 FULL 1번째 실행은 PASS 27 이지만 **페이지 예외 2건**(12:11:03, 잠들기 5초 전, 디버그 서버 주입 스크립트 `dwds/.../client.js initializeConnection` → `main.dart.js:71 removeChild` null — 디버그 서비스 재연결, 앱 코드 아님, `artifacts/sprint-4B-2-r3-pageerrors-slept.txt`), 이어 돈 nosem 은 `page.goto` 시간 초과 → **환경(H5) 확인 불가**로 보고 다시 돌린다. 13:02 부터 평가자가 `caffeinate -i -m -s -t 14400`(macOS 기본 명령, 설정 변경 없음, 4시간 뒤 스스로 끝남)으로 잠들기를 막았다.
+
+## 정적 (11:57~12:00, load 2.4 → 5.4)
+- `sprint-4B-2.sh`(END `4fe7c69`): **A1·A2·A3·A5·A6·A7·U·S10.4 모두 PASS** — analyze 0, VM **2663**/0(2회차 2661 + 새 위젯 테스트 2), Chrome core 1392/0, 뉴욕 2045/0, § 없는 이름 0, pubspec 변경 0, 정책 값 다시 적기 0, 새 플랫폼 분기 0(`artifacts/sprint-4B-2-r3-static.log`).
+- 고친 코드 읽기: `topInset = max(0, 상태 표시줄 − (화면 높이 − 자판 − 시트 높이))`. 좁은 화면(시트 = 화면 − 자판)은 상태 표시줄 높이만큼, 넓은 화면(90%)은 위 여유가 10% 라 0. 비운 자리는 시트 색. 상태 표시줄 높이는 `MediaQueryData.fromView(View.of(…)).padding.top`(모달 시트가 지운 값이 아니라 창 값). 다른 전체 높이 시트: 이동 시트는 `popupMoveSheetHeightFraction` 비율 높이, 빠른 추가·⋮·안쪽 시트·정렬 시트는 내용 높이, 상세 전체 화면은 `detail_host.dart` 가 같은 방식으로 이미 비움(4B-1 A9b 안드로이드 통과) → 같은 문제 없음(생성자 보고와 같음). 안드로이드 덤프로 다시 본다.
+- Q127 (3)·계약 10.4: 원본 캡처 `10b-quickadd-hash.png` 확인(후보 카드가 시트 밖 위로 겹쳐 뜸, 우리와 다름 → 4B-3 에서 다시 봄)이 open-questions Q127 와 계약 10.4(437행)에 적힘, `harness/reference/README.md` 표에도 있음. 판정 사유 아님(사람 결정).
+- 접근성 끈 경로(`sprint-4B-2-nosem.mjs`, 새 릴리스 8091, 13:03): 24건 + PE 0, 「#」 단추 뒤 0ms 1280·411 모두 「#ab12」(`-r3-nosem.log`).

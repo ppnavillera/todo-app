@@ -5,7 +5,7 @@
 #       · U(이번 스프린트 8장 테스트 파일이 있고 이름에 §, 모두 통과) · S10.4(이름·주석 유지)
 # 비교 범위는 고정한다: BASE = 80ea9b2 (계약 머리), 비밀 꼴도 80ea9b2..END (V10). END 는 검수 대상 앱 커밋(뒤 스프린트에서 다시 돌 때 바뀌지 않게).
 # SPRINT4B2_REUSE=1 이면 flutter 실행 대신 artifacts/<SPRINT4B2_STATIC_PFX, 기본 sprint-4B-2-r1>-* 결과를 읽는다(같은 회차 안에서 다시 판정할 때).
-# END 기본값은 검수 2회차 대상 앱 커밋 cb1c7ec(수정 회차 1 의 마지막 app/ 변경).
+# END 기본값은 검수 3회차 대상 앱 커밋 4fe7c69(수정 회차 2 의 마지막 app/ 변경).
 # 출력: 기준 하나당 `PASS|FAIL <기준#> <사유>`. 하나라도 FAIL 이면 종료 코드 1. 서버에 닿지 않는다.
 set -uo pipefail
 
@@ -16,7 +16,7 @@ ART="$HERE/artifacts"
 mkdir -p "$ART"
 
 BASE=80ea9b2
-END="${SPRINT4B2_END:-cb1c7ec}"
+END="${SPRINT4B2_END:-4fe7c69}"
 P="${SPRINT4B2_STATIC_PFX:-sprint-4B-2-r1}"
 [ "${SPRINT4B2_REUSE:-}" = 1 ] || P=sprint-4B-2-runall
 
