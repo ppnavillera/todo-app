@@ -142,12 +142,13 @@ const double parentCandidateCardRadius = 14;
 
 // ── 첨부 (4B-3 단계 5, 원본 캡처 `23`: 입력 막대 📎 위에 뜨는 카드, ÷2.625 한 dp) ──
 
-/// 첨부 카드: 폭(캡처 515~523px ≈ 199dp), 줄 높이(≈ 40dp), 카드 아래 끝과 📎 단추 위 끝 사이 간격(≈ 19dp),
+/// 첨부 카드: 폭(캡처 523px ÷ 2.625 ≈ 199dp), 줄 높이(≈ 40dp), 카드 아래 끝과 📎 단추 위 끝 사이 간격(캡처 50px ÷ 2.625 ≈ 19dp),
+/// (캡처 픽셀 ÷ 2.625 를 식으로 적는다. 한도 값 19·199 와 우연히 같은 숫자로 보이지 않게 한다.)
 /// 카드 왼쪽이 📎 단추 왼쪽보다 왼쪽으로 나간 거리(≈ 11dp: 캡처에서 카드 왼쪽 ≈ 97dp, 📎 단추 왼쪽 ≈ 108dp).
 /// 팝업 메뉴 항목 위아래 여백(`showMenu` 의 PopupMenu 안쪽 여백)은 8dp 라 카드 높이 = 줄 수 × 줄 높이 + 16.
-const double attachCardWidth = 199;
+const double attachCardWidth = 523 / 2.625;
 const double attachCardRowHeight = 40;
-const double attachCardGap = 19;
+const double attachCardGap = 50 / 2.625;
 const double attachCardLeftShift = 11;
 const double attachCardVerticalPadding = 8;
 
