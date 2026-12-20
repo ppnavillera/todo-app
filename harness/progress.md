@@ -102,6 +102,13 @@
 
 ## 기록
 
+### 2026-12-20 스프린트 4B-3 계약 제안 1회차 (generator, 평가자 검토 전) — 커밋 `docs(4B-3)`
+- `harness/contracts/sprint-4B-3.md`(상태 「제안 1회차」, BASE `4fe7c69`): ITEM-154·155 + Q127 (3) 「#」 후보 카드 겹침 + 4B-2 평가자 권장 셋, **기준 43개(A1~A43)·구현 단계 0~7**. 서버 변경 없음(9장 근거 표), pubspec 직접 의존 둘(`file_picker`·`url_launcher`). 사람이 정할 것 H-1~H-10(추천 포함, **계약 승인 전에 알려 줄 것은 H-1(넓은 폭 겹침 자리)·H-5(`TEST_EMAIL_2` 존재)만**). 사람 결정 선행: 구현 단계 3 전에 CLAUDE.md §8 `url_launcher` 줄(문안은 계약 8장).
+- 수정안 `harness/contracts/sprint-4B-3-doc-changes.md`: D-66·D-67 이월 적용 시점 확정, 새 D-70(§5.7 후보 카드 위치)·D-71(§5.8 진입점·크기 한도·열기). `passes` 에 묶인 수정안 없음.
+- `docs/open-questions.md` 에 새 질문 **Q129**(첨부 화면 모양·동작, 캡처 없음)·**Q130**(파일 크기 한도·mime)·**Q131**(열기·서명 주소·팝업 차단)·**Q132**(안드로이드 파일 선택 창 자동화·사람 갈래)·**Q133**(후보 카드 겹침의 넓은 폭 자리 등)을 적었다. Q128(스프린트 9에서 재검토)은 계약 「4B-3 이후로 넘기는 것」·A15(악화 안 됨만 봄)에 명시.
+- 계약에서 새로 알아낸 것: (1) 새 할 일은 열 때 대기열로 만들므로 곧바로 첨부하면 `attachments.task_id` 외래 키·RLS 에 걸린다 → 첨부 행을 넣기 전에 그 할 일의 대기 쓰기를 먼저 기다린다(A20 ⑮·A31) (2) 저장소 정책 셋(select·insert·delete)에는 update 가 없다 → `upsert:false`, 그리고 서버 SQL 테스트에 저장소 정책이 없어 평가자 REST(A5·A33)가 유일한 증거 (3) `OverlayPortal` 은 4A-2 에서 안드로이드 접근성 노드를 잃게 했다 → 겹침은 시트 경로 안 투명 영역 방식 제안, `OverlayPortal` 금지 (4) T6 하루 한도는 서버에 남은 행 수라 완전 삭제하는 정규화로 `TEST_EMAIL` 을 되풀이해 쓸 수 있다 → 새 계정 0(회귀 풀 모드만 4개 이하) (5) `TEST_EMAIL_2` 는 이미 sync 검사가 쓴다 → C7 의 두 번째 신원.
+- 예상 소요: 구현 23~30시간, 검수 1회 8~10시간. 막힌 곳 없음. 코드·pubspec·CLAUDE.md·features.json·docs 명세 파일은 고치지 않았다.
+
 ### 2026-12-20 스프린트 4B-2 수정 회차 2 (generator, 검수 2회차 필수 수정 8, 평가 전) — 커밋 `59ea41c`·`4fe7c69`·`docs`(Q127 (3) 덧붙임)
 - **필수 수정 8 (안드로이드 부모 연결 화면 ✕·✓ 가 상태 표시줄 밑)**: 원인 후보를 코드로 확인했다 — `parent_link_screen.dart` 의 `showModalBottomSheet`(`useSafeArea` 기본 false)가 Flutter 소스(`bottom_sheet.dart` 1167행)에서 `MediaQuery.removePadding(removeTop: true)` 로 위 여백을 지워 자식에 넘긴다. 안쪽 `SafeArea` 가 위 여백 0 을 받아 머리가 y=0 부터 그려졌다. 같은 이유로 `detail_host.dart`(4B-1)는 이미 `MediaQueryData.fromView(View.of(context)).padding.top` 으로 창에서 읽어 전체 화면 상세를 상태 표시줄 아래에 둔다 — 같은 방식을 썼다.
 - **고친 곳**: `showParentLinkScreen` 의 builder 에서 상태 표시줄 높이를 창에서 읽고, 시트 위 끝이 그 안에 들어오는 만큼(`statusBar - (화면 높이 - 자판 - 시트 높이)`, 0 이상)만 시트 안쪽 위를 비운다(시트 색 `ColoredBox` 로 상태 표시줄 자리도 같은 바탕). 좁은 화면(전체 높이)은 비우고, 넓은 화면(90%)은 위에 여유가 있어 0 이라 모양이 그대로다. 높이·키보드 처리·반경·접근성 노드는 그대로.
