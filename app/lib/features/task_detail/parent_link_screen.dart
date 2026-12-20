@@ -40,6 +40,11 @@ Future<bool?> showParentLinkScreen(
     constraints: const BoxConstraints(maxWidth: popupSheetMaxWidth),
     builder: (sheetContext) {
       final media = MediaQuery.of(sheetContext);
+      // 모달 시트 경로는 위쪽 안전 영역을 지운 채 넘기므로(`media.padding.top` 이 0, `useSafeArea` 기본 false) 상태 표시줄 높이를
+      // 창에서 직접 읽는다 (detail_host.dart 와 같은 방식). 안 그러면 좁은 화면(화면 전체 높이)의 ✕·✓ 가 상태 표시줄 밑에 깔려 눌리지 않는다.
+      final statusBar = MediaQueryData.fromView(
+        View.of(sheetContext),
+      ).padding.top;
       // 좁은 화면은 화면 전체를 덮고(캡처 `22`), 넓은 화면은 가운데 아래에서 올라온다. 자판이 뜨면 그만큼 줄인다.
       final full = wide
           ? media.size.height * parentLinkSheetHeightFraction
@@ -47,6 +52,11 @@ Future<bool?> showParentLinkScreen(
       final height = math.min(
         full,
         media.size.height - media.viewInsets.bottom,
+      );
+      // 시트 위 끝이 상태 표시줄에 닿는 만큼만 안쪽 위를 비운다 (넓은 화면은 위에 여유가 있어 0).
+      final topInset = math.max(
+        0.0,
+        statusBar - (media.size.height - media.viewInsets.bottom - height),
       );
       return Padding(
         padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
@@ -57,10 +67,16 @@ Future<bool?> showParentLinkScreen(
             borderRadius: const BorderRadius.vertical(
               top: Radius.circular(popupSheetTopRadius),
             ),
-            child: ParentLinkScreen(
-              session: session,
-              selfId: selfId,
-              flushSave: flushSave,
+            child: ColoredBox(
+              color: popupSheetBackground,
+              child: Padding(
+                padding: EdgeInsets.only(top: topInset),
+                child: ParentLinkScreen(
+                  session: session,
+                  selfId: selfId,
+                  flushSave: flushSave,
+                ),
+              ),
             ),
           ),
         ),
