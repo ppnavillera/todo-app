@@ -64,6 +64,8 @@
 /// Q105 [movedTaskTakesDescendants], Q108 [closeFlushesPendingAutosave], Q110 [detailPanelOnlyWhenOpen]·[noticeToastDuration], 4A-2 권장 8 [inputHintColor].
 /// 스프린트 4B-2: Q115 [quickAddHintColor], Q116 [newTaskInsertsRowOnOpen], Q117 [emptyPurgeKeepsTaskWithDependents], Q124 [emptyPurgeOnlyNewlyCreated],
 /// Q125 [saveAndNewTakesPreviousTaskList], Q119 [quickAddInitialByView]·[quickAddHashTagsMatchExistingOnly]·[quickAddDraftScope], Q121 [parentLinkMovesToParentList]·[parentCandidatesIncludeCompleted], Q126 [quickAddTimeZoneName].
+/// 스프린트 4B-3: Q122·Q129~Q131·Q134 첨부 [attachmentSignedUrlSeconds]·[attachmentSignedUrlReuseMs]·[attachmentUploadTimeoutMs]·[attachmentDailyWindowHours]·[attachmentFreeRemainingCap]·
+/// [attachmentOnlineOnly]·[attachmentFailureHardDeletes]·[attachmentMimeByExtension]·[attachmentClientSizeCheck]·[attachmentAllowedOnNotes]·[attachmentEntryShowsKindCard]·[attachmentPickSingleFile].
 library;
 
 // ── 저장 (spec.md §5.2) ──────────────────────────────────────────────
@@ -621,8 +623,8 @@ const int quickAddHintColor = 0xFFD1D1D1;
 /// 행이 서버에 먼저 들어가야 `deletions` 묘비가 남는다. 상세를 연 채 새로고침하면 빈 행이 남는 것은 알려진 한계. Q116, 수정안 D-63. 00 §10 에 줄 없음(표에 없는 새 갈래).
 const bool newTaskInsertsRowOnOpen = true;
 
-/// §5.2 체크리스트 항목·하위 할 일(삭제 표시가 아닌 것)이 하나라도 있으면 제목·본문이 비어도 정리하지 않는다 — [추정]. spec 은 딸린 행이 있는 경우를 정하지 않았다
-/// (첨부는 4B-3). 하위 할 일 추가는 부모를 먼저 저장하는 흐름(F5 3)이라 이 보호가 필요하다. Q117, 사람 결정 H-c. 표에 없는 새 갈래.
+/// §5.2 체크리스트 항목·하위 할 일·첨부(삭제 표시가 아닌 것, 올리는 중인 첨부 포함)가 하나라도 있으면 제목·본문이 비어도 정리하지 않는다 — [추정]. spec 은 딸린 행이 있는 경우를 정하지 않았다.
+/// 하위 할 일 추가는 부모를 먼저 저장하는 흐름(F5 3)이라 이 보호가 필요하고, 첨부는 올리는 중에 상세가 닫혀도 올리기가 이어져 할 일이 사라지면 안 된다 (4B-3 A31). Q117, 사람 결정 H-c. 표에 없는 새 갈래.
 const bool emptyPurgeKeepsTaskWithDependents = true;
 
 /// §5.2 빈 할 일 정리 「바뀐 것이 없으면 닫을 때 지운다 [확인]」 의 대상을 **이 상세에서 새로 만든 행**으로 좁힌다 — [추정] (spec 원문은 기존 행도 같은 조건이면 지운다고 읽힌다).
@@ -670,3 +672,61 @@ const bool parentLinkMovesToParentList = true;
 
 /// §5.5 부모 연결 후보에 완료된 할 일을 넣는지 — [추정]: 넣지 않는다(후보는 미완료 할 일). Q121 (1), 수정안 D-65.
 const bool parentCandidatesIncludeCompleted = false;
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 4B-3: 첨부 (spec.md §4.7·§5.8·§7.7, 00 §2.2·§5.3·§11.7, 계약 8장 새 값 표). 모두 〔바뀔 수 있음〕. 값마다 표시는 하나다.
+// 파일 크기 한도 10 MiB·20 MiB 는 [확인: 보조 도구(dexdump)] 라 여기 두지 않는다 — 쓰는 모듈 `attachment_rules.dart` 의 이름 있는 상수다 (CLAUDE.md §2, C2).
+// ════════════════════════════════════════════════════════════════════
+
+// ── 첨부 열기·올리기 시간 (00 §2.2, Q122 (4), Q131) ─────────────────────
+
+/// 00 §2.2 첨부를 열 때 받는 서명 주소가 유효한 초 — [추정] (00 §2.2 「짧은 서명 주소」, 값 없음). 서명 주소는 가진 사람이 쓰는 값이라 짧은 유효가 방어다.
+/// 수정안 D-66, Q122 (4)·Q131. 표에 없는 새 갈래.
+const int attachmentSignedUrlSeconds = 60;
+
+/// 00 §2.2 웹이 포인터가 올라오거나 눌릴 때 미리 받아 둔 서명 주소를 클릭 때 다시 쓰는 시간(밀리초) — [추정]. 유효 시간([attachmentSignedUrlSeconds])보다 짧아야 한다.
+/// 팝업 차단을 피하려면 클릭 때 주소가 이미 있어야 한다. Q131. 표에 없는 새 갈래.
+const int attachmentSignedUrlReuseMs = 45000;
+
+/// 00 §8.1 첨부 올리기 한 번의 시간 상한(밀리초) — [추정]. 표 호출의 15초 `remoteRequestTimeoutMs` 와 별개다(큰 파일이 15초에 끊기지 않게). Q131. 표에 없는 새 갈래.
+const int attachmentUploadTimeoutMs = 120000;
+
+// ── 첨부 한도 (spec.md §5.8, Q122 (3), Q21 (2)) ───────────────────────
+
+/// §5.8 「하루 업로드」의 하루 길이(시간) — [미확인] (spec 은 하루 한도를 어디서 검사하는지 [미확인]). 서버 `policy_upload_window` 와 같은 값이어야 로컬 판정이 서버와 어긋나지 않는다 (Q21 (2) 임시).
+/// 만든 지 정확히 이 시간이 된 첨부는 세지 않고, 그보다 짧으면 센다(서버 `created_at > now − 구간`). 삭제 표시 행도 센다. 〔바뀔 수 있음: T6〕.
+const int attachmentDailyWindowHours = 24;
+
+/// §5.8 무료 사용자의 남은 첨부 수 자르기 값 — [추정] (spec 은 [미확인]: 「할 일당 1개」인지 「한 번에 1개」인지). 「한 번에 1개」로 읽는다 (4B-2 H-t (나), 사람 결정).
+/// 「할 일당 1개」로 읽으면 같은 할 일의 둘째 첨부가 막혀 단위 시험 A19 ③ 이 반대가 된다. 같은 날 하루 한도가 먼저 막아 웹 화면으로는 가를 수 없어 단위 시험으로만 본다.
+const int attachmentFreeRemainingCap = 1;
+
+/// 00 §5.3 첨부는 온라인에서만 올린다 — [추정]. 행을 먼저 서버에 넣는 흐름이라 「로컬 먼저」의 예외다. 오프라인이면 선택 창도 카드도 열지 않고 안내한다. Q122 (1). 표에 없는 새 갈래.
+const bool attachmentOnlineOnly = true;
+
+/// 00 §5.3·T6 올리기가 실패하면 첨부 행을 완전 삭제한다 — [추정]. 삭제 표시로 지우면 하루 업로드 수에 계속 세어지므로 하루 한도가 소진된다. Q122 (2), 원본과 다름은 Q136. 표에 없는 새 갈래.
+const bool attachmentFailureHardDeletes = true;
+
+/// §4.7 `mime_type` 을 파일 확장자(소문자)로 정하는 표 — [추정]. `file_picker` 는 확장자만 주고 `mime` 패키지는 허락 목록에 없다. 표에 없으면 `application/octet-stream`. Q130. 표에 없는 새 갈래.
+const Map<String, String> attachmentMimeByExtension = {
+  'png': 'image/png',
+  'jpg': 'image/jpeg',
+  'jpeg': 'image/jpeg',
+  'gif': 'image/gif',
+  'webp': 'image/webp',
+  'pdf': 'application/pdf',
+  'txt': 'text/plain',
+};
+
+/// 00 §11.7 클라이언트가 올리기 전에 파일 크기를 검사한다 — [추정] (한도 값 10/20 MiB 자체는 [확인: 보조 도구(dexdump)], 서버 검사 T19 는 E1). false 면 검사하지 않는다. Q130. 표에 없는 새 갈래.
+const bool attachmentClientSizeCheck = true;
+
+/// §5.8 노트(`kind == 'note'`)의 상세에도 ⋮ 「첨부」 줄과 입력 막대 첨부 단추가 있다 — [추정] (spec 은 노트의 첨부를 말하지 않는다). Q129 (4).
+const bool attachmentAllowedOnNotes = true;
+
+/// §5.8 ⋮ 「첨부」·입력 막대 첨부 단추가 시스템 선택 창 전에 작은 카드(사진 선택·파일)를 먼저 연다 — [추정] (입력 막대 단추의 카드 자체는 캡처 `23` 으로 [확인: 원본 화면], ⋮ 에서 연 모양은 캡처가 없다).
+/// false 면 바로 「파일」 선택 창이다. Q134, 사람 결정 H-f' (가').
+const bool attachmentEntryShowsKindCard = true;
+
+/// §5.8 한 번에 한 파일만 고른다(`allowMultiple: false`) — [추정] (spec 은 무료 「한 번에 1개」만 [미확인] 으로 두고 Pro 는 말하지 않는다). Q129 (5).
+const bool attachmentPickSingleFile = true;

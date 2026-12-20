@@ -48,6 +48,14 @@ String checklistLimitRejectionText(int proLimit) =>
 /// 상세에서 「하위 할일 추가」를 누를 때의 안내와 오프라인으로 만든 하위가 복구 때 거절될 때의 안내가 같은 글이다 (4B-2 A26·R16).
 const String depthRejectionText = '하위 할일은 더 이상 추가할 수 없습니다.';
 
+/// [Q7 결정 ② 2026-11-08] 할 일당 첨부 수 한도(ITEM-155). 문구는 원본 그대로다.
+const String attachmentPerTaskLimitText =
+    '죄송합니다. 해당 할 일의 첨부파일의 개수가 이미 초과되었습니다.';
+
+/// [Q7 결정 ② 2026-11-08] 하루 첨부 업로드 한도(ITEM-155): [remaining] 은 오늘 더 올릴 수 있는 수, [limit] 은 하루 한도. 값은 한도에서 받는다(코드에 적지 않는다).
+String attachmentDailyLimitText({required int remaining, required int limit}) =>
+    '죄송합니다, 오늘은 $remaining개의 첨부 파일을 더 업로드할 수 있습니다 (일일 첨부 파일 제한: $limit개)';
+
 /// 코드 → 화면 문구. [code] 앞뒤 공백은 무시한다.
 ///
 /// - [target]: `LIMIT_EXCEEDED` 가 목록인지 할 일인지.
