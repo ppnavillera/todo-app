@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:todo_app/core/clock/clock.dart';
 import 'package:todo_app/data/local/table_keys.dart';
@@ -113,6 +114,93 @@ class FakeRemote implements Remote {
 
   /// 걸린 호출들의 Completer. 테스트가 끝내면 그 호출이 (늦게) 이어서 진행한다.
   final List<Completer<void>> hung = [];
+
+  // ── 첨부 저장소 (4B-3) ───────────────────────────────────────────
+  /// 서버 저장소 객체 (경로 → 바이트·종류). 올리기 성공 때만 생긴다.
+  final Map<String, ({Uint8List bytes, String contentType})> storage = {};
+
+  /// 올리기 시도한 경로의 순서(성공·실패 모두).
+  final List<String> uploadAttempts = [];
+
+  /// 만든 서명 주소 요청의 경로, 지운 객체 경로.
+  final List<String> signedPaths = [];
+  final List<String> removedPaths = [];
+
+  /// 다음 올리기·서명·지우기가 낼 오류 (호출 하나에 하나).
+  final List<RemoteException> uploadErrors = [];
+  final List<RemoteException> signErrors = [];
+  final List<RemoteException> removeObjectErrors = [];
+
+  /// 설정하면 올리기·행 넣기가 이 Completer 가 끝날 때까지 기다린다 (올리는 도중 상태를 보려고).
+  Completer<void>? uploadGate;
+  Completer<void>? insertRowGate;
+
+  /// 다음 행 넣기 몇 번은 서버가 저장한 **뒤** 응답이 오지 않는다 (시간 초과, 「서버엔 닿았다」).
+  int applyThenHangInsertRows = 0;
+
+  /// 표 이름 → 행을 넣기 **전**에 서버 트리거처럼 검사하는 함수 (거절은 던진다). `installAttachmentTriggers` 가 `attachments` 를 채운다.
+  final Map<String, void Function(JsonRow row)> insertRowChecks = {};
+
+  int _signCounter = 0;
+
+  /// 서버 T6 를 흉내 낸다 (`20261110100002`): 할 일당 유효(삭제 표시 아닌) 첨부 [perTask] 개, 지난 [window] 안 업로드(삭제 표시 행도 센다) [perDay] 개.
+  /// 넘으면 `LIMIT_EXCEEDED`(`limit`·`attempted`)로 거절한다. 서버는 두 한도에 같은 코드를 쓴다.
+  void installAttachmentTriggers({int perTask = 20, int perDay = 1, Duration window = const Duration(hours: 24)}) {
+    insertRowChecks['attachments'] = (row) {
+      final valid = tables['attachments']!.where((a) => a['task_id'] == row['task_id'] && a['deleted_at'] == null).length;
+      if (valid + 1 > perTask) {
+        throw RemoteException(
+          status: 422,
+          message: 'LIMIT_EXCEEDED',
+          details: jsonEncode({'limit': perTask, 'attempted': valid + 1}),
+        );
+      }
+      final since = parseTimestampMicros(nowText) - window.inMicroseconds;
+      final today = tables['attachments']!.where((a) => parseTimestampMicros('${a['created_at']}') > since).length;
+      if (today + 1 > perDay) {
+        throw RemoteException(
+          status: 422,
+          message: 'LIMIT_EXCEEDED',
+          details: jsonEncode({'limit': perDay, 'attempted': today + 1}),
+        );
+      }
+    };
+  }
+
+  /// 서버에 첨부 행(+객체)을 직접 넣는다 (다른 기기가 올린 것). 객체가 없는 행은 [withObject] 가 false.
+  JsonRow addAttachment(
+    String id,
+    String taskId, {
+    String fileName = 'a.png',
+    String mimeType = 'image/png',
+    int size = 4,
+    bool withObject = true,
+    String? createdAt,
+    String? deletedAt,
+  }) {
+    final path = '$userId/$taskId/$id';
+    final now = nowText;
+    final row = <String, Object?>{
+      'id': id,
+      'user_id': userId,
+      'created_at': createdAt ?? now,
+      'updated_at': createdAt ?? now,
+      'changed_at': now,
+      'version': 1,
+      'task_id': taskId,
+      'file_name': fileName,
+      'mime_type': mimeType,
+      'size': size,
+      'description': null,
+      'storage_path': path,
+      'deleted_at': deletedAt,
+    };
+    tables['attachments']!.add(row);
+    if (withObject) {
+      storage[path] = (bytes: Uint8List(size), contentType: mimeType);
+    }
+    return row;
+  }
 
   /// [resetConnections]·[close] 호출 수.
   int resetCount = 0;
@@ -511,12 +599,14 @@ class FakeRemote implements Remote {
   Future<void> insertRow(String table, JsonRow row) async {
     callLog.add('insertRow:$table:${row['id']}');
     insertedRows.add((table: table, row: Map<String, Object?>.from(row)));
+    await insertRowGate?.future;
     if (insertRowErrors.isNotEmpty) {
       throw insertRowErrors.removeAt(0);
     }
     if (serverRow(table, row['id']! as String) != null) {
       return; // 같은 ID 는 무시한다
     }
+    insertRowChecks[table]?.call(row);
     if (_naturalKeyOwner(table, row) != null) {
       throw const RemoteException(
         status: 409,
@@ -525,6 +615,47 @@ class FakeRemote implements Remote {
       );
     }
     tables[table]!.add(_serverFields(table, row));
+    if (applyThenHangInsertRows > 0) {
+      applyThenHangInsertRows--;
+      await _hang();
+    }
+  }
+
+  @override
+  Future<void> uploadAttachmentObject(String path, Uint8List bytes, String contentType) async {
+    callLog.add('upload:$path');
+    uploadAttempts.add(path);
+    await uploadGate?.future;
+    if (uploadErrors.isNotEmpty) {
+      throw uploadErrors.removeAt(0);
+    }
+    if (storage.containsKey(path)) {
+      throw const RemoteException(status: 409, message: 'STORAGE_ERROR'); // upsert: false — 같은 경로는 거절
+    }
+    storage[path] = (bytes: bytes, contentType: contentType);
+  }
+
+  @override
+  Future<String> createAttachmentUrl(String path, int seconds) async {
+    callLog.add('sign:$path');
+    signedPaths.add(path);
+    if (signErrors.isNotEmpty) {
+      throw signErrors.removeAt(0);
+    }
+    if (!storage.containsKey(path)) {
+      throw const RemoteException(status: 400, message: 'STORAGE_ERROR'); // 없는 객체는 서명할 수 없다
+    }
+    return 'https://fake.test/storage/v1/object/sign/attachments/$path?token=fake-${++_signCounter}';
+  }
+
+  @override
+  Future<void> removeAttachmentObjects(List<String> paths) async {
+    callLog.add('removeObjects:${paths.join(',')}');
+    removedPaths.addAll(paths);
+    if (removeObjectErrors.isNotEmpty) {
+      throw removeObjectErrors.removeAt(0);
+    }
+    paths.forEach(storage.remove);
   }
 
   @override
