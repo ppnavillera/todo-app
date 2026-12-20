@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/app_harness.dart';
@@ -71,8 +70,13 @@ void main() {
         await openQuickAddHost(tester, size: size);
         await typeText(tester, '장보기 #');
 
-        final root =
-            tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!;
+        final root = tester
+            .binding
+            .renderViews
+            .single
+            .owner!
+            .semanticsOwner!
+            .rootSemanticsNode!;
         final field = readingIndex(root, '새 할 일 제목');
         final tag = readingIndex(root, '빠른 추가 태그');
         final candidate = readingIndex(root, '빠른 추가 태그 후보 home');
@@ -92,7 +96,7 @@ void main() {
         await typeText(tester, '장보기 #');
 
         final node = tester.getSemantics(semantics('빠른 추가 태그 후보 home'));
-        expect(node.getSemanticsData().hasFlag(SemanticsFlag.isButton), isTrue);
+        expect(node.getSemanticsData().flagsCollection.isButton, isTrue);
         tester.semantics.tap(find.semantics.byLabel('빠른 추가 태그 후보 home'));
         await settle(tester);
 
