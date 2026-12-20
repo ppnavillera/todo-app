@@ -101,6 +101,18 @@ class ParentLinkScreen extends StatefulWidget {
   State<ParentLinkScreen> createState() => _ParentLinkScreenState();
 }
 
+/// 글줄 높이를 글꼴과 상관없이 [lineHeight] dp 로 고정한다 (후보 줄 높이·제목 → 목록 이름 간격을 캡처 `22` 에 맞추려고).
+StrutStyle _lineStrut(double fontSize, double lineHeight) => StrutStyle(
+  fontSize: fontSize,
+  height: lineHeight / fontSize,
+  forceStrutHeight: true,
+);
+
+final StrutStyle _subStrut = _lineStrut(
+  parentCandidateSubFontSize,
+  parentCandidateSubLineHeight,
+);
+
 class _ParentLinkScreenState extends State<ParentLinkScreen> {
   final _search = TextEditingController();
   String? _selected;
@@ -461,9 +473,9 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
-                  12,
+                  parentSelectMarkLeft,
                   parentCandidateTopPadding,
-                  12,
+                  parentSelectMarkRight,
                   0,
                 ),
                 child: Align(
@@ -477,7 +489,11 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
                       border: Border.all(color: priority, width: 1.6),
                     ),
                     child: selected
-                        ? const Icon(Icons.check, size: 15, color: Colors.white)
+                        ? const Icon(
+                            Icons.check,
+                            size: parentSelectCheckSize,
+                            color: Colors.white,
+                          )
                         : null,
                   ),
                 ),
@@ -498,20 +514,26 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
                         task.title.isEmpty ? str.emptyTitleText : task.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        strutStyle: _lineStrut(
+                          parentCandidateTitleFontSize,
+                          parentCandidateTitleLineHeight,
+                        ),
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: parentCandidateTitleFontSize,
                           color: task.title.isEmpty
                               ? const Color(inputHintColor)
                               : const Color(0xFF222222),
                         ),
                       ),
+                      const SizedBox(height: parentCandidateLineGap),
                       Row(
                         children: [
                           if (date != null)
                             Text(
                               date.$1,
+                              strutStyle: _subStrut,
                               style: TextStyle(
-                                fontSize: 14,
+                                fontSize: parentCandidateSubFontSize,
                                 color: date.$2
                                     ? appPrimaryColor
                                     : const Color(rowDateOtherColor),
@@ -524,8 +546,9 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
                               textAlign: TextAlign.end,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                              strutStyle: _subStrut,
                               style: const TextStyle(
-                                fontSize: 14,
+                                fontSize: parentCandidateSubFontSize,
                                 color: Color(0xFF9A9CA6),
                               ),
                             ),

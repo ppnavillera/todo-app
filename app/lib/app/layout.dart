@@ -122,9 +122,20 @@ const double quickAddSendButtonHeight = 30;
 const double parentLinkSheetHeightFraction = 0.9;
 const double parentCandidateStripWidth = 4;
 
-/// 후보 줄 안쪽 여백: 캡처 `22` 에서 줄 높이 약 63dp(165px ÷ 2.625), 제목 줄 가운데가 줄 위에서 약 31dp, 목록 이름이 줄 오른쪽 끝에서 약 20dp 안쪽.
-const double parentCandidateTopPadding = 18;
+/// 후보 줄 안쪽 여백과 글자 (4B-3 단계 2, 원본 캡처 `22` 을 ÷2.625 한 dp):
+/// 줄 높이(줄 사이 간격) 약 65dp(165~176px), 둥근 선택 표시 지름 약 17.5dp(46px), 그 왼쪽 끝은 카드 왼쪽에서 약 15dp(색 띠 포함),
+/// 제목 시작 x 약 57dp(150px, 시트 왼쪽 기준), 제목 → 목록 이름 세로 간격 약 22.9dp(60px), 제목 글자는 4B-2 보다 약 15% 작다.
+/// 글줄 높이는 글꼴과 상관없이 고정한다(strut): 글꼴마다 다른 줄 높이 때문에 줄 높이가 흔들리지 않게 한다.
+const double parentCandidateTopPadding = 22;
 const double parentCandidateRightPadding = 20;
-const double parentCandidateBottomPadding = 0;
-const double parentSelectMarkSize = 24;
+const double parentCandidateBottomPadding = 2.8;
+const double parentSelectMarkSize = 17.5;
+const double parentSelectMarkLeft = 11;
+const double parentSelectMarkRight = 8.6;
+const double parentSelectCheckSize = 12;
+const double parentCandidateTitleFontSize = 14.5;
+const double parentCandidateTitleLineHeight = 18;
+const double parentCandidateSubFontSize = 14;
+const double parentCandidateSubLineHeight = 16.8;
+const double parentCandidateLineGap = 5.5;
 const double parentCandidateCardRadius = 14;
