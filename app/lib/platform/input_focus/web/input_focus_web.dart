@@ -11,17 +11,24 @@ const Duration webInputRefocusDelay = Duration(milliseconds: 60);
 /// 칸이 이어 칠 수 있게 포커스를 돌려준다. 접근성이 꺼져 있으면(입력 요소가 화면 위에 따로 있어 단추가 포커스를 가져가지 않는다) `requestFocus()` 한 번뿐이다.
 /// 접근성이 켜져 있으면: 지금 Flutter 쪽 포커스를 놓았다가 [webInputRefocusDelay] 뒤에 다시 잡고 커서를 [cursor] 에 둔다.
 /// 포커스를 놓았다 잡아야 입력 연결이 새로 열려 브라우저 포커스도 입력 요소로 돌아온다. 돌려주는 타이머는 칸이 사라질 때 취소한다.
+///
+/// 시험을 위한 주입 자리(4B-3 단계 1, 평가자 권장 (a)): [semanticsEnabled] 는 접근성이 켜졌는지 읽는 함수(기본값 = `SemanticsBinding.instance.semanticsEnabled`),
+/// [schedule] 은 지연 실행(기본값 = `Timer.new`). 위젯 테스트에서는 접근성이 늘 켜진 것으로 읽혀 끈 갈래를 만들 수 없으므로 시험이 둘을 가짜로 바꾼다.
 Timer? returnFocusToTextField({
   required FocusNode focusNode,
   required TextEditingController controller,
   required int cursor,
+  bool Function()? semanticsEnabled,
+  Timer Function(Duration delay, void Function() callback)? schedule,
 }) {
-  if (!SemanticsBinding.instance.semanticsEnabled) {
+  final enabled =
+      semanticsEnabled ?? () => SemanticsBinding.instance.semanticsEnabled;
+  if (!enabled()) {
     focusNode.requestFocus();
     return null;
   }
   focusNode.unfocus();
-  return Timer(webInputRefocusDelay, () {
+  return (schedule ?? Timer.new)(webInputRefocusDelay, () {
     focusNode.requestFocus();
     // 웹의 한 줄 칸은 포커스를 받으면 글 전체를 고르므로(`selectAllOnFocus`), 그 처리가 끝난 뒤에 커서를 되돌린다
     // (안 그러면 이어 치는 글이 앞의 글을 덮어쓴다).
