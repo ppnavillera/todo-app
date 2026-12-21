@@ -105,7 +105,8 @@ def deps(text):
             names.add(m.group(1))
     return names
 pub_base = sh('git', 'show', f'{BASE}:app/pubspec.yaml')
-pub_now = read('app/pubspec.yaml')
+# 4B-3 검수에서 갱신(계약 10.1): 작업 트리 대신 END(70586dc)의 pubspec 으로 비교한다.
+pub_now = sh('git', 'show', f'{END}:app/pubspec.yaml')
 new_pk = sorted(deps(pub_now) - deps(pub_base))
 fonts_changed = re.findall(r'fonts:.*', pub_base, re.S) != re.findall(r'fonts:.*', pub_now, re.S)
 env_tracked = [f for f in sh('git', 'ls-files').splitlines() if re.search(r'(^|/)\.env', f) and not f.endswith('.env.example')]

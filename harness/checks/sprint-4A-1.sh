@@ -101,7 +101,8 @@ def deps(text):
     return names
 pub_base = sh('git', 'show', f'{BASE}:app/pubspec.yaml')
 pub_end = sh('git', 'show', f'{END}:app/pubspec.yaml')
-pub_now = read('app/pubspec.yaml')
+# 4B-3 검수에서 갱신(계약 10.1): 작업 트리 대신 END(이 스프린트 마지막 평가 대상)의 pubspec 으로 비교한다.
+pub_now = sh('git', 'show', f'{END}:app/pubspec.yaml')
 new_pk = sorted(deps(pub_end) - deps(pub_base)) + sorted(deps(pub_now) - deps(pub_base))
 fonts_ok = all(os.path.exists(os.path.join(ROOT, 'app/assets/fonts/NotoSansKR', f)) for f in ('OFL.txt', 'SOURCE.md'))
 font_files = re.findall(r'asset:\s*(\S+\.otf)', pub_now)

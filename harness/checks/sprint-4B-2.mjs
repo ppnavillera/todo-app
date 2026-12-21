@@ -309,7 +309,8 @@ async function basic() {
       await openQuickAdd(p);
       const hash = await btn(p, '빠른 추가 태그').count();
       await closeQuickAdd(p);
-      const want = ['상단 고정', '하위 할일 추가', '부모 작업 연결', '노트로 변환', '태그', '더 보기'];
+// 4B-3 검수에서 갱신(계약 10.1, 캡처 19): ⋮ 에 「첨부」 줄이 「노트로 변환」과 「태그」 사이에 더해졌다. 노트에도 있다(attachmentAllowedOnNotes, [임시, Q129]).
+      const want = ['상단 고정', '하위 할일 추가', '부모 작업 연결', '노트로 변환', '첨부', '태그', '더 보기'];
       if (JSON.stringify(order) !== JSON.stringify(want) || !inner.ok || JSON.stringify(kinds) !== '["저장 후 추가"]' || stillDetail !== 1 || !innerGone || !hash || net.inserts.length !== n0)
         throw new Error(`⋮ ${order.join('·')}, 안쪽 ${kinds.join('·')}, Esc 뒤 상세 ${stillDetail}·안쪽 사라짐 ${innerGone}, 「#」 ${hash}, 새 넣기 ${net.inserts.length - n0}`);
       return `TEST_EMAIL: ⋮ = ${order.join('·')} → 더 보기 → 안쪽 「저장 후 추가」 한 줄 → Esc → 안쪽만 닫힘·상세 남음 → 닫기, 빠른 추가 「빠른 추가 태그」 있음, 새 행 0`;
@@ -463,9 +464,10 @@ async function account1() {
     await openMoreSheet(p); const o2 = await menuOrder(p); await escape(p); await D.closeDetail(p);
     await D.openDetailByRow(p, 'Meeting notes');
     await openMoreSheet(p); const o3 = await menuOrder(p); await escape(p); await D.closeDetail(p);
-    const w1 = ['상단 고정', '하위 할일 추가', '부모 작업 연결', '노트로 변환', '태그', '더 보기'];
-    const w2 = ['상단 고정', '하위 할일 추가', '부모 작업 연결', '태그', '더 보기'];
-    const okNote = !o3.includes('하위 할일 추가') && !o3.includes('부모 작업 연결') && o3.includes('더 보기') && o3.includes('작업으로 변환') && !o3.includes('첨부');
+// 4B-3 검수에서 갱신(계약 10.1, 캡처 19): ⋮ 에 「첨부」 줄이 「노트로 변환」과 「태그」 사이에 더해졌다. 노트에도 있다(attachmentAllowedOnNotes, [임시, Q129]).
+    const w1 = ['상단 고정', '하위 할일 추가', '부모 작업 연결', '노트로 변환', '첨부', '태그', '더 보기'];
+    const w2 = ['상단 고정', '하위 할일 추가', '부모 작업 연결', '첨부', '태그', '더 보기'];
+    const okNote = !o3.includes('하위 할일 추가') && !o3.includes('부모 작업 연결') && o3.includes('더 보기') && o3.includes('작업으로 변환') && o3.includes('첨부');
     out.push(`할 일 ⋮ = ${o1.join('·')}`, `체크리스트 ⋮ = ${o2.join('·')}`, `노트 ⋮ = ${o3.join('·')}`);
     if (JSON.stringify(o1) !== JSON.stringify(w1) || JSON.stringify(o2) !== JSON.stringify(w2) || !okNote) throw new Error(out.join(' / '));
     // 보관 목록의 할 일: 연 채 목록을 보관(REST) → 「하위 할일 추가」·「부모 작업 연결」 → 편집 막기 토스트
