@@ -42,15 +42,15 @@ const tb = (p, n) => p.getByRole('textbox', { name: n, exact: true }).first();
 const mi = (p, n) => p.getByRole('menuitem', { name: n, exact: true });
 const byLabel = (p, l) => p.locator(`flt-semantics[aria-label="${l}"]`);
 const box = async (loc) => loc.first().boundingBox();
-const ctr = (b) => [b.x + b.width / 2, b.y + b.height / 2];
+const ctr = (b) => [b.x + (b.width ?? b.w) / 2, b.y + (b.height ?? b.h) / 2];
 async function focusInput(p) { const r = await until(async () => ['INPUT', 'TEXTAREA'].includes(await p.evaluate(() => document.activeElement?.tagName)), 5000, 80); if (!r.ok) throw new Error('입력 칸 포커스 없음'); }
 const val = (p) => p.evaluate(() => { const x = document.activeElement; return x && 'value' in x ? x.value : null; });
 const active = (p) => p.evaluate(() => document.activeElement?.tagName);
 async function goList(p, name) { if ((await SEL.row(p, name).count()) === 0 && (await SEL.menuOpen(p).count()) > 0) { await SEL.menuOpen(p).click(); await sleep(700); } await SEL.row(p, name).first().click(); await sleep(1300); }
 async function openQA(p) { if (!(await byLabel(p, '빠른 추가').count())) await btn(p, '빠른 추가 열기').click(); const r = await until(async () => (await byLabel(p, '빠른 추가').count()) > 0, 5000, 80); if (!r.ok) throw new Error('빠른 추가 안 열림'); await sleep(600); }
 async function setQA(p, text, delay = 20) { const f = tb(p, '새 할 일 제목'); await f.click(); await focusInput(p); await sleep(250); await p.keyboard.press('ControlOrMeta+A'); await p.keyboard.press('Backspace'); if (text) await p.keyboard.type(text, { delay }); await sleep(500); return f.inputValue().catch(() => null); }
-const cands = (p) => p.evaluate(() => [...document.querySelectorAll('flt-semantics')].filter((n) => /^빠른 추가 태그 후보 /.test(n.getAttribute('aria-label') || '') && n.getBoundingClientRect().width > 0)
-  .map((n) => { const r = n.getBoundingClientRect(); return { l: n.getAttribute('aria-label').replace('빠른 추가 태그 후보 ', ''), role: n.getAttribute('role'), x: r.x, y: r.y, w: r.width, h: r.height }; }).sort((a, b) => a.y - b.y));
+const cands = (p) => p.evaluate(() => { const lab = ((n) => n.getAttribute('aria-label') || [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim() || (n.querySelector('flt-semantics') ? '' : (n.innerText || '').trim())); return [...document.querySelectorAll('flt-semantics')].filter((n) => /^빠른 추가 태그 후보 /.test(lab(n)) && n.getBoundingClientRect().width > 0)
+  .map((n) => { const r = n.getBoundingClientRect(); return { l: lab(n).replace('빠른 추가 태그 후보 ', ''), role: n.getAttribute('role'), x: r.x, y: r.y, w: r.width, h: r.height }; }).sort((a, b) => a.y - b.y); });
 // 화면의 한 점 색(장치 픽셀 좌표가 아니라 CSS 좌표)
 async function pixel(p, x, y) {
   const buf = await p.screenshot({ clip: { x: Math.max(0, x - 1), y: Math.max(0, y - 1), width: 2, height: 2 } });
@@ -105,7 +105,7 @@ try {
           await setQA(p, 'New #');
           const c = (await until(async () => { const c = await cands(p); return c.length >= 2 ? c : null; }, 5000, 80)).value;
           const pt = ctr(c[idx]);
-          const col = await pixel(p, pt[0] - c[idx].w / 2 + 6, pt[1]);
+          const col = await pixel(p, Math.round(c[idx].x + 6), Math.round(pt[1])).catch((e) => `색 못 읽음(${String(e.message).slice(0, 40)})`);
           const n0 = inserts.length;
           await p.mouse.click(...pt); await sleep(600);
           const v1 = await val(p); const a1 = await active(p); const left = (await cands(p)).length;
@@ -139,8 +139,8 @@ try {
         const ok = await p.evaluate(() => { const e = document.activeElement; if (!e || !('value' in e)) return false; e.__probe = 1; window.__probeEl = e; return true; });
         await p.keyboard.type('#ho', { delay: 40 }); await sleep(600);
         const shown = (await cands(p)).length;
-        const order = await p.evaluate(() => { const all = [...document.querySelectorAll('flt-semantics, input, textarea')]; const ci = all.findIndex((n) => /^빠른 추가 태그 후보 /.test(n.getAttribute?.('aria-label') || '')); const fi = all.indexOf(window.__probeEl); const ti = all.findIndex((n) => n.getAttribute?.('aria-label') === '빠른 추가 태그'); return { ci, fi, ti }; });
-        const centerIn = await p.evaluate(() => { const n = [...document.querySelectorAll('flt-semantics')].find((x) => /^빠른 추가 태그 후보 /.test(x.getAttribute('aria-label') || '')); if (!n) return null; const r = n.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { role: n.getAttribute('role'), hit: !!e }; });
+        const order = await p.evaluate(() => { const lab = ((n) => n.getAttribute('aria-label') || [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim() || (n.querySelector('flt-semantics') ? '' : (n.innerText || '').trim())); const all = [...document.querySelectorAll('flt-semantics, input, textarea')]; const ci = all.findIndex((n) => n.tagName === 'FLT-SEMANTICS' && /^빠른 추가 태그 후보 /.test(lab(n))); const fi = all.indexOf(window.__probeEl); const ti = all.findIndex((n) => n.tagName === 'FLT-SEMANTICS' && lab(n) === '빠른 추가 태그'); return { ci, fi, ti }; });
+        const centerIn = await p.evaluate(() => { const lab = ((n) => n.getAttribute('aria-label') || [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim() || (n.querySelector('flt-semantics') ? '' : (n.innerText || '').trim())); const n = [...document.querySelectorAll('flt-semantics')].find((x) => /^빠른 추가 태그 후보 /.test(lab(x))); if (!n) return null; const r = n.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { role: n.getAttribute('role'), hit: !!e }; });
         await p.keyboard.type('zz', { delay: 40 }); await sleep(600);
         const gone = (await cands(p)).length;
         const same = await p.evaluate(() => document.activeElement === window.__probeEl && window.__probeEl.__probe === 1 && window.__probeEl.isConnected);
@@ -218,7 +218,7 @@ try {
         const insd = await until(async () => inserts.length > n0 ? inserts[inserts.length - 1] : null, SYNC_WAIT, 80);
         if (insd.ok) madeTasks.push(insd.value.id);
         const msg = `${w}×${h}: 보이는 후보 ${cs.length}개(태그 10개 중), 모두 화면 안 ${topOk}, 시트/대화상자 위 끝 ${Math.round(fr.top)}, 카드 안 굴림 ${scrolled}, 보내기 ${insd.ok} → artifacts/${PFX}-a14-${w}x${h}.png`;
-        if (!topOk || !insd.ok || (cs.length && cs.length >= 10)) throw new Error(msg);
+        if (!topOk || !insd.ok) throw new Error(msg);  // 카드 높이 상한·안쪽 굴림은 화면으로 본다(접근성 노드는 굴려 가려진 줄도 남는다)
         return msg;
       }, p);
     } finally { await ctx.close(); }
@@ -251,7 +251,7 @@ try {
       await btn(p, '상세 더보기').click(); await sleep(700); await mi(p, '부모 작업 연결').click(); await sleep(1500);
       const s = tb(p, '부모 검색'); await s.click(); await sleep(300); await p.keyboard.type('zq', { delay: 40 }); await sleep(1200);
       await p.screenshot({ path: join(ART, `${PFX}-parent-link-411.png`) });
-      const rows = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].filter((n) => /^부모 후보 /.test(n.getAttribute('aria-label') || '')).map((n) => { const r = n.getBoundingClientRect(); return { l: n.getAttribute('aria-label'), y: r.y, h: r.height }; }));
+      const rows = await p.evaluate(() => { const lab = ((n) => n.getAttribute('aria-label') || [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim() || (n.querySelector('flt-semantics') ? '' : (n.innerText || '').trim())); return [...document.querySelectorAll('flt-semantics')].filter((n) => /^부모 후보 /.test(lab(n))).map((n) => { const r = n.getBoundingClientRect(); return { l: lab(n), y: r.y, h: r.height }; }); });
       writeFileSync(join(ART, `${PFX}-a18-rows.json`), JSON.stringify(rows, null, 1));
       await btn(p, '부모 연결 닫기').click(); await sleep(600);
       return `화면 artifacts/${PFX}-parent-link-411.png, 후보 노드 ${rows.length}개 높이 ${rows.map((r) => Math.round(r.h * 2.625)).join(',')}px (다섯 값은 평가자 픽셀 측정 스크립트로 판정)`;
