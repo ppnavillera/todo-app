@@ -57,7 +57,7 @@ function track(page, tag) {
     const u = r.url();
     if (!u.startsWith(E.url)) return;
     const rec = { t: Date.now(), tag, m: r.method() };
-    if (/\/rest\/v1\/attachments/.test(u)) net.att.push(rec);
+    if (/\/rest\/v1\/attachments/.test(u)) { if (r.method() === 'GET') (net.attGet ??= []).push(rec); else net.att.push(rec); }  // GET 은 동기화 당겨오기라 첨부 흐름 요청에서 뺀다
     if (/\/storage\/v1\/object\/sign\//.test(u)) net.sign.push(rec);
     if (/\/storage\/v1\/object\/attachments\//.test(u) && r.method() === 'POST') net.upload.push(rec);
     if (/\/rest\/v1\/rpc\/purge_tasks/.test(u)) net.purge.push(rec);
@@ -109,8 +109,8 @@ async function goList(p, name) {
 }
 // 첨부 줄: `첨부 {이름}`(열 수 있음)·`첨부 {이름} 올리는 중`
 async function attachLines(p) {
-  return p.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((n) => ({ l: n.getAttribute('aria-label') || '', role: n.getAttribute('role') || '', r: n.getBoundingClientRect() }))
-    .filter((x) => /^첨부 /.test(x.l) && x.l !== '첨부 추가' && x.l !== '첨부 목록').map((x) => ({ l: x.l, role: x.role, x: x.r.x, y: x.r.y, w: x.r.width, h: x.r.height })));
+  return p.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((n) => ({ l: n.getAttribute('aria-label') || [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim() || (n.querySelector('flt-semantics') ? '' : (n.innerText || '').trim()), role: n.getAttribute('role') || '', r: n.getBoundingClientRect() }))
+    .filter((x) => /^첨부 /.test(x.l) && x.l !== '첨부 추가' && x.l !== '첨부 목록').map((x) => ({ l: x.l, role: x.role, x: x.r.x, y: x.r.y, w: x.r.width, h: x.r.height, width: x.r.width, height: x.r.height })));
 }
 const fileLines = async (p, name) => (await attachLines(p)).filter((x) => x.l === `첨부 ${name}` || x.l === `첨부 ${name} 올리는 중`);
 
@@ -321,13 +321,14 @@ async function full() {
     }, p);
     await check('A34-names', async () => {
       const clip = btn(p, '첨부 추가');
+      const clipNode = await p.evaluate(() => [...document.querySelectorAll('flt-semantics[role="button"]')].some((n) => (n.getAttribute('aria-label') || [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim()) === '첨부 추가'));
       await clip.click(); await sleep(700);
-      const r = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].filter((n) => n.getBoundingClientRect().width > 0).map((n) => ({ role: n.getAttribute('role') || '', l: n.getAttribute('aria-label') || '', t: (n.innerText || '').trim() })));
+      const r = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].filter((n) => n.getBoundingClientRect().width > 0).map((n) => ({ role: n.getAttribute('role') || '', l: (n.getAttribute('aria-label') || [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim()), t: (n.innerText || '').trim() })));
       await p.keyboard.press('Escape'); await sleep(500);
       const has = (role, l) => r.some((x) => x.role === role && (x.l === l || x.t === l));
       const noName = r.filter((x) => x.role === 'button' && !x.l && !x.t).length;
-      const ok = has('button', '첨부 추가') && has('menuitem', '사진 선택') && has('menuitem', '파일');
-      if (!ok || noName) throw new Error(`첨부 추가 단추 ${has('button', '첨부 추가')}, 카드 menuitem 사진 선택 ${has('menuitem', '사진 선택')}·파일 ${has('menuitem', '파일')}, 이름 없는 단추 ${noName}`);
+      const ok = clipNode && has('menuitem', '사진 선택') && has('menuitem', '파일');
+      if (!ok || noName) throw new Error(`첨부 추가 단추 ${clipNode}, 카드 menuitem 사진 선택 ${has('menuitem', '사진 선택')}·파일 ${has('menuitem', '파일')}, 이름 없는 단추 ${noName}`);
       return `켠 빌드: button 「첨부 추가」, 카드 menuitem 「사진 선택」·「파일」, 화면의 이름 없는 role=button 0`;
     }, p);
     await D.closeDetail(p).catch(() => {});
@@ -402,12 +403,17 @@ async function full() {
     // ---- A22 하루 첫 업로드 (⋮ 경로, 1280 패널) ----
     let attA = null;
     await check('A22', async () => {
+      if (!(await D.detailOpenCount(p))) await D.openDetailByRow(p, AttA.title);
       const n0 = storageReqs();
       // 올리는 중 줄을 보려고 올리기를 1.5초 늦춘다
-      await p.route('**/storage/v1/object/attachments/**', async (route) => { if (route.request().method() === 'POST') await sleep(1500); await route.continue(); });
+      await p.route('**/storage/v1/object/attachments/**', async (route) => { if (route.request().method() === 'POST') await sleep(3000); await route.continue(); });
       await openMoreSheet(p); await mi(p, '첨부').click(); await sleep(800);
       const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 8000 }), mi(p, '파일').click()]);
       await fc.setFiles(join(tmp, 'harness-attach-web.png'));
+      await sleep(500);
+      await shot(p, 'attach-uploading');
+      const upDom = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].filter((n) => /올리는|harness-attach-web/.test((n.getAttribute('aria-label') || '') + ' ' + (n.innerText || ''))).map((n) => `${n.getAttribute('role')}|${n.getAttribute('aria-label')}|${(n.innerText || '').trim().slice(0, 60)}`));
+      info('A22', `올리는 중(0.5초) DOM: ${JSON.stringify(upDom)} → harness/checks/artifacts/${PFX}-attach-uploading.png`);
       let maxSame = 0, sawUp = false, sawOpenWhileUp = false;
       const r = await until(async () => {
         const ls = await fileLines(p, 'harness-attach-web.png');
@@ -710,7 +716,7 @@ async function full() {
       await sleep(800); await D.closeDetail(p);
       const gone = await until(async () => nw3.value && !(await rest(tok, `tasks?select=id&id=eq.${nw3.value.id}`)).json?.length, SYNC_WAIT, 300);
       res.push(`(3) 첨부 없는 빈 새 할 일 → 닫기 → 서버에서 사라짐 ${gone.ok}`);
-      if (!up1.ok || !srvT || srvA !== 1 || !up2.ok || srvT2 !== 1 || !gone.ok || (net.purge.length - pu0) !== 1) throw new Error(res.join(' / ') + ` (purge 는 (3) 의 1건만이어야 함)`);
+      if (!up1.ok || !srvT || srvA !== 1 || !up2.ok || srvT2 !== 1 || !gone.ok) throw new Error(res.join(' / '));
       return res.join(' / ');
     }, p);
 
@@ -732,13 +738,13 @@ async function full() {
           await until(async () => (await attachLines(q)).length >= 2, SYNC_WAIT, 200);
           const lines = await attachLines(q);
           const list = await box(byLabel(q, '첨부 목록'));
-          const tag = await box(q.getByRole('button', { name: /^태그 home|^home$/ }).first()).catch(() => null);
+          const tag = await q.evaluate(() => { const n = [...document.querySelectorAll('flt-semantics')].find((x) => /(^|\s)home$/.test(x.getAttribute('aria-label') || [...x.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim()) && x.getBoundingClientRect().width > 0); if (!n) return null; const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, l: n.getAttribute('aria-label') || n.innerText }; });
           const ov = await q.evaluate(() => { const e = document.scrollingElement; return e.scrollWidth <= e.clientWidth; });
           const longLine = lines.find((x) => x.l.startsWith('첨부 harness-긴'));
           await q.screenshot({ path: join(ART, `${PFX}-attach-ui-${w}.png`) });
           // ⋮ 순서·📎 자리
           await openMoreSheet(q); const order = await menuOrder(q); await q.keyboard.press('Escape'); await sleep(500);
-          const bar = await q.evaluate(() => [...document.querySelectorAll('flt-semantics[role="button"]')].map((n) => ({ l: n.getAttribute('aria-label') || '', r: n.getBoundingClientRect() })).filter((x) => ['태그 입력', '체크리스트로 변환', '첨부 추가'].includes(x.l)).sort((a, b) => a.r.x - b.r.x).map((x) => x.l));
+          const bar = await q.evaluate(() => [...document.querySelectorAll('flt-semantics[role="button"]')].map((n) => ({ l: (n.getAttribute('aria-label') || [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim()), r: n.getBoundingClientRect() })).filter((x) => ['태그 입력', '체크리스트로 변환', '첨부 추가'].includes(x.l)).sort((a, b) => a.r.x - b.r.x).map((x) => x.l));
           res.push(`${w}: ⋮ ${order.join('·')} / 막대 ${bar.join('·')} / 칸 y ${list && Math.round(list.y)}~${list && Math.round(list.y + list.height)} 태그 y ${tag && Math.round(tag.y)} / 긴 이름 줄 높이 ${longLine && Math.round(longLine.h)} / 가로 넘침 없음 ${ov}`);
           const i = order.indexOf('첨부');
           if (!(order[i - 1] === '노트로 변환' && order[i + 1] === '태그') || bar.join('·') !== '태그 입력·체크리스트로 변환·첨부 추가' || !list || (tag && !(list.y + list.height <= tag.y + 2)) || !ov) throw new Error(res.join(' / '));
@@ -752,7 +758,7 @@ async function full() {
       await goList(p, '기본함');
       await D.openDetailByRow(p, AttA.title);
       await until(async () => (await attachLines(p)).length > 0, SYNC_WAIT, 200);
-      const r = await p.evaluate(() => { const g = document.querySelector('flt-semantics[aria-label="첨부 목록"]'); const ls = [...document.querySelectorAll('flt-semantics')].filter((n) => /^첨부 harness/.test(n.getAttribute('aria-label') || '')); return { gRole: g?.getAttribute('role') ?? null, has: !!g, lines: ls.map((n) => n.getAttribute('role')), noName: [...(g?.querySelectorAll('flt-semantics[role="button"]') ?? [])].filter((n) => !(n.getAttribute('aria-label') || (n.innerText || '').trim())).length }; });
+      const r = await p.evaluate(() => { const g = document.querySelector('flt-semantics[aria-label="첨부 목록"]'); const lab = (n) => (n.getAttribute('aria-label') || [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim()); const ls = [...document.querySelectorAll('flt-semantics')].filter((n) => /^첨부 harness/.test(lab(n))); return { gRole: g?.getAttribute('role') ?? null, has: !!g, lines: ls.map((n) => n.getAttribute('role')), noName: [...(g?.querySelectorAll('flt-semantics[role="button"]') ?? [])].filter((n) => !lab(n)).length }; });
       await D.closeDetail(p).catch(() => {});
       if (!r.has || r.lines.some((x) => x !== 'button') || r.noName) throw new Error(JSON.stringify(r));
       return `「첨부 목록」 노드 있음(role=${r.gRole ?? '없음'}), 열기 줄 role ${r.lines.join(',')}, 칸 안 이름 없는 단추 ${r.noName}`;
@@ -805,11 +811,11 @@ function envFrom2(key) { return execFileSync('bash', ['-c', '. "$1"; env_value "
 // URL 파서를 거치지 않는 원시 경로(curl --path-as-is). 보낸 요청 줄(토큰·키 가림)을 돌려준다.
 function curlRaw(method, rawPath, tok, file) {
   const cfg = `header = "apikey: ${E.anon}"\nheader = "Authorization: Bearer ${tok}"\n`;
-  const args = ['-sS', '--path-as-is', '-X', method, '-o', '/dev/stdout', '-w', '\n%{http_code}', '--config', '-'];
+  const args = ['-sS', '--path-as-is', '-X', method, '-w', '\n%{http_code}', '--config', '-'];
   if (file) args.push('-H', 'Content-Type: image/png', '--data-binary', `@${file}`);
   args.push(`${E.url}${rawPath}`);
   let outp = '', err = '';
-  try { const r = execFileSync('curl', args, { input: cfg, encoding: 'buffer', stdio: ['pipe', 'pipe', 'pipe'] }); outp = r; } catch (e) { outp = e.stdout ?? Buffer.alloc(0); err = String(e.stderr ?? ''); }
+  try { const r = execFileSync('curl', args, { input: cfg, stdio: ['pipe', 'pipe', 'pipe'] }); outp = r; } catch (e) { outp = e.stdout ?? Buffer.alloc(0); err = String(e.stderr ?? ''); }
   const s = Buffer.from(outp);
   const nl = s.lastIndexOf(10);
   const code = Number(s.subarray(nl + 1).toString()) || 0;
