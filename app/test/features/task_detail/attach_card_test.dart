@@ -8,7 +8,7 @@ import '../../support/app_harness.dart';
 import '../../support/attach_steps.dart';
 import '../../support/detail_steps.dart';
 
-/// 첨부 카드와 진입 판정 (spec §5.8, ITEM-154·155, 4B-3 단계 5, A28·A44). 카드는 📎 위에 뜨는 두 줄 「사진 선택」·「파일」이고
+/// 첨부 진입과 판정 (spec §5.8, ITEM-154·155, 4B-3 단계 5, A28·A44). 📎 의 카드는 단추 위에, ⋮ 의 창은 화면 가운데에 뜨는 두 줄 「사진 선택」·「파일」이고
 /// **한도·오프라인 판정이 카드·파일 선택 창보다 먼저**다 (캡처 `27`).
 void main() {
   Finder clip() => semantics('첨부 추가');
@@ -171,49 +171,129 @@ void main() {
       await closeApp(tester, bed);
     });
 
-    testWidgets('§5.8 ⋮ → 「첨부」: 시트가 닫히고 같은 카드가 📎 위에 뜬다 [추정, Q134]', (
-      tester,
-    ) async {
-      final bed = await open(tester);
-      await tapSettled(tester, semantics('상세 더보기'));
-      await tapSettled(tester, semantics('첨부'));
-      expect(find.byKey(const Key('detail-more-sheet')), findsNothing);
-      expect(semantics('사진 선택'), findsOneWidget);
-      expect(semantics('파일'), findsOneWidget);
-      expect(
-        tester.getRect(semantics('파일')).bottom,
-        lessThanOrEqualTo(tester.getRect(clip()).top),
-      );
-      await closeApp(tester, bed);
-    });
-
-    testWidgets('§5.8 태그 입력 칸이 열린 채 ⋮ → 「첨부」: 칸을 닫고 📎 위에 카드를 연다 [추정, Q134]', (
-      tester,
-    ) async {
-      final bed = await open(tester);
-      await tapSettled(tester, semantics('태그 입력'));
-      expect(
-        semantics('첨부 추가'),
-        findsNothing,
-        reason: '태그 칸이 열린 동안 막대는 칸이다 (📎 숨김)',
-      );
-      await tapSettled(tester, semantics('상세 더보기'));
-      await tapSettled(tester, semantics('첨부'));
-      expect(semantics('파일'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await settle(tester);
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(semantics('첨부 추가'), findsOneWidget);
-      expect(semantics('태그 후보'), findsNothing);
-      await closeApp(tester, bed);
-    });
-
     testWidgets('§5.8 노트에서도 ⋮ 「첨부」와 📎 가 있다 [임시, Q129]', (tester) async {
       final bed = await openAttachApp(tester);
       await openRow(tester, '메모');
       expect(clip(), findsOneWidget);
       await tapSettled(tester, semantics('상세 더보기'));
       expect(semantics('첨부'), findsOneWidget);
+      await closeApp(tester, bed);
+    });
+  });
+
+  group('§5.8 ⋮ 「첨부」 가운데 창 (캡처 28)', () {
+    Finder dialog() => find.byKey(const Key('attach-dialog'));
+
+    Future<void> openDialog(WidgetTester tester) async {
+      await tapSettled(tester, semantics('상세 더보기'));
+      await tapSettled(tester, semantics('첨부'));
+    }
+
+    Future<void> afterDismiss(WidgetTester tester) async {
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
+    }
+
+    for (final (name, size) in const [
+      ('좁은 폭 411', Size(411, 862)),
+      ('넓은 폭 1280', Size(1280, 900)),
+    ]) {
+      testWidgets(
+        '§5.8 $name: ⋮ → 「첨부」 는 시트를 닫고 화면 가운데에 제목·두 줄·오른쪽 아래 「취소」 창을 연다 (카드 아님)',
+        (tester) async {
+          final bed = await open(tester, size: size);
+          await openDialog(tester);
+          expect(find.byKey(const Key('detail-more-sheet')), findsNothing);
+          expect(dialog(), findsOneWidget);
+          final box = tester.getRect(dialog());
+          expect(box.center.dx, closeTo(size.width / 2, 1));
+          expect(box.center.dy, closeTo(size.height / 2, 1));
+          expect(box.width, lessThanOrEqualTo(400));
+          if (size.width < 500) {
+            expect(box.left, closeTo(57 / 2.625, 1), reason: '캡처 28 의 좌우 여백');
+          }
+          final title = tester.getRect(
+            find.descendant(of: dialog(), matching: find.text('첨부')),
+          );
+          final photo = tester.getRect(semantics('사진 선택'));
+          final file = tester.getRect(semantics('파일'));
+          final cancel = tester.getRect(semantics('취소'));
+          expect(title.bottom, lessThanOrEqualTo(photo.top));
+          expect(file.top - photo.top, closeTo(48, 0.5));
+          expect(cancel.top, greaterThanOrEqualTo(file.bottom));
+          expect(cancel.center.dx, greaterThan(box.center.dx));
+          expect(bed.filePicker.pickCalls, isEmpty);
+          await closeApp(tester, bed);
+        },
+      );
+    }
+
+    testWidgets(
+      '§5.8 창의 「사진 선택」은 PickKind.image, 「파일」은 PickKind.any 로 고르기를 연다',
+      (tester) async {
+        final bed = await open(tester, pro: true);
+        await openDialog(tester);
+        await tapSettled(tester, semantics('사진 선택'));
+        expect(dialog(), findsNothing);
+        expect(bed.filePicker.pickCalls, [PickKind.image]);
+        await openDialog(tester);
+        await tapSettled(tester, semantics('파일'));
+        expect(dialog(), findsNothing);
+        expect(bed.filePicker.pickCalls, [PickKind.image, PickKind.any]);
+        await closeApp(tester, bed);
+      },
+    );
+
+    testWidgets('§5.8 창에서 고른 파일은 올라가고 첨부 칸에 줄이 생긴다', (tester) async {
+      final bed = await open(tester);
+      bed.filePicker.next = bed.filePicker.file('menu.png', size: 4);
+      await openDialog(tester);
+      await tapSettled(tester, semantics('파일'));
+      await letUploadFinish(tester);
+      expect(semantics('첨부 menu.png'), findsOneWidget);
+      expect(bed.harness.remote.tables['attachments'], hasLength(1));
+      await closeApp(tester, bed);
+    });
+
+    for (final (name, dismiss)
+        in <(String, Future<void> Function(WidgetTester))>[
+          ('「취소」', (t) => t.tap(semantics('취소'))),
+          ('바깥 누름', (t) => t.tapAt(const Offset(5, 5))),
+          ('Esc', (t) => t.sendKeyEvent(LogicalKeyboardKey.escape)),
+          ('뒤로가기', (t) => t.binding.handlePopRoute()),
+        ]) {
+      testWidgets('§5.8 창을 $name 로 닫으면 아무 일도 없고 상세는 남는다', (tester) async {
+        final bed = await open(tester);
+        final callsBefore = bed.harness.remote.callLog.length;
+        await openDialog(tester);
+        expect(dialog(), findsOneWidget);
+        await dismiss(tester);
+        await afterDismiss(tester);
+        expect(dialog(), findsNothing);
+        expect(detailRoot, findsOneWidget);
+        expect(bed.filePicker.pickCalls, isEmpty);
+        expect(bed.harness.remote.callLog.length, callsBefore);
+        await closeApp(tester, bed);
+      });
+    }
+
+    testWidgets('§5.8 태그 입력 칸이 열린 채 ⋮ → 「첨부」: 창이 뜨고 닫은 뒤에도 치던 태그 글이 남는다', (
+      tester,
+    ) async {
+      final bed = await open(tester);
+      await tapSettled(tester, semantics('태그 입력'));
+      expect(semantics('첨부 추가'), findsNothing, reason: '태그 칸이 열린 동안 막대는 칸이다');
+      await tester.enterText(find.byType(TextField).last, '여행');
+      await settle(tester);
+      await openDialog(tester);
+      expect(dialog(), findsOneWidget);
+      await tapSettled(tester, semantics('취소'));
+      expect(dialog(), findsNothing);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+        '여행',
+      );
       await closeApp(tester, bed);
     });
   });
@@ -233,6 +313,7 @@ void main() {
       await tapSettled(tester, semantics('첨부'));
       expect(find.text('연결이 없어 첨부할 수 없습니다.'), findsOneWidget);
       expect(semantics('사진 선택'), findsNothing);
+      expect(find.byKey(const Key('attach-dialog')), findsNothing);
       expect(bed.filePicker.pickCalls, isEmpty);
       expect(bed.harness.remote.callLog.length, callsBefore);
       await tester.pump(const Duration(seconds: 6));
@@ -262,6 +343,7 @@ void main() {
         await tapSettled(tester, semantics('상세 더보기'));
         await tapSettled(tester, semantics('첨부'));
         expect(semantics('사진 선택'), findsNothing);
+        expect(find.byKey(const Key('attach-dialog')), findsNothing);
         expect(bed.filePicker.pickCalls, isEmpty);
         await tester.pump(const Duration(seconds: 6));
         await closeApp(tester, bed);
