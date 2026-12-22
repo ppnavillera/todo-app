@@ -41,6 +41,13 @@ const double detailPanelWidth = 440;
 const double detailPopupWidth = 520;
 const double detailPopupHeightFraction = 0.86;
 
+/// 가운데 팝업의 바깥 여백.
+const double detailPopupInset = 24;
+
+/// 상세에 남은 높이가 이보다 낮으면(가로 휴대폰에서 자판이 뜬 팝업) 고치는 칸이 보이게 접는다: 태그 칸이 열려 있으면 머리 도구 막대를,
+/// 아니면 입력 막대를 숨기고 팝업의 위아래 바깥 여백을 없앤다. 머리(약 56) + 입력 막대(약 53) + 글 칸이 들어갈 자리가 기준이다 (B-flutter §4.4).
+const double detailCompactHeight = 200;
+
 /// 아래 시트의 처음 높이(화면 높이의 비율, 캡처 `12-detail-text`: 시트 위 모서리가 높이의 58% 지점).
 const double detailSheetHeightFraction = 0.42;
 

@@ -34,6 +34,8 @@ Future<void> showTaskDetailSheet(
 }
 
 /// 폭 600~1199: 가운데 팝업으로 상세를 연다 (바깥을 누르거나 Esc·뒤로가기·← 로 닫는다).
+/// 가로 휴대폰처럼 자판이 뜨면 높이가 모자란 화면에서는 위아래 바깥 여백을 접고 상세를 낮은 모양(`compact`)으로 바꾼다
+/// (B-flutter §4.4, [detailCompactHeight]). 위젯 구조는 그대로 두고 값만 바꾼다(바뀌면 치던 칸이 포커스를 잃어 자판이 닫힌다).
 Future<void> showTaskDetailPopup(
   BuildContext context, {
   required SyncSession session,
@@ -45,19 +47,29 @@ Future<void> showTaskDetailPopup(
     barrierColor: detailScrimColor,
     builder: (dialogContext) {
       final size = MediaQuery.sizeOf(dialogContext);
+      final keyboard = MediaQuery.viewInsetsOf(dialogContext).bottom;
+      final short =
+          keyboard > 0 &&
+          size.height - keyboard - 2 * detailPopupInset < detailCompactHeight;
       return Dialog(
-        insetPadding: const EdgeInsets.all(24),
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: detailPopupInset,
+          vertical: short ? 0 : detailPopupInset,
+        ),
         backgroundColor: Colors.white,
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
           width: detailPopupWidth,
           height: size.height * detailPopupHeightFraction,
-          child: TaskDetailView(
-            session: session,
-            taskId: taskId,
-            frame: DetailFrame.popup,
-            openedFromAllView: openedFromAllView,
-            onClose: () => Navigator.of(dialogContext).pop(),
+          child: LayoutBuilder(
+            builder: (_, constraints) => TaskDetailView(
+              session: session,
+              taskId: taskId,
+              frame: DetailFrame.popup,
+              openedFromAllView: openedFromAllView,
+              onClose: () => Navigator.of(dialogContext).pop(),
+              compact: constraints.maxHeight < detailCompactHeight,
+            ),
           ),
         ),
       );
@@ -229,6 +241,7 @@ class _DetailPanelState extends State<DetailPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
     return SizedBox(
       width: detailPanelWidth,
       child: DecoratedBox(
@@ -236,13 +249,20 @@ class _DetailPanelState extends State<DetailPanel> {
           color: Colors.white,
           border: Border(left: BorderSide(color: Color(0xFFE3E4E8))),
         ),
-        child: TaskDetailView(
-          key: _viewKey,
-          session: widget.session,
-          taskId: widget.taskId,
-          frame: DetailFrame.panel,
-          openedFromAllView: widget.openedFromAllView,
-          onClose: widget.onClose,
+        // 패널 위에는 아래 여백을 대신 비워 주는 Scaffold 가 없다: 내비게이션 바와 자판을 여기서 비운다(흰 바탕은 그 밑까지 남는다).
+        // 자판이 뜨면 `padding.bottom` 은 0 이라 두 번 더해지지 않는다 (시트의 A38 (1) 과 같다).
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: media.viewInsets.bottom + media.padding.bottom,
+          ),
+          child: TaskDetailView(
+            key: _viewKey,
+            session: widget.session,
+            taskId: widget.taskId,
+            frame: DetailFrame.panel,
+            openedFromAllView: widget.openedFromAllView,
+            onClose: widget.onClose,
+          ),
         ),
       ),
     );

@@ -70,6 +70,7 @@ class TaskDetailView extends StatefulWidget {
     this.handle,
     this.openedFromAllView = false,
     this.quickAddBarEnabled = quickAddBarEnabledDefault,
+    this.compact = false,
   });
 
   /// 로그인한 사용자의 로컬 DB·엔진 묶음 (시트·팝업은 `ProviderScope` 위쪽 경로에 열리므로 명시해서 받는다).
@@ -88,6 +89,10 @@ class TaskDetailView extends StatefulWidget {
 
   /// 「빠른 추가 바」 설정 값 (F5 5): 켜짐이면 하위 할 일 추가가 빠른 추가 팝업을, 꺼짐이면 새 상세를 연다. 설정 화면이 생기면 그 값을 넘긴다 (`subtask_flow.dart`).
   final bool quickAddBarEnabled;
+
+  /// 틀의 높이가 낮다(가로 휴대폰에서 자판이 뜬 팝업): 태그 칸이 열려 있으면 머리 도구 막대를, 아니면 입력 막대를 숨겨 고치는 칸이
+  /// 보이게 한다. 판정은 틀(`app/`)이 한다 — 상세는 폭·높이를 모른다 (B-flutter §3.1·§4.4).
+  final bool compact;
 
   @override
   State<TaskDetailView> createState() => TaskDetailViewState();
@@ -395,6 +400,32 @@ class TaskDetailViewState extends State<TaskDetailView> {
     } on Object {
       // 닫는 길을 막지 않는다.
     }
+  }
+
+  /// 내용 자리의 마지막 높이 (낮은 모양에서 커서를 따라 스크롤하는 데만 쓴다).
+  double _contentHeight = 0;
+
+  /// 낮은 모양에서 내용 자리가 바뀌면 지금 치는 칸의 커서가 보이게 스크롤한다. 글 칸의 자동 스크롤은 자판이 뜨는 순간에 돌고 팝업은
+  /// 그 뒤에 줄어들어, 그대로 두면 치는 칸이 화면 밖에 남는다.
+  void _followCaret(double height) {
+    final changed = height != _contentHeight;
+    _contentHeight = height;
+    if (!widget.compact || !changed) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final focused = mounted
+          ? FocusManager.instance.primaryFocus?.context
+          : null;
+      final editable =
+          focused is StatefulElement && focused.state is EditableTextState
+          ? focused.state as EditableTextState
+          : focused?.findAncestorStateOfType<EditableTextState>();
+      final selection = editable?.textEditingValue.selection;
+      if (editable != null && selection != null && selection.isValid) {
+        editable.bringIntoView(selection.extent);
+      }
+    });
   }
 
   /// 예약된 저장을 바로 실행한다 (닫을 때·갈아 끼울 때 위쪽 틀이 부른다).
@@ -736,12 +767,16 @@ class TaskDetailViewState extends State<TaskDetailView> {
     // 그만큼 늦는다 (§5.2 Q108, sync-contract A1 「로컬 DB 우선」).
     return PopScope<Object?>(
       // 화면 기록이 둘 이상이면 뒤로가기·가림막이 한 단계씩 되돌아가고, 바닥에서만 닫힌다 (F5 6). 시트 끌기·← 의 직접 닫기는 이 검사를 거치지 않고 전체를 닫는다.
-      canPop: _trail.isEmpty,
+      // 오른쪽 패널은 경로가 아니라 목록 옆 단이라 뒤로가기를 여기서 받아야 한다(안 받으면 앱이 나간다): 한 단계 뒤로, 바닥이면 패널을 닫는다.
+      // 같은 경로에 `PopScope` 를 더 두지 않는다(콜백이 모두 불린다).
+      canPop: widget.frame != DetailFrame.panel && _trail.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
           flushPending();
-        } else {
+        } else if (_trail.isNotEmpty) {
           _popLevel();
+        } else {
+          widget.onClose();
         }
       },
       child: CallbackShortcuts(
@@ -765,31 +800,51 @@ class TaskDetailViewState extends State<TaskDetailView> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (widget.handle != null) widget.handle!,
-                      _toolbar(),
+                      // 낮은 모양에서도 위젯 자리를 바꾸지 않고 숨긴다(자리가 바뀌면 치던 칸이 새로 만들어져 포커스를 잃는다).
+                      Visibility(
+                        visible: !(widget.compact && _tagOpen),
+                        maintainState: true,
+                        child: _toolbar(),
+                      ),
                       Expanded(
-                        // 태그 후보 카드는 본문 아래쪽, 입력 막대 바로 위에 겹쳐 뜬다 (캡처 `17`).
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: task == null
-                                  ? const SizedBox.shrink()
-                                  : _content(context, task),
-                            ),
-                            if (task != null && _tagOpen)
-                              Positioned(
-                                left: 16,
-                                bottom: 8,
-                                child: TagCandidateCard(
-                                  store: widget.session.store,
-                                  controller: _tagText,
-                                  attached: _tagNames,
-                                  onAttach: _attachTagFromInput,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            _followCaret(constraints.maxHeight);
+                            // 태그 후보 카드는 본문 아래쪽, 입력 막대 바로 위에 겹쳐 뜬다 (캡처 `17`).
+                            return Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: task == null
+                                      ? const SizedBox.shrink()
+                                      : _content(context, task),
                                 ),
-                              ),
-                          ],
+                                if (task != null && _tagOpen)
+                                  Positioned(
+                                    left: 16,
+                                    top: 0,
+                                    bottom: 8,
+                                    // 자리가 낮으면 카드가 그 높이 안에서 스크롤한다(위가 잘려 첫 후보가 숨지 않게).
+                                    child: Align(
+                                      alignment: Alignment.bottomLeft,
+                                      child: TagCandidateCard(
+                                        store: widget.session.store,
+                                        controller: _tagText,
+                                        attached: _tagNames,
+                                        onAttach: _attachTagFromInput,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
                         ),
                       ),
-                      if (task != null) _inputBar(task),
+                      if (task != null)
+                        Visibility(
+                          visible: !widget.compact || _tagOpen,
+                          maintainState: true,
+                          child: _inputBar(task),
+                        ),
                     ],
                   ),
                   Positioned(
