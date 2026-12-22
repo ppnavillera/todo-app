@@ -102,6 +102,16 @@
 
 ## 기록
 
+### 2026-12-22 스프린트 4B-3 수정 회차 1 (generator, 실패 1/3, 평가 전) — 커밋 `bb5ee5a`~(이 기록 앞의 `fix(4B-3)`)
+- **고친 것**: (1) A44 (5) 첨부 카드를 누름 상자가 아니라 **보이는 📎 그림**에서 재서 붙인다(`anchored_menu.dart` 의 `glyph`·`leftFromGlyphCenter`). 웹(40dp)·안드로이드(48dp)의 누름 상자가 달라 입력 막대 단추 자리를 고정했다(`detailBarButtonWidth` = 116/2.625 ≈ 44.2dp, 높이 48, 원본 캡처의 아이콘 중심 간격). (2) A38 (1) 아래 안전 영역을 상세 시트·전체 화면에서 비운다(`detail_host.dart`). (3) 올리기 성공 뒤 행 읽기가 실패한 첨부는 `unconfirmed` 로 계속 세어 빈 할 일 정리를 막는다(행이나 묘비가 들어오면 뺀다, 서버 변경 없음). (4) ⋮ 「첨부」는 캡처 `28` 의 가운데 대화상자(`attach_dialog.dart`), spec §5.8 한 문장·계약 기준·정책 주석을 같이 고쳤다(2026-12-22 사람 결정). (5) `layout.dart` 카드 치수의 계산 근거 주석. (6) 남긴 권장은 open-questions Q139~Q143(스프린트 6·9), 남는 길 Q144.
+- **재현·통과 로그**: `artifacts/sprint-4B-3-fix1-repro-{attach-vanish,a38,a44}-{before,after}.log`.
+- **검사**(로그 `artifacts/sprint-4B-3-fix1-*.log`): `flutter analyze` 0, VM 2867·Chrome core 1459·뉴욕 Chrome 1459 통과, 웹·apk debug 빌드 성공. 카드 자리 측정(데스크톱·모바일 UA) 왼쪽 256(255±16)·간격 50(50±21). 웹: 대화상자 확인 17/0, 4B-3 nosem 13/0·s4live 2/0·overlay 15/0, 4B-2 nosem 25/0, 4B-1 nosem 47/0. `run-all.sh` OK 52·FAIL 0(`…-run-all.log`, `2270e36` 에서. `(0 pass)` 줄은 대부분 SKIP 이라 통과 근거가 아니다). `sprint-4B-3.sh` 의 END 기본값은 1회차 커밋이라 `SPRINT4B3_END=HEAD` 로 따로 돌렸다: 처음에 A3 FAIL(내가 고친 `attachmentEntryShowsKindCard` 주석의 표시가 둘째 줄, `…-static-head-before.log`) → 주석만 고쳐 다시 돌려 A3 PASS·종료 0(`…-static-head.log`). `sprint-4B-2.sh` A6 는 이번에는 PASS(END 고정).
+- **새 일회용 계정 0개**, 서버 변경 없음, 에뮬레이터 켜지 않음.
+- **평가자 스크립트에 영향**: ⋮ → 「첨부」 뒤를 `menuitem` 「파일」 로 찾는 단계(`sprint-4B-3.mjs` FULL 모드의 A44 (3) 등)는 이제 `button` 이다. `sprint-4B-3-android.sh` A35 도 대화상자(「취소」 있음)를 보게 된다. 둘 다 이번에 돌리지 않았다.
+- **기기 미확인·남은 것**: 안드로이드 수정은 모두 기기에서 못 봤다. 폭 1200 이상 옆 패널의 아래 안전 영역 미확인(필수 목록 밖). 입력 막대 단추 누름 폭이 48dp 안드로이드 권고보다 좁다(약 44dp). spec §5.8 다음 항목(「카드나 선택 창을 열지 않고」)은 대화상자를 말하지 않는다(문장 하나만 허락받아 그대로 둠).
+- **다음 세션**: 2회차 검수의 안드로이드 단계 직전에 멈추고 사람에게 cold boot 를 요청한다(사람 지시). 일부 `.dart` 파일은 원래 `dart format` 이 바꾸는 상태라, 고침 커밋에 포맷이 섞이지 않게 포맷 훅을 지나지 않는 방법(`python3 -I` 치환)으로 고쳤다.
+- **이견**: 없음.
+
 ### 2026-12-20 스프린트 4B-3 구현 단계 3~7 (generator, 평가 전) — 커밋 `de816d5`~`e8beaa8`
 - **단계 3(포트)**: `lib/platform/files`(`FilePickerPort`·`PluginFilePicker`, `PickKind.image/any`)·`lib/platform/links`(`LinkOpenerPort`·`PluginLinkOpener`: 안드로이드 `LaunchMode.externalApplication`, 웹 `webOnlyWindowName: '_blank'`, 오류는 모두 false, `canLaunchUrl` 안 씀). 플러그인 import 는 `lib/platform` 안에만 있다(grep 확인). 가짜 포트 `test/support/fake_ports.dart`.
 - **단계 4(엔진)**: 원격 확장 3개 메서드(`uploadAttachmentObject`·`createAttachmentUrl`·`removeAttachmentObjects`, 세 구현체 모두), `GuardedRemote` 업로드 시간 제한을 따로(`attachmentUploadTimeoutMs`), `SyncEngine.attachGate`·`attachBlock`·`attachFile`(행 먼저 → 객체 → 서버 행 읽기, 실패는 로컬 행 삭제 + `delete_row` 대기열 + 객체 지우기 시도(기다리지 않음), 서버 LIMIT_EXCEEDED 는 V13 규칙으로 문구 갈래), 올리는 중 표지(파일을 읽기 **전**에 단다: 읽는 동안 상세를 닫아도 빈 할 일 정리가 센다), `signedAttachmentUri`(진행 중 요청 합침)·`cachedAttachmentUri`(동기 조회)·`openAttachment`(미리 받은 주소가 있으면 await 없이 곧바로 열기 포트 호출), `taskAttachmentCount`, 당겨오기에서 삭제 대기 중인 첨부 행은 되살리지 않음. 연결 판정 `networkIsOnline`(웹 `navigator.onLine`, 안드로이드 `connectivity_plus`)을 `SyncEngine(isOnline:)` 으로 주입. 시험 `attachment_upload_test`(31)·`attachment_lines_test`(6).
