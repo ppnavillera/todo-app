@@ -374,66 +374,70 @@ try:
         tap(find_name(nodes, f'메뉴 S4B3A{S}')); nodes = wait_screen(lambda n: has_name(n, f'{T1} 열기'), 40)
         if not has_name(nodes, f'{T1} 열기'): raise AssertionError('목록에 시험 할 일이 안 보임')
         sb, nb = bars()
-        # ── 3 「#」 겹침 (A16·A17 (3)·A38 (3)) ──
-        tap(find_name(nodes, '빠른 추가 열기')); wait_screen(lambda n: has_name(n, '빠른 추가 태그'), 15)
-        nodes = edit_text(lambda x: x[6] or name_is(x[1], '새 할 일 제목'), 'New'); adb('shell', 'input', 'text', '%s'); time.sleep(0.5)   # 끝 공백은 %s 로(셸이 지운다)
-        before_b = [(x[1], x[5]) for x in nodes if x[0] == 'EditText' or name_is(x[1], '빠른 추가 태그')]
-        adb('shell', 'input', 'text', "'#'")   # 따옴표 없이 보내면 기기 셸이 주석으로 버린다
-        cn = f'빠른 추가 태그 후보 {TAG}'
-        nodes = wait_screen(lambda n: has_name(n, cn), 25); png_path = screencap('hash-card')
-        c = find_name(nodes, cn)
-        if not c: raise AssertionError(f'「New #」 뒤 후보 {TAG} 가 덤프에 없음 → {png_path}')
-        px = png_pixels(open(os.path.join(ART, f'{PFX}-hash-card.png'), 'rb').read())
-        col = px(c[5][2] - 24, c[4]); ed = next(x for x in nodes if x[0] == 'EditText'); after_b = [(x[1], x[5]) for x in nodes if x[0] == 'EditText' or name_is(x[1], '빠른 추가 태그')]
-        order = [i for i, x in enumerate(nodes) if '빠른 추가 태그 후보 ' in (x[1] or '')]; tool_i = [i for i, x in enumerate(nodes) if x[0] == 'EditText' or name_is(x[1], '빠른 추가 태그')]
-        tops = [x[5][1] for x in nodes if '빠른 추가 태그 후보 ' in (x[1] or '')]
-        tap(c); time.sleep(0.8); ime = ime_shown()
-        n2 = wait_screen(lambda n: any(x[0] == 'EditText' and x[2] == f'New #{TAG} ' for x in n), 6)
-        val = next((x[2] for x in n2 or [] if x[0] == 'EditText'), None); gone = not any('빠른 추가 태그 후보 ' in (x[1] or '') for x in n2 or [])
-        screencap('hash-picked'); tap(find_name(n2, '할 일 추가'))
-        row = until(lambda: (http('GET', f'/rest/v1/tasks?select=id,title,tags&title=eq.New&list_id=eq.{LID}', None, tok)[1] or [None])[0], 25)
-        if row: ids.append(row['id'])
-        for _ in range(3):
-            if has_name(dump(), '빠른 추가 태그'): adb('shell', 'input', 'keyevent', '4'); time.sleep(0.8)
-        ok = val == f'New #{TAG} ' and ime and gone and min(col) >= 240 and min(order) > max(tool_i) and min(tops) >= sb and bool(row) and row['tags'] == [TAG]
-        (PASS if ok else FAIL)('A16', f'카드 줄 상자 {c[5]}(칸 {ed[5]} 위로 겹침), 줄 오른쪽 색 {col}, 노드 순서 카드 {order[:3]} 뒤 칸·도구 {tool_i}, 카드 위 끝 {min(tops)} ≥ {sb}, 가운데 탭 → 칸 「{val}」, 자판 남음 {ime}, 카드 사라짐 {gone}, REST {row and row["tags"]}, 칸·# 상자 움직임 {before_b} → {after_b}')
-        # ── 4 부모 연결 (A38 (2)) ──
-        open_detail_by_row(f'Self{S}'); time.sleep(1.0)
-        def open_parent():
-            tap(find_name(dump(), '상세 더보기')); n = wait_screen(lambda n: has_name(n, '부모 작업 연결'), 15); tap(find_name(n, '부모 작업 연결'))
-            return wait_screen(lambda n: has_name(n, '부모 연결 닫기') and has_name(n, '부모 연결 확인'), 15)
-        n = open_parent(); hd = {k: find_name(n, k)[5] for k in ('부모 연결 닫기', '부모 연결 확인')}; screencap('parent')
-        tap(find_name(n, '부모 연결 닫기')); n = wait_screen(lambda n: not has_name(n, '부모 연결 닫기'), 8); xok = not has_name(n, '부모 연결 닫기') and detail_open(n)
-        n = open_parent(); n = edit_text(lambda x: name_is(x[1], '부모 검색') or x[6] or x[4] < 500, f'Pc{S}'[:4]); n = wait_screen(lambda n: has_name(n, f'부모 후보 Pc{S}'), 10)
-        tap(find_name(n, f'부모 후보 Pc{S}')); time.sleep(0.6); tap(find_name(dump(), '부모 연결 확인'))
-        pr = until(lambda: (task(tok, tS['id'], 'parent_id') or {}).get('parent_id') == tP['id'], 25)
-        (PASS if xok and pr and all(v[1] >= sb for v in hd.values()) else FAIL)('A38 (2)', f'머리 {hd}, 상태 표시줄 {sb}, ✕ 가운데 탭 닫힘 {xok}, ✓ 가운데 탭 → REST parent {bool(pr)}')
-        if detail_open(wait_screen(lambda n: detail_open(n), 6)): close_detail()
+        ONLY39 = os.environ.get('SPRINT4B3_ANDROID_ONLY') == 'a39'   # 다시 잴 때: 8단계(A39)만
+        if not ONLY39:
+            # ── 3 「#」 겹침 (A16·A17 (3)·A38 (3)) ──
+            tap(find_name(nodes, '빠른 추가 열기')); wait_screen(lambda n: has_name(n, '빠른 추가 태그'), 15)
+            nodes = edit_text(lambda x: x[6] or name_is(x[1], '새 할 일 제목'), 'New'); adb('shell', 'input', 'text', '%s'); time.sleep(0.5)   # 끝 공백은 %s 로(셸이 지운다)
+            before_b = [(x[1], x[5]) for x in nodes if x[0] == 'EditText' or name_is(x[1], '빠른 추가 태그')]
+            adb('shell', 'input', 'text', "'#'")   # 따옴표 없이 보내면 기기 셸이 주석으로 버린다
+            cn = f'빠른 추가 태그 후보 {TAG}'
+            nodes = wait_screen(lambda n: has_name(n, cn), 25); png_path = screencap('hash-card')
+            c = find_name(nodes, cn)
+            if not c: raise AssertionError(f'「New #」 뒤 후보 {TAG} 가 덤프에 없음 → {png_path}')
+            px = png_pixels(open(os.path.join(ART, f'{PFX}-hash-card.png'), 'rb').read())
+            col = px(c[5][2] - 24, c[4]); ed = next(x for x in nodes if x[0] == 'EditText'); after_b = [(x[1], x[5]) for x in nodes if x[0] == 'EditText' or name_is(x[1], '빠른 추가 태그')]
+            order = [i for i, x in enumerate(nodes) if '빠른 추가 태그 후보 ' in (x[1] or '')]; tool_i = [i for i, x in enumerate(nodes) if x[0] == 'EditText' or name_is(x[1], '빠른 추가 태그')]
+            tops = [x[5][1] for x in nodes if '빠른 추가 태그 후보 ' in (x[1] or '')]
+            tap(c); time.sleep(0.8); ime = ime_shown()
+            n2 = wait_screen(lambda n: any(x[0] == 'EditText' and x[2] == f'New #{TAG} ' for x in n), 6)
+            val = next((x[2] for x in n2 or [] if x[0] == 'EditText'), None); gone = not any('빠른 추가 태그 후보 ' in (x[1] or '') for x in n2 or [])
+            screencap('hash-picked'); tap(find_name(n2, '할 일 추가'))
+            row = until(lambda: (http('GET', f'/rest/v1/tasks?select=id,title,tags&title=eq.New&list_id=eq.{LID}', None, tok)[1] or [None])[0], 25)
+            if row: ids.append(row['id'])
+            for _ in range(3):
+                if has_name(dump(), '빠른 추가 태그'): adb('shell', 'input', 'keyevent', '4'); time.sleep(0.8)
+            ok = val == f'New #{TAG} ' and ime and gone and min(col) >= 240 and min(order) > max(tool_i) and min(tops) >= sb and bool(row) and row['tags'] == [TAG]
+            (PASS if ok else FAIL)('A16', f'카드 줄 상자 {c[5]}(칸 {ed[5]} 위로 겹침), 줄 오른쪽 색 {col}, 노드 순서 카드 {order[:3]} 뒤 칸·도구 {tool_i}, 카드 위 끝 {min(tops)} ≥ {sb}, 가운데 탭 → 칸 「{val}」, 자판 남음 {ime}, 카드 사라짐 {gone}, REST {row and row["tags"]}, 칸·# 상자 움직임 {before_b} → {after_b}')
+            # ── 4 부모 연결 (A38 (2)) ──
+            open_detail_by_row(f'Self{S}'); time.sleep(1.0)
+            def open_parent():
+                tap(find_name(dump(), '상세 더보기')); n = wait_screen(lambda n: has_name(n, '부모 작업 연결'), 15); tap(find_name(n, '부모 작업 연결'))
+                return wait_screen(lambda n: has_name(n, '부모 연결 닫기') and has_name(n, '부모 연결 확인'), 15)
+            n = open_parent(); hd = {k: find_name(n, k)[5] for k in ('부모 연결 닫기', '부모 연결 확인')}; screencap('parent')
+            tap(find_name(n, '부모 연결 닫기')); n = wait_screen(lambda n: not has_name(n, '부모 연결 닫기'), 8); xok = not has_name(n, '부모 연결 닫기') and detail_open(n)
+            n = open_parent(); n = edit_text(lambda x: name_is(x[1], '부모 검색') or x[6] or x[4] < 500, f'Pc{S}'[:4]); n = wait_screen(lambda n: has_name(n, f'부모 후보 Pc{S}'), 10)
+            tap(find_name(n, f'부모 후보 Pc{S}')); time.sleep(0.6); tap(find_name(dump(), '부모 연결 확인'))
+            pr = until(lambda: (task(tok, tS['id'], 'parent_id') or {}).get('parent_id') == tP['id'], 25)
+            (PASS if xok and pr and all(v[1] >= sb for v in hd.values()) else FAIL)('A38 (2)', f'머리 {hd}, 상태 표시줄 {sb}, ✕ 가운데 탭 닫힘 {xok}, ✓ 가운데 탭 → REST parent {bool(pr)}')
+            if detail_open(wait_screen(lambda n: detail_open(n), 6)): close_detail()
         # ── 5·6 첨부 ──
         adb('push', os.path.join(ART, FNAME), f'/sdcard/Download/{FNAME}')
         adb('shell', 'content', 'call', '--uri', 'content://media', '--method', 'scan_volume', '--arg', 'external_primary')
         idx = until(lambda: FNAME in adb('shell', f"content query --uri content://media/external/file --projection _display_name --where \"_display_name='{FNAME}'\"")[1], 20)
         out(f'INFO A35 시험 파일 {len(FDATA)}바이트 push·색인 {bool(idx)}')
-        open_detail_by_row(T1); time.sleep(1.0)
-        a1, card = open_picker('파일', 'attach-card'); time.sleep(1.0); screencap('picker-file')
-        b1 = back_to_app(); time.sleep(1.5); n = dump(); r1 = b1 and detail_open(n) and not notices(n) and not atts(t1['id']) and not objects(f'{uid}/{t1["id"]}')
-        (PASS if r1 else FAIL)('A35 (1)', f'카드 {card}, 「파일」 창 = {a1}, 뒤로가기 → 앱 멀쩡 {b1 and detail_open(n)}, 안내 {notices(n)}, 행 {len(atts(t1["id"]))}')
-        a2, _ = open_picker('사진 선택'); time.sleep(1.5); screencap('picker-photo')
-        b2 = back_to_app(); time.sleep(1.5); n = dump(); r2 = b2 and detail_open(n) and not notices(n) and not atts(t1['id'])
-        (PASS if r2 else FAIL)('A35 (2)', f'「사진 선택」 창 = {a2}({"같은" if a2 == a1 else "다른"} 창), 뒤로가기 → 앱 멀쩡, 행 {len(atts(t1["id"]))}')
-        got = pick_and_measure(t1['id']) if MODE == 'auto' and idx else None
-        if not got:
+        if not ONLY39:
+            open_detail_by_row(T1); time.sleep(1.0)
+            a1, card = open_picker('파일', 'attach-card'); time.sleep(1.0); screencap('picker-file')
+            b1 = back_to_app(); time.sleep(1.5); n = dump(); r1 = b1 and detail_open(n) and not notices(n) and not atts(t1['id']) and not objects(f'{uid}/{t1["id"]}')
+            (PASS if r1 else FAIL)('A35 (1)', f'카드 {card}, 「파일」 창 = {a1}, 뒤로가기 → 앱 멀쩡 {b1 and detail_open(n)}, 안내 {notices(n)}, 행 {len(atts(t1["id"]))}')
+            a2, _ = open_picker('사진 선택'); time.sleep(1.5); screencap('picker-photo')
+            b2 = back_to_app(); time.sleep(1.5); n = dump(); r2 = b2 and detail_open(n) and not notices(n) and not atts(t1['id'])
+            (PASS if r2 else FAIL)('A35 (2)', f'「사진 선택」 창 = {a2}({"같은" if a2 == a1 else "다른"} 창), 뒤로가기 → 앱 멀쩡, 행 {len(atts(t1["id"]))}')
+        got = pick_and_measure(t1['id']) if MODE == 'auto' and idx and not ONLY39 else None
+        if not got and not ONLY39:
             back_to_app(); adb('shell', 'svc', 'power', 'stayon', 'true')
             if not detail_open(dump()): open_detail_by_row(T1)
             _, pid, _ = adb('shell', 'pidof', PKG); now = time.time()
             json.dump({'task_id': t1['id'], 'task_title': T1, 'file_name': FNAME, 'sha256': FSHA, 'size': len(FDATA), 'device_path': f'/sdcard/Download/{FNAME}', 'app_pid': pid.strip(), 'host_time': now, 'expires_at': now + 1800, 'rows_before': len(atts(t1['id'])), 'objects_before': len(objects(f'{uid}/{t1["id"]}') or []), 'request_no': int(os.environ.get('SPRINT4B3_ANDROID_REQ', '1')), 'auto_attempt_log': f'harness/checks/artifacts/{PFX}-steps.log', 'ids': ids, 'list_id': LID, 'tag_id': TAGID, 'start_plan': start_plan, **ST}, open(PENDING, 'w'), ensure_ascii=False)
             keep = True; out('HUMAN-NEEDED SPRINT4B3-ANDROID-PICK')
         else:
-            k, act, ms, polls, row = got
-            n, shown, ok_row, sha, nt = verify_uploaded(t1['id'], row, 'uploaded')
-            (PASS if shown and ok_row and sha and not nt else FAIL)('A35 (3)', f'자동 갈래 시도 {k}, 창 {act}, 줄 {shown}, 행 {ok_row}(mime {row and row["mime_type"]}, size {row and row["size"]}), 해시 {sha}, 안내 {nt}')
-            (PASS if ms is not None and ms <= 10000 else FAIL)('A37', f'파일 탭 직전 → 서버 행 1 + 객체 해시 일치 {ms}ms(≤ 10000, 호스트 시계, REST 폴링 {polls}번, adb 왕복 포함)')
-            if shown and row: after_pick(ST)
+            if not ONLY39:
+                k, act, ms, polls, row = got
+                n, shown, ok_row, sha, nt = verify_uploaded(t1['id'], row, 'uploaded')
+                (PASS if shown and ok_row and sha and not nt else FAIL)('A35 (3)', f'자동 갈래 시도 {k}, 창 {act}, 줄 {shown}, 행 {ok_row}(mime {row and row["mime_type"]}, size {row and row["size"]}), 해시 {sha}, 안내 {nt}')
+                (PASS if ms is not None and ms <= 10000 else FAIL)('A37', f'파일 탭 직전 → 서버 행 1 + 객체 해시 일치 {ms}ms(≤ 10000, 호스트 시계, REST 폴링 {polls}번, adb 왕복 포함)')
+                if shown and row: after_pick(ST)
             # ── 8 pro → 저장 후 추가 + 첨부 → 닫기 (A39) ──
             set_plan('pro')
             adb('shell', 'am', 'force-stop', PKG); adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)   # 앱이 새 요금제를 받게
@@ -445,13 +449,15 @@ try:
             n = wait_screen(lambda n: has_name(n, '더 보기'), 15); tap(find_name(n, '더 보기')); n = wait_screen(lambda n: has_name(n, '저장 후 추가'), 15); tap(find_name(n, '저장 후 추가'))
             time.sleep(1.5); wait_screen(lambda n: detail_open(n), 10)
             if ime_shown(): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.0)
-            open_picker('파일'); t0 = pick_try(1)
-            new = until(lambda: next(iter({r['id'] for r in http('GET', f'/rest/v1/tasks?select=id&list_id=eq.{LID}', None, tok)[1]} - old), None), 25)
-            r9 = until(lambda: atts(new) if new else None, 25)
+            new0 = until(lambda: next(iter({r['id'] for r in http('GET', f'/rest/v1/tasks?select=id&list_id=eq.{LID}', None, tok)[1]} - old), None), 15); step(f'8 새 할 일 서버 행(고르기 전) {new0}')
+            screencap('a39-new'); open_picker('파일'); t0 = pick_try(1); step(f'8 고르기 탭 {t0}')
+            time.sleep(2.5); nn = dump(); screencap('a39-after-pick'); step(f'8 고른 뒤 resumed {resumed()}, 상세 {detail_open(nn)}, 줄 {[x[1] for x in nn or [] if (x[1] or "").startswith("첨부 ")]}, 안내 {notices(nn)}')
+            new = new0 or until(lambda: next(iter({r['id'] for r in http('GET', f'/rest/v1/tasks?select=id&list_id=eq.{LID}', None, tok)[1]} - old), None), 25)
+            r9 = until(lambda: atts(new) if new else None, 25); step(f'8 새 할 일 {new}, 서버 첨부 {len(r9 or [])}, 할 일 서버 {bool(task(tok, new, "id")) if new else None}'); screencap('a39-before-close')
             if new: ids.append(new)
             wait_screen(lambda n: detail_open(n), 8); close_detail(); time.sleep(6)
             left = task(tok, new, 'id,title,deleted_at') if new else None; la = atts(new) if new else []
-            (PASS if t0 and new and r9 and left and left['deleted_at'] is None and len(la) == 1 and not tomb(tok, new) else FAIL)('A39', f'login 「{login_line}」, ⋮ 「첨부」 줄 있음, pro 새 할 일(제목 없음)+첨부 → 닫은 뒤 서버 할 일 {left and {k: left[k] for k in ("title", "deleted_at")}}·첨부 {len(la)}·묘비 {tomb(tok, new) if new else None}')
+            (PASS if t0 and new and r9 and left and left['deleted_at'] is None and len(la) == 1 and not tomb(tok, new) else FAIL)('A39', f'login 「{login_line}」, ⋮ 「첨부」 줄 있음, pro 새 할 일(제목 없음)+첨부 → 닫은 뒤 서버 할 일 {left and {k: left[k] for k in ("title", "deleted_at")}}·첨부 {len(la)}(닫기 전 {len(r9 or [])})·묘비 {tomb(tok, new) if new else None}')
 except EnvStop as e:
     out(f'INFO ENV 확인 불가: {e} → {screencap("env")}'); failed = None
 except Exception as e:
