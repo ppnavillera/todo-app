@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/features/task_detail/checklist_section.dart';
 
@@ -95,6 +96,7 @@ Future<AppTestBed> openChecklistApp(
   int freeTasks = 99,
   Size size = const Size(500, 900),
   void Function(AppTestBed bed)? seed,
+  LocalStore? store,
 }) async {
   late SyncHarness h;
   await tester.runAsync(() async {
@@ -103,6 +105,7 @@ Future<AppTestBed> openChecklistApp(
       freeItems: freeItems,
       freeTasks: freeTasks,
       seedInbox: false,
+      store: store,
     );
   });
   return openDetailApp(tester, size: size, harness: h, seed: seed);

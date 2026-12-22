@@ -1,3 +1,5 @@
+import 'package:todo_app/data/local/local_store.dart';
+
 import 'rows.dart';
 import 'sync_harness.dart';
 
@@ -10,8 +12,9 @@ Future<SyncHarness> detailEngineHarness({
   int freeTasks = 99,
   int proTasks = 999,
   bool seedInbox = true,
+  LocalStore? store,
 }) async {
-  final h = SyncHarness.create();
+  final h = SyncHarness.create(store: store);
   if (seedInbox) {
     await h.seedInbox();
   }

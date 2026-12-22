@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart' show Size;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/data/local/local_store.dart';
 
 import 'app_harness.dart';
 import 'detail_steps.dart';
@@ -13,9 +14,11 @@ Future<AppTestBed> openAttachApp(
   int? perDay,
   Size size = const Size(500, 900),
   void Function(AppTestBed bed)? seed,
+  LocalStore? store,
 }) {
   return openChecklistApp(
     tester,
+    store: store,
     pro: pro,
     size: size,
     seed: (bed) {

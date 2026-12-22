@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/data/local/app_database.dart';
+import 'package:todo_app/data/local/drift_local_store.dart';
+import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/features/task_detail/attachment_section.dart';
 
 import '../../support/app_harness.dart';
@@ -251,5 +255,60 @@ void main() {
         await closeApp(tester, bed);
       },
     );
+
+    testWidgets(
+      '§5.8 올리기가 실패하면 먼저 받아 둔 행이 끝난 첨부로 보이지 않는다 (로컬에서 지운 것이 화면에 늦게 전해져도)',
+      (tester) async {
+        final store = _SlowWatchStore();
+        final bed = await openAttachApp(tester, pro: true, store: store);
+        await openRow(tester, '장보기');
+        final remote = bed.harness.remote;
+        final gate = remote.uploadGate = Completer<void>();
+        remote.uploadErrors.add(const RemoteException.network('abort'));
+        bed.filePicker.next = bed.filePicker.file(
+          'fail.png',
+          bytes: Uint8List(8),
+        );
+        await tapSettled(tester, semantics('첨부 추가'));
+        await tapSettled(tester, semantics('파일'));
+        // 행은 객체보다 먼저 서버에 들어가므로, 올리는 동안 당겨오기·실시간이 로컬에 넣을 수 있다.
+        await tester.runAsync(() => bed.harness.engine.pull());
+        await settle(tester);
+        expect(await store.allRows('attachments'), hasLength(1));
+        expect(semantics('첨부 fail.png 올리는 중'), findsOneWidget);
+        // 로컬 DB 의 알림이 화면에 늦게 닿는다 (웹의 작업자 스레드).
+        final held = store.gate = Completer<void>();
+        gate.complete();
+        await letUploadFinish(tester);
+        expect(await store.allRows('attachments'), isEmpty);
+        expect(semantics('첨부 fail.png 올리는 중'), findsNothing);
+        expect(
+          semantics('첨부 fail.png'),
+          findsNothing,
+          reason: '실패한 첨부가 열 수 있는 줄로 잠깐이라도 보이면 안 된다',
+        );
+        held.complete();
+        await settle(tester);
+        expect(semantics('첨부 fail.png'), findsNothing);
+        await tester.pump(const Duration(seconds: 6));
+        await closeApp(tester, bed);
+      },
+    );
   });
+}
+
+/// `attachments` 지켜보기의 전달을 [gate] 가 풀릴 때까지 붙잡는 저장소.
+class _SlowWatchStore extends DriftLocalStore {
+  _SlowWatchStore() : super(AppDatabase(NativeDatabase.memory()));
+
+  Completer<void>? gate;
+
+  @override
+  Stream<List<JsonRow>> watchRows(String table) =>
+      super.watchRows(table).asyncMap((rows) async {
+        if (table == 'attachments') {
+          await gate?.future;
+        }
+        return rows;
+      });
 }
