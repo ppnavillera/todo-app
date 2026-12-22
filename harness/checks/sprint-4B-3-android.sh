@@ -360,26 +360,27 @@ try:
         ST = {'t1id': t1['id'], 't2': T2, 't2id': t2['id']}
         rc, o, _ = adb('install', '-r', APK, timeout=300)
         if rc != 0 or 'Success' not in o: raise EnvStop('adb install 실패')
-        adb('shell', 'pm', 'clear', PKG)
+        if os.environ.get('SPRINT4B3_ANDROID_KEEP') != '1': adb('shell', 'pm', 'clear', PKG)   # KEEP=1: 앞 실행에서 android-login.sh 로 로그인된 상태를 그대로 쓴다(다시 잴 때)
+        else: adb('shell', 'am', 'force-stop', PKG)
         adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0'); adb('shell', 'settings', 'put', 'system', 'user_rotation', '0')
         adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)
-        wait_screen(lambda n: has_name(n, '이메일로 로그인'), 90)
+        wait_screen(lambda n: has_name(n, '이메일로 로그인') or has_name(n, '메뉴 열기'), 90)
         lr = subprocess.run(['bash', os.path.join(ROOT, 'harness/checks/android-login.sh')], capture_output=True, text=True, timeout=400)
         login_line = (lr.stdout.strip().splitlines() or [''])[-1]; step(f'android-login.sh {lr.returncode}: {login_line}')
         if lr.returncode != 0: raise EnvStop(f'android-login.sh 종료 {lr.returncode} 「{login_line}」')
         nodes = wait_screen(lambda n: has_name(n, '메뉴 열기'), 60); tap(find_name(nodes, '메뉴 열기'))
-        nodes = wait_screen(lambda n: has_name(n, f'메뉴 S4B3A{S}'), 30)
+        nodes = wait_screen(lambda n: has_name(n, f'메뉴 S4B3A{S}'), 90)
         if not has_name(nodes, f'메뉴 S4B3A{S}'): raise AssertionError('메뉴에 시험 목록이 안 보임')
         tap(find_name(nodes, f'메뉴 S4B3A{S}')); nodes = wait_screen(lambda n: has_name(n, f'{T1} 열기'), 40)
         if not has_name(nodes, f'{T1} 열기'): raise AssertionError('목록에 시험 할 일이 안 보임')
         sb, nb = bars()
         # ── 3 「#」 겹침 (A16·A17 (3)·A38 (3)) ──
         tap(find_name(nodes, '빠른 추가 열기')); wait_screen(lambda n: has_name(n, '빠른 추가 태그'), 15)
-        nodes = edit_text(lambda x: x[6] or name_is(x[1], '새 할 일 제목'), 'New ')
+        nodes = edit_text(lambda x: x[6] or name_is(x[1], '새 할 일 제목'), 'New'); adb('shell', 'input', 'text', '%s'); time.sleep(0.5)   # 끝 공백은 %s 로(셸이 지운다)
         before_b = [(x[1], x[5]) for x in nodes if x[0] == 'EditText' or name_is(x[1], '빠른 추가 태그')]
-        adb('shell', 'input', 'text', '#')
+        adb('shell', 'input', 'text', "'#'")   # 따옴표 없이 보내면 기기 셸이 주석으로 버린다
         cn = f'빠른 추가 태그 후보 {TAG}'
-        nodes = wait_screen(lambda n: has_name(n, cn), 10); png_path = screencap('hash-card')
+        nodes = wait_screen(lambda n: has_name(n, cn), 25); png_path = screencap('hash-card')
         c = find_name(nodes, cn)
         if not c: raise AssertionError(f'「New #」 뒤 후보 {TAG} 가 덤프에 없음 → {png_path}')
         px = png_pixels(open(os.path.join(ART, f'{PFX}-hash-card.png'), 'rb').read())
