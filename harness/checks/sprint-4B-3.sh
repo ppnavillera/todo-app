@@ -3,8 +3,8 @@
 # 기준: A1(analyze·VM·Chrome core·뉴욕 시간대, 테스트 이름 §) · A2(pubspec 직접 의존 둘·CLAUDE.md §8 줄·.env·비밀 꼴·sweep·플러그인 경계·플랫폼 분기·
 #       rules 순수·Manifest·「#」 카드의 OverlayPortal 0) · A3(새 값 표의 자리·표시) · A5(서버 변경 없음) · A6(정책 값 다시 적기)
 #       · A7(커밋 위생 — 기록용, 판정에 들지 않음: INFO) · A38s(새 전체 높이 화면 없음) · U(8장 테스트 파일·통과) · S10.4(유지 조건)
-# 비교 범위는 고정한다: BASE = 4fe7c69(계약 머리), END = 검수 대상 앱 커밋(기본 327d9dc, 1회차). 비밀 꼴도 BASE..END.
-# SPRINT4B3_REUSE=1 이면 flutter 실행 대신 artifacts/<SPRINT4B3_STATIC_PFX, 기본 sprint-4B-3-r1>-* 결과를 읽는다(같은 회차 안 다시 판정).
+# 비교 범위는 고정한다: BASE = 4fe7c69(계약 머리), END = 검수 대상 앱 커밋(기본 3d909c5, 2회차. 1회차는 327d9dc). 비밀 꼴도 BASE..END.
+# SPRINT4B3_REUSE=1 이면 flutter 실행 대신 artifacts/<SPRINT4B3_STATIC_PFX, 기본 sprint-4B-3-r2>-* 결과를 읽는다(같은 회차 안 다시 판정).
 # 출력: 기준 하나당 `PASS|FAIL|INFO <기준#> <사유>`. 하나라도 FAIL 이면 종료 코드 1. 서버에 닿지 않는다.
 set -uo pipefail
 echo "MODE static"
@@ -16,8 +16,8 @@ ART="$HERE/artifacts"
 mkdir -p "$ART"
 
 BASE=4fe7c69
-END="${SPRINT4B3_END:-327d9dc}"
-P="${SPRINT4B3_STATIC_PFX:-sprint-4B-3-r1}"
+END="${SPRINT4B3_END:-3d909c5}"
+P="${SPRINT4B3_STATIC_PFX:-sprint-4B-3-r2}"
 [ "${SPRINT4B3_REUSE:-}" = 1 ] || P=sprint-4B-3-runall
 
 cd "$APP" || exit 1

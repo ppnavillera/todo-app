@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 스프린트 4B-3 안드로이드 검사 — 평가자 작성(검수 1회차). 계약 harness/contracts/sprint-4B-3.md 7장, A16·A17 (3)·A35~A39.
+# 스프린트 4B-3 안드로이드 검사 — 평가자 작성(검수 1회차, 2회차에 ⋮ 대화상자·막대 자판·카드 자리를 더함). 계약 harness/contracts/sprint-4B-3.md 7장, A16·A17 (3)·A35~A39.
 # - SPRINT4B3_ANDROID=1 일 때만 돈다(그 밖에는 SKIP + exit 0, 통과 근거 아님).
 # - SPRINT4B3_ANDROID_PICK=auto(기본) | prepare | resume. 종료 코드 42(사람 필요)는 prepare 에서만(auto 가 두 번 막히면 이어서 prepare).
 # - 로그인은 android-login.sh 로만. REST·저장소는 anon 키 + TEST_EMAIL 사용자 토큰(service role 없음). 서명 토큰은 적지 않는다.
@@ -155,6 +155,7 @@ def note(nodes, where):
         if n[1]: names.setdefault(n[1], where)
 import hashlib, struct, zlib
 MODE = os.environ.get('SPRINT4B3_ANDROID_PICK', 'auto')
+DLG = ('사진 선택', '파일', '취소'); BARN = ('태그 입력', '체크리스트로 변환', '첨부 추가')
 FNAME = 'harness-attach-android.png'
 FDATA = open(os.path.join(ART, FNAME), 'rb').read(); FSHA = hashlib.sha256(FDATA).hexdigest()
 PENDING = os.path.join(ART, 'sprint-4B-3-android-pending.json')
@@ -212,14 +213,52 @@ def bars():
     return int((s or ['132'])[0]), int((n or ['2337'])[0])
 def notices(nodes): return [x[1] or x[2] for x in nodes or [] if any(k in (x[1] or '') + (x[2] or '') for k in NOTICES)]
 def open_card():
-    """상세 → ⋮ → 첨부 → 카드. 카드 덤프를 돌려준다."""
+    """상세 → ⋮ → 첨부 → 가운데 대화상자(2026-12-22 사람 결정, 캡처 28). 덤프를 돌려준다."""
     tap(find_name(dump(), '상세 더보기'))
     n = wait_screen(lambda n: has_name(n, '첨부'), 15)
     if not has_name(n, '첨부'): raise AssertionError('⋮ 시트에 「첨부」 줄이 없음')
     tap(find_name(n, '첨부'))
-    n = wait_screen(lambda n: has_name(n, '사진 선택') and has_name(n, '파일'), 10)
-    if not (has_name(n, '사진 선택') and has_name(n, '파일')): raise AssertionError('⋮ → 첨부 뒤 카드(사진 선택·파일)가 안 뜸')
+    n = wait_screen(lambda n: all(has_name(n, k) for k in DLG), 10)
+    if not all(has_name(n, k) for k in DLG): raise AssertionError('⋮ → 첨부 뒤 대화상자(사진 선택·파일·취소)가 안 뜸')
     return n
+def ime_top():
+    _, o, _ = adb('shell', 'dumpsys', 'window', timeout=40)
+    m = re.findall(r'type=ime frame=\[0,(\d+)\]\[\d+,(\d+)\][^\n]*visible=true', o); return int(m[0][0]) if m else None
+def dialog_checks(t1id):
+    """A44 (3): 가운데·취소·바깥·뒤로가기는 대화상자만 닫는다."""
+    n = open_card(); b = {k: find_name(n, k)[5] for k in DLG}; screencap('dialog'); way = {}
+    for w in ('취소', '바깥', '뒤로가기'):
+        if w != '취소': n = open_card()
+        if w == '취소': tap(find_name(n, '취소'))
+        elif w == '바깥': adb('shell', 'input', 'tap', '540', '250')
+        else: adb('shell', 'input', 'keyevent', '4')
+        time.sleep(1.2); m = dump(); way[w] = (not any(has_name(m, k) for k in DLG)) and detail_open(m) and resumed().startswith(PKG) and not notices(m)
+    mid = (b['파일'][0] + b['파일'][2]) / 2
+    ok = abs(mid - 540) <= 3 and b['사진 선택'][1] < b['파일'][1] < b['취소'][1] and (b['취소'][0] + b['취소'][2]) / 2 > 540 and all(way.values()) and not atts(t1id)
+    (PASS if ok else FAIL)('A44 (3)', f'대화상자 {b}, 가운데 x {mid}, 닫기 {way}, 행 {len(atts(t1id))}')
+def card_checks():
+    """A44 (5)·A38 (1) 자판: 📎 카드 자리(캡처와 같은 방법, 보이는 그림)와 막대 자리."""
+    n = dump(); sb, nb = bars(); clip = find_name(n, '첨부 추가')[5]; tap(find_name(n, '첨부 추가'))
+    m = wait_screen(lambda n: has_name(n, '사진 선택') and has_name(n, '파일'), 10); path = screencap('attach-card'); f, p_ = find_name(m, '파일')[5], find_name(m, '사진 선택')[5]
+    px = png_pixels(open(os.path.join(ART, f'{PFX}-attach-card.png'), 'rb').read())
+    dark = [(x, y) for y in range(clip[1], clip[3]) for x in range(clip[0], clip[2]) if sum(px(x, y)) < 400]
+    g = (min(x for x, _ in dark), min(y for _, y in dark), max(x for x, _ in dark), max(y for _, y in dark)) if dark else None
+    left, bottom = f[0], f[3] + 21; gap = g[1] - bottom if g else None
+    ok = g and abs(left - 255) <= 16 and abs(gap - 50) <= 21 and abs((f[2] - f[0]) - 523) <= 32 and abs((f[1] - p_[1]) - 105) <= 8 and not has_name(m, '취소')
+    (PASS if ok else FAIL)('A44 (5)', f'카드 왼쪽 {left}(255±16)·폭 {f[2]-f[0]}(523±32)·줄 간격 {f[1]-p_[1]}(105±8)·카드 아래 끝 {bottom} → 📎 그림 {g} 위 끝 간격 {gap}(50±21) → {path}')
+    adb('shell', 'input', 'keyevent', '4'); time.sleep(1.0); n = dump()
+    r = {}
+    for mode in ('시트', '전체 화면'):
+        if mode == '전체 화면':
+            more = find_name(dump(), '상세 더보기')
+            adb('shell', 'input', 'swipe', '540', str(max(more[5][1] - 40, sb + 5)), '540', str(sb + 20), '250'); time.sleep(1.5)
+        n = dump(); bar0 = {k: find_name(n, k)[5] for k in BARN if find_name(n, k)}
+        e = next((x for x in n or [] if x[0] == 'EditText'), None); tap(e); time.sleep(2.0); up = ime_shown(); top = ime_top(); k1 = dump()
+        bar1 = {k: find_name(k1, k)[5] for k in BARN if find_name(k1, k)}; screencap('bar-ime-' + ('sheet' if mode == '시트' else 'full'))
+        gap1 = top - max(v[3] for v in bar1.values()) if top and bar1 else None
+        r[mode] = (len(bar0) == 3 and all(v[3] <= nb for v in bar0.values()) and up and len(bar1) == 3 and gap1 is not None and 0 <= gap1 <= 12, bar0, f'자판 위 끝 {top}', bar1, gap1)
+        if up: adb('shell', 'input', 'keyevent', '4'); time.sleep(1.2)
+    (PASS if all(v[0] for v in r.values()) else FAIL)('A38 (1) 막대', f'내비게이션 바 위 끝 {nb}, {r}')
 def open_picker(label, shot=None):
     n = open_card(); card = {k: find_name(n, k)[5] for k in ('사진 선택', '파일')}
     if shot: screencap(shot)
@@ -319,7 +358,7 @@ def after_pick(st):
     tap(find_name(dump(), '상세 더보기')); n = wait_screen(lambda n: has_name(n, '첨부'), 15); tap(find_name(n, '첨부'))
     seen = False; card = False; end = time.time() + 7; shot = False
     while time.time() < end:
-        n = dump() or []; card = card or (has_name(n, '사진 선택') and has_name(n, '파일'))
+        n = dump() or []; card = card or any(has_name(n, k) for k in DLG)
         if any(DAY in (x[1] or '') + (x[2] or '') for x in n):
             seen = True
             if not shot: screencap('day-limit'); shot = True
@@ -436,9 +475,11 @@ try:
         out(f'INFO A35 시험 파일 {len(FDATA)}바이트 push·색인 {bool(idx)}')
         if not ONLY39:
             open_detail_by_row(T1); time.sleep(1.0)
-            a1, card = open_picker('파일', 'attach-card'); time.sleep(1.0); screencap('picker-file')
+            dialog_checks(t1['id']); card_checks()
+            if not detail_open(dump()): open_detail_by_row(T1); time.sleep(1.0)
+            a1, card = open_picker('파일', 'attach-dialog'); time.sleep(1.0); screencap('picker-file')
             b1 = back_to_app(); time.sleep(1.5); n = dump(); r1 = b1 and detail_open(n) and not notices(n) and not atts(t1['id']) and not objects(f'{uid}/{t1["id"]}')
-            (PASS if r1 else FAIL)('A35 (1)', f'카드 {card}, 「파일」 창 = {a1}, 뒤로가기 → 앱 멀쩡 {b1 and detail_open(n)}, 안내 {notices(n)}, 행 {len(atts(t1["id"]))}')
+            (PASS if r1 else FAIL)('A35 (1)', f'대화상자 {card}, 「파일」 창 = {a1}, 뒤로가기 → 앱 멀쩡 {b1 and detail_open(n)}, 안내 {notices(n)}, 행 {len(atts(t1["id"]))}')
             a2, _ = open_picker('사진 선택'); time.sleep(1.5); screencap('picker-photo')
             b2 = back_to_app(); time.sleep(1.5); n = dump(); r2 = b2 and detail_open(n) and not notices(n) and not atts(t1['id'])
             (PASS if r2 else FAIL)('A35 (2)', f'「사진 선택」 창 = {a2}({"같은" if a2 == a1 else "다른"} 창), 뒤로가기 → 앱 멀쩡, 행 {len(atts(t1["id"]))}')

@@ -78,6 +78,15 @@ async function newPage(tag, { w = 1280, h = 900, state, dpr, br } = {}) {
 // ---- 화면 도우미 ----
 const tb = (p, name) => p.getByRole('textbox', { name, exact: true }).first();
 const mi = (p, name) => p.getByRole('menuitem', { name, exact: true });
+// 2회차(2026-12-22 사람 결정): ⋮ 「첨부」는 카드(menuitem)가 아니라 가운데 대화상자(button). 「열리지 않았다」는 두 모양을 다 센다.
+const dlgCount = async (p) => (await btn(p, '사진 선택').count()) + (await btn(p, '파일').count()) + (await btn(p, '취소').count());
+const chooserUi = async (p) => (await mi(p, '사진 선택').count()) + (await mi(p, '파일').count()) + (await dlgCount(p));
+async function openAttachDialog(p) {
+  await openMoreSheet(p); await mi(p, '첨부').click();
+  const r = await until(async () => (await dlgCount(p)) === 3, 6000, 80);
+  if (!r.ok) throw new Error(`⋮ → 첨부 뒤 대화상자 단추 ${await dlgCount(p)}개(3 이어야 함)`);
+  await sleep(500);
+}
 const byLabel = (p, label) => p.locator(`flt-semantics[aria-label="${label}"]`);
 async function focusInput(p) { const r = await until(async () => ['INPUT', 'TEXTAREA'].includes(await p.evaluate(() => document.activeElement?.tagName)), 5000, 80); if (!r.ok) throw new Error('입력 칸에 포커스가 가지 않음'); }
 async function typeField(p, loc, text, { delay = 15, clear = true } = {}) {
@@ -288,19 +297,61 @@ async function full() {
       await clip.click(); await sleep(700);
       await p.mouse.click(640, 60); await sleep(700);
       const afterOut = { card: await mi(p, '파일').count(), detail: await D.detailOpenCount(p) };
-      // (3) ⋮ → 첨부 → 같은 카드가 📎 위
-      await openMoreSheet(p);
-      await mi(p, '첨부').click(); await sleep(900);
-      const sheetGone = (await mi(p, '태그').count()) === 0;
-      const f2 = await box(mi(p, '파일'));
-      const viaMenuAbove = f2 && f2.y + f2.height <= cb.y + 2;
-      await p.keyboard.press('Escape'); await sleep(600);
       p.off('filechooser', onFc);
-      const bad = JSON.stringify(order) !== '["사진 선택","파일"]' || !above || afterEsc.card || afterEsc.detail !== 1 || afterOut.card || afterOut.detail !== 1 || !sheetGone || !viaMenuAbove || fc || storageReqs() !== n0;
-      const msg = `📎 → 카드 줄 ${order.join('·')}(위→아래), 📎 위 ${!!above}(📎 y ${Math.round(cb.y)}, 파일 아래 끝 ${fileB && Math.round(fileB.y + fileB.height)}), Esc 뒤 카드 ${afterEsc.card}·상세 ${afterEsc.detail}, 밖 클릭 뒤 카드 ${afterOut.card}·상세 ${afterOut.detail}, ⋮→첨부 시트 닫힘 ${sheetGone}·카드 📎 위 ${!!viaMenuAbove}, filechooser ${fc}, 첨부·저장소 요청 ${storageReqs() - n0}`;
+      const bad = JSON.stringify(order) !== '["사진 선택","파일"]' || !above || afterEsc.card || afterEsc.detail !== 1 || afterOut.card || afterOut.detail !== 1 || fc || storageReqs() !== n0;
+      const msg = `📎 → 카드 줄 ${order.join('·')}(위→아래), 📎 위 ${!!above}(📎 y ${Math.round(cb.y)}, 파일 아래 끝 ${fileB && Math.round(fileB.y + fileB.height)}), Esc 뒤 카드 ${afterEsc.card}·상세 ${afterEsc.detail}, 밖 클릭 뒤 카드 ${afterOut.card}·상세 ${afterOut.detail}, filechooser ${fc}, 첨부·저장소 요청 ${storageReqs() - n0}`;
       if (bad) throw new Error(msg);
       return msg;
     }, p);
+    await check('A44-dialog', async () => {
+      // (3) ⋮ → 첨부 → 가운데 대화상자. 폭 1280(패널)·500·411(시트). 취소·바깥·Esc 는 대화상자만 닫는다. 줄은 닫고 선택 창.
+      const res = [];
+      for (const [w, h] of [[1280, 900], [500, 900], [411, 862]]) {
+        const { ctx: cd, p: q } = await newPage(`dlg-${w}`, { w, h, state });
+        try {
+          await L.openLoggedIn(q, openFlutter); await goList(q, '기본함'); await D.openDetailByRow(q, AttF.title);
+          let fc = 0; const onFc = () => fc++; q.on('filechooser', onFc); const n0 = storageReqs();
+          const how = {};
+          for (const way of ['취소', '바깥', 'Esc']) {
+            await openAttachDialog(q);
+            if (way === '취소') {
+              const b = {}; for (const k of ['사진 선택', '파일', '취소']) b[k] = await box(btn(q, k));
+              const sheetGone = (await mi(q, '태그').count()) === 0, card = await mi(q, '파일').count();
+              const title = await q.evaluate(() => [...document.querySelectorAll('flt-semantics')].some((n) => (n.getAttribute('aria-label') || (n.childElementCount ? '' : n.innerText) || '').trim() === '첨부' && n.getBoundingClientRect().width > 0));
+              const noName = await q.evaluate(() => [...document.querySelectorAll('flt-semantics[role="button"]')].filter((n) => n.getBoundingClientRect().width > 0 && !(n.getAttribute('aria-label') || n.innerText || '').trim()).length);
+              const cx = b['파일'].x + b['파일'].width / 2;
+              const vert = b['사진 선택'].y < b['파일'].y && b['파일'].y < b['취소'].y;
+              const right = b['취소'].x > cx;
+              const f = await shot(q, `dialog-${w}`);
+              if (!sheetGone || card || !title || noName || Math.abs(cx - w / 2) > 1.5 || !vert || !right) throw new Error(`${w}: 시트 닫힘 ${sheetGone}, 카드 ${card}, 제목 노드 ${title}, 이름 없는 단추 ${noName}, 줄 가운데 x ${cx}(화면 ${w / 2}), 순서 ${vert}, 취소 오른쪽 ${right} → ${f}`);
+              res.push(`${w}: 단추 셋·제목·가운데 x ${cx}·취소 오른쪽 아래`);
+              await btn(q, '취소').click();
+            } else if (way === '바깥') await q.mouse.click(w / 2, 20); else await q.keyboard.press('Escape');
+            await sleep(900);
+            how[way] = { ui: await chooserUi(q), detail: await D.detailOpenCount(q), toast: await toastNow(q) };
+          }
+          const badWay = Object.entries(how).filter(([, v]) => v.ui || v.detail !== 1 || v.toast);
+          if (badWay.length || fc || storageReqs() !== n0) throw new Error(`${w}: ${JSON.stringify(how)}, filechooser ${fc}, 요청 ${storageReqs() - n0}`);
+          q.off('filechooser', onFc);
+          const acc = {};
+          for (const k of ['사진 선택', '파일']) {
+            await openAttachDialog(q);
+            const [c] = await Promise.all([q.waitForEvent('filechooser', { timeout: 8000 }), btn(q, k).click()]);
+            acc[k] = (await c.element().getAttribute('accept')) ?? ''; await sleep(500);
+            const ui = await chooserUi(q); await c.setFiles([]); await sleep(1000);
+            if (ui || await toastNow(q) || (await attachLines(q)).length) throw new Error(`${w} ${k}: 선택 창 뒤 남은 창 ${ui}, 안내 ${await toastNow(q)}`);
+          }
+          if (!/image\/\*/.test(acc['사진 선택']) || /image/.test(acc['파일'])) throw new Error(`${w} accept ${JSON.stringify(acc)}`);
+          // 태그 칸이 열린 채 ⋮ → 첨부: 치던 글이 남는가 (Q140)
+          await btn(q, '태그 입력').first().click(); await sleep(600); await q.keyboard.type('zz', { delay: 40 }); await sleep(300);
+          const val = () => q.evaluate(() => [...document.querySelectorAll('input,textarea')].map((x) => x.value).includes('zz'));
+          const v0 = await val(); await openAttachDialog(q); await btn(q, '취소').click(); await sleep(900); const v1 = await val();
+          res.push(`${w}: 세 닫기 무해, accept ${JSON.stringify(acc)}, 태그 글 앞 ${v0}·뒤 ${v1}`);
+          if (storageReqs() !== n0) throw new Error(`${w} 요청 ${storageReqs() - n0}`);
+        } finally { await cd.close(); }
+      }
+      return res.join(' / ');
+    });
     await check('A44-accept', async () => {
       // (2) 사진 선택 → filechooser accept 에 image/* (고르지 않고 취소), 파일 → accept 비었음 (취소)
       const clip = btn(p, '첨부 추가');
@@ -378,11 +429,11 @@ async function full() {
       await openMoreSheet(p); await mi(p, '첨부').click();
       const to1 = await waitToast(p, T.offline, 5000);
       await sleep(1500);
-      const card1 = await mi(p, '파일').count();
+      const card1 = await chooserUi(p);
       await btn(p, '첨부 추가').click();
       const to2 = await waitToast(p, T.offline, 5000);
       await sleep(2000);
-      const card2 = await mi(p, '파일').count();
+      const card2 = await chooserUi(p);
       await P.ctx.setOffline(false); await sleep(1500);
       res.push(`(1) 오프라인 ⋮→첨부 안내 ${to1}·카드 ${card1}, 📎 안내 ${to2}·카드 ${card2}, filechooser ${fc}, 첨부·저장소 요청 ${storageReqs() - n0}`);
       p.off('filechooser', onFc);
@@ -407,8 +458,8 @@ async function full() {
       const n0 = storageReqs();
       // 올리는 중 줄을 보려고 올리기를 1.5초 늦춘다
       await p.route('**/storage/v1/object/attachments/**', async (route) => { if (route.request().method() === 'POST') await sleep(3000); await route.continue(); });
-      await openMoreSheet(p); await mi(p, '첨부').click(); await sleep(800);
-      const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 8000 }), mi(p, '파일').click()]);
+      await openAttachDialog(p);
+      const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 8000 }), btn(p, '파일').click()]);
       await fc.setFiles(join(tmp, 'harness-attach-web.png'));
       await sleep(500);
       await shot(p, 'attach-uploading');
@@ -431,7 +482,7 @@ async function full() {
       const day = (await attRows(tok, `&created_at=gt.${new Date(Date.now() - 86400000).toISOString()}`)).length;
       attA = row;
       await shot(p, 'attach-ok');
-      const msg = `⋮→첨부→카드 파일→filechooser → 줄 「첨부 harness-attach-web.png」 ${r.ok}(${r.ms}ms), 올리는 중 줄 먼저 ${sawUp}·같은 이름 줄 최대 ${maxSame}·올리는 중에 열 수 있는 줄 ${sawOpenWhileUp}, 서버 행 ${JSON.stringify(row ? { ...row, id: 'x', task_id: 'x', storage_path: row.storage_path === `${uid}/${AttA.id}/${row.id}` ? '{uid}/{task}/{id}' : 'DIFF' } : null)}, created_at 과 지금 차 ${skew}ms, 객체 해시 같음 ${h.hash === sha(PNG)}, 하루 업로드 수 ${day}, 요청 ${storageReqs() - n0}`;
+      const msg = `⋮→첨부→대화상자 파일→filechooser → 줄 「첨부 harness-attach-web.png」 ${r.ok}(${r.ms}ms), 올리는 중 줄 먼저 ${sawUp}·같은 이름 줄 최대 ${maxSame}·올리는 중에 열 수 있는 줄 ${sawOpenWhileUp}, 서버 행 ${JSON.stringify(row ? { ...row, id: 'x', task_id: 'x', storage_path: row.storage_path === `${uid}/${AttA.id}/${row.id}` ? '{uid}/{task}/{id}' : 'DIFF' } : null)}, created_at 과 지금 차 ${skew}ms, 객체 해시 같음 ${h.hash === sha(PNG)}, 하루 업로드 수 ${day}, 요청 ${storageReqs() - n0}`;
       if (!r.ok || !up || !okRow || h.hash !== sha(PNG) || day !== 1) throw new Error(msg);
       return msg + ' → ' + `harness/checks/artifacts/${PFX}-attach-ok.png`;
     }, p);
@@ -499,11 +550,11 @@ async function full() {
       const want = DAILY_TEXT(0, 1);
       await openMoreSheet(p); await mi(p, '첨부').click();
       const t1 = await waitToast(p, want, 6000); const txt = await toastNow(p);
-      await sleep(1200); const c1 = await mi(p, '파일').count();
+      await sleep(1200); const c1 = await chooserUi(p);
       await sleep(2500);
       await btn(p, '첨부 추가').click();
       const t2 = await waitToast(p, want, 6000);
-      await sleep(1500); const c2 = await mi(p, '파일').count();
+      await sleep(1500); const c2 = await chooserUi(p);
       p.off('filechooser', onFc);
       const rows = await attRows(tok);
       const msg = `⋮ 경로 안내 글자 그대로 ${t1}(「${txt}」), 카드 ${c1} / 📎 경로 ${t2}·카드 ${c2}, filechooser ${fc}, 첨부·저장소 요청 ${storageReqs() - n0}, 서버 첨부 행 ${rows.length}, AttB 줄 ${(await attachLines(p)).length}`;
@@ -610,7 +661,7 @@ async function full() {
       const n0 = storageReqs();
       await openMoreSheet(p); await mi(p, '첨부').click();
       const t1 = await waitToast(p, PER_TASK_TEXT, 6000);
-      await sleep(1200); const c1 = await mi(p, '파일').count();
+      await sleep(1200); const c1 = await chooserUi(p);
       p.off('filechooser', onFc);
       const n = (await attRows(tok, `&task_id=eq.${Att20.id}`)).length;
       const msg = `Pro, 유효 20 → ⋮→첨부 안내 글자 그대로 ${t1}, 카드 ${c1}, filechooser ${fc}, 첨부·저장소 요청 ${storageReqs() - n0}, 서버 행 ${n}`;
@@ -719,6 +770,51 @@ async function full() {
       if (!up1.ok || !srvT || srvA !== 1 || !up2.ok || srvT2 !== 1 || !gone.ok) throw new Error(res.join(' / '));
       return res.join(' / ');
     }, p);
+
+    // ---- 2회차: 올리기 성공 + 첨부 GET 전부 실패(행 읽기·당겨오기) → 닫아도 정리 0. 대조군: 같은 상태에서 첨부 없는 빈 새 할 일은 정리된다 ----
+    await check('A31-unread', async () => {
+      const res = [];
+      const { ctx: cu, p: q } = await newPage('unread', { w: 1280, h: 900, state });
+      const addNew = async () => {
+        await D.openDetailByRow(q, AttF.title); const n0 = net.tasksIns.length;
+        await btn(q, '상세 더보기').click(); await sleep(600); await mi(q, '더 보기').click(); await sleep(600); await mi(q, '저장 후 추가').click();
+        const nw = await until(async () => net.tasksIns.length > n0 ? net.tasksIns[net.tasksIns.length - 1] : null, SYNC_WAIT, 50);
+        if (!nw.value) throw new Error('새 할 일 넣기 요청이 없음'); created.tasks.push(nw.value.id); await sleep(400); return nw.value.id;
+      };
+      try {
+        await L.openLoggedIn(q, openFlutter); await goList(q, '기본함');
+        const id = await addNew();
+        let aborted = 0;
+        const rx = /\/rest\/v1\/attachments/;
+        await q.route(rx, (route) => { if (route.request().method() === 'GET') { aborted++; return route.abort(); } return route.continue(); });
+        await btn(q, '첨부 추가').click(); await sleep(700);
+        const [fc] = await Promise.all([q.waitForEvent('filechooser', { timeout: 8000 }), mi(q, '파일').click()]);
+        await fc.setFiles(fileSpec('harness-attach-unread.png', PNG2));
+        const row = await until(async () => (await attRows(tok, `&task_id=eq.${id}`))[0], 20000, 200);
+        const obj = await until(async () => (await objectHash(tok, row.value.storage_path)).hash === sha(PNG2), 15000, 300);
+        await until(async () => aborted > 0, 8000, 50); await sleep(1500);
+        const linesBefore = (await fileLines(q, 'harness-attach-unread.png')).length;
+        const pu0 = net.purge.length;
+        await D.closeDetail(q); await sleep(4000);
+        const purgeA = net.purge.length - pu0;
+        const live = (await rest(tok, `tasks?select=id&id=eq.${id}`)).json?.length, liveA = (await attRows(tok, `&task_id=eq.${id}`)).length;
+        const liveO = (await objectHash(tok, row.value.storage_path)).status;
+        res.push(`서버 행 ${row.ok}·객체 ${obj.ok}, 막은 GET ${aborted}, 닫기 전 로컬 줄 ${linesBefore}(0 이어야 재현 조건) → 닫기 → purge ${purgeA}, 서버 할 일 ${live}·첨부 ${liveA}·객체 ${liveO}`);
+        const idB = await addNew(); const pu1 = net.purge.length; await D.closeDetail(q);
+        const goneB = await until(async () => !(await rest(tok, `tasks?select=id&id=eq.${idB}`)).json?.length, SYNC_WAIT, 300);
+        res.push(`대조군(첨부 없음) purge ${net.purge.length - pu1}·서버에서 사라짐 ${goneB.ok}`);
+        await q.unroute(rx);
+        const nm = `harness-s4b3-Unread-${stamp}`; await patch(tok, 'tasks', `id=eq.${id}`, { title: nm });  // 다른 「제목 없음」 행과 가르려고 이름을 준다
+        await q.reload(); await SEL.listLoaded(q).waitFor({ state: 'attached', timeout: L.LOAD_LIMIT }); await goList(q, '기본함');
+        await D.openDetailByRow(q, nm);
+        const back = await until(async () => (await fileLines(q, 'harness-attach-unread.png')).length === 1, SYNC_WAIT, 200);
+        await D.closeDetail(q); await sleep(3000);
+        const live2 = (await rest(tok, `tasks?select=id&id=eq.${id}`)).json?.length, liveA2 = (await attRows(tok, `&task_id=eq.${id}`)).length;
+        res.push(`막음을 풀고 새로고침 → 줄 보임 ${back.ok}, 다시 닫은 뒤 할 일 ${live2}·첨부 ${liveA2}`);
+        if (!row.ok || !obj.ok || !aborted || linesBefore || purgeA || live !== 1 || liveA !== 1 || liveO !== 200 || net.purge.length - pu1 !== 1 || !goneB.ok || !back.ok || live2 !== 1 || liveA2 !== 1) throw new Error(res.join(' / '));
+        return res.join(' / ');
+      } finally { await cu.close(); }
+    });
 
     // ---- A32 ⋮ 줄 자리·📎 자리·칸 자리·세 폭 넘침 ----
     await check('A32', async () => {

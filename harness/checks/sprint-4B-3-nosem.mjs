@@ -16,6 +16,7 @@ L.guardOrExit();
 const E = L.loadEnv();
 const R = L.makeRest(E);
 const { sleep, until, btn } = L;
+const PFX = process.env.SPRINT4B3_PFX ?? 'sprint-4B-3';
 const NOSEM = process.env.NOSEM_URL ?? 'http://localhost:8091';
 const browser = await chromium.launch();
 let code = 0;
@@ -65,6 +66,11 @@ try {
     await btn(a, '첨부 추가').click(); await sleep(800);
     P.file = await posOf(a, '^파일$');
     await a.keyboard.press('Escape'); await sleep(500);
+    // 2회차: ⋮ → 첨부 → 가운데 대화상자
+    P.more = await posOf(a, '^상세 더보기$'); await btn(a, '상세 더보기').click(); await sleep(1000);
+    P.menuAttach = await posOf(a, '^첨부$'); await a.getByRole('menuitem', { name: '첨부', exact: true }).click(); await sleep(1000);
+    P.dCancel = await posOf(a, '^취소$'); P.dFile = await posOf(a, '^파일$'); P.dPhoto = await posOf(a, '^사진 선택$');
+    await btn(a, '취소').click(); await sleep(700);
     P.close = await posOf(a, '^상세 닫기$');
     await D.closeDetail(a);
     P.row = await posOf(a, `^${task.title} 열기$`);
@@ -104,6 +110,27 @@ try {
       (kept === 'New #' ? ok : bad)(`A17-N-${w}-${way}`, `닫은 뒤 다시 열면 「${kept}」`);
     }
     await clear(); await b.keyboard.press('Escape'); await sleep(800);
+    // A44 (3) [N] 2회차: ⋮ → 첨부 → 「취소」 → 다시 → 「사진 선택」·「파일」 을 좌표로 (고르지 않음)
+    {
+      await b.mouse.click(...P.row); await sleep(1800);
+      let fcs = 0; const onFc = () => fcs++; b.on('filechooser', onFc);
+      const openDlg = async () => { await b.mouse.click(...P.more); await sleep(1000); await b.mouse.click(...P.menuAttach); await sleep(1000); };
+      await openDlg(); await b.screenshot({ path: join(L.ART, `${PFX}-nosem-dialog-${w}.png`) });
+      await b.mouse.click(...P.dCancel); await sleep(900); const afterCancel = fcs; b.off('filechooser', onFc);
+      const got = {};
+      for (const [k, at] of [['사진 선택', P.dPhoto], ['파일', P.dFile]]) {
+        await openDlg();
+        const [c] = await Promise.all([b.waitForEvent('filechooser', { timeout: 8000 }).catch(() => null), b.mouse.click(...at)]);
+        got[k] = c ? (await c.element().getAttribute('accept')) ?? '' : null; if (c) await c.setFiles([]); await sleep(1000);
+      }
+      (!afterCancel && /image/.test(got['사진 선택'] ?? '') && got['파일'] !== null && !/image/.test(got['파일']) ? ok : bad)(`A44-D-N-${w}`, `⋮ → 첨부 → 「취소」 선택 창 ${afterCancel}, 다시 열어 줄 좌표 클릭 → accept ${JSON.stringify(got)}`);
+      if (w !== 1280) {
+        await b.mouse.click(...P.clip); await sleep(1000);
+        const [c] = await Promise.all([b.waitForEvent('filechooser', { timeout: 8000 }).catch(() => null), b.mouse.click(...P.file)]);
+        (c ? ok : bad)(`A44-N-${w}`, `📎 → 카드 「파일」 좌표 클릭 → filechooser ${!!c}`); if (c) await c.setFiles([]); await sleep(600);
+      }
+      await b.keyboard.press('Escape'); await sleep(900);
+    }
     // A44 (6)·A34 (1) [N]: 1280 에서만 올리기 한 번(무료 하루 첫 업로드)
     if (w === 1280) {
       await b.mouse.click(...P.row); await sleep(1800);
@@ -130,7 +157,7 @@ try {
       }
       await b.keyboard.press('Escape'); await sleep(800);
     }
-    await b.screenshot({ path: join(L.ART, `sprint-4B-3-r1-nosem-${w}.png`) });
+    await b.screenshot({ path: join(L.ART, `${PFX}-nosem-${w}.png`) });
     await cb.close(); await ca.close();
   }
 } catch (e) { bad('RUN', String(e.message).split('\n')[0]); }
