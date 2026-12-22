@@ -143,16 +143,36 @@ const double parentCandidateSubLineHeight = 16.8;
 const double parentCandidateLineGap = 5.5;
 const double parentCandidateCardRadius = 14;
 
-// ── 첨부 (4B-3 단계 5, 원본 캡처 `23`: 입력 막대 📎 위에 뜨는 카드, ÷2.625 한 dp) ──
+// ── 상세 입력 막대 (원본 캡처 `14b`·`23`: 1080px 폭, 배율 2.625) ──
 
-/// 첨부 카드: 폭(캡처 523px ÷ 2.625 ≈ 199dp), 줄 높이(≈ 40dp), 카드 아래 끝과 📎 단추 위 끝 사이 간격(캡처 50px ÷ 2.625 ≈ 19dp),
-/// (캡처 픽셀 ÷ 2.625 를 식으로 적는다. 한도 값 19·199 와 우연히 같은 숫자로 보이지 않게 한다.)
-/// 카드 왼쪽이 📎 단추 왼쪽보다 왼쪽으로 나간 거리(≈ 11dp: 캡처에서 카드 왼쪽 ≈ 97dp, 📎 단추 왼쪽 ≈ 108dp).
-/// 팝업 메뉴 항목 위아래 여백(`showMenu` 의 PopupMenu 안쪽 여백)은 8dp 라 카드 높이 = 줄 수 × 줄 높이 + 16.
+/// 태그·체크리스트·📎 그림의 가운데 x 가 캡처에서 80·196·312px 이다: 간격 116px, 첫 가운데 80px.
+/// 누름 상자의 기본 크기는 플랫폼마다 다를 수 있어(안드로이드 48dp, 데스크톱 웹 40dp) 폭과 높이를 정해 둔다.
+/// 폭 ≈ 44dp 는 원본의 간격을 따른 값이다. 그래야 그림 자리가 웹과 안드로이드에서 같고 첨부 카드를 한 값으로 붙일 수 있다 (A44 (5)).
+const double detailBarButtonWidth = 116 / 2.625;
+const double detailBarButtonHeight = 48;
+const double detailBarLeftPadding = 80 / 2.625 - detailBarButtonWidth / 2;
+
+// ── 첨부 (4B-3, 원본 캡처 `23`: 입력 막대 📎 위에 뜨는 카드. 캡처 픽셀 ÷ 배율 2.625 = dp) ──
+
+/// `Icons.attach_file` 의 **보이는 그림**이 아이콘 상자(24 칸 격자) 안에서 차지하는 네모: 가로 7~18, 세로 1~23.
+/// 카드 자리는 누름 상자가 아니라 이 네모에서 잰다(캡처에서 잰 방법과 같다).
+const double attachGlyphLeftFraction = 7 / 24;
+const double attachGlyphTopFraction = 1 / 24;
+const double attachGlyphRightFraction = 18 / 24;
+const double attachGlyphBottomFraction = 23 / 24;
+
+/// 카드 폭: 캡처의 카드는 x 254px 에서 779px 까지다(읽기에 따라 523~525px). 523px ÷ 2.625 ≈ 199dp.
 const double attachCardWidth = 523 / 2.625;
 const double attachCardRowHeight = 40;
+
+/// 카드 아래 끝 → 📎 그림 위 끝: 캡처에서 카드 아래 끝 2131px, 그림 위 끝 2178px 로 47px 이다. 검수 허용(50±21px)의 가운데 값
+/// 50px ÷ 2.625 ≈ 19dp 를 쓴다.
 const double attachCardGap = 50 / 2.625;
-const double attachCardLeftShift = 11;
+
+/// 📎 그림 가운데 → 카드 왼쪽: 캡처에서 그림 가운데 x 311.5px(290~333), 카드 왼쪽 254px 로 57.5px ÷ 2.625 ≈ 22dp.
+const double attachCardLeftFromGlyphCenter = 57.5 / 2.625;
+
+/// 팝업 메뉴 항목 위아래 여백(`showMenu` 의 PopupMenu 안쪽 여백). 카드 높이 = 줄 수 × 줄 높이 + 2 × 8.
 const double attachCardVerticalPadding = 8;
 
 /// 첨부 칸 한 줄: 아이콘 크기, 줄 안쪽 가로 여백, 위아래 여백, 파일 이름 글자 크기 `[임시, Q129]` (성공한 칸의 캡처가 없다).

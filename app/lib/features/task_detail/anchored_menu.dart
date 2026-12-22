@@ -42,8 +42,9 @@ class DetailMenuEntry {
 /// 단추 [anchor] 를 덮으며 흰 팝업을 연다 (우선순위, 캡처 `16`: 왼쪽 색 아이콘·글자, 고른 줄의 오른쪽 끝 파란 ✓).
 /// 고른 줄의 [DetailMenuEntry.onSelected] 를 부른다.
 ///
-/// [placement] 가 있으면(첨부 카드, 캡처 `23`) 단추를 덮지 않고 단추 **위**에 [AnchoredMenuPlacement.width] 폭으로 띄운다:
-/// 카드 아래 끝이 단추 위 끝보다 [AnchoredMenuPlacement.gap] 위, 왼쪽은 단추 왼쪽보다 [AnchoredMenuPlacement.leftShift] 왼쪽이다.
+/// [placement] 가 있으면(첨부 카드, 캡처 `23`) 단추를 덮지 않고 **위**에 [AnchoredMenuPlacement.width] 폭으로 띄운다. 이때 [anchor] 는
+/// 아이콘 상자이고, 그 안의 **보이는 그림** 네모([AnchoredMenuPlacement.glyph], 상자에 대한 비율)에서 잰다: 카드 아래 끝이 그림 위 끝보다
+/// [AnchoredMenuPlacement.gap] 위, 왼쪽은 그림 가운데보다 [AnchoredMenuPlacement.leftFromGlyphCenter] 왼쪽이다.
 Future<void> showAnchoredMenu(
   BuildContext anchor,
   List<DetailMenuEntry> entries, {
@@ -66,8 +67,15 @@ Future<void> showAnchoredMenu(
   } else {
     final height =
         entries.length * placement.rowHeight + 2 * placement.verticalPadding;
-    final left = anchorTopLeft.dx - placement.leftShift;
-    final top = anchorTopLeft.dy - placement.gap - height;
+    final size = anchorBottomRight - anchorTopLeft;
+    final glyph = Rect.fromLTRB(
+      anchorTopLeft.dx + placement.glyph.left * size.dx,
+      anchorTopLeft.dy + placement.glyph.top * size.dy,
+      anchorTopLeft.dx + placement.glyph.right * size.dx,
+      anchorTopLeft.dy + placement.glyph.bottom * size.dy,
+    );
+    final left = glyph.center.dx - placement.leftFromGlyphCenter;
+    final top = glyph.top - placement.gap - height;
     position = RelativeRect.fromRect(
       Rect.fromLTWH(left, top, placement.width, height),
       Offset.zero & overlay.size,
@@ -124,18 +132,22 @@ class AnchoredMenuPlacement {
     required this.width,
     required this.rowHeight,
     required this.gap,
-    required this.leftShift,
+    required this.glyph,
+    required this.leftFromGlyphCenter,
     required this.verticalPadding,
   });
 
   final double width;
   final double rowHeight;
 
-  /// 카드 아래 끝과 단추 위 끝 사이.
+  /// 카드 아래 끝과 보이는 그림 위 끝 사이.
   final double gap;
 
-  /// 카드 왼쪽이 단추 왼쪽보다 왼쪽으로 나간 거리.
-  final double leftShift;
+  /// 아이콘 상자 안에서 보이는 그림이 차지하는 네모 (상자 크기에 대한 비율 0~1).
+  final Rect glyph;
+
+  /// 카드 왼쪽이 그림 가운데보다 왼쪽에 있는 거리.
+  final double leftFromGlyphCenter;
 
   /// 줄 목록 위아래 여백 (`showMenu` 의 팝업 안쪽 여백).
   final double verticalPadding;

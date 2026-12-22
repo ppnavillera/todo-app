@@ -7,10 +7,17 @@ import '../../app/app_theme.dart';
 import '../../app/layout.dart'
     show
         attachCardGap,
-        attachCardLeftShift,
+        attachCardLeftFromGlyphCenter,
         attachCardRowHeight,
         attachCardVerticalPadding,
         attachCardWidth,
+        attachGlyphBottomFraction,
+        attachGlyphLeftFraction,
+        attachGlyphRightFraction,
+        attachGlyphTopFraction,
+        detailBarButtonHeight,
+        detailBarButtonWidth,
+        detailBarLeftPadding,
         isWideLayout;
 import '../../app/screen_strings.dart' as str;
 import '../../app/sync_session.dart';
@@ -1275,19 +1282,21 @@ class TaskDetailViewState extends State<TaskDetailView> {
       button: true,
       onTap: _toggleTagInput,
       excludeSemantics: true,
-      child: IconButton(
-        icon: Icon(
-          Icons.sell_outlined,
-          color: _tagOpen ? appPrimaryColor : null,
+      child: _barButton(
+        IconButton(
+          icon: Icon(
+            Icons.sell_outlined,
+            color: _tagOpen ? appPrimaryColor : null,
+          ),
+          onPressed: _toggleTagInput,
         ),
-        onPressed: _toggleTagInput,
       ),
     );
     return Container(
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: Color(0xFFEDEEF1))),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.only(left: detailBarLeftPadding, right: 12),
       child: Row(
         children: [
           // 태그를 넣는 동안에는 막대 자리가 입력 칸이 된다 (캡처 `17`). 오른쪽 끝 태그 단추로 닫는다.
@@ -1311,11 +1320,13 @@ class TaskDetailViewState extends State<TaskDetailView> {
                 button: true,
                 onTap: () => unawaited(_toggleMode()),
                 excludeSemantics: true,
-                child: IconButton(
-                  icon: Icon(
-                    kind == 'text' ? Icons.checklist_rtl : Icons.notes,
+                child: _barButton(
+                  IconButton(
+                    icon: Icon(
+                      kind == 'text' ? Icons.checklist_rtl : Icons.notes,
+                    ),
+                    onPressed: () => unawaited(_toggleMode()),
                   ),
-                  onPressed: () => unawaited(_toggleMode()),
                 ),
               ),
             // 📎 는 셋째 자리 (캡처 `14b`·`23`). 노트에도 있다 `[임시, Q129]`.
@@ -1325,10 +1336,12 @@ class TaskDetailViewState extends State<TaskDetailView> {
                 button: true,
                 onTap: () => unawaited(_startAttach()),
                 excludeSemantics: true,
-                child: IconButton(
-                  key: _attachKey,
-                  icon: const Icon(Icons.attach_file),
-                  onPressed: () => unawaited(_startAttach()),
+                child: _barButton(
+                  IconButton(
+                    // 첨부 카드는 누름 상자가 아니라 이 아이콘의 보이는 그림에서 잰다.
+                    icon: Icon(Icons.attach_file, key: _attachKey),
+                    onPressed: () => unawaited(_startAttach()),
+                  ),
                 ),
               ),
           ],
@@ -1336,6 +1349,13 @@ class TaskDetailViewState extends State<TaskDetailView> {
       ),
     );
   }
+
+  /// 입력 막대의 단추 하나: 플랫폼과 상관없이 같은 크기라 그림 자리가 원본(캡처 `14b`·`23`)과 같다.
+  Widget _barButton(Widget button) => SizedBox(
+    width: detailBarButtonWidth,
+    height: detailBarButtonHeight,
+    child: button,
+  );
 
   // ── 모드 전환 (§5.4: 본문 반영 → 모드 변경 → 화면 모드 변경, Q106) ──────
 
@@ -1631,7 +1651,13 @@ class TaskDetailViewState extends State<TaskDetailView> {
         width: attachCardWidth,
         rowHeight: attachCardRowHeight,
         gap: attachCardGap,
-        leftShift: attachCardLeftShift,
+        glyph: Rect.fromLTRB(
+          attachGlyphLeftFraction,
+          attachGlyphTopFraction,
+          attachGlyphRightFraction,
+          attachGlyphBottomFraction,
+        ),
+        leftFromGlyphCenter: attachCardLeftFromGlyphCenter,
         verticalPadding: attachCardVerticalPadding,
       ),
     );
