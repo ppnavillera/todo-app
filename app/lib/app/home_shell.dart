@@ -124,15 +124,34 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           final panelTaskId = _panelTaskId;
           final showPanel =
               panelTaskId != null && isDetailPanelLayout(constraints.maxWidth);
+          // 가로 화면의 옆 여백(카메라 구멍·둥근 모서리)은 그 끝에 닿은 단만 비운다: 메뉴는 오른쪽 끝에 닿지 않고, 목록은 왼쪽 끝에
+          // (패널이 있으면 오른쪽 끝에도) 닿지 않는다. 안 지우면 가운데 단이 같은 폭을 또 비운다. 바깥 `context` 를 쓰면 아래에서 지운
+          // 위 여백이 되살아나므로 `Builder` 의 것을 쓴다.
           final row = Row(
             children: [
-              SizedBox(width: menuPanelWidth, child: _panel(wide: true)),
+              SizedBox(
+                width: menuPanelWidth,
+                child: Builder(
+                  builder: (context) => MediaQuery.removePadding(
+                    context: context,
+                    removeRight: true,
+                    child: _panel(wide: true),
+                  ),
+                ),
+              ),
               Expanded(
                 key: const Key('list-column'),
-                child: InboxScreen(
-                  model: _model,
-                  wide: true,
-                  onOpenTask: _openDetail,
+                child: Builder(
+                  builder: (context) => MediaQuery.removePadding(
+                    context: context,
+                    removeLeft: true,
+                    removeRight: showPanel,
+                    child: InboxScreen(
+                      model: _model,
+                      wide: true,
+                      onOpenTask: _openDetail,
+                    ),
+                  ),
                 ),
               ),
               if (showPanel)

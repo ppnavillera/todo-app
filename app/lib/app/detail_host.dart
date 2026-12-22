@@ -253,6 +253,7 @@ class _DetailPanelState extends State<DetailPanel> {
         // 자판이 뜨면 `padding.bottom` 은 0 이라 두 번 더해지지 않는다 (시트의 A38 (1) 과 같다).
         child: Padding(
           padding: EdgeInsets.only(
+            right: media.padding.right,
             bottom: media.viewInsets.bottom + media.padding.bottom,
           ),
           child: TaskDetailView(
