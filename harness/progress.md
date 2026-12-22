@@ -102,6 +102,15 @@
 
 ## 기록
 
+### 2026-12-22 스프린트 4B-3 수정 회차 2 (generator, 실패 2/3, 평가 전) — 커밋 `90c8e56`~(이 기록 앞의 `test(4B-3)`)
+- **고친 것**: (1) 첨부 창 제목 크기 20 → 17(글자 폭 79px, 원본 78px ±5%). (2) 폭 1200dp 이상 옆 패널이 아래 안전 영역·자판·오른쪽 카메라 구멍을 비운다(`detail_host.dart` 패널 부분). (3) 패널을 연 채 뒤로가기는 상세(하위 할일이면 한 단계)를 닫는다(`task_detail_view.dart` 의 `PopScope`). (4) 가로 휴대폰 팝업에서 자판이 올라오면 낮은 모양(상단 여백 0, 입력 막대나 도구 줄 하나를 숨김, 커서 따라 스크롤, open-questions Q145). (5) 태그 단추를 누르면 태그 칸에 커서·자판(`autofocus` 대신 `returnFocusToTextField`, 접근성 켠 웹의 60ms 안 입력 손실은 Q146). (6) 가로에서 옆 여백은 그 끝에 닿은 단만 비운다(`home_shell.dart`). (7) 목록 밖 추가: 올리기가 실패한 첨부가 끝난 첨부 줄로 잠깐(0.1초 안) 보이던 것(이번 실행의 웹 FULL A26 FAIL 로 발견, 이번 수정 전부터 있던 경합. `sync_engine_attachment.dart` 에 되돌린 id 를 적고 상세가 그리지 않는다).
+- **서버·정책·계약 변경 없음**, 새 일회용 계정 0개. 시트 부분(`_DetailSheetFrame`)은 동작 변경 없음(`style` 커밋의 포맷만).
+- **검사**(로그 `artifacts/sprint-4B-3-fix2-*.log`): `sprint-4B-3.sh`(END=HEAD) 전부 PASS(analyze 0, VM·Chrome core·뉴욕, `…-static-head.log`, `65d9f48` 에서). 웹 4B-3 FULL 24/0, nosem·overlay·s4live·cardshape, 4B-2 nosem 25/0, 4B-1 nosem 47/0. 4B-2 hashstress 24/8(2회차와 같은 줄, Q128). `run-all.sh` OK 53·FAIL 0(`…-run-all.log`). 앞의 `…-run-all-slept.log`(FAIL 6)는 노트북 덮개가 닫혀 Mac 이 잠자는 동안 돌아 시간 초과·Chrome 연결 끊김이 난 것이다(`pmset -g log` 의 Clamshell·Maintenance Sleep). 긴 검사는 `caffeinate -i -s` 를 걸고 돌린다.
+- **기기**(Pixel_6a, `…-android-*.png`): 고친 1~6 을 확인했다. 목록 밖 (7) 은 기기 미확인(HEAD 빌드 설치·실행만).
+- **검사 데이터**: 겹쳐 돌린 4B-1 nosem 이 검사 계정의 옛 할 일 `off18` 의 제목·본문을 `ab12` 로 덮어써 REST 로 되돌렸다.
+- **다음 세션**: 3회차 안드로이드는 `home_shell.dart`(공통 화면 틀)·`task_detail_view.dart`·동기화 파일이 바뀌었으므로 회귀 4개를 2회차 결과로 대신할 수 없다고 본다. 태그 단추가 이제 자판을 올리므로 안드로이드 스크립트에서 태그 단추 뒤의 누름 순서가 달라질 수 있다(자판을 닫는 뒤로가기가 하나 더 든다). 평가자 웹 스크립트는 같은 계정으로 겹쳐 돌리면 4B-1 nosem 이 「null」 로 무더기 실패한다(겹침 21 FAIL, 따로 돌리면 47/0).
+- **이견**: 없음.
+
 ### 2026-12-22 스프린트 4B-3 수정 회차 1 (generator, 실패 1/3, 평가 전) — 커밋 `bb5ee5a`~(이 기록 앞의 `fix(4B-3)`)
 - **고친 것**: (1) A44 (5) 첨부 카드를 누름 상자가 아니라 **보이는 📎 그림**에서 재서 붙인다(`anchored_menu.dart` 의 `glyph`·`leftFromGlyphCenter`). 웹(40dp)·안드로이드(48dp)의 누름 상자가 달라 입력 막대 단추 자리를 고정했다(`detailBarButtonWidth` = 116/2.625 ≈ 44.2dp, 높이 48, 원본 캡처의 아이콘 중심 간격). (2) A38 (1) 아래 안전 영역을 상세 시트·전체 화면에서 비운다(`detail_host.dart`). (3) 올리기 성공 뒤 행 읽기가 실패한 첨부는 `unconfirmed` 로 계속 세어 빈 할 일 정리를 막는다(행이나 묘비가 들어오면 뺀다, 서버 변경 없음). (4) ⋮ 「첨부」는 캡처 `28` 의 가운데 대화상자(`attach_dialog.dart`), spec §5.8 한 문장·계약 기준·정책 주석을 같이 고쳤다(2026-12-22 사람 결정). (5) `layout.dart` 카드 치수의 계산 근거 주석. (6) 남긴 권장은 open-questions Q139~Q143(스프린트 6·9), 남는 길 Q144.
 - **재현·통과 로그**: `artifacts/sprint-4B-3-fix1-repro-{attach-vanish,a38,a44}-{before,after}.log`.
