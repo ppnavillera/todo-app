@@ -65,22 +65,76 @@ void main() {
       },
     );
 
+    // 자리는 캡처 `23`(1080px, 배율 2.625)처럼 **보이는 📎 그림**에서 잰다: 카드 왼쪽 254px, 카드 아래 끝 → 그림 위 끝 약 50px, 폭 523px.
+    // 누름 상자는 플랫폼마다 다를 수 있어(안드로이드·데스크톱 웹) 두 플랫폼 모두에서 본다.
+    const k = 2.625;
+
+    /// `Icons.attach_file` 그림이 아이콘 상자(24 칸 격자) 안에서 차지하는 네모: 가로 7~18, 세로 1~23.
+    Rect glyphRect(WidgetTester tester) {
+      final box = tester.getRect(
+        find.descendant(of: clip(), matching: find.byIcon(Icons.attach_file)),
+      );
+      final unit = box.width / 24;
+      return Rect.fromLTRB(
+        box.left + 7 * unit,
+        box.top + unit,
+        box.left + 18 * unit,
+        box.top + 23 * unit,
+      );
+    }
+
+    final platforms = TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    });
+
     testWidgets(
-      '§5.8 카드 모양: 폭 199·줄 간격 40·카드 아래 끝이 📎 위 끝보다 19 위 (캡처 23, dp)',
+      '§5.8 A44 (5) 411×862: 카드 왼쪽 254px±16·그림 위 끝에서 50px 위·폭 523px·줄 간격 40dp (캡처 23)',
       (tester) async {
-        final bed = await open(tester);
-        final button = tester.getRect(clip());
+        final bed = await open(tester, size: const Size(411, 862));
+        final glyph = glyphRect(tester);
         await openCard(tester);
         final photo = tester.getRect(semantics('사진 선택'));
         final file = tester.getRect(semantics('파일'));
         expect(file.top - photo.top, 40);
         final card = tester.getRect(find.byType(Material).last);
-        expect(button.top - card.bottom, closeTo(19, 1));
-        expect(button.left - card.left, closeTo(11, 1));
-        expect(card.width, closeTo(199, 1));
+        expect(card.left * k, closeTo(254, 16), reason: '카드 $card, 그림 $glyph');
+        expect((glyph.top - card.bottom) * k, closeTo(50, 1));
+        expect(card.width * k, closeTo(523, 1));
         await closeApp(tester, bed);
       },
+      variant: platforms,
     );
+
+    testWidgets(
+      '§5.8 A44 (5) 입력 막대의 아이콘 자리는 플랫폼과 상관없이 캡처 23 의 가운데 x 80·196·312px 다',
+      (tester) async {
+        final bed = await open(tester, size: const Size(411, 862));
+        for (final (label, x) in const [
+          ('태그 입력', 80),
+          ('체크리스트로 변환', 196),
+          ('첨부 추가', 312),
+        ]) {
+          final rect = tester.getRect(semantics(label));
+          expect(rect.center.dx * k, closeTo(x, 1), reason: '$label $rect');
+          expect(rect.height, 48, reason: label);
+        }
+        await closeApp(tester, bed);
+      },
+      variant: platforms,
+    );
+
+    testWidgets('§5.8 A44 (5) 넓은 폭(오른쪽 패널)에서도 카드는 같은 그림 자리에서 잰다', (
+      tester,
+    ) async {
+      final bed = await open(tester, size: const Size(1280, 900));
+      final glyph = glyphRect(tester);
+      await openCard(tester);
+      final card = tester.getRect(find.byType(Material).last);
+      expect((glyph.center.dx - card.left) * k, closeTo(57.5, 1));
+      expect((glyph.top - card.bottom) * k, closeTo(50, 1));
+      await closeApp(tester, bed);
+    }, variant: platforms);
 
     testWidgets('§5.8 「사진 선택」은 PickKind.image, 「파일」은 PickKind.any 로 고르기를 연다', (
       tester,
