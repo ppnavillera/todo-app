@@ -1849,6 +1849,9 @@ class SyncEngine {
     final table = tombstone['table_name'];
     final rowId = tombstone['row_id'];
     if (table is String && rowId is String && localTables.contains(table)) {
+      if (table == 'attachments') {
+        _attachmentState.unconfirmed.remove(rowId); // 다른 곳에서 지웠다: 더는 딸린 첨부가 아니다
+      }
       await _store.deleteRow(table, rowId);
     }
   }

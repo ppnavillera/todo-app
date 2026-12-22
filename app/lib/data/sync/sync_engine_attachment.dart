@@ -100,6 +100,11 @@ class _SignedUrl {
 /// 엔진이 메모리에만 들고 있는 첨부 상태: 올리는 중 표지와 서명 주소 보관. 서명 주소는 어디에도 기록하지 않는다 (A24).
 class _AttachmentState {
   final Map<String, UploadingAttachment> uploading = {};
+
+  /// 올리기는 성공했는데 서버 행을 아직 로컬에 받지 못한 첨부 (§5.2). 화면에는 「올리는 중」으로 보이지 않지만 빈 할 일 정리와 한도 판정은
+  /// 딸린 첨부로 센다. 서버 R6(`p_empty_task_only`)는 제목·본문만 보므로 앱이 막는다. 그 id 의 행이나 묘비가 로컬에 들어오면 뺀다.
+  /// 메모리에만 둔다: 정리 대상은 메모리의 「이 상세에서 만든 행」뿐이라 앱을 다시 켜면 대상이 아니다.
+  final Map<String, UploadingAttachment> unconfirmed = {};
   final StreamController<List<UploadingAttachment>> changes =
       StreamController<List<UploadingAttachment>>.broadcast();
   final Map<String, _SignedUrl> urls = {};
@@ -114,6 +119,7 @@ class _AttachmentState {
   }
 
   void dispose() {
+    unconfirmed.clear();
     urls.clear();
     pendingUrls.clear();
     unawaited(changes.close());
@@ -145,6 +151,15 @@ extension SyncEngineAttachment on SyncEngine {
     }
   }
 
+  /// 첨부 수에 넣을 메모리 표지: 올리는 중 + 올렸지만 행을 아직 못 받은 것. 로컬 행([records])이 들어온 것은 여기서 뺀다.
+  List<UploadingAttachment> _heldAttachments(List<AttachmentRecord> records) {
+    final unconfirmed = _attachmentState.unconfirmed;
+    for (final record in records) {
+      unconfirmed.remove(record.id);
+    }
+    return [..._attachmentState.uploading.values, ...unconfirmed.values];
+  }
+
   /// 이 할 일의 로컬 판정 재료 (모두 로컬 DB 와 메모리 표지에서 읽는다, 서버 요청 없음).
   Future<
     ({
@@ -159,14 +174,14 @@ extension SyncEngineAttachment on SyncEngine {
   _attachmentFacts(String taskId) async {
     final rows = await _store.allRows('attachments');
     final records = [for (final row in rows) AttachmentRecord.fromRow(row)];
-    final uploading = _attachmentState.uploading.values;
+    final held = _heldAttachments(records);
     final seen = {for (final row in records) row.id};
-    // 지난 24시간 업로드 수: 삭제 표시 행도 센다(서버 T6 와 같다) + 아직 로컬 행이 없는 올리는 중 첨부.
+    // 지난 24시간 업로드 수: 삭제 표시 행도 센다(서버 T6 와 같다) + 아직 로컬 행이 없는 첨부(올리는 중·행을 못 받은 것).
     final times = <DateTime>[
       for (final row in records)
         if (_tryParseMicros(row.createdAt) case final micros?)
           DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true),
-      for (final item in uploading)
+      for (final item in held)
         if (!seen.contains(item.id)) item.startedAt,
     ];
     final perTask = await _limitOf('max_attachments');
@@ -178,7 +193,7 @@ extension SyncEngineAttachment on SyncEngine {
       validCount: validAttachmentCount(
         taskId: taskId,
         rows: records,
-        uploading: [for (final item in uploading) item.mark],
+        uploading: [for (final item in held) item.mark],
       ),
       uploadsInWindow: attachmentUploadsInWindow(times, _clock.now()),
       perTaskLimit: isPro ? perTask.pro : perTask.free,
@@ -386,7 +401,9 @@ extension SyncEngineAttachment on SyncEngine {
     if (server != null) {
       await _store.putRow('attachments', server);
     } else {
-      unawaited(pull()); // 읽지 못했다: 행은 서버에 있으므로 당겨오기가 가져온다
+      // 읽지 못했다: 행은 서버에 있으므로 당겨오기가 가져온다. 그때까지는 올린 첨부로 계속 센다.
+      _attachmentState.unconfirmed[id] = _attachmentState.uploading[id]!;
+      unawaited(pull());
     }
     _endUploading(id);
     return AttachResult(AttachOutcome.uploaded, attachmentId: id);
@@ -550,7 +567,7 @@ extension SyncEngineAttachment on SyncEngine {
     _attachmentState.urls.removeWhere((_, value) => value.taskId == taskId);
   }
 
-  /// 이 할 일에 딸린 첨부 수 (삭제 표시 아닌 행 + 올리는 중). 빈 할 일 정리 판정이 쓴다 (§5.2, 4B-3 A31).
+  /// 이 할 일에 딸린 첨부 수 (삭제 표시 아닌 행 + 올리는 중 + 올렸지만 행을 아직 못 받은 것). 빈 할 일 정리 판정이 쓴다 (§5.2, 4B-3 A31).
   Future<int> taskAttachmentCount(String taskId) async {
     final records = [
       for (final row in await _store.allRows('attachments'))
@@ -559,9 +576,7 @@ extension SyncEngineAttachment on SyncEngine {
     return validAttachmentCount(
       taskId: taskId,
       rows: records,
-      uploading: [
-        for (final item in _attachmentState.uploading.values) item.mark,
-      ],
+      uploading: [for (final item in _heldAttachments(records)) item.mark],
     );
   }
 }
