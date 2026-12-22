@@ -134,8 +134,10 @@ class _DetailSheetFrameState extends State<_DetailSheetFrame> {
             top: Radius.circular(_expanded ? 0 : detailSheetTopRadius),
           ),
         ),
+        // 아래 안전 영역(안드로이드 내비게이션 바): 시트는 창 아래 끝까지 붙으므로 입력 막대가 바 밑으로 들어가지 않게 안쪽에서 비운다
+        // (흰 바탕은 바 밑까지 남는다). 자판이 뜨면 `padding.bottom` 은 0 이라 위의 `viewInsets` 와 두 번 더해지지 않는다 (A38 (1)).
         child: Padding(
-          padding: EdgeInsets.only(top: _expanded ? statusBar : 0),
+          padding: EdgeInsets.only(top: _expanded ? statusBar : 0, bottom: media.padding.bottom),
           child: TaskDetailView(
             session: widget.session,
             taskId: widget.taskId,
