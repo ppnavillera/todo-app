@@ -187,7 +187,8 @@ const double attachCardVerticalPadding = 8;
 const double attachDialogInset = 57 / 2.625;
 const double attachDialogSidePadding = 24;
 const double attachDialogTopPadding = 22;
-const double attachDialogTitleFontSize = 20;
+// 제목 「첨부」의 글자 폭이 캡처의 78px(허용 ±5%)가 되는 크기다. 20 은 93px 였다.
+const double attachDialogTitleFontSize = 17;
 const double attachDialogTitleGap = 8;
 const double attachDialogRowHeight = 126 / 2.625;
 const double attachDialogIconGap = 8;
