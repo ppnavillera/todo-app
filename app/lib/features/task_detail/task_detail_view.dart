@@ -34,6 +34,7 @@ import '../../data/remote/remote.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../../platform/files/file_picker_port.dart';
+import '../../platform/input_focus/input_focus.dart';
 import '../common/labeled_text_field.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
@@ -179,6 +180,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
   bool _tagOpen = false;
   final TextEditingController _tagText = TextEditingController();
   final FocusNode _tagFocus = FocusNode();
+  Timer? _tagFocusTimer;
 
   @override
   void initState() {
@@ -202,6 +204,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
   void dispose() {
     _leaveAll();
     _toastTimer?.cancel();
+    _tagFocusTimer?.cancel();
     _title.dispose();
     _body.dispose();
     _titleFocus.dispose();
@@ -437,6 +440,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
   /// 상세를 닫지 않고 처리했으면(칸 닫기·한 단계 뒤로) true.
   bool handleEscape() {
     if (_tagOpen) {
+      _tagFocusTimer?.cancel();
       setState(() {
         _tagOpen = false;
         _tagText.clear();
@@ -1048,10 +1052,27 @@ class TaskDetailViewState extends State<TaskDetailView> {
     }
   }
 
-  void _toggleTagInput() => setState(() {
-    _tagOpen = !_tagOpen;
-    _tagText.clear();
-  });
+  /// 태그 칸을 열면 커서가 그 칸으로 간다 (캡처 `17`). 상세의 다른 `Focus` 가 이미 포커스를 가지고 있어 칸의 `autofocus` 는 듣지 않으므로,
+  /// 칸이 그려진 다음에 직접 옮긴다. 웹(접근성 켠 모드)은 누른 단추가 브라우저 포커스를 가져가므로 `returnFocusToTextField` 를 쓴다.
+  void _toggleTagInput() {
+    _tagFocusTimer?.cancel();
+    setState(() {
+      _tagOpen = !_tagOpen;
+      _tagText.clear();
+    });
+    if (!_tagOpen) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _tagOpen) {
+        _tagFocusTimer = returnFocusToTextField(
+          focusNode: _tagFocus,
+          controller: _tagText,
+          cursor: -1, // 끝
+        );
+      }
+    });
+  }
 
   Future<void> _openTagDialog() async {
     if (_task == null || guardEdit()) {

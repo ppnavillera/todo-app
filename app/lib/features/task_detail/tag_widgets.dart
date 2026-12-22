@@ -46,7 +46,6 @@ class TagInputField extends StatelessWidget {
         hint: str.tagFieldHint,
         controller: controller,
         focusNode: focusNode,
-        autofocus: true,
         onSubmitted: (value) {
           if (normalizeTagName(value) != null) {
             onAttach(value);
