@@ -234,7 +234,8 @@ try:
     dd = find_name(nodes, '할 일 상세')
     if dd and dd[5][1] > H * 0.3:   # 항목 추가 줄은 시트 아래에 가려져 있어 전체 화면으로 올려 이름을 본다
         adb('shell', 'input', 'swipe', str(W // 2), str(dd[5][1] + 30), str(W // 2), str(int(H * 0.08)), '400'); time.sleep(1.2)
-        note_names(dump(), f'{C} 전체 화면')
+        # 4B-3 2회차(2026-12-22): 막대가 안전 영역 위로 올라가 셋째 항목이 반쪽 시트에서 스크롤 아래로 가려진다 → 순서는 전체 화면에서 읽는다(기준은 그대로)
+        nodes = dump(); note_names(nodes, f'{C} 전체 화면')
     order = [x[1] for x in sorted([n for n in nodes or [] if re.search(r'(^|\n)i[abc] 체크( 해제)?$', n[1] or '')], key=lambda n: n[4])]
     order = [o.split('\n')[-1] for o in order]
     prog = has_name(nodes, '진행률 33%')
