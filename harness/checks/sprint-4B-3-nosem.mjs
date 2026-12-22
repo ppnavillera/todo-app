@@ -50,6 +50,7 @@ const stamp = String(Date.now() % 100000);
 try {
   const task = await R.ins(tok, 'tasks', { title: `harness-s4b3-N${stamp}`, list_id: inb.id, sort_order: -990 }); made.push(task.id);
   for (const [w, h] of [[1280, 900], [411, 840]]) {
+    await wipeAttachments();  // 1280 의 올리기로 하루 한도가 차면 411 에서 카드·대화상자가 열리지 않는다
     const ca = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w < 600 ? 2.625 : 1 });
     const a = await ca.newPage();
     await L.login(a, E.email, E.password, openFlutter);

@@ -317,7 +317,10 @@ async function full() {
             if (way === '취소') {
               const b = {}; for (const k of ['사진 선택', '파일', '취소']) b[k] = await box(btn(q, k));
               const sheetGone = (await mi(q, '태그').count()) === 0, card = await mi(q, '파일').count();
-              const title = await q.evaluate(() => [...document.querySelectorAll('flt-semantics')].some((n) => (n.getAttribute('aria-label') || (n.childElementCount ? '' : n.innerText) || '').trim() === '첨부' && n.getBoundingClientRect().width > 0));
+              const titleNodes = await q.evaluate(() => [...document.querySelectorAll('flt-semantics')].filter((n) => !n.querySelector('flt-semantics') && (n.getAttribute('aria-label') || n.innerText || n.textContent || '').trim() === '첨부' && n.getBoundingClientRect().width > 0).map((n) => n.outerHTML.slice(0, 200)));
+              const dlgDom = await q.evaluate(() => { const b = [...document.querySelectorAll('flt-semantics[role="button"]')].find((n) => (n.getAttribute('aria-label') || n.innerText || '').trim() === '취소'); let x = b; for (let i = 0; i < 6 && x?.parentElement; i++) x = x.parentElement.closest('flt-semantics') ?? x; return x ? x.outerHTML.replace(/style="[^"]*"/g, '').slice(0, 2500) : null; });
+              writeFileSync(join(ART, `${PFX}-dialog-dom-${w}.html`), String(dlgDom));
+              const title = titleNodes.length > 0;
               const noName = await q.evaluate(() => [...document.querySelectorAll('flt-semantics[role="button"]')].filter((n) => n.getBoundingClientRect().width > 0 && !(n.getAttribute('aria-label') || n.innerText || '').trim()).length);
               const cx = b['파일'].x + b['파일'].width / 2;
               const vert = b['사진 선택'].y < b['파일'].y && b['파일'].y < b['취소'].y;
@@ -343,9 +346,9 @@ async function full() {
           }
           if (!/image\/\*/.test(acc['사진 선택']) || /image/.test(acc['파일'])) throw new Error(`${w} accept ${JSON.stringify(acc)}`);
           // 태그 칸이 열린 채 ⋮ → 첨부: 치던 글이 남는가 (Q140)
-          await btn(q, '태그 입력').first().click(); await sleep(600); await q.keyboard.type('zz', { delay: 40 }); await sleep(300);
+          await btn(q, '태그 입력').first().click(); await sleep(600); await typeField(q, tb(q, '태그'), 'zz', { delay: 40, clear: false }); await sleep(300);
           const val = () => q.evaluate(() => [...document.querySelectorAll('input,textarea')].map((x) => x.value).includes('zz'));
-          const v0 = await val(); await openAttachDialog(q); await btn(q, '취소').click(); await sleep(900); const v1 = await val();
+          const v0 = await val(); await openAttachDialog(q); await btn(q, '취소').click(); await sleep(900); const v1 = await val(); await shot(q, `dialog-tagtext-${w}`);
           res.push(`${w}: 세 닫기 무해, accept ${JSON.stringify(acc)}, 태그 글 앞 ${v0}·뒤 ${v1}`);
           if (storageReqs() !== n0) throw new Error(`${w} 요청 ${storageReqs() - n0}`);
         } finally { await cd.close(); }
@@ -754,7 +757,8 @@ async function full() {
       await fc.setFiles(fileSpec('harness-attach-new2.png', PNG2));
       await until(async () => (await fileLines(p, 'harness-attach-new2.png')).length > 0, 3000, 50);
       await D.closeDetail(p);
-      const up2 = await until(async () => newId2 && (await attRows(tok, `&task_id=eq.${newId2}`)).length === 1, 20000, 300);
+      // 행이 먼저 생기고 객체가 뒤따른다: 객체 해시까지 본 뒤에 지연을 푼다(2회차, 앞에서는 지연 중에 풀어 스크립트 예외가 났다)
+      const up2 = await until(async () => { const r = newId2 ? await attRows(tok, `&task_id=eq.${newId2}`) : []; return r.length === 1 && (await objectHash(tok, r[0].storage_path)).hash === sha(PNG2); }, 25000, 300);
       await p.unroute('**/storage/v1/object/attachments/**');
       await sleep(3000);
       const srvT2 = newId2 ? (await rest(tok, `tasks?select=id&id=eq.${newId2}`)).json?.length : 0;
@@ -782,6 +786,7 @@ async function full() {
         if (!nw.value) throw new Error('새 할 일 넣기 요청이 없음'); created.tasks.push(nw.value.id); await sleep(400); return nw.value.id;
       };
       try {
+        await cu.routeWebSocket(/realtime/, () => { /* 실시간 신호로 행이 들어오는 길도 막는다 */ });
         await L.openLoggedIn(q, openFlutter); await goList(q, '기본함');
         const id = await addNew();
         let aborted = 0;
@@ -792,14 +797,15 @@ async function full() {
         await fc.setFiles(fileSpec('harness-attach-unread.png', PNG2));
         const row = await until(async () => (await attRows(tok, `&task_id=eq.${id}`))[0], 20000, 200);
         const obj = await until(async () => (await objectHash(tok, row.value.storage_path)).hash === sha(PNG2), 15000, 300);
-        await until(async () => aborted > 0, 8000, 50); await sleep(1500);
-        const linesBefore = (await fileLines(q, 'harness-attach-unread.png')).length;
+        // 행 읽기는 실패하면 몇 번 다시 시도하고 그동안 「올리는 중」 줄이 남는다. 줄이 사라진 뒤(올리기 끝 + 행 없음)에 닫아야 재현 조건이다.
+        const quiet = await until(async () => aborted > 0 && (await fileLines(q, 'harness-attach-unread.png')).length === 0, 60000, 100);
+        const lb = (await fileLines(q, 'harness-attach-unread.png')).map((x) => x.l); const linesBefore = lb.length;
         const pu0 = net.purge.length;
         await D.closeDetail(q); await sleep(4000);
         const purgeA = net.purge.length - pu0;
         const live = (await rest(tok, `tasks?select=id&id=eq.${id}`)).json?.length, liveA = (await attRows(tok, `&task_id=eq.${id}`)).length;
         const liveO = (await objectHash(tok, row.value.storage_path)).status;
-        res.push(`서버 행 ${row.ok}·객체 ${obj.ok}, 막은 GET ${aborted}, 닫기 전 로컬 줄 ${linesBefore}(0 이어야 재현 조건) → 닫기 → purge ${purgeA}, 서버 할 일 ${live}·첨부 ${liveA}·객체 ${liveO}`);
+        res.push(`서버 행 ${row.ok}·객체 ${obj.ok}, 막은 GET ${aborted}, 실시간 막음, 「올리는 중」 줄이 사라지기까지 ${quiet.ms}ms, 닫기 전 로컬 줄 ${linesBefore}${lb.join('|')}(0 이어야 재현 조건) → 닫기 → purge ${purgeA}, 서버 할 일 ${live}·첨부 ${liveA}·객체 ${liveO}`);
         const idB = await addNew(); const pu1 = net.purge.length; await D.closeDetail(q);
         const goneB = await until(async () => !(await rest(tok, `tasks?select=id&id=eq.${idB}`)).json?.length, SYNC_WAIT, 300);
         res.push(`대조군(첨부 없음) purge ${net.purge.length - pu1}·서버에서 사라짐 ${goneB.ok}`);
