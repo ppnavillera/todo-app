@@ -105,6 +105,10 @@ class _AttachmentState {
   /// 딸린 첨부로 센다. 서버 R6(`p_empty_task_only`)는 제목·본문만 보므로 앱이 막는다. 그 id 의 행이나 묘비가 로컬에 들어오면 뺀다.
   /// 메모리에만 둔다: 정리 대상은 메모리의 「이 상세에서 만든 행」뿐이라 앱을 다시 켜면 대상이 아니다.
   final Map<String, UploadingAttachment> unconfirmed = {};
+
+  /// 올리기에 실패해 되돌린 첨부의 id. 당겨오기·실시간이 올리는 동안 넣은 행이 있으면, 올리는 중 표지가 내려간 뒤에 로컬에서 지운 것이
+  /// 화면에 닿아 그 사이에 끝난 첨부처럼 보인다 (A26). 화면은 이 id 의 행을 그리지 않는다. id 는 올릴 때마다 새로라 비우지 않아도 겹치지 않는다.
+  final Set<String> discarded = {};
   final StreamController<List<UploadingAttachment>> changes =
       StreamController<List<UploadingAttachment>>.broadcast();
   final Map<String, _SignedUrl> urls = {};
@@ -120,6 +124,7 @@ class _AttachmentState {
 
   void dispose() {
     unconfirmed.clear();
+    discarded.clear();
     urls.clear();
     pendingUrls.clear();
     unawaited(changes.close());
@@ -138,6 +143,10 @@ extension SyncEngineAttachment on SyncEngine {
 
   Stream<List<UploadingAttachment>> get uploadingChanges =>
       _attachmentState.changes.stream;
+
+  /// 올리기에 실패해 되돌린 첨부인가. 로컬 행 지켜보기가 아직 옛 목록이어도 줄을 그리지 않는 데 쓴다.
+  bool isDiscardedAttachment(String id) =>
+      _attachmentState.discarded.contains(id);
 
   Future<bool> _online() async {
     final probe = _isOnline;
@@ -418,6 +427,8 @@ extension SyncEngineAttachment on SyncEngine {
   /// 올리기 실패 보상 (ITEM-154 step 3, 00 §5.3): 로컬 행과 올리는 중 표지를 지우고, 완전 삭제를 대기열에 넣고, 객체 지우기를 한 번 시도한다
   /// (실패는 무시 — 고아 객체는 알려진 한계). 객체 지우기는 기다리지 않는다(느린 네트워크가 안내를 늦추지 않게).
   Future<void> _compensateAttachment(String id, String path) async {
+    // 표지를 내려 화면이 다시 그려지기 전에 적어 둔다.
+    _attachmentState.discarded.add(id);
     await _store.transaction(() async {
       await _store.deleteRow('attachments', id);
       if (attachmentFailureHardDeletes) {

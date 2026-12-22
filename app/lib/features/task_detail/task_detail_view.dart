@@ -1679,7 +1679,10 @@ class TaskDetailViewState extends State<TaskDetailView> {
 
   List<AttachmentLine> _attachmentLines() => attachmentLines(
     taskId: _boundId,
-    rows: _attachRows,
+    rows: [
+      for (final row in _attachRows)
+        if (!widget.session.engine.isDiscardedAttachment(row.id)) row,
+    ],
     uploading: [
       for (final item in _uploading)
         if (item.taskId == _boundId) item.mark,
