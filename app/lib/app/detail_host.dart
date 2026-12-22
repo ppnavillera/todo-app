@@ -25,7 +25,11 @@ Future<void> showTaskDetailSheet(
     enableDrag: false, // 끌기는 이 틀의 띠가 받는다 (기본 끌기와 경쟁하지 않게)
     backgroundColor: Colors.transparent,
     barrierColor: detailScrimColor,
-    builder: (_) => _DetailSheetFrame(session: session, taskId: taskId, openedFromAllView: openedFromAllView),
+    builder: (_) => _DetailSheetFrame(
+      session: session,
+      taskId: taskId,
+      openedFromAllView: openedFromAllView,
+    ),
   );
 }
 
@@ -62,7 +66,11 @@ Future<void> showTaskDetailPopup(
 }
 
 class _DetailSheetFrame extends StatefulWidget {
-  const _DetailSheetFrame({required this.session, required this.taskId, required this.openedFromAllView});
+  const _DetailSheetFrame({
+    required this.session,
+    required this.taskId,
+    required this.openedFromAllView,
+  });
 
   final SyncSession session;
   final String taskId;
@@ -137,7 +145,10 @@ class _DetailSheetFrameState extends State<_DetailSheetFrame> {
         // 아래 안전 영역(안드로이드 내비게이션 바): 시트는 창 아래 끝까지 붙으므로 입력 막대가 바 밑으로 들어가지 않게 안쪽에서 비운다
         // (흰 바탕은 바 밑까지 남는다). 자판이 뜨면 `padding.bottom` 은 0 이라 위의 `viewInsets` 와 두 번 더해지지 않는다 (A38 (1)).
         child: Padding(
-          padding: EdgeInsets.only(top: _expanded ? statusBar : 0, bottom: media.padding.bottom),
+          padding: EdgeInsets.only(
+            top: _expanded ? statusBar : 0,
+            bottom: media.padding.bottom,
+          ),
           child: TaskDetailView(
             session: widget.session,
             taskId: widget.taskId,

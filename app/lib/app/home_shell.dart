@@ -78,9 +78,23 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         _panelFromAll = fromAll;
       });
     } else if (isWideLayout(width)) {
-      unawaited(showTaskDetailPopup(context, session: _session, taskId: taskId, openedFromAllView: fromAll));
+      unawaited(
+        showTaskDetailPopup(
+          context,
+          session: _session,
+          taskId: taskId,
+          openedFromAllView: fromAll,
+        ),
+      );
     } else {
-      unawaited(showTaskDetailSheet(context, session: _session, taskId: taskId, openedFromAllView: fromAll));
+      unawaited(
+        showTaskDetailSheet(
+          context,
+          session: _session,
+          taskId: taskId,
+          openedFromAllView: fromAll,
+        ),
+      );
     }
   }
 

@@ -232,7 +232,9 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _tagText.clear();
     _original = const DetailOriginal(title: '', content: '');
     // 이 상세에서 새로 만든 행이면 열 때 사본은 빈 값이다 (행을 만든 순간의 값). 아니면 처음 읽은 행의 값으로 정한다 (`_onTasks`).
-    _opened = _newHere.contains(id) ? const OpenedCopy(title: '', content: '') : null;
+    _opened = _newHere.contains(id)
+        ? const OpenedCopy(title: '', content: '')
+        : null;
     _focusTitleWhenSeen = focusTitle;
     _rejectedHere = false;
     _autosave = _makeAutosave(id, '', '');
@@ -303,8 +305,18 @@ class TaskDetailViewState extends State<TaskDetailView> {
       unawaited(subscription.cancel());
     }
     _subscriptions.clear();
-    if (created && opened != null && newTaskInsertsRowOnOpen && _block == EditBlock.none) {
-      return _purgeIfEmpty(widget.session.engine, id, saving, opened, title, content);
+    if (created &&
+        opened != null &&
+        newTaskInsertsRowOnOpen &&
+        _block == EditBlock.none) {
+      return _purgeIfEmpty(
+        widget.session.engine,
+        id,
+        saving,
+        opened,
+        title,
+        content,
+      );
     }
     return Future<void>.value();
   }
@@ -316,7 +328,12 @@ class TaskDetailViewState extends State<TaskDetailView> {
     for (final id in _trail.reversed) {
       final created = _newHere.remove(id);
       if (created && newTaskInsertsRowOnOpen) {
-        chain = _purgeParkedIfEmpty(widget.session.engine, widget.session.store, id, chain);
+        chain = _purgeParkedIfEmpty(
+          widget.session.engine,
+          widget.session.store,
+          id,
+          chain,
+        );
       }
     }
     _trail.clear();
@@ -324,7 +341,12 @@ class TaskDetailViewState extends State<TaskDetailView> {
   }
 
   /// 화면 기록에 쌓여 있던(저장은 들어갈 때 끝난) 새로 만든 행: [after] 가 끝난 뒤 지금 저장된 글이 비었고 딸린 행이 없으면 정리한다.
-  static Future<void> _purgeParkedIfEmpty(SyncEngine engine, LocalStore store, String id, Future<void> after) async {
+  static Future<void> _purgeParkedIfEmpty(
+    SyncEngine engine,
+    LocalStore store,
+    String id,
+    Future<void> after,
+  ) async {
     try {
       await after;
       final row = await store.getRow('tasks', id);
@@ -514,7 +536,10 @@ class TaskDetailViewState extends State<TaskDetailView> {
       _descendants = descendants;
       if (!_seen) {
         _seen = true;
-        _opened ??= OpenedCopy(title: '${row['title'] ?? ''}', content: '${row['content'] ?? ''}');
+        _opened ??= OpenedCopy(
+          title: '${row['title'] ?? ''}',
+          content: '${row['content'] ?? ''}',
+        );
         _adoptText(row);
         if (_focusTitleWhenSeen) {
           _focusTitleWhenSeen = false;
@@ -1100,7 +1125,9 @@ class TaskDetailViewState extends State<TaskDetailView> {
     final listId = '${task['list_id']}';
     final session = widget.session;
     final rows = await session.store.allRows('tasks');
-    final parentOf = {for (final r in rows) r['id']! as String: r['parent_id'] as String?};
+    final parentOf = {
+      for (final r in rows) r['id']! as String: r['parent_id'] as String?,
+    };
     final route = subtaskAddRoute(
       ancestors: ancestorCount(parentId, (id) => parentOf[id]),
       barEnabled: widget.quickAddBarEnabled,
@@ -1116,7 +1143,9 @@ class TaskDetailViewState extends State<TaskDetailView> {
     if (!mounted || _boundId != parentId) {
       return;
     }
-    final order = nextChildOrder([for (final c in _children) c['sort_order'] as num?]);
+    final order = nextChildOrder([
+      for (final c in _children) c['sort_order'] as num?,
+    ]);
     if (route == SubtaskAddRoute.newDetail) {
       try {
         final id = await session.engine.createTask(
@@ -1203,7 +1232,10 @@ class TaskDetailViewState extends State<TaskDetailView> {
     }
     final SaveAndNewResult result;
     try {
-      result = await engine.createTaskAfter(previousId, openedFromAllView: widget.openedFromAllView);
+      result = await engine.createTaskAfter(
+        previousId,
+        openedFromAllView: widget.openedFromAllView,
+      );
     } on Object {
       if (mounted) {
         _showToast(str.saveFailedNotice);
@@ -1224,7 +1256,11 @@ class TaskDetailViewState extends State<TaskDetailView> {
       case SaveAndNewOutcome.limitReached:
         final limit = await proTaskLimitOf(widget.session.store);
         if (mounted) {
-          _showToast(limit == null ? str.saveFailedNotice : taskLimitRejectionText(limit));
+          _showToast(
+            limit == null
+                ? str.saveFailedNotice
+                : taskLimitRejectionText(limit),
+          );
         }
       case SaveAndNewOutcome.notAllowed:
         break;
@@ -1557,10 +1593,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
             ),
           ],
           // 하위 할 일 칸 (노트에는 없다, Q120 (2)): 하위가 없어도 칸과 「+ 하위 할일 추가」 줄이 보인다.
-          if (!isNote) ...[
-            const SizedBox(height: 16),
-            _childrenCard(),
-          ],
+          if (!isNote) ...[const SizedBox(height: 16), _childrenCard()],
         ],
       ),
     );
@@ -1668,10 +1701,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
       AttachOutcome.dailyLimit =>
         result.dailyLimit == null
             ? str.attachFailedNotice
-            : attachmentDailyLimitText(
-                remaining: 0,
-                limit: result.dailyLimit!,
-              ),
+            : attachmentDailyLimitText(remaining: 0, limit: result.dailyLimit!),
       AttachOutcome.tooLarge =>
         result.maxBytes == null
             ? str.attachFailedNotice
