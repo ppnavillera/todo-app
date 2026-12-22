@@ -497,6 +497,9 @@ String a11yAttachUploading(String fileName) => '첨부 $fileName 올리는 중';
 const String attachCardPhoto = '사진 선택';
 const String attachCardFile = '파일';
 
+/// [확인: 원본 화면 `28`] ⋮ 「첨부」 창의 제목. 두 줄은 위 카드와 같은 글자이고 「취소」는 [dialogCancel] 이다.
+const String attachDialogTitle = '첨부';
+
 /// [임시, Q129] 올리는 중 줄의 글자와 첨부 안내 (캡처 없음).
 const String attachUploadingText = '올리는 중…';
 const String attachOfflineNotice = '연결이 없어 첨부할 수 없습니다.';

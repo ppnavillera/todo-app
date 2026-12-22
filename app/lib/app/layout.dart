@@ -175,6 +175,20 @@ const double attachCardLeftFromGlyphCenter = 57.5 / 2.625;
 /// 팝업 메뉴 항목 위아래 여백(`showMenu` 의 PopupMenu 안쪽 여백). 카드 높이 = 줄 수 × 줄 높이 + 2 × 8.
 const double attachCardVerticalPadding = 8;
 
+/// ⋮ 「첨부」 창 (원본 캡처 `28`, 픽셀 ÷ 2.625): 화면 좌우 여백 57px, 제목 왼쪽 64px, 줄 간격 126px(48dp), 아이콘 가운데가 창 왼쪽에서
+/// 95px, 글자가 148px, 「취소」 글자 오른쪽 끝이 창 오른쪽에서 71px. 최대 폭은 태그 창과 같은 [popupDialogMaxWidth].
+const double attachDialogInset = 57 / 2.625;
+const double attachDialogSidePadding = 24;
+const double attachDialogTopPadding = 22;
+const double attachDialogTitleFontSize = 20;
+const double attachDialogTitleGap = 8;
+const double attachDialogRowHeight = 126 / 2.625;
+const double attachDialogIconGap = 8;
+const double attachDialogTextFontSize = 16;
+const double attachDialogActionGap = 8;
+const double attachDialogActionRightPadding = 15;
+const double attachDialogBottomPadding = 12;
+
 /// 첨부 칸 한 줄: 아이콘 크기, 줄 안쪽 가로 여백, 위아래 여백, 파일 이름 글자 크기 `[임시, Q129]` (성공한 칸의 캡처가 없다).
 const double attachRowIconSize = 24;
 const double attachRowVerticalPadding = 10;

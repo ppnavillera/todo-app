@@ -41,6 +41,7 @@ import '../task_list/list_body.dart' show rowDateTexts;
 import '../task_list/rejection_text.dart';
 import '../task_list/task_row.dart';
 import 'anchored_menu.dart';
+import 'attach_dialog.dart';
 import 'attachment_section.dart';
 import 'checklist_section.dart';
 import 'detail_frame.dart';
@@ -1046,13 +1047,13 @@ class TaskDetailViewState extends State<TaskDetailView> {
           icon: Icons.check_box_outlined,
           onSelected: () => unawaited(_convertKind(toNote: false)),
         ),
-      // 「첨부」 (캡처 `19`: 노트로 변환과 태그 사이). 노트에도 있다 `[임시, Q129]`. 누르면 시트가 닫히고 판정 → 첨부 카드 (Q134).
+      // 「첨부」 (캡처 `19`: 노트로 변환과 태그 사이). 노트에도 있다 `[임시, Q129]`. 누르면 시트가 닫히고 판정 → 가운데 창 (캡처 `28`, Q134).
       if (kind != 'note' || attachmentAllowedOnNotes)
         DetailMenuEntry(
           id: 'attach',
           label: str.menuAttach,
           icon: Icons.attach_file,
-          onSelected: () => unawaited(_startAttach()),
+          onSelected: () => unawaited(_startAttach(fromMenu: true)),
         ),
       DetailMenuEntry(
         id: 'tag',
@@ -1576,9 +1577,9 @@ class TaskDetailViewState extends State<TaskDetailView> {
     ],
   );
 
-  /// 「첨부」(⋮ 줄)·📎: 편집 막힘 → **오프라인·한도 판정(카드·파일 선택 창보다 먼저, 캡처 `27`)** → 카드(사진 선택·파일) → 고르기 → 올리기.
-  /// 막히면 안내만 띄우고 카드·선택 창은 열지 않는다.
-  Future<void> _startAttach() async {
+  /// 「첨부」(⋮ 줄, [fromMenu])·📎: 편집 막힘 → **오프라인·한도 판정(카드·창·파일 선택 창보다 먼저, 캡처 `27`)** →
+  /// 갈래 고르기(📎 는 단추 위 카드 `23`, ⋮ 는 가운데 창 `28`) → 고르기 → 올리기. 막히면 안내만 띄우고 아무것도 열지 않는다.
+  Future<void> _startAttach({bool fromMenu = false}) async {
     if (_task == null || guardEdit()) {
       return;
     }
@@ -1593,10 +1594,12 @@ class TaskDetailViewState extends State<TaskDetailView> {
       return;
     }
     final PickKind? kind;
-    if (attachmentEntryShowsKindCard) {
-      kind = await _showAttachCard();
-    } else {
+    if (!attachmentEntryShowsKindCard) {
       kind = PickKind.any;
+    } else if (fromMenu) {
+      kind = await showAttachDialog(context);
+    } else {
+      kind = await _showAttachCard();
     }
     if (kind == null || !mounted || taskId != _boundId) {
       return;
@@ -1617,15 +1620,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
   }
 
   /// 첨부 카드 (캡처 `23`): 📎 **위**에 두 줄 「사진 선택」·「파일」. 고른 갈래를 돌려주고 밖을 누르거나 Esc 면 null (아무 일 없음).
-  /// 태그 입력 칸이 열려 있어 📎 가 숨어 있으면(⋮ 에서 들어온 경우) 칸을 닫고 막대가 다시 그려진 뒤에 연다 (Q134).
   Future<PickKind?> _showAttachCard() async {
-    if (_tagOpen) {
-      setState(() {
-        _tagOpen = false;
-        _tagText.clear();
-      });
-      await WidgetsBinding.instance.endOfFrame;
-    }
     final anchor = _attachKey.currentContext;
     if (anchor == null || !anchor.mounted) {
       return null;
