@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart' show Size;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/data/remote/remote.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/attach_steps.dart';
@@ -87,6 +88,41 @@ void main() {
     expect(bed.harness.remote.tables['attachments'], hasLength(1));
     expect(await blanks(tester, bed), hasLength(1));
     expect(purgeCalls(bed), 0);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.2 올리기는 성공하고 행 읽기·당겨오기가 실패해도 닫을 때 정리하지 않고, 당겨오기가 되면 줄이 보인다', (
+    tester,
+  ) async {
+    final bed = await openNewBlank(tester);
+    final remote = bed.harness.remote;
+    remote.fetchRowErrors.add(const RemoteException.network());
+    remote.fetchErrorsByTable['attachments'] = [
+      for (var i = 0; i < 100; i++) const RemoteException.network(),
+    ];
+    bed.filePicker.next = bed.filePicker.file(
+      'unread.png',
+      bytes: Uint8List(8),
+    );
+    await tapSettled(tester, semantics('첨부 추가'));
+    await tapSettled(tester, semantics('파일'));
+    await letUploadFinish(tester);
+    expect(remote.tables['attachments'], hasLength(1), reason: '서버에는 올라갔다');
+    expect(remote.storage, hasLength(1));
+    await pressEscape(tester);
+    await afterClose(tester);
+    expect(purgeCalls(bed), 0, reason: '로컬에 행이 없어도 정리하면 서버 첨부까지 사라진다');
+    expect(await blanks(tester, bed), hasLength(1));
+    // 다시 열고 닫아도(이제 새로 만든 행이 아니다) 정리하지 않는다. 당겨오기가 되면 줄이 보인다.
+    await openRow(tester, '제목 없음');
+    remote.fetchErrorsByTable.remove('attachments');
+    await tester.runAsync(() => bed.harness.engine.pull());
+    await settle(tester, rounds: 10);
+    expect(semantics('첨부 unread.png'), findsOneWidget);
+    await pressEscape(tester);
+    await afterClose(tester);
+    expect(purgeCalls(bed), 0);
+    expect(await blanks(tester, bed), hasLength(1));
     await closeApp(tester, bed);
   });
 

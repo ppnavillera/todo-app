@@ -623,6 +623,87 @@ void main() {
     );
   });
 
+  group('§5.2 올리기는 성공했는데 행을 읽지 못해도 딸린 첨부로 센다 (A31, 검수 1회차 권장 1)', () {
+    /// 다른 기기가 그 첨부를 완전히 지웠다: 서버 행을 없애고 묘비를 남긴다.
+    void deleteOnServer(String id) {
+      h.remote.tables['attachments']!.removeWhere((r) => r['id'] == id);
+      final now = h.remote.nowText;
+      h.remote.addDeletion({
+        'id': 'del-$id',
+        'user_id': h.remote.userId,
+        'created_at': now,
+        'updated_at': now,
+        'changed_at': now,
+        'version': 1,
+        'table_name': 'attachments',
+        'row_id': id,
+        'deleted_at': now,
+      });
+    }
+
+    /// 올리기는 성공하고 이어지는 행 읽기와 당겨오기는 네트워크 오류인 상태.
+    Future<String> uploadedButUnread() async {
+      h.remote.fetchRowErrors.add(const RemoteException.network());
+      h.remote.fetchErrorsByTable['attachments'] = [
+        for (var i = 0; i < 100; i++) const RemoteException.network(),
+      ];
+      picker.next = png();
+      final result = await settleAttach(
+        h.engine.attachFile('t1', picker, PickKind.any),
+      );
+      expect(result.outcome, AttachOutcome.uploaded);
+      expect(await h.store.allRows('attachments'), isEmpty);
+      return result.attachmentId!;
+    }
+
+    test(
+      '행이 로컬에 없어도 taskAttachmentCount 가 1 이고 빈 할 일 정리 판정이 거짓이다 (올리는 중 줄은 남지 않는다)',
+      () async {
+        await uploadedButUnread();
+        expect(h.engine.uploadingAttachments, isEmpty);
+        expect(
+          (await h.engine.attachBlock('t2'))?.outcome,
+          AttachOutcome.dailyLimit,
+          reason: '무료의 하루 1개는 행을 못 받았어도 이미 썼다 (§5.8)',
+        );
+        expect(await h.engine.taskAttachmentCount('t1'), 1);
+        expect(await h.engine.taskAttachmentCount('t2'), 0);
+        await h.engine.pull();
+        await pump();
+        expect(
+          await h.engine.taskAttachmentCount('t1'),
+          1,
+          reason: '당겨오기가 실패해도 남는다',
+        );
+      },
+    );
+
+    test('당겨오기로 행이 들어오면 한 번만 세고, 그 뒤 삭제가 당겨지면 세지 않는다', () async {
+      final id = await uploadedButUnread();
+      h.remote.fetchErrorsByTable.remove('attachments');
+      await h.engine.pull();
+      await h.engine.idle();
+      expect(await h.store.allRows('attachments'), hasLength(1));
+      expect(await h.engine.taskAttachmentCount('t1'), 1);
+      deleteOnServer(id);
+      await h.engine.pull();
+      await h.engine.idle();
+      expect(await h.store.allRows('attachments'), isEmpty);
+      expect(await h.engine.taskAttachmentCount('t1'), 0);
+    });
+
+    test('행이 들어온 것을 세기 전에 묘비가 와도 세지 않는다', () async {
+      final id = await uploadedButUnread();
+      h.remote.fetchErrorsByTable.remove('attachments');
+      await h.engine.pull();
+      await h.engine.idle();
+      deleteOnServer(id);
+      await h.engine.pull();
+      await h.engine.idle();
+      expect(await h.engine.taskAttachmentCount('t1'), 0);
+    });
+  });
+
   group('00 §2.2 서명 주소 (A20 ⑫, Q122 (4))', () {
     Future<String> uploaded() async {
       picker.next = png();
