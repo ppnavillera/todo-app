@@ -328,6 +328,7 @@ def after_pick(st):
     (PASS if r4 else FAIL)('A35 (4)', f'같은 날 둘째 올리기: 하루 문구 그대로 {seen}, 카드 뜸 {card}, 서버 행 {len(atts(st["t2id"]))}')
     if detail_open(dump()): close_detail()
 
+class Done(Exception): pass
 tok = None; ids = []; LID = None; TAGID = None; keep = False; start_plan = None
 res = {}; login_line = ''
 try:
@@ -374,6 +375,23 @@ try:
         tap(find_name(nodes, f'메뉴 S4B3A{S}')); nodes = wait_screen(lambda n: has_name(n, f'{T1} 열기'), 40)
         if not has_name(nodes, f'{T1} 열기'): raise AssertionError('목록에 시험 할 일이 안 보임')
         sb, nb = bars()
+        # ── A17 (3) 카드가 뜬 채 뒤로가기 → 시트 닫힘·카드 안 남음·다시 열면 보관된 글 ──
+        if os.environ.get('SPRINT4B3_ANDROID_ONLY') in (None, '', 'a17'):
+            tap(find_name(nodes, '빠른 추가 열기')); wait_screen(lambda n: has_name(n, '빠른 추가 태그'), 15)
+            edit_text(lambda x: x[6] or name_is(x[1], '새 할 일 제목'), 'New'); adb('shell', 'input', 'text', '%s'); time.sleep(0.5); adb('shell', 'input', 'text', "'#'")
+            card = lambda n: any('빠른 추가 태그 후보 ' in (x[1] or '') for x in n or [])
+            up = card(wait_screen(card, 25)); backs = 0
+            while backs < 2 and has_name(dump(), '빠른 추가 태그'):
+                adb('shell', 'input', 'keyevent', '4'); backs += 1; time.sleep(1.2)
+            n = dump(); closed = not has_name(n, '빠른 추가 태그'); lone = card(n); screencap('a17-closed')
+            tap(find_name(n, '빠른 추가 열기')); n = wait_screen(lambda n: any(x[0] == 'EditText' for x in n), 15); kept = next((x[2] for x in n or [] if x[0] == 'EditText'), None); screencap('a17-reopened')
+            sent = len(http('GET', f'/rest/v1/tasks?select=id&title=like.New*&list_id=eq.{LID}', None, tok)[1] or [])
+            (PASS if up and closed and not lone and kept == 'New #' and not sent else FAIL)('A17 (3)', f'카드 뜸 {up}, 뒤로가기 {backs}번 → 시트 닫힘 {closed}, 카드 남음 {lone}, 다시 연 칸 「{kept}」, 서버에 만들어진 할 일 {sent}')
+            edit_text(lambda x: True, 'x'); adb('shell', 'input', 'keyevent', '67'); time.sleep(0.6)   # 보관 글을 비워 다음 단계로
+            for _ in range(3):
+                if has_name(dump(), '빠른 추가 태그'): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.0)
+            nodes = wait_screen(lambda n: has_name(n, '빠른 추가 열기'), 10)
+        if os.environ.get('SPRINT4B3_ANDROID_ONLY') == 'a17': raise Done
         ONLY39 = os.environ.get('SPRINT4B3_ANDROID_ONLY') == 'a39'   # 다시 잴 때: 8단계(A39)만
         if not ONLY39:
             # ── 3 「#」 겹침 (A16·A17 (3)·A38 (3)) ──
@@ -458,6 +476,7 @@ try:
             wait_screen(lambda n: detail_open(n), 8); close_detail(); time.sleep(6)
             left = task(tok, new, 'id,title,deleted_at') if new else None; la = atts(new) if new else []
             (PASS if t0 and new and r9 and left and left['deleted_at'] is None and len(la) == 1 and not tomb(tok, new) else FAIL)('A39', f'login 「{login_line}」, ⋮ 「첨부」 줄 있음, pro 새 할 일(제목 없음)+첨부 → 닫은 뒤 서버 할 일 {left and {k: left[k] for k in ("title", "deleted_at")}}·첨부 {len(la)}(닫기 전 {len(r9 or [])})·묘비 {tomb(tok, new) if new else None}')
+except Done: pass
 except EnvStop as e:
     out(f'INFO ENV 확인 불가: {e} → {screencap("env")}'); failed = None
 except Exception as e:

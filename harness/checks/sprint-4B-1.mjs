@@ -506,11 +506,13 @@ async function account1() {
     const db = await detailBox(p);
     const n4 = (await nodes(p)).filter((n) => db && n.x >= db.x - 1 && n.y >= db.y - 1);   // 상세(패널) 안 노드만
     // 4B-2 로 옮김(A40, 계약 sprint-4B-2.md V4·A29): 하위 줄은 이제 `하위 Research 열기` 단추 하나(체크 모양 포함)이고 칸 맨 아래 「+ 하위 할일 추가」(button) 줄이 있다.
-    // 「부모 작업 연결」은 ⋮ 줄이라 칸 안에 없다. 「첨부」 줄은 4B-3 까지 없다(그대로).
+    // 「부모 작업 연결」은 ⋮ 줄이라 칸 안에 없다.
+    // 4B-3 로 옮김(계약 sprint-4B-3.md 10.1): 입력 막대에 📎 단추 `첨부 추가` 가 정확히 하나 있고, 첨부가 없는 할 일에는 `첨부 목록` 칸과 `첨부 {이름}` 줄이 없다.
     const resBtn = n4.filter((n) => n.role === 'button' && n.label === '하위 Research 열기');
     const addRow = { length: await p.getByRole('button', { name: '하위 할일 추가', exact: true }).count() };
-    const extra = n4.filter((n) => /첨부|부모 작업/.test(n.all + n.label));
-    if (resBtn.length !== 1 || addRow.length !== 1 || extra.length) miss.push(`하위 칸 「하위 Research 열기」 ${resBtn.length}·「하위 할일 추가」 단추 ${addRow.length}·첨부/부모 줄 ${extra.length}`);
+    const clip = n4.filter((n) => n.role === 'button' && (n.label || n.all) === '첨부 추가');
+    const extra = n4.filter((n) => /부모 작업|첨부 목록/.test(n.all + n.label) || (n.role === 'button' && /^첨부 (?!추가$)\S/.test(n.label || n.all)));
+    if (resBtn.length !== 1 || addRow.length !== 1 || clip.length !== 1 || extra.length) miss.push(`하위 칸 「하위 Research 열기」 ${resBtn.length}·「하위 할일 추가」 단추 ${addRow.length}·📎 단추 ${clip.length}·첨부 칸/부모 줄 ${extra.length}`);
     // 하위 줄을 누르면 Research 상세로 들어가고 `상세 뒤로` 로 Write report 에 돌아온다(F5 6, H-l)
     if (resBtn.length === 1) {
       await btn(p, '하위 Research 열기').click(); await sleep(1000);
@@ -521,7 +523,7 @@ async function account1() {
       if (inChild !== 'Research' || !back || parentAgain !== 'Write report') miss.push(`하위 줄 → 「${inChild}」·상세 뒤로 ${back} → 「${parentAgain}」`);
     }
     await D.closeDetail(p);
-    out.push('하위 할 일 칸(4B-2 기대): 「하위 Research 열기」 단추 → Research 상세 → 상세 뒤로 → Write report, 「+ 하위 할일 추가」 단추 있음, 첨부·부모 줄 없음');
+    out.push('하위 할 일 칸(4B-2 기대): 「하위 Research 열기」 단추 → Research 상세 → 상세 뒤로 → Write report, 「+ 하위 할일 추가」 단추 있음, 📎 단추 하나, 첨부 칸·부모 줄 없음');
     if (miss.length) throw new Error(`없음/다름: ${miss.join(', ')}`);
     return out.join(' / ');
   }, p);

@@ -70,7 +70,7 @@ export async function openDetailByRow(page, title, { limit = 20000, verify = fal
     ok = !!found || !!ok;
     if (!ok) throw new Error(`행 「${title} 열기」 없음(아래·위로 굴려도 없음; 굴리기 전 보이던 행 ${before.slice(0, 12).join(', ')})`);
   }
-  await row.scrollIntoViewIfNeeded().catch(() => {});
+  // 4B-3 검수 1회차: scrollIntoViewIfNeeded 는 접근성 DOM 만 굴리고 Flutter 화면은 덜 굴러(화면 200 ↔ DOM 620) 다른 행을 누른다. 휠로만 굴린다.
   let box = null;
   for (let k = 0; k < 10; k++) {
     await sleep(150);
@@ -86,6 +86,12 @@ export async function openDetailByRow(page, title, { limit = 20000, verify = fal
     await page.mouse.wheel(0, box.y < 0 ? -200 : 200);
     await sleep(350);
     box = await row.boundingBox().catch(() => null);
+  }
+  // 4B-3 검수 1회차: 굴린 뒤 자리가 세 번 이어 같을 때까지 기다렸다 누른다.
+  for (let k = 0, same = 0; k < 20 && same < 3; k++) {
+    await sleep(150);
+    const b = await row.boundingBox().catch(() => null);
+    same = b && box && Math.abs(b.y - box.y) < 1 ? same + 1 : 0; box = b;
   }
   if (box && box.y >= 0 && box.y + box.height <= vp.height) await page.mouse.click(box.x + Math.min(40, box.width / 2), box.y + box.height / 2);
   else await row.click();
