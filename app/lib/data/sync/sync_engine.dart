@@ -2055,14 +2055,11 @@ class SyncEngine {
 
   Future<void> _pullOnce() async {
     var refreshed = false;
-    final fetched = <String, List<JsonRow>>{};
-    final cursors = <String, String?>{};
-    for (final table in pulledTables) {
+    // 만료된 접근 토큰(401)이면 이번 당겨오기에서 한 번만 세션을 갱신하고 같은 읽기를 다시 한다.
+    Future<T> read<T>(Future<T> Function() call) async {
       while (true) {
         try {
-          cursors[table] = await _store.cursor(table);
-          fetched[table] = await _fetchAll(table, cursors[table]);
-          break;
+          return await call();
         } on RemoteException catch (e) {
           if (e.status == 401 &&
               !refreshed &&
@@ -2075,30 +2072,79 @@ class SyncEngine {
       }
     }
 
-    // 한 트랜잭션으로 적용한다. 도중에 실패하면 로컬도 커서도 그대로다.
-    await _store.transaction(() async {
-      final pending = [
-        for (final entry in await _store.queueEntries())
-          if (entry.isPending) entry,
-      ];
+    var firstPull = await _isFirstPull();
+    while (true) {
+      // 00 §8.2-3: 첫 당겨오기는 다른 표를 읽기 **전에** 가장 최근 삭제 기록을 기준점으로 잡는다. 뒤에 잡으면 읽는 동안
+      // 지워진 행의 기록이 기준점보다 앞이 되어 빠질 수 있다. 삭제 기록이 없으면(null) 아래에서 처음부터 읽는다.
+      final baseline = firstPull
+          ? await read(() => _remote.fetchLatestChangedAt('deletions'))
+          : null;
+
+      final fetched = <String, List<JsonRow>>{};
+      final cursors = <String, String?>{};
+      final from = <String, String?>{};
       for (final table in pulledTables) {
-        final rows = fetched[table]!;
-        if (table == 'deletions') {
-          await _applyDeletions(rows);
-        } else {
-          for (final row in rows) {
-            await _applyRow(table, row, pending);
+        cursors[table] = await _store.cursor(table);
+        from[table] = firstPull && table == 'deletions'
+            ? baseline
+            : cursors[table];
+        fetched[table] = await read(() => _fetchAll(table, from[table]));
+      }
+
+      // 한 트랜잭션으로 적용한다. 도중에 실패하면 로컬도 커서도 그대로다.
+      final applied = await _store.transaction(() async {
+        // 첫 당겨오기로 읽는 동안 다른 당겨오기(백그라운드 작업·웹의 다른 탭)나 내 쓰기가 로컬을 바꿨으면 받은 것을 버린다.
+        // 그쪽이 넣은 행이 이번 기준점보다 앞서 지워졌으면, 그대로 반영할 때 그 삭제 기록을 건너뛴 채 커서가 넘어간다.
+        if (firstPull && !await _isFirstPull()) {
+          return false;
+        }
+        final pending = [
+          for (final entry in await _store.queueEntries())
+            if (entry.isPending) entry,
+        ];
+        for (final table in pulledTables) {
+          final rows = fetched[table]!;
+          if (table == 'deletions') {
+            await _applyDeletions(rows);
+          } else {
+            for (final row in rows) {
+              await _applyRow(table, row, pending);
+            }
+          }
+          // 커서는 서버가 준 changed_at 에서만 정한다(받은 행과 첫 당겨오기의 기준점). 줄어들지 않는다.
+          final next = advanceCursor(from[table], [
+            for (final row in rows) row['changed_at']! as String,
+          ]);
+          if (next != null && next != cursors[table]) {
+            await _store.setCursor(table, next);
           }
         }
-        // 커서는 서버가 준 행의 changed_at 에서만 정한다. 줄어들지 않는다.
-        final next = advanceCursor(cursors[table], [
-          for (final row in rows) row['changed_at']! as String,
-        ]);
-        if (next != null && next != cursors[table]) {
-          await _store.setCursor(table, next);
-        }
+        return true;
+      });
+      if (applied) {
+        return;
       }
-    });
+      firstPull = false; // 보통 당겨오기로 다시 읽는다
+    }
+  }
+
+  /// 「로컬이 빈 첫 당겨오기」인가 (00 §8.2-3): 모든 표의 커서가 없고, 쓰기 대기열에 항목이 하나도 없고(실패 항목 포함),
+  /// 로컬 표가 모두 비었다. `deletions` 커서만 보면 삭제 기록이 0개였던 계정은 늘 첫 당겨오기가 되어 이후의 삭제를 놓친다.
+  Future<bool> _isFirstPull() async {
+    for (final table in pulledTables) {
+      if (await _store.cursor(table) != null) {
+        return false;
+      }
+    }
+    if ((await _store.queueEntries()).isNotEmpty) {
+      return false;
+    }
+    for (final table in localTables) {
+      if ((await _store.allRows(table)).isNotEmpty) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// `changed_at > 커서 − 겹침 시간` 인 행을 `(changed_at, 키)` 순서로 쪽 단위로 모두 읽는다 (키는 `id`, `plan_limits` 만 `plan`).

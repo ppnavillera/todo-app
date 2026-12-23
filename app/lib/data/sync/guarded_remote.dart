@@ -169,6 +169,10 @@ class GuardedRemote implements Remote {
   );
 
   @override
+  Future<String?> fetchLatestChangedAt(String table) =>
+      _run(() => _inner.fetchLatestChangedAt(table));
+
+  @override
   Future<void> uploadAttachmentObject(
     String path,
     Uint8List bytes,

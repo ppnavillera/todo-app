@@ -271,6 +271,17 @@ class SupabaseRemote implements Remote {
   });
 
   @override
+  Future<String?> fetchLatestChangedAt(String table) => _guard(() async {
+    final rows = await _rest
+        .from(table)
+        .select('changed_at')
+        .order('changed_at', ascending: false)
+        .limit(1)
+        .abortSignal(_signal);
+    return rows.isEmpty ? null : rows.first['changed_at'] as String;
+  });
+
+  @override
   SignalSubscription subscribeSignals({
     required void Function() onSignal,
     required void Function() onConnected,

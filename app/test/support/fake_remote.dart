@@ -860,6 +860,42 @@ class FakeRemote implements Remote {
     deleteAccountCalls++;
   }
 
+  // ── 가장 최근 changed_at 읽기 (00 §8.2-3 첫 당겨오기 기준점) ──────────
+  // 변경분 읽기(`fetches`·`fetchErrors`·`fetchGate`)와 따로 센다.
+  final List<String> latestReads = [];
+
+  /// 다음 읽기들이 차례로 낼 오류 (호출 한 번에 하나).
+  final List<RemoteException> latestErrors = [];
+
+  /// 설정하면 다음 읽기 **한 번**이 이 Completer 가 끝날 때까지 기다린다 (끝난 **뒤**의 서버 상태로 답한다).
+  Completer<void>? latestGate;
+
+  /// 다음 읽기 몇 번은 응답 전에 걸려 끝나지 않는다.
+  int hangLatest = 0;
+
+  @override
+  Future<String?> fetchLatestChangedAt(String table) async {
+    latestReads.add(table);
+    final gate = latestGate;
+    latestGate = null;
+    await gate?.future;
+    if (hangLatest > 0) {
+      hangLatest--;
+      await _hang();
+    }
+    if (latestErrors.isNotEmpty) {
+      throw latestErrors.removeAt(0);
+    }
+    String? latest;
+    for (final row in tables[table]!) {
+      final changedAt = row['changed_at']! as String;
+      if (latest == null || compareTimestamps(changedAt, latest) > 0) {
+        latest = changedAt;
+      }
+    }
+    return latest;
+  }
+
   @override
   Future<List<JsonRow>> fetchChanges(
     String table, {

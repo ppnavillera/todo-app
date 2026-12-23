@@ -115,6 +115,10 @@ abstract interface class Remote {
     required int limit,
   });
 
+  /// 테이블에서 RLS 로 보이는 행의 가장 최근 `changed_at` (서버가 준 문자열). 행이 없으면 null.
+  /// 첫 당겨오기가 `deletions` 의 기준점을 잡을 때 쓴다 (00 §8.2-3).
+  Future<String?> fetchLatestChangedAt(String table);
+
   /// 실시간 신호 구독 (00 §8.1). `signalTables`(13개)의 변경을 [onSignal] 로 **내용 없이** 알린다.
   /// 구독이 (재)연결되면(가입 응답) [onConnected] 를 부른다.
   /// 서버가 postgres 변경 구독을 확인하면(`system` 메시지) [onReady] 를 부른다. 가입 응답은 이 확인보다 먼저 오므로
