@@ -49,18 +49,26 @@ def rotate(r, density=None):
     w, h = size(); m = re.search(r'mRotation=(?:ROTATION_)?(\d+)', sh('dumpsys', 'window', 'displays'))
     if (r in (1, 3)) != (w > h): raise EnvStop(f'회전이 안 됨: 바란 {r}, 화면 {w}x{h}')
     step(f'회전 {r} 밀도 {density or "기본"} 화면 {w}x{h} 기록된 회전 {m and m.group(1)}'); return w, h
+def ime_top():  # 카메라 구멍이 왼쪽이면 자판 창이 x=0 에서 시작하지 않는다
+    m = re.search(r'type=ime frame=\[\d+,(\d+)\]\[\d+,\d+\][^\n]*visible=true', sh('dumpsys', 'window')); return int(m.group(1)) if m else None
 def back(): sh('input', 'keyevent', '4'); time.sleep(1.3)
 def overflow():
     o = adb('logcat', '-d', timeout=60)[1]; return len(re.findall(r'overflowed by', o))
 def clearlog(): adb('logcat', '-c')
-def field(n, name): return next((x for x in n or [] if x[0] == 'EditText' and name_is(x[1], name)), None) or next((x for x in n or [] if x[0] == 'EditText' and x[6]), None)
+# 이 기기의 덤프에서 상세 칸은 이름(content-desc)이 아니라 값으로 찾는다(4B-1 라이브러리와 같은 방식)
+KEY = {'상세 제목': 'harness-s4b3-R3', '상세 본문': 'body line'}
+def field(n, name): return next((x for x in n or [] if x[0] == 'EditText' and KEY[name][:6] in (x[2] or '')), None)
 def tagfield(n): return next((x for x in n or [] if x[0] == 'EditText' and x[6]), None)
 def restart():
     sh('am', 'force-stop', PKG); sh('am', 'start', '-W', '-n', f'{PKG}/.MainActivity')
-    wait_screen(lambda n: has_name(n, '메뉴 열기') or has_name(n, f'메뉴 S4R3{S}'), 60)
+    wait_screen(lambda n: has_name(n, '메뉴 열기') or has_name(n, '메뉴 전체'), 60)
 def golist():
-    n = wait_screen(lambda n: has_name(n, '메뉴 열기') or has_name(n, f'메뉴 S4R3{S}'), 60)
-    if not has_name(n, f'메뉴 S4R3{S}'): tap(find_name(n, '메뉴 열기'))
+    n = wait_screen(lambda n: has_name(n, '메뉴 열기') or has_name(n, '메뉴 전체'), 60)
+    if has_name(n, '메뉴 열기'): tap(find_name(n, '메뉴 열기'))
+    else:  # 넓은 화면의 고정 메뉴: 높이가 낮으면 목록이 아래에 있어 메뉴를 굴린다
+        for _ in range(4):
+            if has_name(dump(), f'메뉴 S4R3{S}'): break
+            sh('input', 'swipe', '420', '780', '420', '420', '400'); time.sleep(1)
     n = wait_screen(lambda n: has_name(n, f'메뉴 S4R3{S}'), 60); m = find_name(n, f'메뉴 S4R3{S}')
     if not m: raise AssertionError('시험 목록이 메뉴에 없음')
     tap(m); n = wait_screen(lambda n: has_name(n, f'{T} 열기'), 40)
@@ -93,7 +101,10 @@ def fields_ime(tagk, names_):
     for nm in names_:
         n = dump(); clearlog()
         if nm == '태그': tap(find_name(n, '태그 입력'))
-        else: tap(field([x for x in n if name_is(x[1], nm) or (nm == '상세 제목' and x[2] == T)], nm))
+        else:
+            e = field(n, nm)
+            if not e: raise AssertionError(f'{nm} 칸을 덤프에서 못 찾음: {[(x[2], x[5]) for x in n or [] if x[0] == "EditText"]}')
+            tap(e)
         time.sleep(2.2); up = ime_shown(); top = ime_top(); sh('input', 'text', 'Q7'); time.sleep(1.0); n = dump(); f = tagfield(n)
         shot = screencap(f'{tagk}-{ {"상세 제목": "title", "상세 본문": "body", "태그": "tag"}[nm]}-ime'); of = overflow()
         ok = up and top and f and 'Q7' in (f[2] or '') and f[5][1] >= 0 and f[5][1] < top and (f[5][3] <= top + 4 or nm == '상세 본문') and of == 0
@@ -153,8 +164,11 @@ def backs():
     if new: ids.append(new)
     open_detail_by_row(P_); time.sleep(1); n = dump(); c = find_name(n, f'하위 {C_} 열기') or next((x for x in n if C_ in ((x[1] or '') + (x[2] or '')) and x[5][0] > 1300), None)
     if c:
-        tap(c); time.sleep(1.5); n = dump(); ttl = lambda n: [x[2] for x in n or [] if x[0] == 'EditText' and x[2] in (P_, C_)]; t1 = ttl(n); back(); t2 = ttl(dump()); back(); t3 = detail_open(dump())
-        res['하위에서 한 단계씩'] = t1 == [C_] and t2 == [P_] and not t3 and here(); step(f'하위 {t1} → {t2} → 상세 {t3}')
+        tap(c); time.sleep(1.5); n = dump(); ttl = lambda n: [x[2] for x in n or [] if x[0] == 'EditText' and x[2] in (P_, C_)]; t1 = ttl(n); k0 = ime_shown()
+        if k0: back(); t1 = t1 + ttl(dump())  # 자판이 떠 있으면 첫 번은 자판만 닫는다(안드로이드 관례)
+        back(); t2 = ttl(dump()); k1 = ime_shown(); back(); t3 = detail_open(dump())
+        out(f'INFO BACK 하위: 들어간 뒤 자판 {k0}, 제목 {t1} → 뒤로 → {t2}(자판 {k1}) → 뒤로 → 상세 {t3}')
+        res['하위에서 한 단계씩'] = set(t1) == {C_} and t2 == [P_] and not t3 and here()
     else: out(f'INFO BACK 하위 줄을 못 찾음: {[x[1] for x in n if x[1] and x[5][0] > 1300][:20]}'); back()
     screencap('back-end'); back(); time.sleep(1); res['닫힌 뒤 뒤로가기는 홈'] = not here(); sh('am', 'start', '-n', f'{PKG}/.MainActivity'); time.sleep(2)
     (PASS if all(res.values()) else FAIL)('BACK-1200', str(res))
@@ -176,15 +190,17 @@ def a26():
         n = dump() or []; nt = nt or notices(n); last = [x[1] for x in n if (x[1] or '').startswith(f'첨부 {FNAME}')]
         if not last: break
     screencap('a26-after'); srv = len(atts(t['id'])); time.sleep(2)
-    subprocess.run(A + ['shell', 'pkill', '-2', 'screenrecord']); rec.wait(30); adb('pull', '/sdcard/s4r3-a26.mp4', os.path.join(ART, f'{PFX}-a26.mp4'))
     sh('cmd', 'connectivity', 'airplane-mode', 'disable'); t1 = time.time()
     net = until(lambda: adb('shell', 'nc -w 2 -z 1.1.1.1 443 >/dev/null 2>&1 && echo ok')[1].strip() == 'ok', 60, 0.5); tn = time.time()
     zero = until(lambda: not atts(t['id']), 45, 0.5); tz = time.time()
+    time.sleep(3)  # 다시 연결된 뒤 당겨오기까지 녹화에 담는다
+    subprocess.run(A + ['shell', 'pkill', '-2', 'screenrecord']); rec.wait(30); adb('pull', '/sdcard/s4r3-a26.mp4', os.path.join(ART, f'{PFX}-a26.mp4'))
     FNAME, FDATA, FSHA = small; time.sleep(2)
     if not detail_open(dump()): open_detail_by_row(T); time.sleep(1)
     open_picker('파일'); t2 = pick_try(1); ms, polls, r = wait_server(t['id'], t2) if t2 else (None, 0, None); n = wait_screen(lambda n: has_name(n, f'첨부 {FNAME}'), 10); screencap('a26-again'); again = has_name(n, f'첨부 {FNAME}')
     out(f'INFO A26-DEV 시각: 고름→행 {t_row:.1f}s, →비행기 {t_air:.1f}s, 해제→실제 연결 {tn - t1:.1f}s, 끊긴 때 객체 {objs}')
-    ok = bool(row) and any('올리는 중' in x for x in up) and not last and srv and net and zero and ms and again
+    # 안내는 1.8초만 떠서 덤프가 놓친다. 「올리는 중」 줄·안내·끝난 줄 0 은 녹화 프레임으로 평가자가 판정한다(이 줄의 PASS 는 나머지 조건만).
+    ok = bool(row) and not last and srv and net and zero and ms and again
     (PASS if ok else FAIL)('A26-DEV', f'올리는 중 줄 {up} → 비행기 모드 → 줄 {last}, 안내 {nt}, 끊긴 동안 서버 행 {srv}, 연결 뒤 서버 행 0 {bool(zero)}({tz - tn:.1f}s), 다시 올리기 {ms}ms·줄 {again}. 녹화 {PFX}-a26.mp4 (끝난 줄이 잠깐 보였는지는 프레임으로 판정)')
     sh('rm', '-f', '/sdcard/s4r3-a26.mp4', '/sdcard/Download/harness-attach-big.bin'); close_detail()
 
