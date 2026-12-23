@@ -609,6 +609,7 @@ VERD = {'ok': '한계 안', 'never': '안 옴', 'e11': '확인 불가 E11', 'lat
 def judge_times(cid, parts, detail):
     """parts = [(이름, verdict, 구간 전환 기록, 시작점)]. 동작(never)은 앞에서 따로 본다. late 가 하나라도 있으면 FAIL, 다음 e11 이면 FAIL_E11."""
     ds = '; '.join(f'{nm} {VERD[v]}({net_desc(ch, b)})' for nm, v, ch, b in parts)
+    if REH and any(v in ('late', 'e11') for _, v, _, _ in parts): REACHED.append(cid)   # 시간만 넘겼고 조작은 끝까지 갔다(FAIL 줄은 그대로 찍는다)
     if any(v == 'late' for _, v, _, _ in parts): FAIL(cid, f'시간 한계 넘음, 구간 전환 기록 0 → 시간 실패 [{ds}] — {detail}')
     elif any(v == 'e11' for _, v, _, _ in parts): FAIL_E11(cid, f'시간 한계 넘음 (확인 불가 E11) [{ds}] — {detail}')
     else: PASS(cid, f'{detail} [{ds}]')
@@ -643,6 +644,30 @@ class Sampler(threading.Thread):
             time.sleep(0.1)
     def halt(self):
         self.ev.set(); self.join(15)
+class LocalPoll(threading.Thread):
+    """앱을 앞으로 가져온 바로 뒤부터 로컬 DB 를 본다. poll_local 과 같은 규칙(시작점, OBS_CAP)이고 처음 본 시각은 복사 시작 시각이다."""
+    def __init__(self, tid, base):
+        super().__init__(daemon=True)
+        self.tid, self.base = tid, base
+        self.first = None; self.n = 0; self.seen = None; self.err = None
+    def run(self):
+        while True:
+            try:
+                tp, con, _ = db_copy()
+                self.err = None; self.n += 1
+                if self.first is None: self.first = tp
+                if local_has(con, self.tid): self.seen = tp; return
+            except Exception as ex:   # 앱이 DB 를 여는 중이면 복사본이 깨질 수 있다 — 다음 번에 다시 본다
+                self.err = ex
+                try: tp = dev_ms()
+                except Exception: tp = self.base
+                time.sleep(0.1)
+            if tp > self.base + OBS_CAP: return
+    def result(self):
+        self.join(120)
+        if self.is_alive(): raise EnvStop('로컬 DB 확인이 120초 안에 끝나지 않음')
+        if self.seen is None and self.n == 0: raise EnvStop(f'로컬 DB 를 한 번도 읽지 못함({type(self.err).__name__})')
+        return self.seen
 def split_desc(r, smp):
     """r4-p2-3 의 39.4초가 어디서 났는지 보려는 기록. 나눌 수 없는 것은 「분리 불가」로 쓴다."""
     ts, te = r.get('t_start'), r.get('t_end')
@@ -747,9 +772,14 @@ def b17_case(case, mode, since_ms):
     w_pre = local_has(con, W)
     t_front = dev_ms()
     adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')
+    # 2026-12-23 예행: 화면 덤프(약 4초)가 끝난 뒤에야 로컬 DB 를 처음 봐서, 앱이 빨라도 4초로 나왔다(한도 5초). 화면 확인과 동시에 본다.
+    # 시작점(t_front)과 한도는 그대로다.
+    lp = LocalPoll(W, t_front); lp.start()
     nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '이메일로 로그인') or has(n, '로그인 버튼'), 60)
+    t_scr = dev_ms()
     inbox = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼')
-    w_seen = poll_local(W, t_front)
+    w_seen = lp.result()
+    step(f"{cid} W 재기: 첫 확인 앞으로{('%+d' % (lp.first - t_front)) if lp.first else ' 없음'}ms, 확인 {lp.n}번, 화면 확인 끝 앞으로{t_scr - t_front:+d}ms, W {('앞으로%+dms' % (w_seen - t_front)) if w_seen else '없음'}")
     pri_check(f'{cid} W 잰 뒤')
     vw, chw = time_verdict(w_seen, t_front, PULL_LIMIT, f'{cid} 앞으로→W')
     shot = screencap(f'b17{tag}-front')
