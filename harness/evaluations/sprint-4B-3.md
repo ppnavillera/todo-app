@@ -343,3 +343,16 @@
 
 ## features.json 변경
 - 없음.
+
+# 3회차
+
+## 판정: 진행 중 (실패 횟수 2/3 에서 시작)
+
+- 평가 대상: BASE `4fe7c69` .. 마지막 앱 커밋 `65d9f48`(app 트리 `7e3e1c424f25`, 작업 폴더의 `app/` 변경 0). 시작 HEAD `147007b`. 평가 모델 Opus 5.6(`claude-opus-5-6`). 증거 파일은 `harness/checks/artifacts/` 아래, 앞부분 `sprint-4B-3-r3-`.
+- 1·2회차가 `edit_title_test.dart` 를 「선택」이라고 적은 것은 근거가 없다. 계약 A39 와 7.1 의 10번은 맨 끝 단계로 요구한다. 이번에는 돌린다.
+
+### 정적 검사와 단위 테스트 (`-static.log`, 범위 `4fe7c69..65d9f48`)
+- `sprint-4B-3.sh` 의 END 기본값을 `65d9f48` 로 올렸다(그대로 두면 이번 변경이 범위 비교에서 빠진다).
+- `flutter analyze` 경고 0. VM 2887, Chrome core 1459, 뉴욕 VM 2228, 실패 0. § 없는 시험 이름 0.
+- 뉴욕 Chrome core: 첫 실행은 파일 7개가 `Connection closed before test suite loaded` 로 실패했다. 01:27:48 에 Mac 덮개가 닫혀 잠든 때다(`pmset -g log`). 다시 돌려 1459 / 실패 0(`-chrome-ny-again.log`). 단언 실패가 아니라 환경이다.
+- A2·A3·A5 (1)·A6·A38 정적·U·S10.4 통과. A6 후보 3줄은 앞 회차와 같다(20 MiB 상수, 색인 ±1) → 위반 0.
