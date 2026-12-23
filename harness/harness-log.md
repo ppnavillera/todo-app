@@ -28,3 +28,5 @@
 | 2026-11-06 | v3: 웹·앱 실시간 동기화 대응 (sync-contract, S1~S5 동기화 인수 검사, BaaS 위험 명령 차단, 스프린트 1 = 얇은 전체 경로) | 웹·앱 동기화 요구사항 추가 | v2 배포본 | 실행 전 |
 | 2026-11-06 | 이 프로젝트에 설치: planner → 명세 분할자, `harness/spec.md` 없앰, 스프린트 = B-flutter §6 단계 + `1T`, sync-contract → docs 를 가리키는 검증표, 로컬 Docker → 검사용 프로젝트 + `guard.sh`, 품질 기준에 명세 충실도·명세 추적 추가, 독창성 제거, "끝까지" 연속 실행 제거(CLAUDE.md §5 "go") | CLAUDE.md 와 docs/ 가 기준 | 커밋 전 `subagents/` | 실행 전 |
 | 2026-11-07 | CLI v3 대응(원격 명령 deny, ask 스크립트, PreToolUse 훅), `/plan` → `/split-spec`, Playwright 설치, sweep·CSV 변환·imgdiff 절차 추가, 하네스 스크립트·설정 Edit 차단 | 검토 의견 | 첫 커밋 전이라 없음 | 실행 전 |
+
+3C 후속 수정(2026-12-24, 첫 당겨오기 지연 A+B, 계약 없음·사람 결정): 생성자 Sonnet → 새 평가자 Opus 5.6 1회. 판정 **재검수 미완**(필수 수정 0, `run-all.sh` 는 `font-subset` 멈춤으로 못 돌림). 평가자가 확인한 것: 포맷 커밋이 A59·S10.4 를 글자 비교 때문에 실패시켜 값 비교로 고침, Q150(겹친 당겨오기, 수정 전부터 있던 틈)을 재현해 기록.
