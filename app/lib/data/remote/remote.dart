@@ -11,10 +11,17 @@ typedef JsonRow = Map<String, Object?>;
 
 /// 서버 호출 실패. 엔진이 일시 오류와 영구 오류를 가르는 데 쓴다 (Q28).
 class RemoteException implements Exception {
-  const RemoteException({this.status, required this.message, this.isNetwork = false, this.details, this.code});
+  const RemoteException({
+    this.status,
+    required this.message,
+    this.isNetwork = false,
+    this.details,
+    this.code,
+  });
 
   /// 네트워크가 끊겨 서버에 닿지 못했다 (시간 초과 포함).
-  const RemoteException.network([String detail = 'network']) : this(message: detail, isNetwork: true);
+  const RemoteException.network([String detail = 'network'])
+    : this(message: detail, isNetwork: true);
 
   /// HTTP 상태. 알 수 없으면 null.
   final int? status;
@@ -31,7 +38,8 @@ class RemoteException implements Exception {
   final String? code;
 
   @override
-  String toString() => 'RemoteException(status: $status, message: $message, network: $isNetwork)';
+  String toString() =>
+      'RemoteException(status: $status, message: $message, network: $isNetwork)';
 }
 
 /// 실시간 구독 핸들.
@@ -57,11 +65,20 @@ abstract interface class Remote {
   /// `version` 조건 수정 (00 §5.3): `PATCH …?id=eq.<id>&version=eq.<기대>` + `return=representation`.
   /// 바뀐 행이 0이면 같은 ID 를 다시 읽어 구분한다 — 행이 보이면 `VERSION_CONFLICT`(상세에 서버 행), 안 보이면 `NOT_FOUND` (Q60).
   /// [changes] 에 `version`·`changed_at` 을 넣지 않는다 (서버 트리거가 올린다). 성공하면 서버가 돌려준 행(T7 보정 결과 포함).
-  Future<JsonRow> updateRow(String table, String id, {required int expectedVersion, required JsonRow changes});
+  Future<JsonRow> updateRow(
+    String table,
+    String id, {
+    required int expectedVersion,
+    required JsonRow changes,
+  });
 
   /// 여러 행 upsert, 요청 한 번 (`PUT /sort-orders/{viewKey}`, 00 §5.3 「한 요청은 원자적」).
   /// 충돌 키는 서버의 유일 제약 [onConflict] 이고 `resolution=merge-duplicates`. 본문에 `id` 를 넣지 않는다 (Q59).
-  Future<void> upsertRows(String table, List<JsonRow> rows, {required String onConflict});
+  Future<void> upsertRows(
+    String table,
+    List<JsonRow> rows, {
+    required String onConflict,
+  });
 
   /// 행 지우기 (`DELETE /rest/v1/<table>?id=eq.<id>`, `version` 조건 없음). `/list-groups` 지우기용 (Q66 임시).
   Future<void> deleteRow(String table, String id);
@@ -79,7 +96,10 @@ abstract interface class Remote {
   Future<void> insertTask(JsonRow row);
 
   /// R4 `trash_tasks` — 휴지통으로 보내기 확정 (00 §5.2). [expectedVersions] 는 id → 로컬이 아는 version.
-  Future<void> trashTasks({required List<String> taskIds, required Map<String, int> expectedVersions});
+  Future<void> trashTasks({
+    required List<String> taskIds,
+    required Map<String, int> expectedVersions,
+  });
 
   /// 테이블(당겨오는 14개, `table_keys.dart`)의 변경분 읽기, `(changed_at, 키)` 순서, 최대 [limit] 행 (00 §8.2).
   /// 키는 `id` 이고 `plan_limits` 만 `plan` 이다 (Q59). 행을 거르지 않는다 (완료·포기·삭제 표시 행도 모두 받는다).
@@ -109,7 +129,11 @@ abstract interface class Remote {
 
   /// 비공개 버킷 `attachments` 의 [path](`{user_id}/{task_id}/{id}`)에 객체를 올린다. 정책에 update 가 없어 덮어쓰기(upsert)를 하지 않는다.
   /// 오류 메시지에 주소·파일 내용을 싣지 않는다.
-  Future<void> uploadAttachmentObject(String path, Uint8List bytes, String contentType);
+  Future<void> uploadAttachmentObject(
+    String path,
+    Uint8List bytes,
+    String contentType,
+  );
 
   /// [path] 의 짧은 서명 주소를 만든다 ([seconds] 뒤 만료). 돌려준 문자열은 토큰을 담으므로 로그·예외에 남기지 않는다.
   Future<String> createAttachmentUrl(String path, int seconds);

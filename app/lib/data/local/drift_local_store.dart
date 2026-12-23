@@ -14,9 +14,12 @@ import 'table_keys.dart';
 /// [LocalStore] 의 drift 구현. 행은 서버 열 이름 그대로의 맵으로 주고받고,
 /// 시각은 서버 문자열 그대로(TEXT), 배열 열은 JSON 문자열로 보관한다.
 class DriftLocalStore implements LocalStore {
-  DriftLocalStore(this._db, {Scheduler scheduler = const SystemScheduler(), LocalStorageMode? mode})
-      : _scheduler = scheduler,
-        _mode = mode ?? LocalStorageMode();
+  DriftLocalStore(
+    this._db, {
+    Scheduler scheduler = const SystemScheduler(),
+    LocalStorageMode? mode,
+  }) : _scheduler = scheduler,
+       _mode = mode ?? LocalStorageMode();
 
   final AppDatabase _db;
   final Scheduler _scheduler;
@@ -24,7 +27,13 @@ class DriftLocalStore implements LocalStore {
 
   /// JSON 문자열로 보관하는 배열·객체 열 (00 §2.3 `tags`, `ex_dates`, `reminders`, §2.2 `user_settings.data`,
   /// `plan_limits.allowed_attachment_mime`).
-  static const Set<String> _jsonColumns = {'tags', 'ex_dates', 'reminders', 'data', 'allowed_attachment_mime'};
+  static const Set<String> _jsonColumns = {
+    'tags',
+    'ex_dates',
+    'reminders',
+    'data',
+    'allowed_attachment_mime',
+  };
 
   @override
   bool get isPersistent => !_mode.inMemory;
@@ -36,31 +45,35 @@ class DriftLocalStore implements LocalStore {
   Future<void> ensureOpen() => _db.doWhenOpened((_) {});
 
   TableInfo<Table, dynamic> _info(String table) => switch (table) {
-        'lists' => _db.lists,
-        'tasks' => _db.tasks,
-        'checklist_items' => _db.checklistItems,
-        'attachments' => _db.attachments,
-        'focus_records' => _db.focusRecords,
-        'focus_segments' => _db.focusSegments,
-        'sort_orders' => _db.sortOrders,
-        'pins' => _db.pins,
-        'tags' => _db.tags,
-        'list_groups' => _db.listGroups,
-        'user_settings' => _db.userSettings,
-        'entitlements' => _db.entitlements,
-        'plan_limits' => _db.planLimits,
-        _ => throw ArgumentError.value(table, 'table', '로컬에 없는 테이블'),
-      };
+    'lists' => _db.lists,
+    'tasks' => _db.tasks,
+    'checklist_items' => _db.checklistItems,
+    'attachments' => _db.attachments,
+    'focus_records' => _db.focusRecords,
+    'focus_segments' => _db.focusSegments,
+    'sort_orders' => _db.sortOrders,
+    'pins' => _db.pins,
+    'tags' => _db.tags,
+    'list_groups' => _db.listGroups,
+    'user_settings' => _db.userSettings,
+    'entitlements' => _db.entitlements,
+    'plan_limits' => _db.planLimits,
+    _ => throw ArgumentError.value(table, 'table', '로컬에 없는 테이블'),
+  };
 
   @override
-  Future<T> transaction<T>(Future<T> Function() action) => _db.transaction(action);
+  Future<T> transaction<T>(Future<T> Function() action) =>
+      _db.transaction(action);
 
   @override
   Future<JsonRow?> getRow(String table, String id) async {
     final info = _info(table);
     final rows = await _db
-        .customSelect('SELECT * FROM $table WHERE ${keyColumnOf(table)} = ?',
-            variables: [Variable.withString(id)], readsFrom: {info})
+        .customSelect(
+          'SELECT * FROM $table WHERE ${keyColumnOf(table)} = ?',
+          variables: [Variable.withString(id)],
+          readsFrom: {info},
+        )
         .get();
     return rows.isEmpty ? null : _decode(info, rows.first.data);
   }
@@ -68,7 +81,12 @@ class DriftLocalStore implements LocalStore {
   @override
   Future<List<JsonRow>> allRows(String table) async {
     final info = _info(table);
-    final rows = await _db.customSelect('SELECT * FROM $table ORDER BY ${keyColumnOf(table)}', readsFrom: {info}).get();
+    final rows = await _db
+        .customSelect(
+          'SELECT * FROM $table ORDER BY ${keyColumnOf(table)}',
+          readsFrom: {info},
+        )
+        .get();
     return [for (final row in rows) _decode(info, row.data)];
   }
 
@@ -76,7 +94,10 @@ class DriftLocalStore implements LocalStore {
   Stream<List<JsonRow>> watchRows(String table) {
     final info = _info(table);
     return _db
-        .customSelect('SELECT * FROM $table ORDER BY ${keyColumnOf(table)}', readsFrom: {info})
+        .customSelect(
+          'SELECT * FROM $table ORDER BY ${keyColumnOf(table)}',
+          readsFrom: {info},
+        )
         .watch()
         .map((rows) => [for (final row in rows) _decode(info, row.data)]);
   }
@@ -97,7 +118,10 @@ class DriftLocalStore implements LocalStore {
       names.add(column.$name);
       variables.add(_variable(column, row[column.$name]));
     }
-    final updates = [for (final n in names) if (n != key) '$n = excluded.$n'];
+    final updates = [
+      for (final n in names)
+        if (n != key) '$n = excluded.$n',
+    ];
     await _db.customInsert(
       'INSERT INTO $table (${names.join(', ')}) VALUES (${List.filled(names.length, '?').join(', ')}) '
       '${updates.isEmpty ? 'ON CONFLICT($key) DO NOTHING' : 'ON CONFLICT($key) DO UPDATE SET ${updates.join(', ')}'}',
@@ -161,9 +185,16 @@ class DriftLocalStore implements LocalStore {
     }
     final info = _info(table);
     if (table == 'sort_orders') {
-      final rows = await _db.customSelect('SELECT * FROM sort_orders WHERE view_key = ? AND task_id = ? LIMIT 1',
-          variables: [Variable.withString('${row['view_key']}'), Variable.withString('${row['task_id']}')],
-          readsFrom: {info}).get();
+      final rows = await _db
+          .customSelect(
+            'SELECT * FROM sort_orders WHERE view_key = ? AND task_id = ? LIMIT 1',
+            variables: [
+              Variable.withString('${row['view_key']}'),
+              Variable.withString('${row['task_id']}'),
+            ],
+            readsFrom: {info},
+          )
+          .get();
       return rows.isEmpty ? null : _decode(info, rows.first.data);
     }
     // tags·user_settings·entitlements 는 행이 적어 Dart 에서 비교한다 (서버 `lower()` 와 같은 소문자 규칙).
@@ -176,15 +207,21 @@ class DriftLocalStore implements LocalStore {
   }
 
   @override
-  Stream<void> watchQueue() => _db.customSelect('SELECT seq, status FROM write_queue', readsFrom: {_db.writeQueue}).watch().map((_) {});
+  Stream<void> watchQueue() => _db
+      .customSelect(
+        'SELECT seq, status FROM write_queue',
+        readsFrom: {_db.writeQueue},
+      )
+      .watch()
+      .map((_) {});
 
   @override
   Future<void> deleteCursor(String table) => _db.customUpdate(
-        'DELETE FROM sync_cursors WHERE sync_table = ?',
-        variables: [Variable.withString(table)],
-        updates: {_db.syncCursors},
-        updateKind: UpdateKind.delete,
-      );
+    'DELETE FROM sync_cursors WHERE sync_table = ?',
+    variables: [Variable.withString(table)],
+    updates: {_db.syncCursors},
+    updateKind: UpdateKind.delete,
+  );
 
   @override
   Future<LocalList?> inboxList() async {
@@ -193,18 +230,20 @@ class DriftLocalStore implements LocalStore {
   }
 
   @override
-  Stream<LocalList?> watchInbox() => _inboxQuery().watch().map((rows) => rows.isEmpty ? null : _listOf(rows.first));
+  Stream<LocalList?> watchInbox() => _inboxQuery().watch().map(
+    (rows) => rows.isEmpty ? null : _listOf(rows.first),
+  );
 
   Selectable<QueryRow> _inboxQuery() => _db.customSelect(
-        'SELECT id, name, is_inbox FROM lists WHERE is_inbox = 1 ORDER BY id LIMIT 1',
-        readsFrom: {_db.lists},
-      );
+    'SELECT id, name, is_inbox FROM lists WHERE is_inbox = 1 ORDER BY id LIMIT 1',
+    readsFrom: {_db.lists},
+  );
 
   LocalList _listOf(QueryRow row) => LocalList(
-        id: row.read<String>('id'),
-        name: row.read<String>('name'),
-        isInbox: row.read<bool>('is_inbox'),
-      );
+    id: row.read<String>('id'),
+    name: row.read<String>('name'),
+    isInbox: row.read<bool>('is_inbox'),
+  );
 
   @override
   Stream<List<LocalTask>> watchTasks(String listId) => _db
@@ -231,30 +270,44 @@ class DriftLocalStore implements LocalStore {
         ],
       );
 
-  DateTime? _parseOrNull(String? text) => text == null ? null : DateTime.tryParse(text);
+  DateTime? _parseOrNull(String? text) =>
+      text == null ? null : DateTime.tryParse(text);
 
   @override
-  Future<int> enqueue({required String kind, required List<String> rowIds, required JsonRow payload}) =>
-      _db.customInsert(
-        'INSERT INTO write_queue (kind, row_ids, payload) VALUES (?, ?, ?)',
-        variables: [
-          Variable.withString(kind),
-          Variable.withString(jsonEncode(rowIds)),
-          Variable.withString(jsonEncode(payload)),
-        ],
-        updates: {_db.writeQueue},
-      );
+  Future<int> enqueue({
+    required String kind,
+    required List<String> rowIds,
+    required JsonRow payload,
+  }) => _db.customInsert(
+    'INSERT INTO write_queue (kind, row_ids, payload) VALUES (?, ?, ?)',
+    variables: [
+      Variable.withString(kind),
+      Variable.withString(jsonEncode(rowIds)),
+      Variable.withString(jsonEncode(payload)),
+    ],
+    updates: {_db.writeQueue},
+  );
 
   @override
   Future<List<QueueEntry>> queueEntries() async {
-    final rows = await _db.customSelect('SELECT * FROM write_queue ORDER BY seq ASC', readsFrom: {_db.writeQueue}).get();
+    final rows = await _db
+        .customSelect(
+          'SELECT * FROM write_queue ORDER BY seq ASC',
+          readsFrom: {_db.writeQueue},
+        )
+        .get();
     return [
       for (final row in rows)
         QueueEntry(
           seq: row.read<int>('seq'),
           kind: row.read<String>('kind'),
-          rowIds: [for (final id in jsonDecode(row.read<String>('row_ids')) as List) id as String],
-          payload: Map<String, Object?>.from(jsonDecode(row.read<String>('payload')) as Map),
+          rowIds: [
+            for (final id in jsonDecode(row.read<String>('row_ids')) as List)
+              id as String,
+          ],
+          payload: Map<String, Object?>.from(
+            jsonDecode(row.read<String>('payload')) as Map,
+          ),
           status: row.read<String>('status'),
           errorCode: row.readNullable<String>('error_code'),
           attempts: row.read<int>('attempts'),
@@ -263,7 +316,11 @@ class DriftLocalStore implements LocalStore {
   }
 
   @override
-  Future<void> replaceQueueEntry(int seq, {List<String>? rowIds, JsonRow? payload}) async {
+  Future<void> replaceQueueEntry(
+    int seq, {
+    List<String>? rowIds,
+    JsonRow? payload,
+  }) async {
     if (rowIds == null && payload == null) {
       return;
     }
@@ -282,36 +339,43 @@ class DriftLocalStore implements LocalStore {
 
   @override
   Future<void> removeQueueEntry(int seq) => _db.customUpdate(
-        'DELETE FROM write_queue WHERE seq = ?',
-        variables: [Variable.withInt(seq)],
-        updates: {_db.writeQueue},
-        updateKind: UpdateKind.delete,
-      );
+    'DELETE FROM write_queue WHERE seq = ?',
+    variables: [Variable.withInt(seq)],
+    updates: {_db.writeQueue},
+    updateKind: UpdateKind.delete,
+  );
 
   @override
-  Future<void> markQueueEntryFailed(int seq, String errorCode) => _db.customUpdate(
-        "UPDATE write_queue SET status = 'failed', error_code = ? WHERE seq = ?",
-        variables: [Variable.withString(errorCode), Variable.withInt(seq)],
-        updates: {_db.writeQueue},
-        updateKind: UpdateKind.update,
-      );
+  Future<void> markQueueEntryFailed(
+    int seq,
+    String errorCode,
+  ) => _db.customUpdate(
+    "UPDATE write_queue SET status = 'failed', error_code = ? WHERE seq = ?",
+    variables: [Variable.withString(errorCode), Variable.withInt(seq)],
+    updates: {_db.writeQueue},
+    updateKind: UpdateKind.update,
+  );
 
   @override
   Future<void> bumpQueueAttempts(int seq) => _db.customUpdate(
-        'UPDATE write_queue SET attempts = attempts + 1 WHERE seq = ?',
-        variables: [Variable.withInt(seq)],
-        updates: {_db.writeQueue},
-        updateKind: UpdateKind.update,
-      );
+    'UPDATE write_queue SET attempts = attempts + 1 WHERE seq = ?',
+    variables: [Variable.withInt(seq)],
+    updates: {_db.writeQueue},
+    updateKind: UpdateKind.update,
+  );
 
   @override
   Future<Set<String>> pendingRowIds() async {
     final rows = await _db
-        .customSelect("SELECT row_ids FROM write_queue WHERE status = 'pending'", readsFrom: {_db.writeQueue})
+        .customSelect(
+          "SELECT row_ids FROM write_queue WHERE status = 'pending'",
+          readsFrom: {_db.writeQueue},
+        )
         .get();
     return {
       for (final row in rows)
-        for (final id in jsonDecode(row.read<String>('row_ids')) as List) id as String,
+        for (final id in jsonDecode(row.read<String>('row_ids')) as List)
+          id as String,
     };
   }
 
@@ -322,13 +386,20 @@ class DriftLocalStore implements LocalStore {
         readsFrom: {_db.writeQueue},
       )
       .watch()
-      .map((rows) => rows.isEmpty ? null : rows.first.readNullable<String>('error_code') ?? 'ERROR');
+      .map(
+        (rows) => rows.isEmpty
+            ? null
+            : rows.first.readNullable<String>('error_code') ?? 'ERROR',
+      );
 
   @override
   Future<String?> cursor(String table) async {
     final rows = await _db
-        .customSelect('SELECT value FROM sync_cursors WHERE sync_table = ?',
-            variables: [Variable.withString(table)], readsFrom: {_db.syncCursors})
+        .customSelect(
+          'SELECT value FROM sync_cursors WHERE sync_table = ?',
+          variables: [Variable.withString(table)],
+          readsFrom: {_db.syncCursors},
+        )
         .get();
     return rows.isEmpty ? null : rows.first.read<String>('value');
   }
@@ -359,8 +430,15 @@ class DriftLocalStore implements LocalStore {
       }
     }
 
-    unawaited(_db.doWhenOpened((_) {}).then((_) => done(), onError: (Object _) => done())); // 열기 실패도 닫기는 이어서 한다
-    final limit = _scheduler.after(const Duration(milliseconds: localStoreCloseWaitMs), done);
+    unawaited(
+      _db
+          .doWhenOpened((_) {})
+          .then((_) => done(), onError: (Object _) => done()),
+    ); // 열기 실패도 닫기는 이어서 한다
+    final limit = _scheduler.after(
+      const Duration(milliseconds: localStoreCloseWaitMs),
+      done,
+    );
     await opened.future;
     limit.cancel();
     await _db.close();

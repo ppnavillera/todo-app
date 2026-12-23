@@ -214,7 +214,8 @@ const bool workdayFlagFirstLastOfMonth = true;
 const bool officialWorkdayIsWeekdayOutsideHolidayTable = true;
 
 /// §5.9.3 공식 휴일 프리셋의 규칙 문자열 — [미확인]. 00 §10: 매일 + `TT_SKIP=OFFICIAL_WORKDAY` [추정]. 사용처: 2단계 `recurrence` 프리셋.
-const String officialHolidayRuleText = 'RRULE:FREQ=DAILY;TT_SKIP=OFFICIAL_WORKDAY';
+const String officialHolidayRuleText =
+    'RRULE:FREQ=DAILY;TT_SKIP=OFFICIAL_WORKDAY';
 
 /// §5.9.3 주중·휴일 묶음 노출 조건 — [미확인]. 00 §10: 둘 다 보임. 사용처: 2단계 `recurrence` 프리셋 목록.
 const bool presetBundlesVisible = true;
@@ -345,7 +346,13 @@ const bool smartListMode3HiddenForSoloUse = true;
 
 /// §5.11.12 슬라이드 메뉴 항목 순서 — [확인: 원본 화면] (`02-menu.png`, 2026-12-09 승인 D-21·D-22). 00 §10: 고정 → 특수 목록 → 기본함 → 태그 → 목록·그룹.
 /// 사용처: 2단계 `list_rules` 메뉴, 4A-1 메뉴 화면.
-const List<String> menuItemOrder = ['pinned', 'smart', 'inbox', 'tags', 'lists'];
+const List<String> menuItemOrder = [
+  'pinned',
+  'smart',
+  'inbox',
+  'tags',
+  'lists',
+];
 
 /// §5.11.12 메뉴의 특수 목록끼리의 순서 — [추정]. 원본 캡처에서 보인 순서는 오늘 → 다음 7일이고, 전체는 오늘 위, 내일은 오늘 아래에 둔다는 것은 추정이다 (D-21, 4A-1 계약 8장).
 /// 보이기 설정이 숨기기인 목록은 이 순서에서 빠진다. 사용처: 4A-1 메뉴 화면.

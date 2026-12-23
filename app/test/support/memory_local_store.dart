@@ -14,8 +14,10 @@ class MemoryLocalStore implements LocalStore {
   bool closed = false;
   int openCount = 0;
   int externalChangeNotices = 0;
-  final StreamController<void> _queueChanges = StreamController<void>.broadcast();
-  final StreamController<String> _rowChanges = StreamController<String>.broadcast();
+  final StreamController<void> _queueChanges =
+      StreamController<void>.broadcast();
+  final StreamController<String> _rowChanges =
+      StreamController<String>.broadcast();
 
   @override
   Future<T> transaction<T>(Future<T> Function() action) => action();
@@ -50,8 +52,9 @@ class MemoryLocalStore implements LocalStore {
 
   @override
   Future<List<JsonRow>> allRows(String table) async => [
-        for (final row in (_rows[table] ?? {}).values) Map<String, Object?>.from(row),
-      ];
+    for (final row in (_rows[table] ?? {}).values)
+      Map<String, Object?>.from(row),
+  ];
 
   @override
   Future<JsonRow?> findByNaturalKey(String table, JsonRow row) async {
@@ -93,20 +96,27 @@ class MemoryLocalStore implements LocalStore {
   Stream<LocalList?> watchInbox() => const Stream<LocalList?>.empty();
 
   @override
-  Stream<List<LocalTask>> watchTasks(String listId) => const Stream<List<LocalTask>>.empty();
+  Stream<List<LocalTask>> watchTasks(String listId) =>
+      const Stream<List<LocalTask>>.empty();
 
   @override
-  Future<int> enqueue({required String kind, required List<String> rowIds, required JsonRow payload}) async {
+  Future<int> enqueue({
+    required String kind,
+    required List<String> rowIds,
+    required JsonRow payload,
+  }) async {
     final seq = ++_seq;
-    _queue.add(QueueEntry(
-      seq: seq,
-      kind: kind,
-      rowIds: rowIds,
-      payload: payload,
-      status: queuePending,
-      errorCode: null,
-      attempts: 0,
-    ));
+    _queue.add(
+      QueueEntry(
+        seq: seq,
+        kind: kind,
+        rowIds: rowIds,
+        payload: payload,
+        status: queuePending,
+        errorCode: null,
+        attempts: 0,
+      ),
+    );
     _queueChanges.add(null);
     return seq;
   }
@@ -115,7 +125,11 @@ class MemoryLocalStore implements LocalStore {
   Future<List<QueueEntry>> queueEntries() async => List.of(_queue);
 
   @override
-  Future<void> replaceQueueEntry(int seq, {List<String>? rowIds, JsonRow? payload}) async {
+  Future<void> replaceQueueEntry(
+    int seq, {
+    List<String>? rowIds,
+    JsonRow? payload,
+  }) async {
     final index = _queue.indexWhere((e) => e.seq == seq);
     if (index < 0) {
       return;
@@ -175,9 +189,9 @@ class MemoryLocalStore implements LocalStore {
 
   @override
   Future<Set<String>> pendingRowIds() async => {
-        for (final entry in _queue)
-          if (entry.isPending) ...entry.rowIds,
-      };
+    for (final entry in _queue)
+      if (entry.isPending) ...entry.rowIds,
+  };
 
   @override
   Stream<String?> watchSyncError() => const Stream<String?>.empty();

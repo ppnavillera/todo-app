@@ -12,7 +12,13 @@ import 'rows.dart';
 
 /// `fetchChanges` 호출 한 번의 기록.
 class FetchRequest {
-  FetchRequest(this.table, this.changedAfter, this.afterChangedAt, this.afterId, this.limit);
+  FetchRequest(
+    this.table,
+    this.changedAfter,
+    this.afterChangedAt,
+    this.afterId,
+    this.limit,
+  );
 
   final String table;
   final String? changedAfter;
@@ -31,7 +37,9 @@ class FakeRemote implements Remote {
   final String userId;
 
   /// 서버 테이블 14개 (당겨오는 것 전부, `table_keys.dart`).
-  final Map<String, List<JsonRow>> tables = {for (final t in pulledTables) t: <JsonRow>[]};
+  final Map<String, List<JsonRow>> tables = {
+    for (final t in pulledTables) t: <JsonRow>[],
+  };
 
   /// 서버가 새 행에 붙이는 ID 번호 (upsert 로 새로 생기는 행).
   int _serverIdCounter = 0;
@@ -49,8 +57,10 @@ class FakeRemote implements Remote {
 
   // ── 3단계 새 호출 기록 ───────────────────────────────────────────
   final List<({String table, JsonRow row})> insertedRows = [];
-  final List<({String table, String id, int expectedVersion, JsonRow changes})> updateCalls = [];
-  final List<({String table, List<JsonRow> rows, String onConflict})> upsertCallsLog = [];
+  final List<({String table, String id, int expectedVersion, JsonRow changes})>
+  updateCalls = [];
+  final List<({String table, List<JsonRow> rows, String onConflict})>
+  upsertCallsLog = [];
   final List<({String table, String id})> deleteCalls = [];
   final List<({String table, String id})> rowFetches = [];
   final List<({String name, JsonRow args})> rpcCalls = [];
@@ -145,9 +155,17 @@ class FakeRemote implements Remote {
 
   /// 서버 T6 를 흉내 낸다 (`20261110100002`): 할 일당 유효(삭제 표시 아닌) 첨부 [perTask] 개, 지난 [window] 안 업로드(삭제 표시 행도 센다) [perDay] 개.
   /// 넘으면 `LIMIT_EXCEEDED`(`limit`·`attempted`)로 거절한다. 서버는 두 한도에 같은 코드를 쓴다.
-  void installAttachmentTriggers({int perTask = 20, int perDay = 1, Duration window = const Duration(hours: 24)}) {
+  void installAttachmentTriggers({
+    int perTask = 20,
+    int perDay = 1,
+    Duration window = const Duration(hours: 24),
+  }) {
     insertRowChecks['attachments'] = (row) {
-      final valid = tables['attachments']!.where((a) => a['task_id'] == row['task_id'] && a['deleted_at'] == null).length;
+      final valid = tables['attachments']!
+          .where(
+            (a) => a['task_id'] == row['task_id'] && a['deleted_at'] == null,
+          )
+          .length;
       if (valid + 1 > perTask) {
         throw RemoteException(
           status: 422,
@@ -156,7 +174,9 @@ class FakeRemote implements Remote {
         );
       }
       final since = parseTimestampMicros(nowText) - window.inMicroseconds;
-      final today = tables['attachments']!.where((a) => parseTimestampMicros('${a['created_at']}') > since).length;
+      final today = tables['attachments']!
+          .where((a) => parseTimestampMicros('${a['created_at']}') > since)
+          .length;
       if (today + 1 > perDay) {
         throw RemoteException(
           status: 422,
@@ -245,7 +265,8 @@ class FakeRemote implements Remote {
   void ready() => _onReady?.call();
 
   // ── 서버 상태 편의 ───────────────────────────────────────────────
-  String get nowText => formatTimestampMicros(_clock.now().toUtc().microsecondsSinceEpoch);
+  String get nowText =>
+      formatTimestampMicros(_clock.now().toUtc().microsecondsSinceEpoch);
 
   void addTask(JsonRow row) => tables['tasks']!.add(row);
 
@@ -257,15 +278,21 @@ class FakeRemote implements Remote {
   /// `p_empty_task_only` 이면 제목·본문이 모두 비고 딸린 하위 할 일이 없는 행만 지운다 (아니면 건드리지 않는다).
   void installPurgeTasks() {
     rpcHandlers['purge_tasks'] = (args) {
-      final ids = [for (final id in (args['p_task_ids'] as List? ?? const [])) '$id'];
+      final ids = [
+        for (final id in (args['p_task_ids'] as List? ?? const [])) '$id',
+      ];
       final emptyOnly = args['p_empty_task_only'] == true;
       for (final id in ids) {
         final row = serverTaskById(id);
         if (row == null) {
           continue;
         }
-        final isEmpty = '${row['title'] ?? ''}'.isEmpty && '${row['content'] ?? ''}'.isEmpty;
-        final hasChild = tables['tasks']!.any((t) => t['parent_id'] == id && t['deleted_at'] == null);
+        final isEmpty =
+            '${row['title'] ?? ''}'.isEmpty &&
+            '${row['content'] ?? ''}'.isEmpty;
+        final hasChild = tables['tasks']!.any(
+          (t) => t['parent_id'] == id && t['deleted_at'] == null,
+        );
         if (emptyOnly && (!isEmpty || hasChild)) {
           continue;
         }
@@ -297,11 +324,22 @@ class FakeRemote implements Remote {
         throw const RemoteException(status: 404, message: 'NOT_FOUND');
       }
       if (row['version'] != args['p_expected_version']) {
-        throw RemoteException(status: 409, message: 'VERSION_CONFLICT', details: jsonEncode(row));
+        throw RemoteException(
+          status: 409,
+          message: 'VERSION_CONFLICT',
+          details: jsonEncode(row),
+        );
       }
       final status = args['p_new_status']! as String;
       if (status == 'open' && limitPerList != null) {
-        final open = tables['tasks']!.where((t) => t['list_id'] == row['list_id'] && t['status'] == 'open' && t['deleted_at'] == null).length;
+        final open = tables['tasks']!
+            .where(
+              (t) =>
+                  t['list_id'] == row['list_id'] &&
+                  t['status'] == 'open' &&
+                  t['deleted_at'] == null,
+            )
+            .length;
         if (open >= limitPerList) {
           throw const RemoteException(status: 400, message: 'LIMIT_EXCEEDED');
         }
@@ -309,10 +347,15 @@ class FakeRemote implements Remote {
       final now = nowText;
       row
         ..['status'] = status
-        ..['completed_at'] = status == 'open' ? null : (args['p_completed_at'] ?? now)
+        ..['completed_at'] = status == 'open'
+            ? null
+            : (args['p_completed_at'] ?? now)
         ..['version'] = (row['version']! as int) + 1
         ..['changed_at'] = now;
-      final children = [for (final id in (args['p_completed_child_ids'] as List?) ?? const []) id as String];
+      final children = [
+        for (final id in (args['p_completed_child_ids'] as List?) ?? const [])
+          id as String,
+      ];
       for (final id in children) {
         final child = serverTaskById(id);
         if (child != null && child['status'] == 'open') {
@@ -323,7 +366,10 @@ class FakeRemote implements Remote {
             ..['changed_at'] = now;
         }
       }
-      return {'task': Map<String, Object?>.from(row), 'completedChildIds': children};
+      return {
+        'task': Map<String, Object?>.from(row),
+        'completedChildIds': children,
+      };
     };
   }
 
@@ -503,7 +549,14 @@ class FakeRemote implements Remote {
         );
         // 4B-2: 새 행이 보내는 종류·부모·태그·날짜 값은 서버도 그대로 저장한다 (서버 기본값 위에 덮어쓴다).
         final saved = serverTaskById(row['id']! as String)!;
-        for (final key in ['kind', 'parent_id', 'tags', 'start_local', 'is_all_day', 'time_zone']) {
+        for (final key in [
+          'kind',
+          'parent_id',
+          'tags',
+          'start_local',
+          'is_all_day',
+          'time_zone',
+        ]) {
           if (row.containsKey(key)) {
             saved[key] = row[key];
           }
@@ -519,7 +572,10 @@ class FakeRemote implements Remote {
   }
 
   @override
-  Future<void> trashTasks({required List<String> taskIds, required Map<String, int> expectedVersions}) async {
+  Future<void> trashTasks({
+    required List<String> taskIds,
+    required Map<String, int> expectedVersions,
+  }) async {
     trashCalls++;
     callLog.add('trash:${taskIds.join(',')}');
     trashedVersions.add(Map<String, int>.from(expectedVersions));
@@ -535,7 +591,11 @@ class FakeRemote implements Remote {
       final expected = expectedVersions[id];
       if (expected != null && expected != row['version']) {
         // 서버 R4 는 VERSION_CONFLICT 의 detail 에 현재 행을 담는다 (app_internal.fail).
-        throw RemoteException(status: 409, message: 'VERSION_CONFLICT', details: jsonEncode(row));
+        throw RemoteException(
+          status: 409,
+          message: 'VERSION_CONFLICT',
+          details: jsonEncode(row),
+        );
       }
     }
     for (final id in taskIds) {
@@ -622,7 +682,11 @@ class FakeRemote implements Remote {
   }
 
   @override
-  Future<void> uploadAttachmentObject(String path, Uint8List bytes, String contentType) async {
+  Future<void> uploadAttachmentObject(
+    String path,
+    Uint8List bytes,
+    String contentType,
+  ) async {
     callLog.add('upload:$path');
     uploadAttempts.add(path);
     await uploadGate?.future;
@@ -630,7 +694,10 @@ class FakeRemote implements Remote {
       throw uploadErrors.removeAt(0);
     }
     if (storage.containsKey(path)) {
-      throw const RemoteException(status: 409, message: 'STORAGE_ERROR'); // upsert: false — 같은 경로는 거절
+      throw const RemoteException(
+        status: 409,
+        message: 'STORAGE_ERROR',
+      ); // upsert: false — 같은 경로는 거절
     }
     storage[path] = (bytes: bytes, contentType: contentType);
   }
@@ -643,7 +710,10 @@ class FakeRemote implements Remote {
       throw signErrors.removeAt(0);
     }
     if (!storage.containsKey(path)) {
-      throw const RemoteException(status: 400, message: 'STORAGE_ERROR'); // 없는 객체는 서명할 수 없다
+      throw const RemoteException(
+        status: 400,
+        message: 'STORAGE_ERROR',
+      ); // 없는 객체는 서명할 수 없다
     }
     return 'https://fake.test/storage/v1/object/sign/attachments/$path?token=fake-${++_signCounter}';
   }
@@ -659,9 +729,19 @@ class FakeRemote implements Remote {
   }
 
   @override
-  Future<JsonRow> updateRow(String table, String id, {required int expectedVersion, required JsonRow changes}) async {
+  Future<JsonRow> updateRow(
+    String table,
+    String id, {
+    required int expectedVersion,
+    required JsonRow changes,
+  }) async {
     callLog.add('update:$table:$id');
-    updateCalls.add((table: table, id: id, expectedVersion: expectedVersion, changes: Map<String, Object?>.from(changes)));
+    updateCalls.add((
+      table: table,
+      id: id,
+      expectedVersion: expectedVersion,
+      changes: Map<String, Object?>.from(changes),
+    ));
     await updateGate?.future;
     if (hangUpdates > 0) {
       hangUpdates--;
@@ -679,7 +759,11 @@ class FakeRemote implements Remote {
       throw const RemoteException(status: 404, message: 'NOT_FOUND');
     }
     if (row['version'] != expectedVersion) {
-      throw RemoteException(status: 409, message: 'VERSION_CONFLICT', details: jsonEncode(row));
+      throw RemoteException(
+        status: 409,
+        message: 'VERSION_CONFLICT',
+        details: jsonEncode(row),
+      );
     }
     row
       ..addAll(changes)
@@ -695,24 +779,43 @@ class FakeRemote implements Remote {
   }
 
   @override
-  Future<void> upsertRows(String table, List<JsonRow> rows, {required String onConflict}) async {
+  Future<void> upsertRows(
+    String table,
+    List<JsonRow> rows, {
+    required String onConflict,
+  }) async {
     callLog.add('upsert:$table');
-    upsertCallsLog.add((table: table, rows: [for (final r in rows) Map<String, Object?>.from(r)], onConflict: onConflict));
+    upsertCallsLog.add((
+      table: table,
+      rows: [for (final r in rows) Map<String, Object?>.from(r)],
+      onConflict: onConflict,
+    ));
     if (upsertErrors.isNotEmpty) {
       throw upsertErrors.removeAt(0);
     }
     for (final row in rows) {
-      final existing = _naturalKeyOwner(table, row) ?? (row['id'] == null ? null : serverRow(table, row['id']! as String));
+      final existing =
+          _naturalKeyOwner(table, row) ??
+          (row['id'] == null ? null : serverRow(table, row['id']! as String));
       final wanted = naturalKeyOf(table, row);
-      final match = existing ??
-          tables[table]!.cast<JsonRow?>().firstWhere((o) => naturalKeyOf(table, o!) == wanted, orElse: () => null);
+      final match =
+          existing ??
+          tables[table]!.cast<JsonRow?>().firstWhere(
+            (o) => naturalKeyOf(table, o!) == wanted,
+            orElse: () => null,
+          );
       if (match != null) {
         match
-          ..addAll({for (final e in row.entries) if (e.key != 'id') e.key: e.value})
+          ..addAll({
+            for (final e in row.entries)
+              if (e.key != 'id') e.key: e.value,
+          })
           ..['version'] = (match['version']! as int) + 1
           ..['changed_at'] = nowText;
       } else {
-        tables[table]!.add(_serverFields(table, {...row, 'id': 'srv-${++_serverIdCounter}'}));
+        tables[table]!.add(
+          _serverFields(table, {...row, 'id': 'srv-${++_serverIdCounter}'}),
+        );
       }
     }
   }
@@ -765,7 +868,9 @@ class FakeRemote implements Remote {
     String? afterId,
     required int limit,
   }) async {
-    fetches.add(FetchRequest(table, changedAfter, afterChangedAt, afterId, limit));
+    fetches.add(
+      FetchRequest(table, changedAfter, afterChangedAt, afterId, limit),
+    );
     onFetch?.call(table);
     await fetchGate?.future;
     if (hangFetches > 0) {
@@ -779,28 +884,39 @@ class FakeRemote implements Remote {
     if (fetchErrors.isNotEmpty) {
       throw fetchErrors.removeAt(0);
     }
-    final lower = changedAfter == null ? null : parseTimestampMicros(changedAfter);
-    final afterMicros = afterChangedAt == null ? null : parseTimestampMicros(afterChangedAt);
-    final matching = tables[table]!.where((row) {
-      final micros = parseTimestampMicros(row['changed_at']! as String);
-      if (lower != null && micros <= lower) {
-        return false;
-      }
-      if (afterMicros != null) {
-        if (micros < afterMicros) {
-          return false;
-        }
-        if (micros == afterMicros && keyOf(table, row).compareTo(afterId!) <= 0) {
-          return false;
-        }
-      }
-      return true;
-    }).toList()
-      ..sort((a, b) {
-        final byTime = parseTimestampMicros(a['changed_at']! as String).compareTo(parseTimestampMicros(b['changed_at']! as String));
-        return byTime != 0 ? byTime : keyOf(table, a).compareTo(keyOf(table, b));
-      });
-    return [for (final row in matching.take(limit)) Map<String, Object?>.from(row)];
+    final lower = changedAfter == null
+        ? null
+        : parseTimestampMicros(changedAfter);
+    final afterMicros = afterChangedAt == null
+        ? null
+        : parseTimestampMicros(afterChangedAt);
+    final matching =
+        tables[table]!.where((row) {
+          final micros = parseTimestampMicros(row['changed_at']! as String);
+          if (lower != null && micros <= lower) {
+            return false;
+          }
+          if (afterMicros != null) {
+            if (micros < afterMicros) {
+              return false;
+            }
+            if (micros == afterMicros &&
+                keyOf(table, row).compareTo(afterId!) <= 0) {
+              return false;
+            }
+          }
+          return true;
+        }).toList()..sort((a, b) {
+          final byTime = parseTimestampMicros(
+            a['changed_at']! as String,
+          ).compareTo(parseTimestampMicros(b['changed_at']! as String));
+          return byTime != 0
+              ? byTime
+              : keyOf(table, a).compareTo(keyOf(table, b));
+        });
+    return [
+      for (final row in matching.take(limit)) Map<String, Object?>.from(row),
+    ];
   }
 
   @override

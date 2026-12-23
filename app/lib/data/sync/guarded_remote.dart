@@ -20,10 +20,12 @@ class GuardedRemote implements Remote {
     this._inner, {
     required Scheduler scheduler,
     required Duration timeout,
-    Duration uploadTimeout = const Duration(milliseconds: attachmentUploadTimeoutMs),
-  })  : _scheduler = scheduler,
-        _timeout = timeout,
-        _uploadTimeout = uploadTimeout;
+    Duration uploadTimeout = const Duration(
+      milliseconds: attachmentUploadTimeoutMs,
+    ),
+  }) : _scheduler = scheduler,
+       _timeout = timeout,
+       _uploadTimeout = uploadTimeout;
 
   final Remote _inner;
   final Scheduler _scheduler;
@@ -70,40 +72,69 @@ class GuardedRemote implements Remote {
       if (result.isCompleted) {
         return;
       }
-      finish(() => result.completeError(const RemoteException.network('timeout')));
+      finish(
+        () => result.completeError(const RemoteException.network('timeout')),
+      );
       resetConnections(); // 걸린 요청을 실제로 끊고, 옛 연결을 다시 쓰지 않게 연결 묶음을 새로 만든다
     });
-    unawaited(abort.then((_) => finish(() => result.completeError(const RemoteException.network('aborted')))));
-    unawaited(Future<T>.sync(call).then(
-      (value) => finish(() => result.complete(value)),
-      // 이미 끝낸(버린) 요청의 늦은 오류는 여기서 삼킨다 — 잡히지 않는 예외로 번지지 않게.
-      onError: (Object error, StackTrace stack) => finish(() => result.completeError(error, stack)),
-    ));
+    unawaited(
+      abort.then(
+        (_) => finish(
+          () => result.completeError(const RemoteException.network('aborted')),
+        ),
+      ),
+    );
+    unawaited(
+      Future<T>.sync(call).then(
+        (value) => finish(() => result.complete(value)),
+        // 이미 끝낸(버린) 요청의 늦은 오류는 여기서 삼킨다 — 잡히지 않는 예외로 번지지 않게.
+        onError: (Object error, StackTrace stack) =>
+            finish(() => result.completeError(error, stack)),
+      ),
+    );
     return result.future;
   }
 
   @override
-  Future<JsonRow?> fetchRow(String table, String id) => _run(() => _inner.fetchRow(table, id));
+  Future<JsonRow?> fetchRow(String table, String id) =>
+      _run(() => _inner.fetchRow(table, id));
 
   @override
   Future<JsonRow?> fetchProfile() => _run(_inner.fetchProfile);
 
   @override
-  Future<void> insertRow(String table, JsonRow row) => _run(() => _inner.insertRow(table, row));
+  Future<void> insertRow(String table, JsonRow row) =>
+      _run(() => _inner.insertRow(table, row));
 
   @override
-  Future<JsonRow> updateRow(String table, String id, {required int expectedVersion, required JsonRow changes}) =>
-      _run(() => _inner.updateRow(table, id, expectedVersion: expectedVersion, changes: changes));
+  Future<JsonRow> updateRow(
+    String table,
+    String id, {
+    required int expectedVersion,
+    required JsonRow changes,
+  }) => _run(
+    () => _inner.updateRow(
+      table,
+      id,
+      expectedVersion: expectedVersion,
+      changes: changes,
+    ),
+  );
 
   @override
-  Future<void> upsertRows(String table, List<JsonRow> rows, {required String onConflict}) =>
-      _run(() => _inner.upsertRows(table, rows, onConflict: onConflict));
+  Future<void> upsertRows(
+    String table,
+    List<JsonRow> rows, {
+    required String onConflict,
+  }) => _run(() => _inner.upsertRows(table, rows, onConflict: onConflict));
 
   @override
-  Future<void> deleteRow(String table, String id) => _run(() => _inner.deleteRow(table, id));
+  Future<void> deleteRow(String table, String id) =>
+      _run(() => _inner.deleteRow(table, id));
 
   @override
-  Future<Object?> rpc(String name, JsonRow args) => _run(() => _inner.rpc(name, args));
+  Future<Object?> rpc(String name, JsonRow args) =>
+      _run(() => _inner.rpc(name, args));
 
   @override
   Future<void> deleteAccount() => _run(_inner.deleteAccount);
@@ -112,8 +143,13 @@ class GuardedRemote implements Remote {
   Future<void> insertTask(JsonRow row) => _run(() => _inner.insertTask(row));
 
   @override
-  Future<void> trashTasks({required List<String> taskIds, required Map<String, int> expectedVersions}) =>
-      _run(() => _inner.trashTasks(taskIds: taskIds, expectedVersions: expectedVersions));
+  Future<void> trashTasks({
+    required List<String> taskIds,
+    required Map<String, int> expectedVersions,
+  }) => _run(
+    () =>
+        _inner.trashTasks(taskIds: taskIds, expectedVersions: expectedVersions),
+  );
 
   @override
   Future<List<JsonRow>> fetchChanges(
@@ -122,24 +158,33 @@ class GuardedRemote implements Remote {
     String? afterChangedAt,
     String? afterId,
     required int limit,
-  }) =>
-      _run(() => _inner.fetchChanges(
-            table,
-            changedAfter: changedAfter,
-            afterChangedAt: afterChangedAt,
-            afterId: afterId,
-            limit: limit,
-          ));
+  }) => _run(
+    () => _inner.fetchChanges(
+      table,
+      changedAfter: changedAfter,
+      afterChangedAt: afterChangedAt,
+      afterId: afterId,
+      limit: limit,
+    ),
+  );
 
   @override
-  Future<void> uploadAttachmentObject(String path, Uint8List bytes, String contentType) =>
-      _run(() => _inner.uploadAttachmentObject(path, bytes, contentType), timeout: _uploadTimeout);
+  Future<void> uploadAttachmentObject(
+    String path,
+    Uint8List bytes,
+    String contentType,
+  ) => _run(
+    () => _inner.uploadAttachmentObject(path, bytes, contentType),
+    timeout: _uploadTimeout,
+  );
 
   @override
-  Future<String> createAttachmentUrl(String path, int seconds) => _run(() => _inner.createAttachmentUrl(path, seconds));
+  Future<String> createAttachmentUrl(String path, int seconds) =>
+      _run(() => _inner.createAttachmentUrl(path, seconds));
 
   @override
-  Future<void> removeAttachmentObjects(List<String> paths) => _run(() => _inner.removeAttachmentObjects(paths));
+  Future<void> removeAttachmentObjects(List<String> paths) =>
+      _run(() => _inner.removeAttachmentObjects(paths));
 
   /// 실시간 구독은 감싸지 않는다 (한 번의 요청이 아니라 오래 열린 채널이다).
   @override
@@ -147,6 +192,9 @@ class GuardedRemote implements Remote {
     required void Function() onSignal,
     required void Function() onConnected,
     required void Function() onReady,
-  }) =>
-      _inner.subscribeSignals(onSignal: onSignal, onConnected: onConnected, onReady: onReady);
+  }) => _inner.subscribeSignals(
+    onSignal: onSignal,
+    onConnected: onConnected,
+    onReady: onReady,
+  );
 }

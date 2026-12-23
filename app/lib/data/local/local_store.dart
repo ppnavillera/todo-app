@@ -29,7 +29,11 @@ const String queueFailed = 'failed';
 
 /// 화면이 읽는 목록 한 줄.
 class LocalList {
-  const LocalList({required this.id, required this.name, required this.isInbox});
+  const LocalList({
+    required this.id,
+    required this.name,
+    required this.isInbox,
+  });
 
   final String id;
   final String name;
@@ -174,14 +178,22 @@ abstract interface class LocalStore {
   Stream<List<LocalTask>> watchTasks(String listId);
 
   /// 대기열 맨 뒤에 넣고 순서 번호를 돌려준다.
-  Future<int> enqueue({required String kind, required List<String> rowIds, required JsonRow payload});
+  Future<int> enqueue({
+    required String kind,
+    required List<String> rowIds,
+    required JsonRow payload,
+  });
 
   /// 순서 번호 오름차순 전체.
   Future<List<QueueEntry>> queueEntries();
 
   /// 항목의 내용이나 대상 행 ID 를 바꾼다 (기대 version 올리기, 충돌 뒤 다시 보낼 필드 정하기, 자연 키 교체 때 ID 옮기기).
   /// 넘기지 않은 쪽은 그대로다.
-  Future<void> replaceQueueEntry(int seq, {List<String>? rowIds, JsonRow? payload});
+  Future<void> replaceQueueEntry(
+    int seq, {
+    List<String>? rowIds,
+    JsonRow? payload,
+  });
 
   Future<void> removeQueueEntry(int seq);
 

@@ -59,15 +59,19 @@ class SyncEngine {
     required IdGenerator newId,
     SendLock? sendLock,
     Future<bool> Function()? isOnline,
-  })  : _remote = GuardedRemote(remote, scheduler: scheduler, timeout: const Duration(milliseconds: remoteRequestTimeoutMs)),
-        _store = store,
-        _clock = clock,
-        _scheduler = scheduler,
-        _sessions = sessions,
-        _newId = newId,
-        _lock = sendLock ?? const AlwaysSendLock(),
-        _isOnline = isOnline,
-        _permission = !(sendLock?.isCoordinated ?? false);
+  }) : _remote = GuardedRemote(
+         remote,
+         scheduler: scheduler,
+         timeout: const Duration(milliseconds: remoteRequestTimeoutMs),
+       ),
+       _store = store,
+       _clock = clock,
+       _scheduler = scheduler,
+       _sessions = sessions,
+       _newId = newId,
+       _lock = sendLock ?? const AlwaysSendLock(),
+       _isOnline = isOnline,
+       _permission = !(sendLock?.isCoordinated ?? false);
 
   final String userId;
 
@@ -86,8 +90,10 @@ class SyncEngine {
   /// 첨부 올리는 중 표지·서명 주소 보관 (메모리, 4B-3).
   final _AttachmentState _attachmentState = _AttachmentState();
 
-  final StreamController<SyncNotice> _notices = StreamController<SyncNotice>.broadcast();
-  final StreamController<bool> _permissionChanges = StreamController<bool>.broadcast();
+  final StreamController<SyncNotice> _notices =
+      StreamController<SyncNotice>.broadcast();
+  final StreamController<bool> _permissionChanges =
+      StreamController<bool>.broadcast();
 
   /// 화면에 알릴 안내 (「다른 기기에서 바뀜」·「저장 못 함」).
   Stream<SyncNotice> get notices => _notices.stream;
@@ -104,7 +110,8 @@ class SyncEngine {
   /// [pullFailed] 가 바뀔 때의 새 값.
   Stream<bool> get pullFailedChanges => _pullFailedChanges.stream;
 
-  final StreamController<bool> _pullFailedChanges = StreamController<bool>.broadcast();
+  final StreamController<bool> _pullFailedChanges =
+      StreamController<bool>.broadcast();
   bool _pullFailed = false;
 
   void _setPullFailed(bool value) {
@@ -124,7 +131,12 @@ class SyncEngine {
   StreamSubscription<void>? _queueWatch;
   ScheduledTask? _lockCheck;
 
-  void _notice(SyncNoticeKind kind, {String? table, String? rowId, String? code}) {
+  void _notice(
+    SyncNoticeKind kind, {
+    String? table,
+    String? rowId,
+    String? code,
+  }) {
     if (!_notices.isClosed) {
       _notices.add(SyncNotice(kind, table: table, rowId: rowId, code: code));
     }
@@ -219,13 +231,16 @@ class SyncEngine {
     if (_disposed) {
       return;
     }
-    _lockCheck = _scheduler.after(const Duration(milliseconds: syncRetryIntervalMs), () {
-      _lockCheck = null;
-      if (_permission && !_disposed) {
-        unawaited(flush());
-      }
-      _armLockCheck();
-    });
+    _lockCheck = _scheduler.after(
+      const Duration(milliseconds: syncRetryIntervalMs),
+      () {
+        _lockCheck = null;
+        if (_permission && !_disposed) {
+          unawaited(flush());
+        }
+        _armLockCheck();
+      },
+    );
   }
 
   /// 앞에 보이는지 바꾼다 (웹: 탭이 보이는 동안만, 안드로이드: 앱이 앞에 있는 동안만, 00 §8.1).
@@ -260,7 +275,9 @@ class SyncEngine {
       _pullForceAgain = true;
     }
     _remote.resetConnections();
-    unawaited(flush(force: true)); // 보내는 중이면 _forceAgain: 끊겨 일시 오류로 멈춰도 바로 한 번 더 보낸다
+    unawaited(
+      flush(force: true),
+    ); // 보내는 중이면 _forceAgain: 끊겨 일시 오류로 멈춰도 바로 한 번 더 보낸다
     unawaited(pull());
   }
 
@@ -292,7 +309,11 @@ class SyncEngine {
     if (_subscription != null || !_foreground || _disposed) {
       return;
     }
-    _subscription = _remote.subscribeSignals(onSignal: _onSignal, onConnected: _onConnected, onReady: _onReady);
+    _subscription = _remote.subscribeSignals(
+      onSignal: _onSignal,
+      onConnected: _onConnected,
+      onReady: _onReady,
+    );
   }
 
   Future<void> _unsubscribe() async {
@@ -314,10 +335,13 @@ class SyncEngine {
     if (_collectTask?.isActive ?? false) {
       return;
     }
-    _collectTask = _scheduler.after(const Duration(milliseconds: signalCollectMs), () {
-      _collectTask = null;
-      unawaited(pull());
-    });
+    _collectTask = _scheduler.after(
+      const Duration(milliseconds: signalCollectMs),
+      () {
+        _collectTask = null;
+        unawaited(pull());
+      },
+    );
   }
 
   /// 구독이 (재)연결됐다: 끊긴 동안의 신호를 놓쳤을 수 있어 당겨온다 (Q31 (1)).
@@ -367,7 +391,8 @@ class SyncEngine {
     final id = _newId();
     final now = _nowText();
     await _store.transaction(() async {
-      final order = sortOrder ?? (atTop ? await _topSortOrder(targetListId) : null);
+      final order =
+          sortOrder ?? (atTop ? await _topSortOrder(targetListId) : null);
       final extra = <String, Object?>{
         'sort_order': ?order,
         'kind': ?kind,
@@ -394,7 +419,13 @@ class SyncEngine {
       await _store.enqueue(
         kind: queueInsertTask,
         rowIds: [id],
-        payload: {'id': id, 'list_id': targetListId, 'title': title, 'status': 'open', ...extra},
+        payload: {
+          'id': id,
+          'list_id': targetListId,
+          'title': title,
+          'status': 'open',
+          ...extra,
+        },
       );
     });
     if (revertOnReject) {
@@ -412,13 +443,22 @@ class SyncEngine {
     final overrides = <String, double>{};
     for (final row in await _store.allRows('sort_orders')) {
       if (row['view_key'] == listViewKey(listId) && row['task_id'] is String) {
-        overrides[row['task_id']! as String] = (row['sort_order'] as num?)?.toDouble() ?? 0;
+        overrides[row['task_id']! as String] =
+            (row['sort_order'] as num?)?.toDouble() ?? 0;
       }
     }
     final existing = <double>[];
     for (final row in await _store.allRows('tasks')) {
-      if (row['list_id'] == listId && row['status'] == 'open' && row['deleted_at'] == null) {
-        existing.add(effectiveOrder(row['id']! as String, (row['sort_order'] as num?)?.toDouble() ?? 0, overrides));
+      if (row['list_id'] == listId &&
+          row['status'] == 'open' &&
+          row['deleted_at'] == null) {
+        existing.add(
+          effectiveOrder(
+            row['id']! as String,
+            (row['sort_order'] as num?)?.toDouble() ?? 0,
+            overrides,
+          ),
+        );
       }
     }
     return newTaskOrderAtTop(existing);
@@ -437,7 +477,9 @@ class SyncEngine {
         return;
       }
       for (final entry in await _store.queueEntries()) {
-        if (entry.isPending && entry.kind == queueTrashTasks && entry.rowIds.contains(id)) {
+        if (entry.isPending &&
+            entry.kind == queueTrashTasks &&
+            entry.rowIds.contains(id)) {
           return;
         }
       }
@@ -490,34 +532,53 @@ class SyncEngine {
   /// (`base` = 바꾸기 전 값, 기대 version = 로컬 version)를 넣고 바로 보낸다. 같은 값으로 고치면 아무것도 안 넣는다.
   /// [autosave] 이면 충돌 때 제목·본문은 내 값을 다시 적용한다 (00 §8.3 예외, 안내 없음).
   /// 화면에서 부르는 곳은 3B 의 수정 UI 이다.
-  Future<void> updateTask(String id, Map<String, Object?> changes, {bool autosave = false}) =>
-      updateRow('tasks', id, changes, autosave: autosave);
+  Future<void> updateTask(
+    String id,
+    Map<String, Object?> changes, {
+    bool autosave = false,
+  }) => updateRow('tasks', id, changes, autosave: autosave);
 
   /// 하위 할 일 접기·펼치기 (ITEM-138): `tasks.is_collapsed` 만 바꾼다. 서버 T1 이 이 열만 바뀐 쓰기에는 `updated_at` 을 그대로 둔다 (00 §3).
-  Future<void> setTaskCollapsed(String id, {required bool collapsed}) => updateRow('tasks', id, {'is_collapsed': collapsed});
+  Future<void> setTaskCollapsed(String id, {required bool collapsed}) =>
+      updateRow('tasks', id, {'is_collapsed': collapsed});
 
   /// 일반 목록(기본함 포함)의 정렬·그룹·방향 저장 (ITEM-136, K1): `lists.group_by`·`sort_by`·`sort_dir` 만 바꾼다.
   /// 값은 `sort_choices.dart` 의 저장 문자열(N4)이다. 같은 값이면 아무것도 보내지 않는다.
-  Future<void> setListViewSettings(String listId, {required String groupBy, required String sortBy, required String sortDir}) =>
-      updateRow('lists', listId, {'group_by': groupBy, 'sort_by': sortBy, 'sort_dir': sortDir});
+  Future<void> setListViewSettings(
+    String listId, {
+    required String groupBy,
+    required String sortBy,
+    required String sortDir,
+  }) => updateRow('lists', listId, {
+    'group_by': groupBy,
+    'sort_by': sortBy,
+    'sort_dir': sortDir,
+  });
 
   /// 일반 목록이 아닌 보기의 정렬·그룹·방향 저장 (K1 (가)): `user_settings.data.listView.views.{viewKey}` 를 바꾼다.
   /// `data` 는 한 열이라 로컬 `data` 전체를 읽어 그 보기 항목만 바꾼 값을 보낸다. 다른 기기가 같은 때에 `data` 를 바꿨으면
   /// 기존 충돌 규칙(U1~U3)을 따른다.
-  Future<void> setViewSettings(String viewKey, {required String groupBy, required String sortBy, required String sortDir}) =>
-      _changeUserSettingsData((data) {
-        final listView = _asMap(data['listView']);
-        final views = _asMap(listView['views']);
-        views[viewKey] = {'groupBy': groupBy, 'sortBy': sortBy, 'sortDir': sortDir};
-        listView['views'] = views;
-        data['listView'] = listView;
-      });
+  Future<void> setViewSettings(
+    String viewKey, {
+    required String groupBy,
+    required String sortBy,
+    required String sortDir,
+  }) => _changeUserSettingsData((data) {
+    final listView = _asMap(data['listView']);
+    final views = _asMap(listView['views']);
+    views[viewKey] = {'groupBy': groupBy, 'sortBy': sortBy, 'sortDir': sortDir};
+    listView['views'] = views;
+    data['listView'] = listView;
+  });
 
   /// ⋮ 「완료된 할일 숨기기」·「완료된 할일 보이기」 (Q87): `user_settings.data.showCompleted` 를 바꾼다. 모든 목록이 같은 설정을 쓴다.
-  Future<void> setShowCompleted({required bool show}) => _changeUserSettingsData((data) => data['showCompleted'] = show);
+  Future<void> setShowCompleted({required bool show}) =>
+      _changeUserSettingsData((data) => data['showCompleted'] = show);
 
   /// 로컬 `user_settings` 행(사용자당 한 행)의 `data` 를 복사해 [change] 로 고친 뒤 한 번 쓴다. 행이 아직 없으면 새로 넣는다.
-  Future<void> _changeUserSettingsData(void Function(Map<String, Object?> data) change) async {
+  Future<void> _changeUserSettingsData(
+    void Function(Map<String, Object?> data) change,
+  ) async {
     final rows = await _store.allRows('user_settings');
     final row = rows.isEmpty ? null : rows.first;
     final data = _asMap(row?['data']);
@@ -525,13 +586,20 @@ class SyncEngine {
     if (row == null) {
       await createRow('user_settings', {'data': data});
     } else {
-      await updateRow('user_settings', keyOf('user_settings', row), {'data': data});
+      await updateRow('user_settings', keyOf('user_settings', row), {
+        'data': data,
+      });
     }
   }
 
   /// JSON 객체를 깊이 복사한다 (바꾸는 쪽이 로컬 행의 원본 맵을 건드리지 않게). 객체가 아니면 빈 맵.
   static Map<String, Object?> _asMap(Object? value) => value is Map
-      ? {for (final entry in value.entries) entry.key as String: entry.value is Map ? _asMap(entry.value) : entry.value}
+      ? {
+          for (final entry in value.entries)
+            entry.key as String: entry.value is Map
+                ? _asMap(entry.value)
+                : entry.value,
+        }
       : <String, Object?>{};
 
   // ── 완료·되돌리기 (R1, 4A-2 단계 4, ITEM-185·188) ─────────────────────
@@ -543,7 +611,10 @@ class SyncEngine {
     var closed = <String>[];
     await _store.transaction(() async {
       final row = await _store.getRow('tasks', id);
-      if (row == null || row['deleted_at'] != null || row['status'] != 'open' || row['kind'] == 'note') {
+      if (row == null ||
+          row['deleted_at'] != null ||
+          row['status'] != 'open' ||
+          row['kind'] == 'note') {
         return;
       }
       if ('${row['repeat_rule'] ?? ''}'.isNotEmpty) {
@@ -568,7 +639,15 @@ class SyncEngine {
       closed = [id, ...childIds];
       final updates = [
         for (final taskId in closed)
-          if (byId[taskId] != null) (table: 'tasks', row: {...byId[taskId]!, 'status': 'completed', 'completed_at': now}),
+          if (byId[taskId] != null)
+            (
+              table: 'tasks',
+              row: {
+                ...byId[taskId]!,
+                'status': 'completed',
+                'completed_at': now,
+              },
+            ),
       ];
       await _applyRpcInTransaction(
         Rpc.setTaskStatus(
@@ -597,18 +676,32 @@ class SyncEngine {
     var done = false;
     await _store.transaction(() async {
       final row = await _store.getRow('tasks', id);
-      if (row == null || row['deleted_at'] != null || row['status'] == 'open' || row['kind'] == 'note') {
+      if (row == null ||
+          row['deleted_at'] != null ||
+          row['status'] == 'open' ||
+          row['kind'] == 'note') {
         return;
       }
       if (!await _reopenAllowed(row)) {
         return;
       }
       await _applyRpcInTransaction(
-        Rpc.setTaskStatus(taskId: id, expectedVersion: (row['version'] as num).toInt(), newStatus: 'open'),
+        Rpc.setTaskStatus(
+          taskId: id,
+          expectedVersion: (row['version'] as num).toInt(),
+          newStatus: 'open',
+        ),
         targetTable: 'tasks',
         targetId: id,
         goal: const RpcGoal.statusEquals('open'),
-        effect: LocalEffect(updates: [(table: 'tasks', row: {...row, 'status': 'open', 'completed_at': null})]),
+        effect: LocalEffect(
+          updates: [
+            (
+              table: 'tasks',
+              row: {...row, 'status': 'open', 'completed_at': null},
+            ),
+          ],
+        ),
       );
       done = true;
     });
@@ -625,16 +718,26 @@ class SyncEngine {
     if (listId == null) {
       return true;
     }
-    final plan = (await _store.allRows('entitlements')).map((e) => e['plan']).firstWhere((p) => p != null, orElse: () => 'free');
-    final free = (await _store.getRow('plan_limits', 'free'))?['max_tasks_per_list'];
-    final pro = (await _store.getRow('plan_limits', 'pro'))?['max_tasks_per_list'];
+    final plan = (await _store.allRows(
+      'entitlements',
+    )).map((e) => e['plan']).firstWhere((p) => p != null, orElse: () => 'free');
+    final free = (await _store.getRow(
+      'plan_limits',
+      'free',
+    ))?['max_tasks_per_list'];
+    final pro = (await _store.getRow(
+      'plan_limits',
+      'pro',
+    ))?['max_tasks_per_list'];
     if (free is! num || pro is! num) {
       return true;
     }
     final list = await _store.getRow('lists', listId);
     var openCount = 0;
     for (final task in await _store.allRows('tasks')) {
-      if (task['list_id'] == listId && task['status'] == 'open' && task['deleted_at'] == null) {
+      if (task['list_id'] == listId &&
+          task['status'] == 'open' &&
+          task['deleted_at'] == null) {
         openCount++;
       }
     }
@@ -649,10 +752,20 @@ class SyncEngine {
   }
 
   /// [updateTask] 의 일반형 (모든 사용자 테이블).
-  Future<void> updateRow(String table, String id, Map<String, Object?> changes, {bool autosave = false}) async {
+  Future<void> updateRow(
+    String table,
+    String id,
+    Map<String, Object?> changes, {
+    bool autosave = false,
+  }) async {
     var queued = false;
     await _store.transaction(() async {
-      queued = await _updateRowInTransaction(table, id, changes, autosave: autosave);
+      queued = await _updateRowInTransaction(
+        table,
+        id,
+        changes,
+        autosave: autosave,
+      );
     });
     if (queued) {
       _afterWrite();
@@ -660,7 +773,12 @@ class SyncEngine {
   }
 
   /// [updateRow] 의 본문 — 이미 열린 트랜잭션 안에서 로컬 행을 바꾸고 대기열에 `update_row` 를 넣는다. 넣었으면 true.
-  Future<bool> _updateRowInTransaction(String table, String id, Map<String, Object?> changes, {bool autosave = false}) async {
+  Future<bool> _updateRowInTransaction(
+    String table,
+    String id,
+    Map<String, Object?> changes, {
+    bool autosave = false,
+  }) async {
     final row = await _store.getRow(table, id);
     if (row == null) {
       return false;
@@ -736,7 +854,10 @@ class SyncEngine {
   /// 수동 정렬 저장 (`PUT /sort-orders/{viewKey}`, 00 §5.3): 여러 행 upsert 를 요청 한 번으로 보낸다.
   /// 로컬은 (`view_key`, `task_id`) 가 같은 행을 바꾸고 없으면 새 행을 넣는다 (서버의 유일 제약과 같은 키, Q59).
   /// 서버로 보내는 본문에는 `id` 를 넣지 않는다 (겹쳐도 서버 행의 `id` 가 바뀌지 않게).
-  Future<void> saveSortOrders(String viewKey, Map<String, double> orderByTaskId) async {
+  Future<void> saveSortOrders(
+    String viewKey,
+    Map<String, double> orderByTaskId,
+  ) async {
     if (orderByTaskId.isEmpty) {
       return;
     }
@@ -767,7 +888,10 @@ class SyncEngine {
           final id = keyOf('sort_orders', existing);
           rowIds.add(id);
           previous.add({'id': id, 'sort_order': existing['sort_order']});
-          await _store.putRow('sort_orders', {...existing, 'sort_order': entry.value});
+          await _store.putRow('sort_orders', {
+            ...existing,
+            'sort_order': entry.value,
+          });
         }
         rows.add({...probe, 'sort_order': entry.value});
       }
@@ -796,17 +920,27 @@ class SyncEngine {
         }
       }
       await _store.deleteRow('list_groups', id);
-      await _store.enqueue(kind: queueDeleteRow, rowIds: [id], payload: {'table': 'list_groups', 'id': id});
+      await _store.enqueue(
+        kind: queueDeleteRow,
+        rowIds: [id],
+        payload: {'table': 'list_groups', 'id': id},
+      );
     });
     _afterWrite();
   }
 
   /// 이름만 있는 새 일반 목록 (4A-1 「새로 만들기」, 색·폴더·한도 안내는 4A-2). 정렬 순서는 맨 뒤. 만든 목록의 ID.
-  Future<String> createList(String name) async => createRow('lists', {'name': name.trim(), 'sort_order': await _nextSortOrder('lists')});
+  Future<String> createList(String name) async => createRow('lists', {
+    'name': name.trim(),
+    'sort_order': await _nextSortOrder('lists'),
+  });
 
   /// 이름만 있는 새 태그 (앞뒤 공백을 지운다, 00 §2.2). 같은 이름(대소문자 무시)이 이미 있으면 그 행의 ID.
-  Future<String> createTag(String name) async =>
-      createRow('tags', {'name': name.trim(), 'color': null, 'sort_order': await _nextSortOrder('tags')});
+  Future<String> createTag(String name) async => createRow('tags', {
+    'name': name.trim(),
+    'color': null,
+    'sort_order': await _nextSortOrder('tags'),
+  });
 
   /// 새 일반 목록 (4A-2 「목록 추가」, ITEM-124): 이름·색·폴더·「스마트 목록에 표시」 값만 보내고 정렬 열은 서버 기본값(`custom`·`none`·`asc`)에 맡긴다.
   /// 색과 폴더가 없으면 그 열은 보내지 않는다. 서버가 한도(`LIMIT_EXCEEDED`)로 거절하면 [_revert] 가 로컬 행을 지우고 안내를 낸다.
@@ -824,7 +958,8 @@ class SyncEngine {
   });
 
   /// 목록 보관 (ITEM-126): `is_closed` 를 켠다. 보관 해제 화면은 E3 에 있다.
-  Future<void> archiveList(String id) => updateRow('lists', id, {'is_closed': true});
+  Future<void> archiveList(String id) =>
+      updateRow('lists', id, {'is_closed': true});
 
   /// 목록 지우기 (R7, ITEM-127): 서버 `delete_list` 와 같은 로컬 효과를 먼저 쓴다 — 안의 할 일은 부모 연결을 끊고(`parent_id` 비움)
   /// 휴지통으로 가고(`deleted_at`), 목록 행은 지워진다 (받은편지함으로 옮기지 않는다). 받은편지함은 지울 수 없다.
@@ -846,19 +981,28 @@ class SyncEngine {
       updates.add((table: 'tasks', row: changed));
     }
     await applyRpc(
-      Rpc.deleteList(listId: id, expectedVersion: (list['version'] as num?)?.toInt()),
+      Rpc.deleteList(
+        listId: id,
+        expectedVersion: (list['version'] as num?)?.toInt(),
+      ),
       targetTable: 'lists',
       targetId: id,
-      effect: LocalEffect(updates: updates, deletes: [(table: 'lists', id: id)]),
+      effect: LocalEffect(
+        updates: updates,
+        deletes: [(table: 'lists', id: id)],
+      ),
     );
   }
 
   /// 새 폴더(`list_groups`, ITEM-128). 정렬 순서는 맨 뒤. 폴더 안에 폴더는 없다 (00 §2.2).
-  Future<String> createListGroup(String name) async =>
-      createRow('list_groups', {'name': name.trim(), 'sort_order': await _nextSortOrder('list_groups')});
+  Future<String> createListGroup(String name) async => createRow(
+    'list_groups',
+    {'name': name.trim(), 'sort_order': await _nextSortOrder('list_groups')},
+  );
 
   /// 폴더 이름 바꾸기.
-  Future<void> renameListGroup(String id, String name) => updateRow('list_groups', id, {'name': name.trim()});
+  Future<void> renameListGroup(String id, String name) =>
+      updateRow('list_groups', id, {'name': name.trim()});
 
   /// 태그 이름 바꾸기 (R12, ITEM-130): 태그 행 이름과 모든 로컬 할 일의 태그 배열을 먼저 바꾸고 `rename_tag` 를 대기열에 넣는다.
   /// 이름 바꾸기가 `pins` 를 고치지 않으므로(Q88) 그 태그가 고정돼 있었으면 이어서 새 이름으로 R13 을 저장한다 (K5 (가), 임시).
@@ -870,14 +1014,24 @@ class SyncEngine {
     }
     final tagId = keyOf('tags', tag);
     final pins = await _store.allRows('pins');
-    final pinned = pins.any((p) => p['type'] == 'tag' && p['ref_id'] == tag['name']);
+    final pinned = pins.any(
+      (p) => p['type'] == 'tag' && p['ref_id'] == tag['name'],
+    );
     final updates = <({String table, JsonRow row})>[
       (table: 'tags', row: {...tag, 'name': newName}),
       for (final task in await _store.allRows('tasks'))
-        if (task['tags'] is List && _hasTag(task['tags']! as List<Object?>, oldName))
+        if (task['tags'] is List &&
+            _hasTag(task['tags']! as List<Object?>, oldName))
           (
             table: 'tasks',
-            row: {...task, 'tags': renameTagInList(_strings(task['tags']! as List<Object?>), oldName, newName)},
+            row: {
+              ...task,
+              'tags': renameTagInList(
+                _strings(task['tags']! as List<Object?>),
+                oldName,
+                newName,
+              ),
+            },
           ),
     ];
     await applyRpc(
@@ -888,10 +1042,17 @@ class SyncEngine {
     );
     if (pinned) {
       final items = [
-        for (final p in [...pins]..sort((a, b) => ((a['position'] as num?) ?? 0).compareTo((b['position'] as num?) ?? 0)))
+        for (final p
+            in [...pins]..sort(
+              (a, b) => ((a['position'] as num?) ?? 0).compareTo(
+                (b['position'] as num?) ?? 0,
+              ),
+            ))
           (
             type: p['type']! as String,
-            id: p['type'] == 'tag' && p['ref_id'] == tag['name'] ? newName : p['ref_id']! as String,
+            id: p['type'] == 'tag' && p['ref_id'] == tag['name']
+                ? newName
+                : p['ref_id']! as String,
           ),
       ];
       await savePins(items);
@@ -905,22 +1066,43 @@ class SyncEngine {
       return;
     }
     final pins = await _store.allRows('pins');
-    final pinned = pins.any((p) => p['type'] == 'tag' && p['ref_id'] == tag['name']);
+    final pinned = pins.any(
+      (p) => p['type'] == 'tag' && p['ref_id'] == tag['name'],
+    );
     final updates = <({String table, JsonRow row})>[
       for (final task in await _store.allRows('tasks'))
-        if (task['tags'] is List && _hasTag(task['tags']! as List<Object?>, name))
-          (table: 'tasks', row: {...task, 'tags': removeTagFromList(_strings(task['tags']! as List<Object?>), name)}),
+        if (task['tags'] is List &&
+            _hasTag(task['tags']! as List<Object?>, name))
+          (
+            table: 'tasks',
+            row: {
+              ...task,
+              'tags': removeTagFromList(
+                _strings(task['tags']! as List<Object?>),
+                name,
+              ),
+            },
+          ),
     ];
     await applyRpc(
       Rpc.deleteTag(name: name),
       targetTable: 'tags',
       targetId: keyOf('tags', tag),
-      effect: LocalEffect(updates: updates, deletes: [(table: 'tags', id: keyOf('tags', tag))]),
+      effect: LocalEffect(
+        updates: updates,
+        deletes: [(table: 'tags', id: keyOf('tags', tag))],
+      ),
     );
     if (pinned) {
       await savePins([
-        for (final p in [...pins]..sort((a, b) => ((a['position'] as num?) ?? 0).compareTo((b['position'] as num?) ?? 0)))
-          if (!(p['type'] == 'tag' && p['ref_id'] == tag['name'])) (type: p['type']! as String, id: p['ref_id']! as String),
+        for (final p
+            in [...pins]..sort(
+              (a, b) => ((a['position'] as num?) ?? 0).compareTo(
+                (b['position'] as num?) ?? 0,
+              ),
+            ))
+          if (!(p['type'] == 'tag' && p['ref_id'] == tag['name']))
+            (type: p['type']! as String, id: p['ref_id']! as String),
       ]);
     }
   }
@@ -972,25 +1154,40 @@ class SyncEngine {
             'created_at': now,
             'updated_at': now,
             'changed_at': now,
-            'version': 0, // 서버가 확정하기 전의 로컬 행 표시 (서버 행은 1 이상). 당겨오면 같은 대상의 서버 행으로 바뀐다.
+            'version':
+                0, // 서버가 확정하기 전의 로컬 행 표시 (서버 행은 1 이상). 당겨오면 같은 대상의 서버 행으로 바뀐다.
             'position': i + 1,
             'type': items[i].type,
             'ref_id': items[i].id,
           },
         ),
     ];
-    final old = [for (final row in await _store.allRows('pins')) keyOf('pins', row)];
+    final old = [
+      for (final row in await _store.allRows('pins')) keyOf('pins', row),
+    ];
     await applyRpc(
-      Rpc.putPins(items: [for (final item in items) {'type': item.type, 'id': item.id}]),
+      Rpc.putPins(
+        items: [
+          for (final item in items) {'type': item.type, 'id': item.id},
+        ],
+      ),
       targetTable: 'pins',
-      targetId: fresh.isNotEmpty ? keyOf('pins', fresh.first.row) : (old.isNotEmpty ? old.first : 'pins'),
-      effect: LocalEffect(inserts: fresh, deletes: [for (final id in old) (table: 'pins', id: id)]),
+      targetId: fresh.isNotEmpty
+          ? keyOf('pins', fresh.first.row)
+          : (old.isNotEmpty ? old.first : 'pins'),
+      effect: LocalEffect(
+        inserts: fresh,
+        deletes: [for (final id in old) (table: 'pins', id: id)],
+      ),
     );
   }
 
   /// 서버 고정 행이 들어오면, 같은 (유형, 대상)을 가리키는 다른 ID 의 **서버 확정 전 로컬 행**(`version` 0, [savePins] 가 만든 것)을 지운다.
   /// 아직 보내지 않은 대기열 항목이 가리키는 행은 둔다. 서버 행끼리는 건드리지 않는다.
-  Future<void> _dropPinDuplicates(JsonRow server, List<QueueEntry> pending) async {
+  Future<void> _dropPinDuplicates(
+    JsonRow server,
+    List<QueueEntry> pending,
+  ) async {
     final key = keyOf('pins', server);
     for (final local in await _store.allRows('pins')) {
       final id = keyOf('pins', local);
@@ -1019,7 +1216,13 @@ class SyncEngine {
   }) async {
     late int seq;
     await _store.transaction(() async {
-      seq = await _applyRpcInTransaction(call, targetTable: targetTable, targetId: targetId, goal: goal, effect: effect);
+      seq = await _applyRpcInTransaction(
+        call,
+        targetTable: targetTable,
+        targetId: targetId,
+        goal: goal,
+        effect: effect,
+      );
     });
     _afterWrite();
     return seq;
@@ -1043,9 +1246,17 @@ class SyncEngine {
     for (final item in effect.deletes) {
       await _store.deleteRow(item.table, item.id);
     }
-    final inserted = [for (final item in effect.inserts) {'table': item.table, 'id': keyOf(item.table, item.row)}];
-    final changed = [for (final item in effect.updates) {'table': item.table, 'id': keyOf(item.table, item.row)}];
-    final deleted = [for (final item in effect.deletes) {'table': item.table, 'id': item.id}];
+    final inserted = [
+      for (final item in effect.inserts)
+        {'table': item.table, 'id': keyOf(item.table, item.row)},
+    ];
+    final changed = [
+      for (final item in effect.updates)
+        {'table': item.table, 'id': keyOf(item.table, item.row)},
+    ];
+    final deleted = [
+      for (final item in effect.deletes) {'table': item.table, 'id': item.id},
+    ];
     return _store.enqueue(
       kind: queueRpc,
       rowIds: {
@@ -1056,14 +1267,19 @@ class SyncEngine {
         'name': call.name,
         'args': call.args,
         'target': {'table': targetTable, 'id': targetId},
-        'effect': {'inserted': inserted, 'changed': changed, 'deleted': deleted},
+        'effect': {
+          'inserted': inserted,
+          'changed': changed,
+          'deleted': deleted,
+        },
         if (goal != null) 'goal': goal.toJson(),
         ...extra,
       },
     );
   }
 
-  String _nowText() => formatTimestampMicros(_clock.now().toUtc().microsecondsSinceEpoch);
+  String _nowText() =>
+      formatTimestampMicros(_clock.now().toUtc().microsecondsSinceEpoch);
 
   // ── 쓰기 대기열 전송 (Q28) ────────────────────────────────────────
 
@@ -1140,7 +1356,10 @@ class SyncEngine {
         if (!entry.isPending) {
           continue;
         }
-        final code = entry.rowIds.map((id) => blocked[id]).whereType<String>().firstOrNull;
+        final code = entry.rowIds
+            .map((id) => blocked[id])
+            .whereType<String>()
+            .firstOrNull;
         if (code != null) {
           await _store.markQueueEntryFailed(entry.seq, code);
           for (final rowId in entry.rowIds) {
@@ -1185,7 +1404,9 @@ class SyncEngine {
           unawaited(pull());
           continue;
         }
-        if (_isPermanent(e) && next.kind == queueInsertRow && _menuCreatedTables.contains(next.payload['table'])) {
+        if (_isPermanent(e) &&
+            next.kind == queueInsertRow &&
+            _menuCreatedTables.contains(next.payload['table'])) {
           // 4A-1 계약 단계 3 (Q-a): 메뉴의 「새로 만들기」(목록·태그)를 서버가 거절했다(예: 목록 수 한도 LIMIT_EXCEEDED).
           // 목록·태그는 사용자가 쓴 글이 아니라 이름 하나뿐이므로 로컬 행을 지우고(메뉴에 유령 줄이 남지 않게) 안내를 보인다.
           // 안내에 거절 코드·대상 테이블을 실어 화면이 문구 표(목록 한도 → Q6 문구)로 바꿔 쓴다 (4A-2 권장 수정 4).
@@ -1202,17 +1423,22 @@ class SyncEngine {
           await _revert(next, code: e.message.trim());
           continue;
         }
-        if (_isPermanent(e) && next.kind == queueUpdateRow && _editRejectedCodes.contains(e.message.trim())) {
+        if (_isPermanent(e) &&
+            next.kind == queueUpdateRow &&
+            _editRejectedCodes.contains(e.message.trim())) {
           // 4B-1 (A11, §7.1): 다른 기기에서 보관·삭제됐는데 아직 당겨오기 전에 상세에서 고친 값이 서버(T2·R9)에서 `LIST_CLOSED`·`IN_TRASH` 로
           // 거절됐다. 서버가 그 행의 편집을 금지한 것이므로 보낼 값이 없다: 로컬을 서버 행으로 되돌리고 항목을 지운 뒤, 거절 코드를 실은 안내를 낸다
           // (화면이 할 일/노트 문구로 바꿔 토스트를 띄운다).
           await _revert(next, code: e.message.trim());
           continue;
         }
-        if (_isPermanent(e) && next.kind == queueRpc && _revertingRpcNames.contains(next.payload['name'])) {
+        if (_isPermanent(e) &&
+            next.kind == queueRpc &&
+            _revertingRpcNames.contains(next.payload['name'])) {
           // 4B-1: 로컬 효과를 이미 쓴 상세의 RPC(빈 할 일 정리 R6·항목 체크 R9·체크리스트 전환 R10)를 서버가 거절했다. 로컬을 서버 행으로 되돌리고
           // 거절 코드를 실은 안내를 낸다 (유령 항목·되살아난 행·본문만 지워진 모드가 남지 않게). 빈 할 일 정리는 이미 서버에 없으면(NOT_FOUND) 끝난 것이다.
-          if (next.payload['name'] == _purgeRpcName && e.message.trim() == 'NOT_FOUND') {
+          if (next.payload['name'] == _purgeRpcName &&
+              e.message.trim() == 'NOT_FOUND') {
             await _store.removeQueueEntry(next.seq);
           } else {
             await _revert(next, code: e.message.trim());
@@ -1238,12 +1464,18 @@ class SyncEngine {
       case queueInsertTask:
         return _remote.insertTask(entry.payload);
       case queueInsertRow:
-        return _remote.insertRow(entry.payload['table']! as String, Map<String, Object?>.from(entry.payload['row']! as Map));
+        return _remote.insertRow(
+          entry.payload['table']! as String,
+          Map<String, Object?>.from(entry.payload['row']! as Map),
+        );
       case queueTrashTasks:
         return _sendWithRpcConflict(entry, () {
-          final ids = [for (final id in entry.payload['task_ids']! as List) id as String];
+          final ids = [
+            for (final id in entry.payload['task_ids']! as List) id as String,
+          ];
           final versions = <String, int>{
-            for (final item in (entry.payload['expected_versions']! as Map).entries)
+            for (final item
+                in (entry.payload['expected_versions']! as Map).entries)
               item.key as String: (item.value as num).toInt(),
           };
           return _remote.trashTasks(taskIds: ids, expectedVersions: versions);
@@ -1253,13 +1485,15 @@ class SyncEngine {
       case queueUpdateRow:
         return _sendUpdate(entry);
       case queueUpsertRows:
-        return _remote.upsertRows(
-          entry.payload['table']! as String,
-          [for (final row in entry.payload['rows']! as List) Map<String, Object?>.from(row as Map)],
-          onConflict: entry.payload['on_conflict']! as String,
-        );
+        return _remote.upsertRows(entry.payload['table']! as String, [
+          for (final row in entry.payload['rows']! as List)
+            Map<String, Object?>.from(row as Map),
+        ], onConflict: entry.payload['on_conflict']! as String);
       case queueDeleteRow:
-        return _remote.deleteRow(entry.payload['table']! as String, entry.payload['id']! as String);
+        return _remote.deleteRow(
+          entry.payload['table']! as String,
+          entry.payload['id']! as String,
+        );
       default:
         throw const RemoteException(status: 400, message: 'VALIDATION');
     }
@@ -1274,11 +1508,20 @@ class SyncEngine {
   static const _modeSwitchRpcName = 'switch_task_to_checklist';
 
   /// 서버가 영구히 거절하면 로컬 효과를 되돌리는 상세의 RPC 이름들.
-  static const _revertingRpcNames = {_purgeRpcName, _checkRpcName, _modeSwitchRpcName};
+  static const _revertingRpcNames = {
+    _purgeRpcName,
+    _checkRpcName,
+    _modeSwitchRpcName,
+  };
 
   /// 편집 금지·한도·깊이로 서버가 거절하는 코드 (spec §7.1 `IN_TRASH`·`LIST_CLOSED`·`LIMIT_EXCEEDED`·`DEPTH_EXCEEDED`). 수정 쓰기(우선순위·태그·이동·고정·
   /// 제목·본문·부모 연결)가 이 코드로 거절되면 로컬을 되돌린다 (4B-1 A11, 이동이 대상 목록 한도 T5 에 걸리는 경우 포함. 4B-2: 부모 연결이 깊이 T4 에 걸리는 경우).
-  static const _editRejectedCodes = {'IN_TRASH', 'LIST_CLOSED', 'LIMIT_EXCEEDED', 'DEPTH_EXCEEDED'};
+  static const _editRejectedCodes = {
+    'IN_TRASH',
+    'LIST_CLOSED',
+    'LIMIT_EXCEEDED',
+    'DEPTH_EXCEEDED',
+  };
 
   /// 4B-2: 새 행 넣기를 되돌리는 거절 코드 (T5 목록 한도, T4 깊이).
   static const _insertRevertCodes = {'LIMIT_EXCEEDED', 'DEPTH_EXCEEDED'};
@@ -1290,20 +1533,26 @@ class SyncEngine {
       permanentErrorStatuses.contains(e.status) &&
       permanentErrorCodes.contains(e.message.trim());
 
-  bool _isUniqueViolation(RemoteException e) => !e.isNetwork && e.code == uniqueViolationCode;
+  bool _isUniqueViolation(RemoteException e) =>
+      !e.isNetwork && e.code == uniqueViolationCode;
 
   bool _isVersionConflict(RemoteException e) =>
-      !e.isNetwork && e.status == ErrorCode.versionConflict.httpStatus && errorCodeOf(e) == ErrorCode.versionConflict;
+      !e.isNetwork &&
+      e.status == ErrorCode.versionConflict.httpStatus &&
+      errorCodeOf(e) == ErrorCode.versionConflict;
 
   void _scheduleRetry() {
     if (_disposed || (_retryTask?.isActive ?? false)) {
       return;
     }
-    _retryTask = _scheduler.after(const Duration(milliseconds: syncRetryIntervalMs), () {
-      _retryTask = null;
-      unawaited(flush(force: true));
-      unawaited(pull());
-    });
+    _retryTask = _scheduler.after(
+      const Duration(milliseconds: syncRetryIntervalMs),
+      () {
+        _retryTask = null;
+        unawaited(flush(force: true));
+        unawaited(pull());
+      },
+    );
   }
 
   // ── 충돌 처리 (00 §8.3, ITEM-104~106, Q60) ────────────────────────
@@ -1315,7 +1564,7 @@ class SyncEngine {
     var payload = Map<String, Object?>.from(entry.payload);
     final table = payload['table']! as String;
     final id = payload['id']! as String;
-    for (var attempt = 0;; attempt++) {
+    for (var attempt = 0; ; attempt++) {
       try {
         final row = await _remote.updateRow(
           table,
@@ -1347,10 +1596,16 @@ class SyncEngine {
           final later = await _laterUpdates(entry.seq, table, id);
           // 서버 행(오류 details 가 일부 열만 줄 수도 있다)을 로컬 행 위에 얹고, 그 위에 내가 다시 적용할 값과 뒤 보류 수정을 입힌다.
           final current = await _store.getRow(table, id);
-          final local = _overlay(resolution.localRow({...?current, ...server}), later);
+          final local = _overlay(
+            resolution.localRow({...?current, ...server}),
+            later,
+          );
           await _store.putRow(table, local);
           for (final other in later) {
-            await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': serverVersion});
+            await _store.replaceQueueEntry(
+              other.seq,
+              payload: {...other.payload, 'expected_version': serverVersion},
+            );
           }
           await _bumpLaterRpcs(entry.seq, table, id, serverVersion);
           if (resolution.resend.isEmpty) {
@@ -1360,7 +1615,10 @@ class SyncEngine {
               ...payload,
               'expected_version': serverVersion,
               'changes': resolution.resend,
-              'base': {for (final field in resolution.resend.keys) field: server[field]},
+              'base': {
+                for (final field in resolution.resend.keys)
+                  field: server[field],
+              },
             };
             await _store.replaceQueueEntry(entry.seq, payload: payload);
           }
@@ -1376,22 +1634,30 @@ class SyncEngine {
   }
 
   /// 같은 행의 뒤쪽 보류 수정들 (순서대로).
-  Future<List<QueueEntry>> _laterUpdates(int afterSeq, String table, String id) async => [
-        for (final other in await _store.queueEntries())
-          if (other.seq > afterSeq &&
-              other.isPending &&
-              other.kind == queueUpdateRow &&
-              other.payload['table'] == table &&
-              other.payload['id'] == id)
-            other,
-      ];
+  Future<List<QueueEntry>> _laterUpdates(
+    int afterSeq,
+    String table,
+    String id,
+  ) async => [
+    for (final other in await _store.queueEntries())
+      if (other.seq > afterSeq &&
+          other.isPending &&
+          other.kind == queueUpdateRow &&
+          other.payload['table'] == table &&
+          other.payload['id'] == id)
+        other,
+  ];
 
   /// 이 항목이 [table] 의 [id] 행을 지우는 `delete_row` 인가 (올리기 실패 보상, 4B-3).
   bool _isDeleteOf(QueueEntry entry, String table, String id) =>
-      entry.kind == queueDeleteRow && entry.payload['table'] == table && entry.payload['id'] == id;
+      entry.kind == queueDeleteRow &&
+      entry.payload['table'] == table &&
+      entry.payload['id'] == id;
 
   bool _isPurgeOf(QueueEntry entry, String id) {
-    if (!entry.isPending || entry.kind != queueRpc || entry.payload['name'] != _purgeRpcName) {
+    if (!entry.isPending ||
+        entry.kind != queueRpc ||
+        entry.payload['name'] != _purgeRpcName) {
       return false;
     }
     final target = entry.payload['target'];
@@ -1401,7 +1667,10 @@ class SyncEngine {
   /// [afterSeq] 뒤에 이 행을 영구 삭제(R6)하는 보류 호출이 있는가.
   Future<bool> _purgePendingFor(int afterSeq, String table, String id) async {
     for (final other in await _store.queueEntries()) {
-      if (other.seq > afterSeq && other.isPending && other.kind == queueRpc && other.payload['name'] == _purgeRpcName) {
+      if (other.seq > afterSeq &&
+          other.isPending &&
+          other.kind == queueRpc &&
+          other.payload['name'] == _purgeRpcName) {
         final target = other.payload['target'];
         if (target is Map && target['table'] == table && target['id'] == id) {
           return true;
@@ -1413,19 +1682,31 @@ class SyncEngine {
 
   /// 같은 행을 대상으로 하는 뒤쪽 보류 RPC 들의 기대 version 을 [version] 으로 올린다. 앞의 쓰기(수정·다른 RPC)가 서버에서 version 을
   /// 올렸으므로, 그대로 두면 오프라인에서 쌓인 「완료 → 되돌리기」「수정 → 완료」가 충돌로 읽힌다 (00 §8.1, 4A-2 A46).
-  Future<void> _bumpLaterRpcs(int afterSeq, String table, String id, int version) async {
+  Future<void> _bumpLaterRpcs(
+    int afterSeq,
+    String table,
+    String id,
+    int version,
+  ) async {
     for (final other in await _store.queueEntries()) {
       if (other.seq <= afterSeq || !other.isPending || other.kind != queueRpc) {
         continue;
       }
       final target = other.payload['target'];
       final args = other.payload['args'];
-      if (target is Map && target['table'] == table && target['id'] == id && args is Map && args.containsKey('p_expected_version')) {
+      if (target is Map &&
+          target['table'] == table &&
+          target['id'] == id &&
+          args is Map &&
+          args.containsKey('p_expected_version')) {
         await _store.replaceQueueEntry(
           other.seq,
           payload: {
             ...other.payload,
-            'args': {...Map<String, Object?>.from(args), 'p_expected_version': version},
+            'args': {
+              ...Map<String, Object?>.from(args),
+              'p_expected_version': version,
+            },
           },
         );
       }
@@ -1445,7 +1726,10 @@ class SyncEngine {
     final version = (task['version']! as num).toInt();
     await _store.transaction(() async {
       for (final other in await _laterUpdates(entry.seq, table, id)) {
-        await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': version});
+        await _store.replaceQueueEntry(
+          other.seq,
+          payload: {...other.payload, 'expected_version': version},
+        );
       }
       await _bumpLaterRpcs(entry.seq, table, id, version);
       final local = await _store.getRow(table, id);
@@ -1463,7 +1747,11 @@ class SyncEngine {
       final pending = [
         ...await _laterUpdates(entry.seq, table, child),
         for (final other in await _store.queueEntries())
-          if (other.seq > entry.seq && other.isPending && other.kind == queueRpc && (other.payload['target'] as Map?)?['id'] == child) other,
+          if (other.seq > entry.seq &&
+              other.isPending &&
+              other.kind == queueRpc &&
+              (other.payload['target'] as Map?)?['id'] == child)
+            other,
       ];
       if (pending.isEmpty) {
         continue;
@@ -1474,7 +1762,13 @@ class SyncEngine {
         if (childVersion is num) {
           await _store.transaction(() async {
             for (final other in await _laterUpdates(entry.seq, table, child)) {
-              await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': childVersion.toInt()});
+              await _store.replaceQueueEntry(
+                other.seq,
+                payload: {
+                  ...other.payload,
+                  'expected_version': childVersion.toInt(),
+                },
+              );
             }
             await _bumpLaterRpcs(entry.seq, table, child, childVersion.toInt());
           });
@@ -1489,7 +1783,10 @@ class SyncEngine {
   JsonRow _overlay(JsonRow row, List<QueueEntry> updates) {
     var result = row;
     for (final update in updates) {
-      result = {...result, ...Map<String, Object?>.from(update.payload['changes']! as Map)};
+      result = {
+        ...result,
+        ...Map<String, Object?>.from(update.payload['changes']! as Map),
+      };
     }
     return result;
   }
@@ -1497,16 +1794,26 @@ class SyncEngine {
   /// 수정이 서버에 반영됐다: 서버가 돌려준 행(트리거가 올린 version, T7 보정 결과 포함)을 로컬 행에 반영한다.
   /// 같은 행의 뒤 보류 수정은 기대 version 을 서버 version 으로 올려 충돌 없이 둘 다 반영되게 하고(00 §8.1),
   /// 그 변경을 화면에 다시 입혀 둔다.
-  Future<void> _applyUpdateResult(int seq, String table, String id, JsonRow serverRow) async {
+  Future<void> _applyUpdateResult(
+    int seq,
+    String table,
+    String id,
+    JsonRow serverRow,
+  ) async {
     await _store.transaction(() async {
       final later = await _laterUpdates(seq, table, id);
       final version = (serverRow['version']! as num).toInt();
       for (final other in later) {
-        await _store.replaceQueueEntry(other.seq, payload: {...other.payload, 'expected_version': version});
+        await _store.replaceQueueEntry(
+          other.seq,
+          payload: {...other.payload, 'expected_version': version},
+        );
       }
       await _bumpLaterRpcs(seq, table, id, version);
       final local = await _store.getRow(table, id);
-      final localVersion = local == null ? 0 : (local['version']! as num).toInt();
+      final localVersion = local == null
+          ? 0
+          : (local['version']! as num).toInt();
       if (local == null && await _purgePendingFor(seq, table, id)) {
         return; // 이 행은 뒤의 영구 삭제(R6)로 로컬에서 이미 지웠다: 서버 행을 되살리지 않는다
       }
@@ -1519,7 +1826,10 @@ class SyncEngine {
   /// R4 `trash_tasks` 와 모든 RPC 보내기. `VERSION_CONFLICT` 이면 **다시 계산해 보내지 않는다** (00 §8.3):
   /// 서버 행으로 로컬을 바꾸고 안내하며 항목은 `failed` 가 아니라 끝난 것으로 지운다. 단 클라이언트가 만든 ID 가 없는 호출은
   /// 서버 행이 이미 목표 상태면 성공으로 보고 안내하지 않는다 (재전송, Q60 (4)).
-  Future<void> _sendWithRpcConflict(QueueEntry entry, Future<Object?> Function() send) async {
+  Future<void> _sendWithRpcConflict(
+    QueueEntry entry,
+    Future<Object?> Function() send,
+  ) async {
     try {
       await send();
     } on RemoteException catch (e) {
@@ -1535,8 +1845,9 @@ class SyncEngine {
     final target = payload['target'] as Map?;
     final effect = (payload['effect'] as Map?) ?? const {};
     List<Map<String, Object?>> refs(String key) => [
-          for (final item in (effect[key] as List?) ?? const []) Map<String, Object?>.from(item as Map),
-        ];
+      for (final item in (effect[key] as List?) ?? const [])
+        Map<String, Object?>.from(item as Map),
+    ];
     final inserted = refs('inserted');
     final restorable = <Map<String, Object?>>[
       if (target != null) {'table': target['table'], 'id': target['id']},
@@ -1554,33 +1865,50 @@ class SyncEngine {
       if (server.containsKey(mapKey)) {
         continue;
       }
-      server[mapKey] = fromDetails != null && fromDetails[keyColumnOf(table)] == rowId
+      server[mapKey] =
+          fromDetails != null && fromDetails[keyColumnOf(table)] == rowId
           ? fromDetails
           : await _remote.fetchRow(table, rowId);
     }
 
     final goal = RpcGoal.fromJson(payload['goal']);
-    final targetRow = target == null ? null : server['${target['table']}/${target['id']}'];
-    final reachedGoal = inserted.isEmpty &&
+    final targetRow = target == null
+        ? null
+        : server['${target['table']}/${target['id']}'];
+    final reachedGoal =
+        inserted.isEmpty &&
         goal != null &&
         targetRow != null &&
-        [for (final ref in refs('changed')) server['${ref['table']}/${ref['id']}']].every((row) => row != null && goal.matches(row));
+        [
+          for (final ref in refs('changed'))
+            server['${ref['table']}/${ref['id']}'],
+        ].every((row) => row != null && goal.matches(row));
 
     await _store.transaction(() async {
       if (!reachedGoal) {
         for (final ref in inserted) {
-          await _store.deleteRow(ref['table']! as String, ref['id']! as String); // 서버에 없는 사본은 로컬에서 지운다
+          await _store.deleteRow(
+            ref['table']! as String,
+            ref['id']! as String,
+          ); // 서버에 없는 사본은 로컬에서 지운다
         }
       }
       for (final entry in server.entries) {
         final row = entry.value;
         if (row != null) {
-          await _store.putRow(entry.key.substring(0, entry.key.indexOf('/')), row); // 로컬 효과로 바꾼 행도 서버 값으로 (P1)
+          await _store.putRow(
+            entry.key.substring(0, entry.key.indexOf('/')),
+            row,
+          ); // 로컬 효과로 바꾼 행도 서버 값으로 (P1)
         }
       }
     });
     if (!reachedGoal) {
-      _notice(SyncNoticeKind.changedElsewhere, table: target?['table'] as String?, rowId: target?['id'] as String?);
+      _notice(
+        SyncNoticeKind.changedElsewhere,
+        table: target?['table'] as String?,
+        rowId: target?['id'] as String?,
+      );
     }
   }
 
@@ -1599,14 +1927,22 @@ class SyncEngine {
     // 넣은 할 일이 거절됐으면 안내를 행 지우기보다 먼저 낸다: 그 행을 연 상세가 「행이 사라짐」보다 먼저 거절을 알아 안내를 보이고 나서 닫힌다 (4B-2 Q125).
     final noticeFirst = entry.kind == queueInsertTask;
     if (noticeFirst) {
-      _notice(SyncNoticeKind.saveFailed, table: entry.rejectedTable, rowId: entry.rejectedRowId, code: code);
+      _notice(
+        SyncNoticeKind.saveFailed,
+        table: entry.rejectedTable,
+        rowId: entry.rejectedRowId,
+        code: code,
+      );
     }
     switch (entry.kind) {
       case queueInsertTask:
         await _store.deleteRow('tasks', payload['id']! as String);
       case queueInsertRow:
         final table = payload['table']! as String;
-        await _store.deleteRow(table, keyOf(table, Map<String, Object?>.from(payload['row']! as Map)));
+        await _store.deleteRow(
+          table,
+          keyOf(table, Map<String, Object?>.from(payload['row']! as Map)),
+        );
       case queueUpdateRow:
         final table = payload['table']! as String;
         final id = payload['id']! as String;
@@ -1615,7 +1951,10 @@ class SyncEngine {
         if (fetched != null) {
           await _store.putRow(table, fetched);
         } else if (local != null) {
-          await _store.putRow(table, {...local, ...Map<String, Object?>.from(payload['base']! as Map)});
+          await _store.putRow(table, {
+            ...local,
+            ...Map<String, Object?>.from(payload['base']! as Map),
+          });
         }
       case queueTrashTasks:
       case queueRpc:
@@ -1627,7 +1966,10 @@ class SyncEngine {
         for (final key in ['changed', 'deleted']) {
           for (final item in (effect[key] as List?) ?? const []) {
             final ref = item as Map;
-            final row = await tryFetch(ref['table']! as String, ref['id']! as String);
+            final row = await tryFetch(
+              ref['table']! as String,
+              ref['id']! as String,
+            );
             if (row != null) {
               await _store.putRow(ref['table']! as String, row);
             }
@@ -1642,7 +1984,10 @@ class SyncEngine {
           final prev = item as Map;
           final local = await _store.getRow(table, prev['id']! as String);
           if (local != null) {
-            await _store.putRow(table, {...local, 'sort_order': prev['sort_order']});
+            await _store.putRow(table, {
+              ...local,
+              'sort_order': prev['sort_order'],
+            });
           }
         }
       case queueDeleteRow:
@@ -1655,7 +2000,12 @@ class SyncEngine {
     await _store.removeQueueEntry(entry.seq);
     // 수정 쓰기가 되돌려진 거면 어느 행인지 안내에 싣는다 (열려 있는 상세가 자기 행인지 알아 토스트를 띄운다, 4B-1).
     if (!noticeFirst) {
-      _notice(SyncNoticeKind.saveFailed, table: entry.rejectedTable, rowId: entry.rejectedRowId, code: code);
+      _notice(
+        SyncNoticeKind.saveFailed,
+        table: entry.rejectedTable,
+        rowId: entry.rejectedRowId,
+        code: code,
+      );
     }
     unawaited(pull());
   }
@@ -1714,7 +2064,9 @@ class SyncEngine {
           fetched[table] = await _fetchAll(table, cursors[table]);
           break;
         } on RemoteException catch (e) {
-          if (e.status == 401 && !refreshed && await _sessions.refreshSession()) {
+          if (e.status == 401 &&
+              !refreshed &&
+              await _sessions.refreshSession()) {
             refreshed = true;
             continue;
           }
@@ -1725,7 +2077,10 @@ class SyncEngine {
 
     // 한 트랜잭션으로 적용한다. 도중에 실패하면 로컬도 커서도 그대로다.
     await _store.transaction(() async {
-      final pending = [for (final entry in await _store.queueEntries()) if (entry.isPending) entry];
+      final pending = [
+        for (final entry in await _store.queueEntries())
+          if (entry.isPending) entry,
+      ];
       for (final table in pulledTables) {
         final rows = fetched[table]!;
         for (final row in rows) {
@@ -1736,7 +2091,9 @@ class SyncEngine {
           }
         }
         // 커서는 서버가 준 행의 changed_at 에서만 정한다. 줄어들지 않는다.
-        final next = advanceCursor(cursors[table], [for (final row in rows) row['changed_at']! as String]);
+        final next = advanceCursor(cursors[table], [
+          for (final row in rows) row['changed_at']! as String,
+        ]);
         if (next != null && next != cursors[table]) {
           await _store.setCursor(table, next);
         }
@@ -1773,7 +2130,11 @@ class SyncEngine {
   ///
   /// 서버 행과 **자연 키가 같고 ID 가 다른 로컬 행**(`sort_orders`·`tags` 를 로컬에서 먼저 쓴 경우)은 서버 행으로 바꾼다 (Q59).
   /// 그 로컬 행 ID 만 가리키던 보류 넣기·수정·지우기 항목은 지운다 (서버 값을 따르고, 대기열 머리를 막지 않는다).
-  Future<void> _applyRow(String table, JsonRow server, List<QueueEntry> pending) async {
+  Future<void> _applyRow(
+    String table,
+    JsonRow server,
+    List<QueueEntry> pending,
+  ) async {
     final key = keyOf(table, server);
     if (naturalKeyOf(table, server) != null) {
       final other = await _store.findByNaturalKey(table, server);
@@ -1787,7 +2148,8 @@ class SyncEngine {
       if (table == 'tasks' && pending.any((entry) => _isPurgeOf(entry, key))) {
         return; // 빈 할 일 정리(R6)를 보내는 중인 행: 서버에 아직 있어도 로컬에서 되살리지 않는다
       }
-      if (table == 'attachments' && pending.any((entry) => _isDeleteOf(entry, 'attachments', key))) {
+      if (table == 'attachments' &&
+          pending.any((entry) => _isDeleteOf(entry, 'attachments', key))) {
         return; // 올리기 실패 보상 지우기를 보내는 중인 첨부 행: 서버에 아직 있어도 로컬에서 되살리지 않는다 (4B-3)
       }
       await _store.putRow(table, server);
@@ -1807,14 +2169,25 @@ class SyncEngine {
   }
 
   /// 보류 중인 내 변경을 서버 행 위에 다시 입힌다.
-  JsonRow _overlayPending(String table, JsonRow server, List<QueueEntry> pending) {
+  JsonRow _overlayPending(
+    String table,
+    JsonRow server,
+    List<QueueEntry> pending,
+  ) {
     var result = server;
     final key = keyOf(table, server);
     final natural = naturalKeyOf(table, server);
     for (final entry in pending) {
-      if (entry.kind == queueUpdateRow && entry.payload['table'] == table && entry.payload['id'] == key) {
-        result = {...result, ...Map<String, Object?>.from(entry.payload['changes']! as Map)};
-      } else if (entry.kind == queueUpsertRows && entry.payload['table'] == table && natural != null) {
+      if (entry.kind == queueUpdateRow &&
+          entry.payload['table'] == table &&
+          entry.payload['id'] == key) {
+        result = {
+          ...result,
+          ...Map<String, Object?>.from(entry.payload['changes']! as Map),
+        };
+      } else if (entry.kind == queueUpsertRows &&
+          entry.payload['table'] == table &&
+          natural != null) {
         for (final item in entry.payload['rows']! as List) {
           final row = Map<String, Object?>.from(item as Map);
           if (naturalKeyOf(table, row) == natural) {
@@ -1826,7 +2199,12 @@ class SyncEngine {
     return result;
   }
 
-  Future<void> _replaceByNaturalKey(String table, String oldKey, JsonRow server, List<QueueEntry> pending) async {
+  Future<void> _replaceByNaturalKey(
+    String table,
+    String oldKey,
+    JsonRow server,
+    List<QueueEntry> pending,
+  ) async {
     await _store.deleteRow(table, oldKey);
     await _store.putRow(table, _overlayPending(table, server, pending));
     final newKey = keyOf(table, server);
@@ -1836,9 +2214,14 @@ class SyncEngine {
       }
       if (entry.kind == queueUpsertRows) {
         // 자연 키로 upsert 하는 항목은 그대로 유효하다: 대상 행 ID 만 서버 행 ID 로 옮긴다.
-        await _store.replaceQueueEntry(entry.seq, rowIds: [for (final id in entry.rowIds) id == oldKey ? newKey : id]);
+        await _store.replaceQueueEntry(
+          entry.seq,
+          rowIds: [for (final id in entry.rowIds) id == oldKey ? newKey : id],
+        );
       } else if (entry.rowIds.length == 1 &&
-          (entry.kind == queueInsertRow || entry.kind == queueUpdateRow || entry.kind == queueDeleteRow)) {
+          (entry.kind == queueInsertRow ||
+              entry.kind == queueUpdateRow ||
+              entry.kind == queueDeleteRow)) {
         await _store.removeQueueEntry(entry.seq);
       }
     }
@@ -1859,7 +2242,11 @@ class SyncEngine {
 
 /// RPC 의 로컬 효과 (00 §5.1 「RPC 도 로컬 먼저」): 새로 넣는 행(완료 사본 등), 바뀐 기존 행(바뀐 뒤 전체 행), 지우는 행.
 class LocalEffect {
-  const LocalEffect({this.inserts = const [], this.updates = const [], this.deletes = const []});
+  const LocalEffect({
+    this.inserts = const [],
+    this.updates = const [],
+    this.deletes = const [],
+  });
 
   final List<({String table, JsonRow row})> inserts;
   final List<({String table, JsonRow row})> updates;
@@ -1882,14 +2269,23 @@ class RpcGoal {
   final String op;
   final Object? value;
 
-  bool matches(JsonRow serverRow) => op == 'set' ? serverRow[field] != null : serverRow[field] == value;
+  bool matches(JsonRow serverRow) =>
+      op == 'set' ? serverRow[field] != null : serverRow[field] == value;
 
-  Map<String, Object?> toJson() => {'field': field, 'op': op, if (value != null) 'value': value};
+  Map<String, Object?> toJson() => {
+    'field': field,
+    'op': op,
+    if (value != null) 'value': value,
+  };
 
   static RpcGoal? fromJson(Object? json) {
     if (json is! Map) {
       return null;
     }
-    return RpcGoal._(json['field']! as String, json['op']! as String, json['value']);
+    return RpcGoal._(
+      json['field']! as String,
+      json['op']! as String,
+      json['value'],
+    );
   }
 }
