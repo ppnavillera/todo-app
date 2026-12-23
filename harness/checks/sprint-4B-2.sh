@@ -237,9 +237,20 @@ else:
 # ---- 10.4 유지 ------------------------------------------------------------------------------------
 inbox = read('app/lib/features/task_list/inbox_screen.dart')
 auth = read('app/lib/app/auth_gate.dart')
+def const_list(src, name):
+    """`const List<String> 이름 = [ … ];` 의 (타입, 값 목록). 값만 비교하려는 것이다: 줄 나눔·끝 쉼표·주석은 보지 않는다(2026-12-24, dart format 이 선언을
+    여러 줄로 나눠도 값이 같으면 통과). 값 자리에 문자열이 아닌 것이 있거나 선언을 못 찾으면 None(= FAIL)."""
+    m = re.search(r'^const\s+(List<String>)\s+' + name + r'\s*=\s*\[(.*?)\]\s*;', src, re.M | re.S)
+    if not m: return None
+    body = re.sub(r'//[^\n]*', '', m.group(2))
+    if re.sub(r"'[^'\\$]*'|[\s,]", '', body): return None
+    return m.group(1), re.findall(r"'([^'\\$]*)'", body)
+def same_list(name):
+    a = const_list(show(BASE, 'app/lib/core/rules/policies/policies.dart'), name); b = const_list(pol, name)
+    return bool(a) and a == b
 keep = {'inbox quickInputBlockBlankTitle': 'quickInputBlockBlankTitle' in inbox, 'inbox Q61': 'Q61' in inbox, 'auth Q72 임시': 'Q72 임시' in auth,
-        'menuItemOrder 불변': re.findall(r'menuItemOrder[\s\S]{0,400}?;', show(BASE, 'app/lib/core/rules/policies/policies.dart'))[:1] == re.findall(r'menuItemOrder[\s\S]{0,400}?;', pol)[:1],
-        'smartListMenuOrder 불변': re.findall(r'smartListMenuOrder[\s\S]{0,400}?;', show(BASE, 'app/lib/core/rules/policies/policies.dart'))[:1] == re.findall(r'smartListMenuOrder[\s\S]{0,400}?;', pol)[:1]}
+        'menuItemOrder 불변': same_list('menuItemOrder'),
+        'smartListMenuOrder 불변': same_list('smartListMenuOrder')}
 main_base = len(re.findall(r'\bawait\b', show(BASE, 'app/lib/main.dart').split('runApp')[0]))
 main_now = len(re.findall(r'\bawait\b', read('app/lib/main.dart').split('runApp')[0]))
 keep['main runApp 앞 await 수'] = main_base == main_now

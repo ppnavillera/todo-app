@@ -226,9 +226,17 @@ for rx in [r'SAVE-A11Y.*variant: TargetPlatform\.android', r'SAVE-A11Y.*variant:
 for suite in ('inbox_errors_test', 'inbox_notices_test', 'offline_cold_start_test', 'sync_session_recovery_test', 'resume_refresh_test', 'insert_row_rejected_test', 'edit_dialog_test'):
     if not any(suite in t[0] for t in vm['tests']): bad59.append(f'스위트 {suite}')
 pol_base = sh('git', 'show', f'{BASE}:app/lib/core/rules/policies/policies.dart')
+def const_list(src, name):
+    """`const List<String> 이름 = [ … ];` 의 (타입, 값 목록). 값만 비교하려는 것이다: 줄 나눔·끝 쉼표·주석은 보지 않는다(2026-12-24, dart format 이 선언을
+    여러 줄로 나눠도 값이 같으면 통과). 값 자리에 문자열이 아닌 것이 있거나 선언을 못 찾으면 None(= FAIL)."""
+    m = re.search(r'^const\s+(List<String>)\s+' + name + r'\s*=\s*\[(.*?)\]\s*;', src, re.M | re.S)
+    if not m: return None
+    body = re.sub(r'//[^\n]*', '', m.group(2))
+    if re.sub(r"'[^'\\$]*'|[\s,]", '', body): return None
+    return m.group(1), re.findall(r"'([^'\\$]*)'", body)
 for nm in ('menuItemOrder', 'smartListMenuOrder'):
-    a = re.search(r'const[^\n]*\b' + nm + r'\b[^\n]*', pol_base); b = re.search(r'const[^\n]*\b' + nm + r'\b[^\n]*', pol)
-    if not a or not b or a.group(0) != b.group(0): bad59.append(f'{nm} 값이 바뀜')
+    a = const_list(pol_base, nm); b = const_list(pol, nm)
+    if not a or not b or a != b: bad59.append(f'{nm} 값이 바뀜')
 (P if not bad59 else F)('A59', '10.4 파일·마커·테스트 이름·스위트·menuItemOrder/smartListMenuOrder 값 그대로' if not bad59 else f'빠짐: {bad59}')
 
 # ---- 단위로만 판정하는 기준 (A44·A47·A52·A54, 8장) --------------------------------------------------------
