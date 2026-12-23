@@ -42,6 +42,10 @@
 #   1    = 짧은 예행: 15분 기다림, 작업 run -f, 표지, 표시 할 일 P, 시간 나누기 표본을 건너뛰고 60초 기다림을 5초로 줄인다.
 #   full = 긴 예행: 위의 것을 모두 실제로 한다. 만료 기다림과 「갱신 토큰 sha 가 바뀌어야 유효」만 뺀다(만료되지 않으므로 성립할 수 없다).
 #   그 밖의 값이나 1단계와 함께 쓰면 시작하지 않는다.
+# 2단계 속도 검사(2026-12-23 사람 결정, 본 실행과 예행 모두): 에뮬레이터가 도중에 낮은 우선순위로 떨어지면 멈춘다.
+#   gate()      = PRI·NI + 「설정」 여는 시간. 시작, 로그인 직전, B17 (가)·(나) 첫 시도 직전, B18 직전.
+#   pri_check() = 호스트에서 PRI·NI 만. 긴 기다림 중(20초마다), 재시도 직전, 시간을 잰 직후(판정을 찍기 전).
+#   PRI 가 한 자리이거나 「설정」이 5초를 넘으면(시간이 안 나온 것 포함) `FAIL ENV-PRI … (확인 불가)`, 정리하고 종료 코드 2.
 set -uo pipefail
 
 if [ "${SPRINT3C_ANDROID:-0}" != 1 ]; then
@@ -146,6 +150,8 @@ def FAIL_E11(cid, msg):
     out(f'FAIL {cid} {msg}')
 class EnvStop(Exception):
     pass
+class GateStop(BaseException):
+    """속도 검사에서 멈춤. 기준마다의 `except Exception` 에 잡혀 앱 FAIL 로 적히지 않게 BaseException 으로 둔다."""
 
 def run(args, inp=None, timeout=120, binary=False):
     r = subprocess.run(args, input=inp, capture_output=True, timeout=timeout)
@@ -416,10 +422,69 @@ def cleanup():
     try: adb('shell', 'rm', '-f', '/sdcard/s3c-ui.xml', timeout=20)
     except Exception: pass
 
+# ── 속도 검사 (2단계만, 머리말 참고) ──────────────────────────────────────────────────────────────────
+PRI_MIN = 10              # 한 자리면 멈춘다(사람 결정). 정상일 때 46~47, 떨어졌을 때 4 를 봤다
+SETTINGS_LIMIT_MS = 5000  # H4 절차 3번
+GATE = {'pid': None, 'n': 0, 'min': None, 'last_log': 0.0, 'settings': [], 'sec': 0.0}
+def emu_pids():
+    """에뮬레이터 프로세스. 창 없는 실행은 이름이 qemu-system-…-headless 라서 앞부분만 맞춘다. 여럿이면 이 기기의 포트를 연 것만."""
+    pids = subprocess.run(['pgrep', 'qemu-system'], capture_output=True, text=True).stdout.split()
+    m = re.match(r'emulator-(\d+)$', SERIAL)
+    if len(pids) > 1 and m:
+        o = subprocess.run(['lsof', '-nP', '-t', f'-iTCP:{m.group(1)}', '-sTCP:LISTEN'], capture_output=True, text=True).stdout.split()
+        pids = [p for p in pids if p in o]
+    return pids
+def emu_pri():
+    """(pid, PRI, NI). 에뮬레이터를 하나로 정하지 못하면 None."""
+    pids = emu_pids()
+    if len(pids) != 1: return None
+    o = subprocess.run(['ps', '-o', 'pri=,nice=', '-p', pids[0]], capture_output=True, text=True).stdout.split()
+    return (pids[0], int(o[0]), int(o[1])) if len(o) == 2 else None
+def pri_check(where, quiet=False):
+    """호스트에서만 읽는다(기기를 건드리지 않는다). quiet 면 로그는 1분에 한 번만. 1단계에서는 아무것도 하지 않는다."""
+    if PHASE != '2': return None
+    p = emu_pri()
+    if p is None: raise GateStop(f'{where}: 에뮬레이터 프로세스를 하나로 정하지 못함')
+    pid, pri, ni = p
+    GATE['n'] += 1; GATE['min'] = pri if GATE['min'] is None else min(GATE['min'], pri)
+    if GATE['pid'] is None: GATE['pid'] = pid
+    if not quiet or pri < PRI_MIN or time.time() - GATE['last_log'] >= 60:
+        STEPS.write(f'[호스트 {time.strftime("%H:%M:%S")}] 우선순위 {where}: PRI {pri} NI {ni}\n'); STEPS.flush(); GATE['last_log'] = time.time()
+    if pid != GATE['pid']: raise GateStop(f'{where}: 도중에 에뮬레이터 프로세스가 바뀜')
+    if pri < PRI_MIN: raise GateStop(f'{where}: 에뮬레이터 PRI {pri}(NI {ni}) — 한 자리로 떨어짐')
+    return pri, ni
+def gate(where):
+    """단계의 경계에서만 부른다. 「설정」을 열면 우리 앱이 뒤로 가고, 끝나면 홈 화면이다."""
+    t0 = time.time()
+    pri, ni = pri_check(where)
+    ms_, why = None, ''
+    try:
+        adb('shell', 'am', 'force-stop', 'com.android.settings', timeout=30); time.sleep(1)
+        rc, o, e = adb('shell', 'am', 'start', '-W', '-a', 'android.settings.SETTINGS', timeout=60)
+        m = re.search(r'TotalTime:\s*(\d+)', o)
+        if m: ms_ = int(m.group(1))
+        else: why = ' | '.join(l.strip() for l in o.splitlines() if re.match(r'\s*(Status|Warning|Error|LaunchState)', l))[:120] or f'rc {rc}'
+        adb('shell', 'input', 'keyevent', 'KEYCODE_HOME', timeout=30)
+    except subprocess.TimeoutExpired:
+        why = 'adb 시간 초과'
+    GATE['settings'].append(ms_); GATE['sec'] += time.time() - t0
+    INFO('속도', f'{where}: PRI {pri} NI {ni}, 「설정」 {f"{ms_}ms" if ms_ is not None else f"시간 안 나옴({why})"}, 호스트 load {load1()}')
+    if ms_ is None: raise GateStop(f'{where}: 「설정」 여는 시간이 나오지 않음({why})')
+    if ms_ > SETTINGS_LIMIT_MS: raise GateStop(f'{where}: 「설정」 {ms_}ms > {SETTINGS_LIMIT_MS}ms')
+    pri_check(f'{where} 「설정」 뒤')
+def gate_summary():
+    INFO('속도-요약', f'우선순위 {GATE["n"]}번 읽음, 가장 낮은 PRI {GATE["min"]}, 「설정」 {GATE["settings"]}ms, 「설정」까지 잰 검사가 더한 시간 {GATE["sec"]:.0f}초')
+def pause(sec, where):
+    """긴 기다림. 20초마다 우선순위를 본다."""
+    end = time.time() + sec
+    while time.time() < end:
+        pri_check(where, quiet=True); time.sleep(max(0, min(20, end - time.time())))
+
 def wait_until_dev(target_ms, label):
     """기기 시각이 target_ms - 3초가 될 때까지 호스트에서 기다린다(긴 기다림). 기다리는 동안 1분마다 load 를 기록."""
     last = 0
     while True:
+        pri_check(f'{label} 기다림', quiet=True)
         now = dev_ms()
         left = target_ms - 3000 - now
         if left <= 0: return
@@ -491,6 +556,10 @@ def leave_detail(cid):
         if nodes is not None and detail_open(nodes): close_detail(); step(f'{cid} 멈춘 뒤 남은 상세를 닫음')
     except Exception as ex2:
         step(f'{cid} 멈춘 뒤 상세를 닫지 못함: {emsg(ex2)}')
+def jwt_iat(j):
+    """로그인 응답의 접근 토큰 발급 시각(초). 토큰은 출력·저장하지 않는다."""
+    try: return json.loads(base64.urlsafe_b64decode(j['access_token'].split('.')[1] + '=='))['iat']
+    except Exception: return None
 def session_state():
     """{exp, iat, sha} — 파이프로만 읽고 갱신 토큰은 sha256 만 비교용으로 둔다(값 출력·저장 없음, H9 P1)."""
     rc, xml, _ = adb('exec-out', 'run-as', PKG, 'cat', 'shared_prefs/FlutterSharedPreferences.xml')
@@ -530,8 +599,9 @@ def wait_expired(label, limit_s=420):
     """세션 접근 토큰 exp 가 기기 시각보다 과거가 될 때까지(값 출력 없음). (남은 초, 지난 초)"""
     ss = session_state()
     if not ss or not ss['exp']: raise AssertionError(f'{label}: 세션을 못 읽음')
-    end = time.time() + limit_s
+    end = time.time() + limit_s; t_pri = 0
     while dev_ms() / 1000 <= ss['exp'] + 1:
+        if time.time() - t_pri >= 20: pri_check(f'{label} 만료 기다림', quiet=True); t_pri = time.time()
         if time.time() > end: raise AssertionError(f'{label}: {limit_s}초 안에 접근 토큰이 만료되지 않음')
         time.sleep(2)
     return int(dev_ms() / 1000 - ss['exp'])
@@ -639,6 +709,7 @@ def b17_case(case, mode, since_ms):
             r = run_and_judge(cid, f'{cid} R', dev_ms(), f'session {mode}')
         finally:
             smp.halt()
+        pri_check(f'{cid} 작업 뒤')
         r['split'] = split_desc(r, smp)
         step(f"{cid} 시간 나누기: {r['split']}")
     if r['invalid']: step(f'{cid} 무효: {r["invalid"]}'); return 'invalid', r
@@ -665,7 +736,9 @@ def b17_case(case, mode, since_ms):
             INFO(cid, '갱신 토큰 sha 가 바뀌지 않음. 토큰이 만료되지 않았으니 예상한 결과다. 본 실행이면 무효다')
     if not pid_ok: raise AssertionError('작업 동안 앱 프로세스가 바뀜(살아 있어야 함) — ' + rec)
     if mode == 'main':   # (나): 재사용 허용 시간보다 길게 60초 이상 기다린 뒤 앞으로(짧은 예행만 5초)
-        while dev_ms() - (r.get('t_end') or dev_ms()) < (5000 if SHORT else 62000): time.sleep(1)
+        need = 5000 if SHORT else 62000
+        pause((need - (dev_ms() - (r.get('t_end') or dev_ms()))) / 1000, f'{cid} 60초 기다림')
+        while r.get('t_end') and dev_ms() - r['t_end'] < need: time.sleep(1)
     # 앞으로 가져오기 전에 REST 로 W 를 넣는다(작업 뒤라 작업이 가져갈 수 없다)
     login_rest()
     wt = f'S3CB-w{tag}-{STAMP}'
@@ -677,6 +750,7 @@ def b17_case(case, mode, since_ms):
     nodes = wait_screen(lambda n: has(n, '받은편지함 화면') or has(n, '이메일로 로그인') or has(n, '로그인 버튼'), 60)
     inbox = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼')
     w_seen = poll_local(W, t_front)
+    pri_check(f'{cid} W 잰 뒤')
     vw, chw = time_verdict(w_seen, t_front, PULL_LIMIT, f'{cid} 앞으로→W')
     shot = screencap(f'b17{tag}-front')
     if not inbox:
@@ -688,6 +762,7 @@ def b17_case(case, mode, since_ms):
     new = f'{wt}-e'
     t_save = edit_title(wt, new)
     s_ok = poll_server_title(W, new, t_save)
+    pri_check(f'{cid} 서버 제목 잰 뒤')
     vs, chs = time_verdict(s_ok, t_save, STEP_LIMIT, f'{cid} 저장→서버 제목')
     nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 20)
     still = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼')
@@ -720,6 +795,7 @@ if PHASE == '2':
         if REH: INFO('H3-3(REST)', f"사용자 토큰 expires_in == 300: {jr.get('expires_in') == 300} (예행은 값과 상관없이 이어 간다)")
         elif jr.get('expires_in') != 300: FAIL('H3-3', f"사용자 토큰 expires_in == 300: False — 사람 작업 H3-2 전이거나 값이 다름, 2단계를 시작하지 않음 (확인 불가)"); raise EnvStop
         else: PASS('H3-3(REST)', '사용자 토큰 expires_in == 300')
+        gate('시작')
         # ═════ 설치 → logcat → pm clear → 로그인 ═════
         rc, o, e = adb('install', '-r', APK, timeout=300)
         step(f'install -r rc {rc} {o.strip()[-40:]}')
@@ -730,7 +806,11 @@ if PHASE == '2':
         netcat = subprocess.Popen(A + ['logcat', '-v', 'epoch', 'ConnectivityService:V', 'UpstreamNetworkMonitor:V', 'JobService:V', '*:S'],
                                   stdout=open(NET_FILE, 'w'), stderr=subprocess.DEVNULL)
         time.sleep(1)
-        adb('shell', 'pm', 'clear', PKG); step('pm clear')
+        # 기기 세션이 pm clear 뒤에 새로 발급된 것인지 보려고, 지우기 바로 앞에 받은 토큰의 발급 시각을 기준으로 둔다(둘 다 서버 시계).
+        iat0 = jwt_iat(login_rest())
+        if not iat0: FAIL('H3-3', '기준 토큰의 발급 시각을 못 읽음 (확인 불가)'); raise EnvStop
+        rc, o, _ = adb('shell', 'pm', 'clear', PKG); step(f'pm clear {o.strip()[:20]}')
+        if 'Success' not in o: FAIL('E2', 'pm clear 가 Success 가 아님 (확인 불가)'); raise EnvStop
         adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', timeout=60)
         # 4A-1 검수에서 갱신(계약 4A-1 10.1): 첫 화면은 「이메일로 로그인」 단추뿐이다(옛 「로그인 버튼」은 비밀번호 화면에만). 눌러서 이메일 화면의 EditText 로 간다.
         nodes = wait_screen(lambda n: has(n, '이메일로 로그인'), 90)
@@ -765,13 +845,20 @@ if PHASE == '2':
             if 'mInputShown=true' not in ime: break
             time.sleep(1)
         time.sleep(1)
+        gate('로그인 직전')   # 앱은 꺼져 있고 세션도 없다
         lr = subprocess.run(['bash', os.path.join(ROOT, 'harness/checks/android-login.sh')], capture_output=True, text=True, timeout=400)
         login_line = (lr.stdout.strip().splitlines() or [''])[-1]
         step(f'android-login.sh 종료 {lr.returncode}: {login_line}')
+        pri_check('로그인 뒤')
         if lr.returncode != 0: FAIL('E7', f'android-login.sh 종료 {lr.returncode} 「{login_line}」 (확인 불가)'); raise EnvStop
         nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 90)
         if not has(nodes, '받은편지함 화면'): FAIL('E7', '로그인 뒤 받은편지함 화면이 안 보임 (확인 불가)'); raise EnvStop
         ss = session_state()
+        # 새 토큰인가: 이번에 실제로 로그인했고(「이미 로그인됨」 아님), 기기 토큰의 발급 시각이 pm clear 앞의 기준보다 이르지 않다. 예행에서도 본다.
+        fresh = bool(login_line.startswith('PASS LOGIN') and ss and ss['iat'] and ss['iat'] >= iat0)
+        if not fresh:
+            FAIL('H3-3', f'기기 토큰이 pm clear 뒤에 새로 발급된 것임: False (android-login.sh 「{login_line}」) — 2단계를 시작하지 않음 (확인 불가)'); raise EnvStop
+        INFO('H3-3(새 토큰)', f"pm clear 뒤 새로 로그인, 기기 토큰 발급 시각이 pm clear 앞 기준보다 {ss['iat'] - iat0}초 뒤")
         if REH:
             if not ss or not ss['exp'] or not ss['iat']: FAIL('H3-3', '기기 세션을 못 읽음 (확인 불가)'); raise EnvStop
             INFO('H3-3', f"android-login.sh 「{login_line}」, 받은편지함, 기기 세션 exp-iat == 300: {ss['exp'] - ss['iat'] == 300} (예행은 값과 상관없이 이어 간다)")
@@ -796,13 +883,16 @@ if PHASE == '2':
         env_stops = []   # 환경 멈춤(EnvStop)의 이유. 같은 이유가 2회 연속이면 H5 로 멈춘다
         for case, mode in (('가', 'storage'), ('나', 'main')):
             tries = []
+            gate(f'B17 ({case}) 직전')   # 앱은 이미 뒤(홈)에 있고 다음 작업까지 15분쯤 남아 있다
             for attempt in (1, 2):
+                if attempt == 2: pri_check(f'B17 ({case}) 재시도 직전')
                 try:
                     res, r = b17_case(case, mode, last)
                 except EnvStop as ex:   # 기기 입력 누락·검사용 REST 토큰 실패: 앱 FAIL 도 통과도 아니다
                     FAIL_NA(f'B17 ({case})', emsg(ex)); res, r = 'envstop', {}
                     env_stops.append(emsg(ex)); leave_detail(f'B17 ({case})')
                 except Exception as ex:
+                    pri_check(f'B17 ({case}) 오류 뒤')   # 느려져서 난 오류를 앱 FAIL 로 적지 않는다
                     FAIL(f'B17 ({case})', emsg(ex)); res, r = 'done', {}; leave_detail(f'B17 ({case})')
                 last = (r or {}).get('t_end') or dev_ms()
                 tries.append(res)
@@ -820,6 +910,7 @@ if PHASE == '2':
         try:
             if len(env_stops) == 2 and env_stops[0] == env_stops[1]:
                 raise EnvStop(f'시작하지 않음: 같은 환경 문제가 2회 연속(H5) 「{env_stops[0]}」')
+            gate('B18 직전')   # 앱이 뒤로 갔다가 바로 아래에서 앞으로 온다. 만료는 비행기 모드 뒤에 다시 기다리므로 판정에 닿지 않는다
             adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')   # (나) 뒤 앞에 있지만 확실히
             nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 30)
             titles = [n[1][:-3] for n in nodes or [] if n[1].startswith('S3CB-') and n[1].endswith(' 열기')]   # 4B-1 이전: 행 = 「{제목} 열기」
@@ -853,6 +944,7 @@ if PHASE == '2':
                 if s_ and s_['title'] == new: ok_t = tp; break
                 if tp > T0 + OBS_CAP: break
                 time.sleep(0.2)
+            pri_check('B18 서버 제목 잰 뒤')
             v, ch = time_verdict(ok_t, T0, PULL_LIMIT, 'B18 T0→서버')
             ss1 = session_state()
             nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 20)
@@ -867,6 +959,7 @@ if PHASE == '2':
             elif not still: FAIL('B18', '복구 뒤 받은편지함이 아님(동작) — ' + detail)
             else: judge_times('B18', [('T0→서버', v, ch, T0)], detail)
         except Exception as ex:
+            pri_check('B18 오류 뒤')
             (FAIL_NA if isinstance(ex, EnvStop) else FAIL)('B18', emsg(ex))
             try: airplane(False)
             except Exception: pass
@@ -884,12 +977,21 @@ if PHASE == '2':
             FAIL('B19', f'2단계 logcat 금지 패턴 {len(hits)}건 → harness/checks/artifacts/{PFX}-b19-hits.log (앞뒤를 읽어 판단)')
         else:
             PASS('B19', f'2단계(B17·B18) logcat {len(lines)}줄에 금지 패턴 {len(BAD)}종 0건, 표지 {len(markers(0))}줄')
+        gate_summary()
         if REH:
             lap('B19·정리 전')
             want = ['B17 (가)', 'B17 (나)', 'B18', 'B19']
             INFO('예행-끝', f'조작을 끝까지 마친 것 {[c for c in want if c in REACHED]}, 못 마친 것 {[c for c in want if c not in REACHED]}')
             INFO('예행-확인 안 됨', '만료된 토큰의 갱신(sha 바뀜)·재사용 감지, 만료된 채 콜드 스타트, 만료 기다림'
                  + (', 15분 기다림, 작업 run -f 와 표지, 시간 나누기 표본, (나)의 60초 기다림' if SHORT else ''))
+    except GateStop as ex:
+        FAIL('ENV-PRI', f'{ex}. 정리하고 멈춘다 (확인 불가)')
+        gate_summary(); cleanup()
+        # 이 스크립트가 바꾸는 기기 설정은 비행기 모드뿐이다(idle·job 설정은 바꾸지 않는다). 되돌아갔는지 읽어서 남긴다.
+        try: am_ = adb('shell', 'settings', 'get', 'global', 'airplane_mode_on', timeout=30)[1].strip()
+        except Exception: am_ = '못 읽음'
+        INFO('정리', f'비행기 모드 {am_}(0 이면 꺼짐)')
+        sys.exit(2)
     except EnvStop as ex:
         if str(ex): FAIL('E7', f'{ex} (확인 불가)')
         cleanup(); sys.exit(2)
