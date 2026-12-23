@@ -37,6 +37,11 @@
 # - 사람 답을 기다리는 해석(평가 4회차 확인 필요 1·2)은 환경 변수로 바꿀 수 있다. 기본값은 지금 해석이다:
 #   E11_COUNT_ONNETWORKCHANGED=1(기본, onNetworkChanged 줄을 전환으로 센다) / 0(ConnectivityService·UpstreamNetworkMonitor 줄만).
 #   E11_VOID_PASS=0(기본, 한계를 넘은 결과만 E11) / 1(한계 안이라도 구간에 전환 기록이 있으면 E11 확인 불가).
+# 2단계 예행(2026-12-23 고침): SPRINT3C_REHEARSAL 을 명시할 때만. 판정이 아니다. 모든 줄 앞에 「예행」이 붙고, B 기준에는 PASS 대신 「조작끝」을 찍는다.
+#   끝까지 가도 종료 코드는 0 이 아니라 4 다(통과로 세지 않게). 기대값·한도는 본 실행과 같다. 토큰 만료 시간은 300초가 아니어도 된다.
+#   1    = 짧은 예행: 15분 기다림, 작업 run -f, 표지, 표시 할 일 P, 시간 나누기 표본을 건너뛰고 60초 기다림을 5초로 줄인다.
+#   full = 긴 예행: 위의 것을 모두 실제로 한다. 만료 기다림과 「갱신 토큰 sha 가 바뀌어야 유효」만 뺀다(만료되지 않으므로 성립할 수 없다).
+#   그 밖의 값이나 1단계와 함께 쓰면 시작하지 않는다.
 set -uo pipefail
 
 if [ "${SPRINT3C_ANDROID:-0}" != 1 ]; then
@@ -49,6 +54,12 @@ if [ "$PHASE" != 1 ] && [ "$PHASE" != 2 ]; then
   exit 0
 fi
 export SPRINT3C_PHASE="$PHASE"
+case "${SPRINT3C_REHEARSAL:-0}" in
+  0) ;;
+  1|full)
+    if [ "$PHASE" != 2 ]; then echo "FAIL E0 예행(SPRINT3C_REHEARSAL)은 SPRINT3C_PHASE=2 에서만 돈다 (확인 불가)"; exit 2; fi ;;
+  *) echo "FAIL E0 SPRINT3C_REHEARSAL 은 0, 1, full 가운데 하나 (확인 불가)"; exit 2 ;;
+esac
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -101,14 +112,28 @@ failed = False
 e11 = False
 TAG = '[sync-periodic-pull]'
 
-REH = os.environ.get('SPRINT3C_REHEARSAL', '0') == '1'   # 4회차 예행: 2단계 조작만 돌린다(작업·만료 기다림 없음). 판정에 쓰지 않는다
+REH_MODE = os.environ.get('SPRINT3C_REHEARSAL', '0')
+REH = REH_MODE in ('1', 'full')   # 예행(머리말 참고). 판정에 쓰지 않는다
+SHORT = REH_MODE == '1'           # 짧은 예행: 작업 실행 구간을 건너뛴다
+REACHED = []                      # 예행: 조작을 끝까지 마친 기준
+REH_T = [None, None]              # 예행: 시작 시각, 앞 구간이 끝난 시각
+def lap(name):
+    """예행의 단계별 실측(JWT 창에 필요한 시간을 셈하는 데 쓴다)."""
+    if not REH: return
+    now = time.time()
+    if REH_T[0] is None: REH_T[0] = REH_T[1] = now; return
+    out(f'INFO 시간 {name} {(now - REH_T[1]) / 60:.1f}분 (처음부터 {(now - REH_T[0]) / 60:.1f}분)')
+    REH_T[1] = now
 def out(line):
-    if REH: line = 'REH ' + line   # 예행 줄은 판정 줄과 섞이지 않게 앞에 REH
+    if REH: line = '예행 ' + line   # 예행 줄은 판정 줄과 섞이지 않는다(run-all.sh 는 줄 맨 앞의 PASS·FAIL 만 센다)
     print(line, flush=True)
     STEPS.write(line + '\n'); STEPS.flush()
 def step(msg):
     STEPS.write(f'[{dev_ms_safe()}] {msg}\n'); STEPS.flush()
-def PASS(cid, msg): out(f'PASS {cid} {msg}')
+def PASS(cid, msg):
+    if REH and cid.startswith('B'):   # 예행은 B 기준에 PASS 를 내지 않는다
+        REACHED.append(cid); out(f'조작끝 {cid} (판정 아님, 통과 근거 아님) {msg}'); return
+    out(f'PASS {cid} {msg}')
 def INFO(cid, msg): out(f'INFO {cid} {msg}')
 def FAIL(cid, msg):
     global failed
@@ -454,6 +479,18 @@ def FAIL_NA(cid, msg):
     global e11
     e11 = True
     out(f'FAIL {cid} {msg} (확인 불가)')
+def emsg(ex):
+    """예외의 첫 줄. 글이 없는 예외(도우미의 빈 EnvStop 등)에서도 죽지 않는다."""
+    s = str(ex).strip()
+    if s: return s.splitlines()[0]
+    return '도우미가 환경 문제로 멈춤(바로 앞 INFO 줄 참고)' if isinstance(ex, EnvStop) else type(ex).__name__
+def leave_detail(cid):
+    """제목 입력이 중간에 멈추면 상세가 열린 채 남는다. 다음 기준이 그 화면에서 시작하지 않게 닫는다."""
+    try:
+        nodes, _ = dump()
+        if nodes is not None and detail_open(nodes): close_detail(); step(f'{cid} 멈춘 뒤 남은 상세를 닫음')
+    except Exception as ex2:
+        step(f'{cid} 멈춘 뒤 상세를 닫지 못함: {emsg(ex2)}')
 def session_state():
     """{exp, iat, sha} — 파이프로만 읽고 갱신 토큰은 sha256 만 비교용으로 둔다(값 출력·저장 없음, H9 P1)."""
     rc, xml, _ = adb('exec-out', 'run-as', PKG, 'cat', 'shared_prefs/FlutterSharedPreferences.xml')
@@ -563,7 +600,7 @@ def b17_case(case, mode, since_ms):
     """mode = 'storage'(가, am kill) | 'main'(나, 앱 뒤 살아 있음). 결과를 찍는다. 무효면 'invalid' 를 돌려줘 다시 하게 한다."""
     cid = f'B17 ({case})'
     tag = {'가': 'a', '나': 'b'}[case]   # r4-p2-4: adb input text 는 한글을 칠 수 없다(r4-p2-3 에서 「수정 칸 값이 친 글과 다름」) → 제목은 ASCII 만
-    if not REH:
+    if not SHORT:
         js_, _ = jobs()
         earliest = js_[0][1] if js_ and js_[0][1] else since_ms + INTERVAL_MS
         wait_until_dev(earliest - 45000, f'{cid} 준비 전')
@@ -578,18 +615,19 @@ def b17_case(case, mode, since_ms):
         how = '앱 뒤(살아 있음)'
         pid0 = pidof()
         if not pid0: raise AssertionError('앱 프로세스가 없음(살아 있어야 함)')
-    if REH:
-        # 예행: 작업·만료 기다림 없이 그 뒤 조작만 돈다. 세션 파일 읽기(sha 비교)만 확인한다.
-        ss0 = session_state()
+    if SHORT:
+        # 짧은 예행: 작업·만료 기다림 없이 그 뒤 조작만 돈다. 세션 파일을 읽을 수 있는지만 확인한다.
+        ss0 = ss1 = session_state()
         if not ss0 or not ss0['sha'] or not ss0['exp']: raise AssertionError('예행: 세션 파일을 못 읽음')
-        expired_s, la = 0, load1()
-        t_now = dev_ms()
-        r = {'invalid': None, 't_fire': t_now, 'earliest': t_now, 'jid': '-', 'cmd': '예행(작업 없음)', 't_start': t_now, 't_end': t_now,
-             'seq': ['start', f'session {mode}', 'end pulled']}
-        ss1 = dict(ss0, sha='예행')
+        la = load1()
+        r = {'invalid': None, 't_end': dev_ms()}
     else:
-        expired_s = wait_expired(cid, 360)   # 만료까지 기다림은 환경 준비(fire 가 earliest 를 넘겨 쏘면 run_and_judge 가 무효로 거른다)
+        if REH:
+            expired_s = None   # 긴 예행: 만료를 기다리지 않는다
+        else:
+            expired_s = wait_expired(cid, 360)   # 만료까지 기다림은 환경 준비(fire 가 earliest 를 넘겨 쏘면 run_and_judge 가 무효로 거른다)
         ss0 = session_state()
+        if REH and (not ss0 or not ss0['sha'] or not ss0['exp']): raise AssertionError('예행: 세션 파일을 못 읽음')
         la = load1()
         # 4회차 본 실행: 작업 시간 나누기(기록, 판정 아님) — 작업 전에 표시 할 일 P 를 넣고, 작업 동안 바깥에서
         # 갱신 토큰 sha 가 바뀐 시각, DB 파일(본·-wal·-shm)의 크기·수정 시각이 바뀐 시각, P 가 로컬에 처음 보인 시각을 잰다.
@@ -604,24 +642,30 @@ def b17_case(case, mode, since_ms):
         r['split'] = split_desc(r, smp)
         step(f"{cid} 시간 나누기: {r['split']}")
     if r['invalid']: step(f'{cid} 무효: {r["invalid"]}'); return 'invalid', r
-    if r.get('t_start') is None:
-        FAIL(cid, f'run -f 부터 {START_OBS_MS}ms 까지 start 표지 없음(동작) (작업 {r["jid"]}, cmd 「{r["cmd"]}」)'); return 'done', r
-    if not REH:
+    if SHORT:
+        pid_ok = (mode == 'storage') or pidof() == pid0
+        rec =f'{how}, 작업 실행·표지·토큰 만료·토큰 갱신은 건너뜀(짧은 예행), 세션 파일 읽힘, pid 그대로 {pid_ok}, load {la}'
+    else:
+        if r.get('t_start') is None:
+            FAIL(cid, f'run -f 부터 {START_OBS_MS}ms 까지 start 표지 없음(동작) (작업 {r["jid"]}, cmd 「{r["cmd"]}」)'); return 'done', r
         ss1 = session_state()
         for _ in range(25):   # 저장소 쓰기가 끝 표지보다 늦을 수 있어 5초까지 다시 읽는다
             if ss1 and ss0 and ss1['sha'] != ss0['sha']: break
             time.sleep(0.2); ss1 = session_state()
-    seq_ok = r.get('seq') == ['start', f'session {mode}', 'end pulled']
-    pid_ok = (mode == 'storage') or pidof() == pid0
-    rec = (f"{how}, 접근 토큰 만료 뒤 {expired_s}초, 작업 {r['jid']} run -f(earliest{r['t_fire'] - r['earliest']:+d}ms, cmd 「{r['cmd']}」) → start +{r['t_start'] - r['t_fire']}ms "
-           f"→ 표지 {r.get('seq')}, 갱신 토큰 sha 바뀜 {bool(ss1 and ss0 and ss1['sha'] != ss0['sha'])}, 새 exp 미래 {bool(ss1 and ss1['exp'] and ss1['exp'] > dev_ms() / 1000)}, pid 그대로 {pid_ok}, load {la}")
-    if not seq_ok:
-        FAIL(cid, f'표지 순서가 start → session {mode} → end pulled 가 아님(동작) — {rec}'); return 'done', r
-    if not (ss1 and ss0 and ss1['sha'] != ss0['sha']):
-        step(f'{cid} 무효: 갱신 토큰 sha 가 바뀌지 않음 — {rec}'); return 'invalid', r
+        pid_ok = (mode == 'storage') or pidof() == pid0
+        seq_ok = r.get('seq') == ['start', f'session {mode}', 'end pulled']
+        exp_txt = '접근 토큰 만료를 기다리지 않음(예행)' if REH else f'접근 토큰 만료 뒤 {expired_s}초'
+        rec = (f"{how}, {exp_txt}, 작업 {r['jid']} run -f(earliest{r['t_fire'] - r['earliest']:+d}ms, cmd 「{r['cmd']}」) → start +{r['t_start'] - r['t_fire']}ms "
+               f"→ 표지 {r.get('seq')}, 갱신 토큰 sha 바뀜 {bool(ss1 and ss0 and ss1['sha'] != ss0['sha'])}, 새 exp 미래 {bool(ss1 and ss1['exp'] and ss1['exp'] > dev_ms() / 1000)}, pid 그대로 {pid_ok}, load {la}")
+        if not seq_ok:
+            FAIL(cid, f'표지 순서가 start → session {mode} → end pulled 가 아님(동작) — {rec}'); return 'done', r
+        if not (ss1 and ss0 and ss1['sha'] != ss0['sha']):
+            if not REH:
+                step(f'{cid} 무효: 갱신 토큰 sha 가 바뀌지 않음 — {rec}'); return 'invalid', r
+            INFO(cid, '갱신 토큰 sha 가 바뀌지 않음. 토큰이 만료되지 않았으니 예상한 결과다. 본 실행이면 무효다')
     if not pid_ok: raise AssertionError('작업 동안 앱 프로세스가 바뀜(살아 있어야 함) — ' + rec)
-    if mode == 'main':   # (나): 재사용 허용 시간보다 길게 60초 이상 기다린 뒤 앞으로(예행은 5초)
-        while dev_ms() - (r.get('t_end') or dev_ms()) < (5000 if REH else 62000): time.sleep(1)
+    if mode == 'main':   # (나): 재사용 허용 시간보다 길게 60초 이상 기다린 뒤 앞으로(짧은 예행만 5초)
+        while dev_ms() - (r.get('t_end') or dev_ms()) < (5000 if SHORT else 62000): time.sleep(1)
     # 앞으로 가져오기 전에 REST 로 W 를 넣는다(작업 뒤라 작업이 가져갈 수 없다)
     login_rest()
     wt = f'S3CB-w{tag}-{STAMP}'
@@ -647,7 +691,7 @@ def b17_case(case, mode, since_ms):
     vs, chs = time_verdict(s_ok, t_save, STEP_LIMIT, f'{cid} 저장→서버 제목')
     nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 20)
     still = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼')
-    detail = (f"{rec} → (60초 대기 {'함' if mode == 'main' else '해당 없음'}) → REST 로 W 넣기 → 앱 앞으로: 받은편지함 {inbox}, W 로컬 "
+    detail = (f"{rec} → (60초 대기 {('5초로 줄임(짧은 예행)' if SHORT else '함') if mode == 'main' else '해당 없음'}) → REST 로 W 넣기 → 앱 앞으로: 받은편지함 {inbox}, W 로컬 "
               f"{('앞으로%+dms' % (w_seen - t_front)) if w_seen else '없음'}(한계 {PULL_LIMIT}) → W 제목 수정·저장 → 서버 제목 새 값 "
               f"{('저장%+dms' % (s_ok - t_save)) if s_ok else '없음'}(한계 {STEP_LIMIT}, REST 토큰 새로 받음) → 여전히 받은편지함 {still} [{shot}]")
     if vs == 'never': FAIL(cid, f'저장 뒤 {OBS_CAP}ms 까지 서버 제목이 새 값이 아님(동작) — {detail}'); return 'done', r
@@ -657,6 +701,8 @@ def b17_case(case, mode, since_ms):
 
 if PHASE == '2':
     try:
+        lap('시작')
+        if REH: INFO('예행', f'{"짧은" if SHORT else "긴"} 예행. 판정이 아니고 B17·B18 의 통과 근거가 아니다')
         # ═════ E0~E3 ═════
         st, _ = http('GET', '/auth/v1/health')
         if st != 200: FAIL('E0', f'검사용 프로젝트 health HTTP {st} (확인 불가)'); raise EnvStop
@@ -671,8 +717,9 @@ if PHASE == '2':
         INFO('E9', f'시작 load {load1()}')
         # H3-3 앞: REST 로그인의 expires_in 이 300 인지(값 출력 없음). 아니면 기기를 건드리기 전에 멈춘다.
         jr = login_rest()
-        if jr.get('expires_in') != 300: FAIL('H3-3', f"사용자 토큰 expires_in == 300: False — 사람 작업 H3-2 전이거나 값이 다름, 2단계를 시작하지 않음 (확인 불가)"); raise EnvStop
-        PASS('H3-3(REST)', '사용자 토큰 expires_in == 300')
+        if REH: INFO('H3-3(REST)', f"사용자 토큰 expires_in == 300: {jr.get('expires_in') == 300} (예행은 값과 상관없이 이어 간다)")
+        elif jr.get('expires_in') != 300: FAIL('H3-3', f"사용자 토큰 expires_in == 300: False — 사람 작업 H3-2 전이거나 값이 다름, 2단계를 시작하지 않음 (확인 불가)"); raise EnvStop
+        else: PASS('H3-3(REST)', '사용자 토큰 expires_in == 300')
         # ═════ 설치 → logcat → pm clear → 로그인 ═════
         rc, o, e = adb('install', '-r', APK, timeout=300)
         step(f'install -r rc {rc} {o.strip()[-40:]}')
@@ -725,9 +772,13 @@ if PHASE == '2':
         nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 90)
         if not has(nodes, '받은편지함 화면'): FAIL('E7', '로그인 뒤 받은편지함 화면이 안 보임 (확인 불가)'); raise EnvStop
         ss = session_state()
-        if not ss or not ss['exp'] or ss['exp'] - ss['iat'] != 300:
+        if REH:
+            if not ss or not ss['exp'] or not ss['iat']: FAIL('H3-3', '기기 세션을 못 읽음 (확인 불가)'); raise EnvStop
+            INFO('H3-3', f"android-login.sh 「{login_line}」, 받은편지함, 기기 세션 exp-iat == 300: {ss['exp'] - ss['iat'] == 300} (예행은 값과 상관없이 이어 간다)")
+        elif not ss or not ss['exp'] or ss['exp'] - ss['iat'] != 300:
             FAIL('H3-3', '기기 세션 접근 토큰 exp-iat == 300: False — 2단계를 시작하지 않음 (확인 불가)'); raise EnvStop
-        PASS('H3-3', f'android-login.sh 「{login_line}」, 받은편지함, 기기 세션 exp-iat == 300')
+        else: PASS('H3-3', f'android-login.sh 「{login_line}」, 받은편지함, 기기 세션 exp-iat == 300')
+        lap('설치·로그인')
         # r4-p2-3: 앱이 앞에 있으면 본체가 만료 전에 스스로 갱신해 B17 (가)의 「접근 토큰 만료 상태」가 안 만들어진다(r4-p2-2 에서 확인).
         # 로그인 직후 홈으로 보내 둔다(뒤에서는 본체가 자동 갱신하지 않는다 — 12-04 창 기록). 판정 기준은 그대로.
         th, f_ = go_home()
@@ -742,13 +793,17 @@ if PHASE == '2':
         st, inbox = rest('GET', 'lists?select=id&is_inbox=eq.true'); INBOX = inbox[0]['id']
         last = T_REG
         # ═════ B17 (가): 프로세스 죽은 채 백그라운드 갱신(session storage) ═════
+        env_stops = []   # 환경 멈춤(EnvStop)의 이유. 같은 이유가 2회 연속이면 H5 로 멈춘다
         for case, mode in (('가', 'storage'), ('나', 'main')):
             tries = []
             for attempt in (1, 2):
                 try:
                     res, r = b17_case(case, mode, last)
+                except EnvStop as ex:   # 기기 입력 누락·검사용 REST 토큰 실패: 앱 FAIL 도 통과도 아니다
+                    FAIL_NA(f'B17 ({case})', emsg(ex)); res, r = 'envstop', {}
+                    env_stops.append(emsg(ex)); leave_detail(f'B17 ({case})')
                 except Exception as ex:
-                    FAIL(f'B17 ({case})', f'{str(ex).splitlines()[0]}'); res, r = 'done', {}
+                    FAIL(f'B17 ({case})', emsg(ex)); res, r = 'done', {}; leave_detail(f'B17 ({case})')
                 last = (r or {}).get('t_end') or dev_ms()
                 tries.append(res)
                 if case == '가':
@@ -760,8 +815,11 @@ if PHASE == '2':
                 break
             if tries[-1] == 'invalid': FAIL_NA(f'B17 ({case})', f'두 번 연속 무효 {tries} (H5)')
             if tries == ['e11', 'e11']: step(f'B17 ({case}) E11 두 번 연속 → H5')
+            lap(f'B17 ({case})')
         # ═════ B18 (맨 끝): 만료 토큰의 끊긴 채 콜드 스타트 ═════
         try:
+            if len(env_stops) == 2 and env_stops[0] == env_stops[1]:
+                raise EnvStop(f'시작하지 않음: 같은 환경 문제가 2회 연속(H5) 「{env_stops[0]}」')
             adb('shell', 'am', 'start', '-n', f'{PKG}/.MainActivity')   # (나) 뒤 앞에 있지만 확실히
             nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 30)
             titles = [n[1][:-3] for n in nodes or [] if n[1].startswith('S3CB-') and n[1].endswith(' 열기')]   # 4B-1 이전: 행 = 「{제목} 열기」
@@ -800,7 +858,8 @@ if PHASE == '2':
             nodes = wait_screen(lambda n: has(n, '받은편지함 화면'), 20)
             still = has(nodes, '받은편지함 화면') and not has(nodes, '이메일로 로그인') and not has(nodes, '로그인 버튼')
             shot2 = screencap('b18-online')
-            detail = (f"비행기 모드(도달 불가) → 접근 토큰 만료 뒤 {expired_s}초 → 제목 수정(로컬 반영 {l_ok is not None}) → force-stop(pid 없음) → am start: 끊긴 채 받은편지함·고친 제목 {ga} [{shot1}] "
+            exp_txt = '접근 토큰 만료를 기다리지 않음(예행)' if REH else f'접근 토큰 만료 뒤 {expired_s}초'
+            detail = (f"비행기 모드(도달 불가) → {exp_txt} → 제목 수정(로컬 반영 {l_ok is not None}) → force-stop(pid 없음) → am start: 끊긴 채 받은편지함·고친 제목 {ga} [{shot1}] "
                       f"→ 해제→T0 {T0 - t_off}ms → 서버 제목 새 값 {('T0%+dms' % (ok_t - T0)) if ok_t else '없음'}(한계 {PULL_LIMIT}), 세션 갱신(갱신 토큰 sha 바뀜) {bool(ss0 and ss1 and ss0['sha'] != ss1['sha'])}, "
                       f"여전히 받은편지함 {still} [{shot2}], load {la}→{load1()}")
             if not ga: FAIL('B18', '끊긴 채 콜드 스타트가 받은편지함·고친 제목이 아님(동작) — ' + detail)
@@ -808,9 +867,10 @@ if PHASE == '2':
             elif not still: FAIL('B18', '복구 뒤 받은편지함이 아님(동작) — ' + detail)
             else: judge_times('B18', [('T0→서버', v, ch, T0)], detail)
         except Exception as ex:
-            FAIL('B18', f'{str(ex).splitlines()[0]}')
+            (FAIL_NA if isinstance(ex, EnvStop) else FAIL)('B18', emsg(ex))
             try: airplane(False)
             except Exception: pass
+        lap('B18')
         # ═════ B19 (2단계 파일) ═════
         report_windows()
         time.sleep(2)
@@ -824,6 +884,12 @@ if PHASE == '2':
             FAIL('B19', f'2단계 logcat 금지 패턴 {len(hits)}건 → harness/checks/artifacts/{PFX}-b19-hits.log (앞뒤를 읽어 판단)')
         else:
             PASS('B19', f'2단계(B17·B18) logcat {len(lines)}줄에 금지 패턴 {len(BAD)}종 0건, 표지 {len(markers(0))}줄')
+        if REH:
+            lap('B19·정리 전')
+            want = ['B17 (가)', 'B17 (나)', 'B18', 'B19']
+            INFO('예행-끝', f'조작을 끝까지 마친 것 {[c for c in want if c in REACHED]}, 못 마친 것 {[c for c in want if c not in REACHED]}')
+            INFO('예행-확인 안 됨', '만료된 토큰의 갱신(sha 바뀜)·재사용 감지, 만료된 채 콜드 스타트, 만료 기다림'
+                 + (', 15분 기다림, 작업 run -f 와 표지, 시간 나누기 표본, (나)의 60초 기다림' if SHORT else ''))
     except EnvStop as ex:
         if str(ex): FAIL('E7', f'{ex} (확인 불가)')
         cleanup(); sys.exit(2)
@@ -831,7 +897,7 @@ if PHASE == '2':
         FAIL('ENV', f'예상하지 못한 오류: {type(ex).__name__} {str(ex).splitlines()[0] if str(ex) else ""} (확인 불가)')
         cleanup(); sys.exit(2)
     cleanup()
-    sys.exit(1 if failed else 3 if e11 else 0)
+    sys.exit(1 if failed else 3 if e11 else 4 if REH else 0)   # 4 = 예행이 끝까지 감(통과 아님)
 
 try:
     # ═════ E0~E3, E9 ═════════════════════════════════════════════════════════════════════════════
