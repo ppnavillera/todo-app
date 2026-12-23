@@ -178,7 +178,7 @@ def a26():
     screencap('a26-after'); srv = len(atts(t['id'])); time.sleep(2)
     subprocess.run(A + ['shell', 'pkill', '-2', 'screenrecord']); rec.wait(30); adb('pull', '/sdcard/s4r3-a26.mp4', os.path.join(ART, f'{PFX}-a26.mp4'))
     sh('cmd', 'connectivity', 'airplane-mode', 'disable'); t1 = time.time()
-    net = until(lambda: adb('shell', 'ping -c1 -W1 8.8.8.8 >/dev/null 2>&1 && echo ok')[1].strip() == 'ok', 60, 0.5); tn = time.time()
+    net = until(lambda: adb('shell', 'nc -w 2 -z 1.1.1.1 443 >/dev/null 2>&1 && echo ok')[1].strip() == 'ok', 60, 0.5); tn = time.time()
     zero = until(lambda: not atts(t['id']), 45, 0.5); tz = time.time()
     FNAME, FDATA, FSHA = small; time.sleep(2)
     if not detail_open(dump()): open_detail_by_row(T); time.sleep(1)
