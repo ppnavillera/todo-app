@@ -2083,10 +2083,10 @@ class SyncEngine {
       ];
       for (final table in pulledTables) {
         final rows = fetched[table]!;
-        for (final row in rows) {
-          if (table == 'deletions') {
-            await _applyDeletion(row);
-          } else {
+        if (table == 'deletions') {
+          await _applyDeletions(rows);
+        } else {
+          for (final row in rows) {
             await _applyRow(table, row, pending);
           }
         }
@@ -2228,14 +2228,23 @@ class SyncEngine {
   }
 
   /// 묘비 (00 §8.2-3): 로컬에 있는 어느 테이블이든 `row_id` 로 그 행을 지운다. 로컬에 없거나 로컬 테이블이 없는 이름이면 넘긴다.
-  Future<void> _applyDeletion(JsonRow tombstone) async {
-    final table = tombstone['table_name'];
-    final rowId = tombstone['row_id'];
-    if (table is String && rowId is String && localTables.contains(table)) {
-      if (table == 'attachments') {
-        _attachmentState.unconfirmed.remove(rowId); // 다른 곳에서 지웠다: 더는 딸린 첨부가 아니다
+  /// 표마다 모아 한 번에 지운다 — 한 행씩 지우면 묘비가 많은 계정에서 반영이 몇 초씩 걸리고, 그동안 새 행도 보이지 않는다.
+  Future<void> _applyDeletions(List<JsonRow> tombstones) async {
+    final idsByTable = <String, List<String>>{};
+    for (final tombstone in tombstones) {
+      final table = tombstone['table_name'];
+      final rowId = tombstone['row_id'];
+      if (table is String && rowId is String && localTables.contains(table)) {
+        if (table == 'attachments') {
+          _attachmentState.unconfirmed.remove(
+            rowId,
+          ); // 다른 곳에서 지웠다: 더는 딸린 첨부가 아니다
+        }
+        (idsByTable[table] ??= []).add(rowId);
       }
-      await _store.deleteRow(table, rowId);
+    }
+    for (final MapEntry(key: table, value: ids) in idsByTable.entries) {
+      await _store.deleteRows(table, ids);
     }
   }
 }

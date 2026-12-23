@@ -120,6 +120,10 @@ const int signalCollectMs = 300;
 /// 00 §8.2 한 번에 읽는 행 수(쪽 크기) — 명세에 값 없음, 새로 정함 〔바뀔 수 있음〕. Q31.
 const int pullPageSize = 500;
 
+/// 00 §8.2-3 받은 영구 삭제 기록을 로컬에서 표마다 묶어 지울 때 DELETE 한 문장에 넣는 ID 수의 상한 — 명세에 값 없음, (새로 정함) 〔바뀔 수 있음〕.
+/// SQLite 의 문장당 변수 수 제한 아래로 둔다.
+const int deletionBatchSize = 500;
+
 /// 00 §8.1 쓰기 대기열 전송·당겨오기가 실패한 뒤 다시 시도하는 간격(ms) — 명세에 값 없음, 새로 정함 〔바뀔 수 있음〕. Q28, Q31.
 const int syncRetryIntervalMs = 3000;
 

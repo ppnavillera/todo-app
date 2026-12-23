@@ -141,6 +141,20 @@ class DriftLocalStore implements LocalStore {
     );
   }
 
+  @override
+  Future<void> deleteRows(String table, List<String> ids) async {
+    final info = _info(table);
+    for (var start = 0; start < ids.length; start += deletionBatchSize) {
+      final chunk = ids.skip(start).take(deletionBatchSize).toList();
+      await _db.customUpdate(
+        'DELETE FROM $table WHERE ${keyColumnOf(table)} IN (${List.filled(chunk.length, '?').join(', ')})',
+        variables: [for (final id in chunk) Variable.withString(id)],
+        updates: {info},
+        updateKind: UpdateKind.delete,
+      );
+    }
+  }
+
   Variable _variable(GeneratedColumn column, Object? value) {
     if (value == null) {
       return const Variable<Object>(null);

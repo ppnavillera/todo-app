@@ -41,6 +41,15 @@ class MemoryLocalStore implements LocalStore {
   }
 
   @override
+  Future<void> deleteRows(String table, List<String> ids) async {
+    if (ids.isEmpty) {
+      return;
+    }
+    ids.forEach((_rows[table] ?? {}).remove);
+    _rowChanges.add(table);
+  }
+
+  @override
   Stream<List<JsonRow>> watchRows(String table) async* {
     yield await allRows(table);
     await for (final changed in _rowChanges.stream) {

@@ -146,6 +146,9 @@ abstract interface class LocalStore {
 
   Future<void> deleteRow(String table, String id);
 
+  /// [deleteRow] 를 여러 ID 에 한 번에 한다 (00 §8.2-3 묘비). 없는 ID 는 넘어가고, 목록이 비면 아무것도 하지 않는다.
+  Future<void> deleteRows(String table, List<String> ids);
+
   Future<List<JsonRow>> allRows(String table);
 
   /// 테이블의 모든 행 (`allRows` 와 같은 모양). 그 테이블이 바뀔 때마다 새 목록을 내보낸다. 메뉴가 쓴다 (4A-1 단계 3).
