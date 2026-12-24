@@ -20,6 +20,9 @@ enum _Handled {
 }
 
 /// 보관한 글의 항목 내용 (`held`). 다시 시도·버리기 화면은 스프린트 9.
+/// 「영구 삭제」 확인 창이 가리키는 것: 노트인가, 지워지는 할 일 수(자신 + 하위).
+typedef PermanentDelete = ({bool note, int count});
+
 const String _heldKey = 'held';
 
 /// Postgres 의 RLS 위반 코드. 없어진 목록·부모·그룹을 가리키는 쓰기가 받는다 (`…0003` 의 정책과 `t0_refs`).
@@ -49,6 +52,38 @@ extension SyncEngineReject on SyncEngine {
 
   Future<Set<String>> _keptItemIds() async =>
       _keptIn(await _store.queueEntries()).items;
+
+  /// [taskId] 를 지우기 전에 「영구 삭제」 확인이 필요한가 (00 §8.3): 거절돼 서버에 없는 할 일만이고, 제목·본문·항목·
+  /// 하위·첨부가 모두 빈 것은 묻지 않는다. 필요 없으면 null (아직 보내지 않은 새 할 일도 null).
+  Future<PermanentDelete?> permanentDeleteOf(String taskId) async {
+    if (!(await keptTaskIds()).contains(taskId)) {
+      return null;
+    }
+    final row = await _store.getRow('tasks', taskId);
+    if (row == null || row['deleted_at'] != null) {
+      return null;
+    }
+    final rows = await _store.allRows('tasks');
+    final ids = <String>{taskId};
+    for (var grew = true; grew;) {
+      grew = false;
+      for (final other in rows) {
+        if (other['deleted_at'] == null &&
+            ids.contains(other['parent_id']) &&
+            ids.add(other['id']! as String)) {
+          grew = true;
+        }
+      }
+    }
+    if (ids.length == 1 &&
+        '${row['title'] ?? ''}'.trim().isEmpty &&
+        '${row['content'] ?? ''}'.trim().isEmpty &&
+        !await taskHasDependents(taskId) &&
+        await taskAttachmentCount(taskId) == 0) {
+      return null;
+    }
+    return (note: row['kind'] == 'note', count: ids.length);
+  }
 
   /// 남은 행을 향한 보류 쓰기를 치운다. 보내기 전에, 그리고 남은 행을 다루기 전에 부른다.
   Future<void> _absorbKeptWrites() async {

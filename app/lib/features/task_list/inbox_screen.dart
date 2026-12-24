@@ -14,6 +14,7 @@ import '../../core/rules/quick_add/initial_values.dart';
 import '../../data/local/local_store.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
+import '../common/permanent_delete_dialog.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
@@ -962,9 +963,19 @@ class _TaskRowActions extends ConsumerWidget {
   final VoidCallback onActionError;
 
   /// 삭제 호출이 던진 오류는 오류 줄로 보인다 (Q61).
-  Future<void> _delete(WidgetRef ref) async {
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
     try {
-      await ref.read(syncSessionProvider).engine.deleteTask(task.id);
+      final engine = ref.read(syncSessionProvider).engine;
+      // 서버에 저장된 적 없는 할 일은 휴지통이 없어 먼저 묻는다 (00 §8.3).
+      final permanent = await engine.permanentDeleteOf(task.id);
+      if (permanent != null) {
+        if (!context.mounted ||
+            !await confirmPermanentDelete(context, permanent)) {
+          return;
+        }
+      }
+      // 창이 떠 있는 사이 저장됐으면 deleteTask 가 일반 삭제(휴지통)로 한다.
+      await engine.deleteTask(task.id);
     } on Object {
       onActionError();
     }
@@ -980,12 +991,12 @@ class _TaskRowActions extends ConsumerWidget {
           container: true,
           label: '${task.title} 삭제',
           button: true,
-          onTap: () => unawaited(_delete(ref)),
+          onTap: () => unawaited(_delete(context, ref)),
           excludeSemantics: true,
           child: IconButton(
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.delete_outline, size: 20),
-            onPressed: () => unawaited(_delete(ref)),
+            onPressed: () => unawaited(_delete(context, ref)),
           ),
         ),
       ],
