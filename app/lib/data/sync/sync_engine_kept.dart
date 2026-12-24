@@ -124,14 +124,17 @@ extension SyncEngineKept on SyncEngine {
       for (final row in rows)
         if (row['deleted_at'] == null) row['id']! as String,
     })..sort();
-    return jsonEncode([
-      for (final id in ids)
-        for (final row in rows)
-          if (row['id'] == id) ...[
-            _insertValues('tasks', row),
-            await _checklistSnapshot(id),
-          ],
-    ]);
+    // 컬렉션 리터럴 안에서 `for` 를 겹쳐 쓰며 `await` 하면 디버그 웹 컴파일러(DDC)가 잘못 컴파일한다. 풀어 쓴다.
+    final contents = <Object>[];
+    for (final id in ids) {
+      for (final row in rows) {
+        if (row['id'] == id) {
+          contents.add(_insertValues('tasks', row));
+          contents.add(await _checklistSnapshot(id));
+        }
+      }
+    }
+    return jsonEncode(contents);
   }
 
   /// 상세에서 [taskIds] 가 빠졌거나 목록을 옮겼다: 남은 것 가운데 내용이 바뀐 것을 한 번 다시 보낸다. 하위는 가장 위의
