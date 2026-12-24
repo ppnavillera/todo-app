@@ -1020,7 +1020,7 @@ H3 은 이 함수로 고쳐지지 않는다. 앞 쓰기가 성공할 때 뒤에 
 | 3 | 바뀐 시험·기준 전/후, 틀린 구현 시험, 정책 값 | 끝 | `…-oldtests.log`, `…-mutants.log`, `…-literals.log` |
 | 4 | 웹 두 브라우저·오프라인 H1·H2·H3·D2·C1~C5·S18 | 끝 (배포 빌드 모두 통과, 디버그 빌드는 C2 실패 → 찾은 것 1) | `checks/sprint-3C-fix.mjs`, `…-web-H.log`, `…-rel-*.log` |
 | 5 | A35 지연 비교 | 끝 | `…-a35-latency.log` |
-| 6 | `run-all.sh`·sync-acceptance·웹 4A-1~4B-3 전체 모드 | run-all 끝(1종 실패 → 원인 확인), 웹 전체 모드 도는 중 | `…-runall.log`, `…-a23-latency.log`, `…-webfull-*.log` |
+| 6 | `run-all.sh`·sync-acceptance·웹 4A-1~4B-3 전체 모드 | 끝 (run-all 종료 1: A23 하나, 회귀 아님. 웹 전체 모드 5종 FAIL 0) | `…-runall.log`, `…-a23-latency.log`, `…-webfull-*.log` |
 | 7 | 웹 새로 고침·탭 닫기 재기 | 끝 | `…-web-reload.log` |
 | 8 | 안드로이드 (백업·회귀·「항목 추가」·뒤로 갈 때 저장) | 끝 (직접 확인, 회귀 5종, 3C 1단계 통과. 기기 간 전송은 확인 불가) | `…-android-regress*.log`, `…-android-direct*.log` |
 | 9 | B17 (가) 5번 | 안 함 | |
@@ -1140,5 +1140,6 @@ FAIL 은 4A-1 A23(메뉴 순서: 고정한 목록이 맨 위가 아님) 하나�
 ### 6단계 — 웹 전체 모드 (2026-12-25 01:04~)
 
 - 4A-2 PASS 36 / FAIL 0, 4B-1 PASS 24 / FAIL 0.
-- **4B-2 첫 실행은 무효**: A24 까지 PASS 뒤 FAIL 22 가 모두 「browser has been closed」. 원인은 평가자의 백그라운드 작업이 통째로 강제 종료된 것이다. 작업 출력에 `[killed]` 가 01:28:33 에 찍혔고 FAIL 은 01:28:34 에 한꺼번에 났으며, 그 작업의 bash·node·chromium 이 모두 없어졌고 충돌 보고서는 없다. 시간 제한은 아닌 것으로 보인다(그때 약 24분째, 앞서 `run-all` 은 56분 동안 돌았다). 누가·무엇이 종료시켰는지는 확인 못 함. 로그는 `…-webfull-4B-2-killed.log`. 앱의 통과나 실패 근거로 쓰지 않는다.
+- **4B-2 첫 실행은 무효**: A24 까지 PASS 뒤 FAIL 22 가 모두 「browser has been closed」. 원인은 평가자의 백그라운드 작업이 통째로 강제 종료된 것이다. 작업 출력에 `[killed]` 가 01:28:33 에 찍혔고 FAIL 은 01:28:34 에 한꺼번에 났으며, 그 작업의 bash·node·chromium 이 모두 없어졌고 충돌 보고서는 없다. 시간 제한은 아닌 것으로 보인다(그때 약 24분째, 앞서 `run-all` 은 56분 동안 돌았다). 같은 때 사람이 작업 창을 닫은 것 같다고 했다(01:28 의 세션 종료와 맞음). 로그는 `…-webfull-4B-2-killed.log`. 앱의 통과나 실패 근거로 쓰지 않는다.
 - 01:33 부터 세션과 떼어 낸 프로세스로 4B-2 → 4B-3 → 4A-1 을 이어 돌린다(`…-webfull-rest.log`, `…-webfull-4a1run.log`). 4A-1 은 끊기기 전에 시작되지 않았었다.
+- 이어 돌린 결과(01:33~02:04): **4B-2 PASS 28 / FAIL 0, 4B-3 PASS 24 / FAIL 0, 4A-1 PASS 26 / FAIL 0**(고친 A23 포함). 다섯 종 모두 페이지 예외 0.
