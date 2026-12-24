@@ -1072,5 +1072,69 @@ void main() {
       expect(await h.localTask('x'), isNull);
       expect(await statuses(), ['held']);
     });
+
+    test('§8.3 2.6 failed RPC 는 다시 실행하지 않고 서버 이름으로 되돌린다', () async {
+      r.rpcErrors.add(const RemoteException.network());
+      await h.engine.renameTag('home', 'work');
+      await settle();
+      await fail(queueRpc);
+      final calls = r.rpcCalls.length;
+      await expectClean();
+      expect(r.rpcCalls.length, calls);
+      expect((await h.store.getRow('tags', 'tg'))!['name'], 'home');
+      expect((await h.localTask('x'))!['tags'], ['home']);
+      expect(await queue(), isEmpty);
+    });
+
+    test('§8.3 2.6 failed 정렬 저장은 다시 보내지 않고 로컬에서 거둔다', () async {
+      r.upsertErrors.add(const RemoteException.network());
+      await h.engine.saveSortOrders('list:${SyncHarness.inboxId}', {'x': 1.0});
+      await settle();
+      await fail(queueUpsertRows);
+      final calls = r.upsertCallsLog.length;
+      await expectClean();
+      expect(r.upsertCallsLog.length, calls);
+      expect(await h.store.allRows('sort_orders'), isEmpty);
+      expect(await queue(), isEmpty);
+    });
+
+    test('§8.3 2.6 failed 행 지우기는 다시 실행하지 않고 서버 행을 되살린다', () async {
+      r.tables['list_groups']!.add(
+        tableRow('list_groups', 'g', changedAt: old),
+      );
+      await h.engine.pull();
+      await settle();
+      r.deleteRowErrors.add(const RemoteException.network());
+      await h.engine.deleteListGroup('g');
+      await settle();
+      await fail(queueDeleteRow);
+      final calls = r.deleteCalls.length;
+      await expectClean();
+      expect(r.deleteCalls.length, calls);
+      expect(await h.store.getRow('list_groups', 'g'), isNotNull);
+      expect(await queue(), isEmpty);
+    });
+
+    test('§8.3 2.6 사용자가 지운 failed 새 체크 항목은 보내지 않고 치운다', () async {
+      await h.engine.updateTask('y', {'kind': 'checklist'});
+      await send();
+      r.insertRowErrors.addAll(const [
+        RemoteException.network(),
+        RemoteException.network(),
+      ]);
+      await h.engine.addChecklistItem('y', '우유');
+      await settle();
+      final item = (await h.store.allRows('checklist_items')).single;
+      r.updateErrors.add(const RemoteException.network());
+      await h.engine.deleteChecklistItem(item['id']! as String);
+      await settle();
+      await fail(queueInsertRow);
+      final inserts = r.insertedRows.length;
+      await expectClean();
+      expect(r.insertedRows.length, inserts);
+      expect(r.tables['checklist_items'], isEmpty);
+      expect(await h.store.allRows('checklist_items'), isEmpty);
+      expect(await queue(), isEmpty);
+    });
   });
 }
