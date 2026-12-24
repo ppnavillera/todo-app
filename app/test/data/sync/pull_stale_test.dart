@@ -467,6 +467,45 @@ void main() {
     });
   }
 
+  test(
+    '§8.2-3 Q150 첫 당겨오기: 커서가 그대로여도 읽는 동안 로컬에 행이 생기면 버리고 보통 당겨오기를 한다',
+    () async {
+      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+      final db = AppDatabase(NativeDatabase.memory());
+      final store = GatedStore(db);
+      final h = SyncHarness.create(store: store);
+      addTearDown(h.dispose);
+      h.remote
+        ..addList(serverList(id: SyncHarness.inboxId, changedAt: _seedAt))
+        ..addDeletion(
+          serverDeletion(
+            id: 'd-old',
+            changedAt: _seedAt,
+            tableName: 'tasks',
+            rowId: 'old',
+          ),
+        );
+      final hold = holdApply(store);
+      final late = h.engine.pull();
+      await hold.arrived.future;
+
+      // 커서를 옮기지 않는 쓰기: 커서 비교로는 알 수 없고 첫 당겨오기의 재확인만 잡는다.
+      await DriftLocalStore(
+        db,
+      ).putRow('tasks', serverTask(id: 'local', changedAt: _seedAt));
+      hold.gate.complete();
+      await late;
+      await h.engine.idle();
+
+      final deletions = h.remote.fetches
+          .where((f) => f.table == 'deletions')
+          .toList();
+      expect(store.rounds, 2);
+      expect(deletions.first.changedAfter, isNotNull, reason: '첫 회차는 기준점부터');
+      expect(deletions.last.changedAfter, isNull, reason: '다시 읽을 때는 보통 당겨오기');
+    },
+  );
+
   group('00 §8.1·§8.2 Q150 주기 작업이 늦은 쪽일 때', () {
     late Pair pair;
     late Directory dir;
