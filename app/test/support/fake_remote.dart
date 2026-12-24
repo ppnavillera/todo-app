@@ -684,6 +684,17 @@ class FakeRemote implements Remote {
   }
 
   @override
+  Future<bool> hasDeletion(String table, String rowId) async {
+    callLog.add('hasDeletion:$table:$rowId');
+    if (fetchRowErrors.isNotEmpty) {
+      throw fetchRowErrors.removeAt(0);
+    }
+    return tables['deletions']!.any(
+      (row) => row['table_name'] == table && row['row_id'] == rowId,
+    );
+  }
+
+  @override
   Future<JsonRow?> fetchProfile() async => null;
 
   @override

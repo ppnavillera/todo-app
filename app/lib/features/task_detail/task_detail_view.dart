@@ -579,6 +579,9 @@ class TaskDetailViewState extends State<TaskDetailView>
         rowId == _boundId ||
         _descendants.contains(rowId) ||
         _items.any((i) => i['id'] == rowId);
+    if (mine && notice.kind == SyncNoticeKind.movedToInbox) {
+      _showToast(str.movedToInboxNotice);
+    }
     if (notice.kind != SyncNoticeKind.saveFailed || !mine) {
       return;
     }

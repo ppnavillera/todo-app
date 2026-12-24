@@ -100,6 +100,10 @@ class GuardedRemote implements Remote {
       _run(() => _inner.fetchRow(table, id));
 
   @override
+  Future<bool> hasDeletion(String table, String rowId) =>
+      _run(() => _inner.hasDeletion(table, rowId));
+
+  @override
   Future<JsonRow?> fetchProfile() => _run(_inner.fetchProfile);
 
   @override

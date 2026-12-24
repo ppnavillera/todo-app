@@ -141,6 +141,9 @@ const String unpinnedNotice = '고정 취소';
 /// [Q61 임시] 저장 실패 줄과 같은 문구. 값은 서버 거절 문구 표의 「그 밖의 코드」 한 곳(`core/errors/error_messages.dart`)이다.
 const String saveFailedNotice = genericRejectionText;
 
+/// 담을 목록이 없어진 할 일을 받은편지함에 저장했을 때의 안내 (00 §8.3, 3C).
+const String movedToInboxNotice = '목록이 없어져 받은편지함에 저장했습니다';
+
 /// [임시, Q84·Q79] 이 기기에 기본함 행이 아직 없을 때의 줄, 첫 당겨오기 실패 안내와 단추.
 const String inboxLoading = '불러오는 중…';
 const String inboxLoadFailed = '목록을 불러오지 못했습니다.';

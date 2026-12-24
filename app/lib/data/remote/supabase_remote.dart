@@ -121,6 +121,18 @@ class SupabaseRemote implements Remote {
   });
 
   @override
+  Future<bool> hasDeletion(String table, String rowId) => _guard(() async {
+    final rows = await _rest
+        .from('deletions')
+        .select('id')
+        .eq('table_name', table)
+        .eq('row_id', rowId)
+        .limit(1)
+        .abortSignal(_signal);
+    return rows.isNotEmpty;
+  });
+
+  @override
   Future<JsonRow?> fetchProfile() => _guard(() async {
     // RLS 로 내 행만 보인다 (00 §3).
     final row = await _rest

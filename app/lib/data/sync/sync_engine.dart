@@ -39,6 +39,7 @@ part 'sync_engine_attachment.dart';
 part 'sync_engine_create.dart';
 part 'sync_engine_detail.dart';
 part 'sync_engine_reject.dart';
+part 'sync_engine_retarget.dart';
 part 'sync_engine_store.dart';
 
 /// 만료된 접근 토큰(401)을 받았을 때 세션을 갱신한다 (00 §6 「Supabase 세션, SDK 가 저장·자동 갱신」).

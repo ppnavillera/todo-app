@@ -53,6 +53,9 @@ abstract interface class Remote {
   /// 행 하나 읽기 (`GET /tasks/{id}`, 0행 재조회, RPC 충돌 때 서버 행 되받기). RLS 로 안 보이거나 없으면 null.
   Future<JsonRow?> fetchRow(String table, String id);
 
+  /// 삭제 기록(`deletions`)에 이 행이 있는가. 영구 삭제된 것을 거절된 쓰기가 되살리지 않게 본다 (00 §8.3, 3C).
+  Future<bool> hasDeletion(String table, String rowId);
+
   /// 내 프로필 읽기 (`GET /me` 의 `profiles` 쪽, 로컬 테이블은 없다 — Q59). 없으면 null.
   Future<JsonRow?> fetchProfile();
 

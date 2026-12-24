@@ -22,6 +22,9 @@ enum _Handled {
 /// 보관한 글의 항목 내용 (`held`). 다시 시도·버리기 화면은 스프린트 9.
 const String _heldKey = 'held';
 
+/// Postgres 의 RLS 위반 코드. 없어진 목록·부모·그룹을 가리키는 쓰기가 받는다 (`…0003` 의 정책과 `t0_refs`).
+const String _rlsCode = '42501';
+
 /// 화면에 남은 행.
 typedef _Kept = ({Set<String> tasks, Set<String> items});
 
@@ -313,15 +316,18 @@ extension SyncEngineReject on SyncEngine {
     try {
       switch (entry.kind) {
         case queueInsertTask:
-          return await _rejectedNewTask(entry, code);
+          return await _rejectedNewTask(entry, e);
         case queueInsertRow:
-          return entry.payload['table'] == 'checklist_items'
-              ? await _rejectedNewItem(entry, code)
-              : await _rejectedWrite(entry, code);
+          if (entry.payload['table'] == 'checklist_items') {
+            return await _rejectedNewItem(entry, e);
+          }
+          return await _retargetWrite(entry, e) ??
+              await _rejectedWrite(entry, code);
         case queueRpc:
           return await _rejectedRpc(entry, code);
         default:
-          return await _rejectedWrite(entry, code);
+          return await _retargetWrite(entry, e) ??
+              await _rejectedWrite(entry, code);
       }
     } on RemoteException {
       // 진단에 필요한 읽기가 실패했다: 아무것도 바꾸지 않고 다시 보낸다.
@@ -391,7 +397,8 @@ extension SyncEngineReject on SyncEngine {
   }
 
   /// 새 할 일의 넣기가 거절됐다.
-  Future<_Handled> _rejectedNewTask(QueueEntry entry, String code) async {
+  Future<_Handled> _rejectedNewTask(QueueEntry entry, RemoteException e) async {
+    final code = e.message.trim();
     final id = entry.payload['id']! as String;
     final row = await _store.getRow('tasks', id);
     final userDeleted =
@@ -407,9 +414,18 @@ extension SyncEngineReject on SyncEngine {
       await _store.removeQueueEntry(entry.seq);
       return _Handled.done;
     }
-    if (userDeleted) {
-      // 올라가기 전에 지운 할 일: 오류 줄 없이 버리고 글만 보관한다.
+    final purged = await _remote.hasDeletion('tasks', id);
+    if (userDeleted || purged) {
+      // 올라가기 전에 지운 할 일: 오류 줄 없이 버리고 글만 보관한다. 다른 곳에서 영구 삭제된 것은 되살리지 않고 안내한다.
       final held = _heldOf(entry);
+      if (!userDeleted) {
+        _notice(
+          SyncNoticeKind.saveFailed,
+          table: 'tasks',
+          rowId: id,
+          code: code,
+        );
+      }
       await _store.transaction(() async {
         await _holdOrRemove(entry, held, code);
         await _removeLocalTasks({id});
@@ -422,6 +438,10 @@ extension SyncEngineReject on SyncEngine {
         await _isStillEmpty(id)) {
       _revertOnRejectInserts.remove(id);
       return await _revert(entry, code: code) ? _Handled.done : _Handled.resend;
+    }
+    // 없어진 목록·부모를 가리키면 RLS(42501)로 거절된다.
+    if (e.code == _rlsCode) {
+      return _retargetNewTask(entry);
     }
     _revertOnRejectInserts.remove(id);
     await _markKept(entry, code);
@@ -445,8 +465,9 @@ extension SyncEngineReject on SyncEngine {
         await taskAttachmentCount(id) == 0;
   }
 
-  /// 새 체크 항목의 넣기가 거절됐다 (C5: 화면에 남긴다).
-  Future<_Handled> _rejectedNewItem(QueueEntry entry, String code) async {
+  /// 새 체크 항목의 넣기가 거절됐다 (C5: 화면에 남긴다). 할 일이 영구 삭제됐으면 글만 보관한다.
+  Future<_Handled> _rejectedNewItem(QueueEntry entry, RemoteException e) async {
+    final code = e.message.trim();
     final row = entry.payload['row']! as Map;
     final id = row['id']! as String;
     final local = await _store.getRow('checklist_items', id);
@@ -460,6 +481,25 @@ extension SyncEngineReject on SyncEngine {
         await _store.deleteRow('checklist_items', id);
       });
       return _Handled.done;
+    }
+    if (await _remote.hasDeletion('checklist_items', id) ||
+        await _gone('tasks', row['task_id']! as String)) {
+      final held = _heldOf(entry);
+      _notice(
+        SyncNoticeKind.saveFailed,
+        table: 'checklist_items',
+        rowId: id,
+        code: code,
+      );
+      await _store.transaction(() async {
+        await _holdOrRemove(entry, held, code);
+        await _store.deleteRow('checklist_items', id);
+      });
+      return _Handled.done;
+    }
+    // 할 일이 있는데 RLS 로 거절됐다: 까닭을 알 수 없으므로 거절로 보지 않고 넘긴다.
+    if (e.code == _rlsCode) {
+      return _Handled.skip;
     }
     await _markKept(entry, code);
     return _Handled.done;
