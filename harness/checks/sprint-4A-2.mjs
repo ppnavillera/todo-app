@@ -601,7 +601,12 @@ async function account3() {
     await goList(p, 'S4A2 끌기');
     await waitRows(p, (r) => r.length >= 3);
     await quickAdd(p, 'k새것');
+    const tNew = Date.now();
     const r1 = await waitRows(p, (r) => r[0]?.title === 'k새것', 8000);
+    // 동기화 수정 검수(2026-12-24): 화면의 새 줄은 로컬에 먼저 생긴다. 그 줄이 서버에 도착한 것을 본 뒤에 빈 제목 앞뒤의 행 수를 센다(전에는 도착 전에 세면 3→4 로 읽혔다).
+    const sNew = await until(async () => (await rest(t, `tasks?select=id&list_id=eq.${dragList.id}&title=eq.${encodeURIComponent('k새것')}`)).json?.length === 1, 5000, 50);
+    const msNew = Date.now() - tNew;
+    if (!sNew.ok) throw new Error('새 할 일이 5초 안에 서버에 없음');
     const cnt0 = (await rest(t, `tasks?select=id&list_id=eq.${dragList.id}`)).json.length;
     if ((await SEL.quickAdd(p).count()) === 0) await SEL.quickAddOpen(p).click();
     await SEL.newItemInput(p).click(); await sleep(300); await p.keyboard.press('Enter'); await sleep(400);
@@ -617,7 +622,7 @@ async function account3() {
     const s2 = await waitRows(q, (r) => r[0]?.title === 'k새것', SYNC_WAIT);
     await cx.close();
     if (!r1.ok || !r2.ok || !s2.ok || cnt1 !== cnt0) throw new Error(`끌기 목록 맨 위 ${r1.ok}, 기본함 맨 위 ${r2.ok}, 두 번째 브라우저 ${s2.ok}, 빈 제목 뒤 서버 행 ${cnt0}→${cnt1}`);
-    return `끌어 바꾼 목록·기본함 모두 새 할 일이 맨 위, 두 번째 브라우저도 맨 위, 빈 제목은 안 만들어짐(서버 ${cnt0}행 그대로)`;
+    return `끌어 바꾼 목록·기본함 모두 새 할 일이 맨 위, 두 번째 브라우저도 맨 위, 빈 제목은 안 만들어짐(서버 ${cnt0}행 그대로), 새 할 일 서버 도착 ${msNew}ms`;
   }, p);
 
   // A42 접기 + 묶음 머리글 접기
