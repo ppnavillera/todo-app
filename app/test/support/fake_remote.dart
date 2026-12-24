@@ -583,6 +583,11 @@ class FakeRemote implements Remote {
           'start_local',
           'is_all_day',
           'time_zone',
+          'content',
+          'status',
+          'completed_at',
+          'priority',
+          'pinned_at',
         ]) {
           if (row.containsKey(key)) {
             saved[key] = row[key];
