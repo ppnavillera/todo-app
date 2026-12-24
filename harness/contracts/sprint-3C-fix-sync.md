@@ -589,3 +589,14 @@
 - 확인 창이 세는 하위와 함께 지우는 하위는 자신과 서버에 아직 없는 하위(넣기가 대기열에 있는 것)다. 서버에 있는 하위는 지우지 않고 뿌리 줄로 남는다.
 - 다시 만든 넣기를 보낼 때 서버에 행이 있고 version 이 1 이 아니면 덮지 않는다(위 「차이 수정」은 version 1 일 때만). 다른 글은 `held`, 안내는 「다른 기기에서 바뀜」.
 - 남은 체크 항목의 할 일이 삭제 기록으로 지워지면 당겨오기 안에서 `held` 로 옮긴다(C5).
+
+## 구현 메모 — 필수 수정 1회차 (C2 디버그 웹, 2026-12-25, 판정 전)
+
+- 고침(`48a822c`): `_treeSnapshot` 의 겹친 `for` + `await` 를 일반 `for` 문으로 풀었다. 저장돼 있는 `_snapshot` 과 견주므로 출력 형식은 그대로다.
+- 같은 모양: `app/lib` 215개 파일을 `analyzer` AST 로 훑어 이 한 곳뿐이다. 임시 Chrome 시험(지움)에서 겹친 `for` 안의 `await` 는 예외 없이 **틀린 값**(`[1]`)을 돌려주기도 했고, 한 겹 `for`(`if`·spread·record·map)는 정상이었다. 한 겹짜리는 건드리지 않았다.
+- 재현(고치기 전 코드 `829c874`): 새 시험 `app/test/data/sync/kept_resend_web_test.dart` 가 VM 에서는 2개 통과, Chrome 에서는 2개 실패(`ReferenceError: row is not defined`, `sync_engine_kept.dart:131`). 고친 뒤 둘 다 통과. 로그 `artifacts/sprint-3C-fixc2-before-{vm,chrome}.log`·`-after-*.log`. **이 파일은 `flutter test --platform chrome test/core` 에 들지 않으므로 경로를 더해 돌린다.**
+- 디버그 웹(`./init.sh --test`) C2-0~C2-5 통과, pageerror 0 (`artifacts/sprint-3C-fixc2-web-C2.log`, 새 계정 1개). 고치기 전 디버그 웹은 다시 돌리지 않았다(평가자 기록).
+- 자체 확인: analyze 0, VM 3164, `TZ=America/New_York` 3164, Chrome `test/core` + 새 시험 1461, 웹 빌드, apk. `run-all.sh` 종료 0, **OK 23·SKIP 35·FAIL 0** (`artifacts/sprint-3C-fixc2-runall.log`).
+- SKIP: 2단계 때(32)보다 늘어난 줄은 `sprint-3C-fix-android.sh`·`sprint-3C-fix-reload.mjs`·`sprint-3C-fix.mjs` 셋(2단계 뒤 `a8c3a83` 에서 평가자가 더한 것). 평가자 때(35)와는 같다. OK 줄은 2단계와 같다.
+- 새 apk SHA-256(디버그, `.env.test`): `ce61caf51c7061db10d158f2719fbec4c4025f8162dd18e057263cbf9b0b30f2`
+- 하지 않음: 에뮬레이터 조작·안드로이드 측정, C4 브라우저 확인, Q176, 권장 3건.
