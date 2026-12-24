@@ -87,11 +87,15 @@ extension SyncEngineReject on SyncEngine {
 
   /// 남은 행을 향한 보류 쓰기를 치운다. 보내기 전에, 그리고 남은 행을 다루기 전에 부른다.
   Future<void> _absorbKeptWrites() async {
-    if (!(await _store.queueEntries()).any((e) => e.keptRowId != null)) {
+    if (!(await _store.queueEntries()).any((e) => e.status == queueKept)) {
       return;
     }
     await _store.transaction(() async {
-      final kept = _keptIn(await _store.queueEntries());
+      // 옛 `failed` 넣기는 여기서 다루지 않는다: 그 행의 삭제 항목은 정리(2.6)가 사용자의 지우기를 가르는 근거다.
+      final kept = _keptIn([
+        for (final entry in await _store.queueEntries())
+          if (entry.status == queueKept) entry,
+      ]);
       await _dropWritesFor(kept.tasks, kept.items, removeInserts: false);
     });
   }

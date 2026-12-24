@@ -293,8 +293,8 @@ extension SyncEngineKept on SyncEngine {
 
   /// 남은 할 일의 목록이 지워지거나 보관됐으면 받은편지함으로 옮겨 다시 보낸다 (C3). 옮긴 것이 있으면 true.
   Future<bool> _rehomeKept() async {
-    final kept = _keptIn(await _store.queueEntries()).tasks;
-    if (kept.isEmpty) {
+    // 옛 `failed` 는 정리(2.6)가 먼저 본다.
+    if (!(await _store.queueEntries()).any((e) => e.status == queueKept)) {
       return false;
     }
     final moved = <String>[];
@@ -303,8 +303,10 @@ extension SyncEngineKept on SyncEngine {
       if (inbox == null) {
         return;
       }
-      final entries = await _store.queueEntries();
-      final current = _keptIn(entries).tasks;
+      final current = _keptIn([
+        for (final entry in await _store.queueEntries())
+          if (entry.status == queueKept) entry,
+      ]).tasks;
       for (final id in current) {
         final rows = await _store.allRows('tasks');
         final row = rows.where((r) => r['id'] == id).firstOrNull;

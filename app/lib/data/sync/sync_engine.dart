@@ -39,6 +39,7 @@ import 'write_errors.dart';
 part 'sync_engine_attachment.dart';
 part 'sync_engine_create.dart';
 part 'sync_engine_detail.dart';
+part 'sync_engine_cleanup.dart';
 part 'sync_engine_kept.dart';
 part 'sync_engine_reject.dart';
 part 'sync_engine_retarget.dart';
@@ -1418,6 +1419,7 @@ class SyncEngine {
     final skipped = <int>{};
     final skippedRows = <String>{};
     ({int seq, String error})? confirmed;
+    await _cleanupFailed(); // 3C 전의 `failed` 항목 (계약 2.6)
     while (!_disposed && _permission) {
       // 남은 행을 향한 쓰기를 치우는 것과 다음 항목을 고르는 것을 한 트랜잭션으로 한다: 그 사이에 화면이 넣은 남은 행의
       // 수정이 서버로 나가지 않게.
