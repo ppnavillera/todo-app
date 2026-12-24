@@ -350,27 +350,28 @@ class TaskDetailViewState extends State<TaskDetailView>
       unawaited(subscription.cancel());
     }
     _subscriptions.clear();
-    if (created &&
-        opened != null &&
-        newTaskInsertsRowOnOpen &&
-        _block == EditBlock.none) {
-      return _purgeIfEmpty(
-        widget.session.engine,
-        id,
-        saving,
-        opened,
-        title,
-        content,
-      );
+    if (!leaving) {
+      return Future<void>.value();
     }
-    return Future<void>.value();
+    final engine = widget.session.engine;
+    final purged =
+        created &&
+            opened != null &&
+            newTaskInsertsRowOnOpen &&
+            _block == EditBlock.none
+        ? _purgeIfEmpty(engine, id, saving, opened, title, content)
+        : saving.then<void>((_) {}, onError: (Object _) {});
+    // 화면에 남은 것(00 §8.3)은 상세에서 빠질 때 바뀐 것이 있으면 한 번 다시 보낸다 (C2). 저장과 빈 행 정리 뒤다.
+    return purged.then((_) => engine.resendKept([id]));
   }
 
   /// 상세 전체가 사라진다 (닫힘·다른 행으로 바뀜): 지금 할 일부터 시작해 화면 기록에 쌓인 할 일들도 위에서 아래로 차례로 상세에서 뺀다.
   /// 앞의 정리가 끝난 뒤에 다음 판정을 한다 (하위가 정리되면 그 부모에는 딸린 행이 없어지므로).
   void _leaveAll() {
+    final engine = widget.session.engine;
     var chain = _unbind();
-    for (final id in _trail.reversed) {
+    final parked = _trail.reversed.toList();
+    for (final id in parked) {
       final created = _newHere.remove(id);
       if (created && newTaskInsertsRowOnOpen) {
         chain = _purgeParkedIfEmpty(
@@ -382,6 +383,9 @@ class TaskDetailViewState extends State<TaskDetailView>
       }
     }
     _trail.clear();
+    if (parked.isNotEmpty) {
+      chain = chain.then((_) => engine.resendKept(parked));
+    }
     unawaited(chain);
   }
 

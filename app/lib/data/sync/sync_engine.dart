@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../core/clock/clock.dart';
@@ -38,6 +39,7 @@ import 'write_errors.dart';
 part 'sync_engine_attachment.dart';
 part 'sync_engine_create.dart';
 part 'sync_engine_detail.dart';
+part 'sync_engine_kept.dart';
 part 'sync_engine_reject.dart';
 part 'sync_engine_retarget.dart';
 part 'sync_engine_store.dart';
@@ -494,8 +496,8 @@ class SyncEngine {
   /// **중복 방지 (Q33 (1))**: 트랜잭션 안에서 행을 다시 읽어 이미 `deleted_at` 이 켜졌거나 같은 행에 보류 중인
   /// `trash_tasks` 가 있으면 대기열에 다시 넣지 않는다 (같은 DB 를 쓰는 탭 둘이 같은 삭제를 두 번 넣지 않게).
   Future<void> deleteTask(String id) async {
-    // 서버에 간 적 없이 남은 할 일은 로컬에서 바로 지운다 (휴지통도 서버 호출도 없다, 00 §8.3).
-    final kept = await keptTaskIds();
+    // 서버에 저장된 적 없는 할 일은 로컬에서 바로 지운다 (휴지통 없음, 00 §8.3).
+    final kept = await _unsavedTaskIds();
     if (kept.contains(id)) {
       await _deleteKept(id);
       return;
@@ -552,7 +554,7 @@ class SyncEngine {
   /// 서버가 거절하면(영구 오류) 로컬을 서버 행으로 되돌린다 (`_revert`). 이미 서버에 없으면(`NOT_FOUND`) 끝난 것으로 본다.
   /// 판정(비었는가)은 호출하는 쪽이 `shouldPurgeEmptyTask` 로 한다. 4B-1 에는 부르는 화면이 없다 (연결은 4B-2).
   Future<void> purgeEmptyTask(String id) async {
-    if ((await keptTaskIds()).contains(id)) {
+    if ((await _unsavedTaskIds()).contains(id)) {
       await _deleteKept(id);
       return;
     }
@@ -1421,6 +1423,7 @@ class SyncEngine {
       // 수정이 서버로 나가지 않게.
       final next = await _store.transaction(() async {
         await _absorbKeptWrites();
+        await _rehomeKept();
         for (final entry in await _store.queueEntries()) {
           if (!entry.isPending) {
             continue;
@@ -1472,6 +1475,11 @@ class SyncEngine {
         final failure = classifyWriteFailure(e);
         if (failure != WriteFailure.reject && !_store.isPersistent) {
           // 메모리 DB 모드 (온라인 우선처럼, Q62): 서버의 거절이 아닌 실패는 항목을 지우고 로컬 변경을 되돌린 뒤 「저장 못 함」 안내.
+          // 남은 것 출신은 되돌리지 않고 다시 남긴다 (화면의 글을 지우지 않는다, C4).
+          if (next.payload[fromKeptKey] == true) {
+            await _keepUnsent(next);
+            continue;
+          }
           if (!await _revert(
             next,
             code: e.isNetwork ? null : e.message.trim(),
@@ -1543,6 +1551,9 @@ class SyncEngine {
 
   /// [mark] 는 이 항목을 보내기 전의 삭제 기록 커서다 (Q151).
   Future<void> _send(QueueEntry entry, String? mark) {
+    if (entry.payload[fromKeptKey] == true) {
+      return _sendRebuilt(entry);
+    }
     switch (entry.kind) {
       case queueInsertTask:
         // 넣기의 내용은 서버로 가는 행 그대로다: `_` 로 시작하는 로컬 표시는 뺀다.
@@ -2308,6 +2319,9 @@ class SyncEngine {
         return;
       }
       _setPullFailed(false);
+      // 남은 할 일이 담긴 목록이 다른 곳에서 지워지거나 보관됐을 수 있다 (C3).
+      // 당겨오기를 붙잡지 않는다. 남은 것이 있으면 보내기를 돌려 거기서 옮긴다.
+      unawaited(_flushIfKept());
     } while (_pullAgain && !_disposed);
   }
 

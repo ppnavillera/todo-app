@@ -492,6 +492,7 @@ extension SyncEngineDetail on SyncEngine {
     });
     if (result == MoveResult.moved) {
       _afterWrite();
+      await resendKept([taskId]); // 남은 것은 목록을 옮긴 때 한 번 다시 보낸다 (C2)
     }
     return result;
   }

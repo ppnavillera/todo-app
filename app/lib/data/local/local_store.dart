@@ -33,6 +33,9 @@ const String queueKept = 'kept';
 /// 서버에 있던 행의 거절된 수정: 서버 상태로 되돌렸고 사용자가 쓴 글만 보관한다 (00 §8.3, 3C).
 const String queueHeld = 'held';
 
+/// 남은 것에서 다시 만든 넣기의 `payload` 표시 (00 §8.3, 3C C2). `_` 로 시작하므로 서버로 가지 않는다.
+const String fromKeptKey = '_from_kept';
+
 /// 화면이 읽는 목록 한 줄.
 class LocalList {
   const LocalList({
@@ -99,6 +102,9 @@ class QueueEntry {
   bool get isPending => status == queuePending;
 
   /// 서버에 간 적 없는 행의 ID: 거절돼 남은(`kept`, 옛 `failed`) 새 할 일·체크 항목의 넣기. 아니면 null.
+  /// 남은 것을 다시 보내는 중인가 ([fromKeptKey]). 「동기화 오류」 줄과 지우기 확인을 유지한다.
+  bool get isResending => isPending && payload[fromKeptKey] == true;
+
   String? get keptRowId {
     if (status != queueKept && status != queueFailed) {
       return null;
@@ -252,7 +258,9 @@ abstract interface class LocalStore {
 /// 체크 항목은 그 할 일이 휴지통에 있거나 목록이 보관됐거나 없으면 세지 않는다 (글은 남는다, 3C C5).
 Future<QueueEntry?> visibleSyncError(LocalStore store) async {
   for (final entry in await store.queueEntries()) {
-    if (entry.status != queueKept && entry.status != queueFailed) {
+    if (entry.status != queueKept &&
+        entry.status != queueFailed &&
+        !entry.isResending) {
       continue;
     }
     if (entry.kind == queueInsertRow &&

@@ -192,6 +192,7 @@ extension SyncEngineCreate on SyncEngine {
   /// 부르기 전에 지금 할 일의 예약된 저장을 먼저 실행해 둬야 한다 (§5.5, 화면 몫).
   Future<ParentLinkResult> linkParent(String taskId, String parentId) async {
     var result = ParentLinkResult.notAllowed;
+    var movesList = false;
     await _store.transaction(() async {
       final rows = await _store.allRows('tasks');
       final task = rows.where((r) => r['id'] == taskId).firstOrNull;
@@ -245,6 +246,7 @@ extension SyncEngineCreate on SyncEngine {
         tasks: all,
       );
       if (moveIds.isNotEmpty) {
+        movesList = true;
         final nodes = await _childNodes();
         final limits = await _limitOf('max_tasks_per_list');
         final free = limits.free;
@@ -284,6 +286,9 @@ extension SyncEngineCreate on SyncEngine {
     });
     if (result == ParentLinkResult.linked) {
       _afterWrite();
+      if (movesList) {
+        await resendKept([taskId]); // 상위를 따라 목록이 바뀌었다 (C2)
+      }
     }
     return result;
   }

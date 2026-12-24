@@ -56,7 +56,7 @@ extension SyncEngineReject on SyncEngine {
   /// [taskId] 를 지우기 전에 「영구 삭제」 확인이 필요한가 (00 §8.3): 거절돼 서버에 없는 할 일만이고, 제목·본문·항목·
   /// 하위·첨부가 모두 빈 것은 묻지 않는다. 필요 없으면 null (아직 보내지 않은 새 할 일도 null).
   Future<PermanentDelete?> permanentDeleteOf(String taskId) async {
-    if (!(await keptTaskIds()).contains(taskId)) {
+    if (!(await _unsavedTaskIds()).contains(taskId)) {
       return null;
     }
     final row = await _store.getRow('tasks', taskId);
@@ -275,25 +275,37 @@ extension SyncEngineReject on SyncEngine {
   }
 
   /// 남은 할 일을 지운다 (트랜잭션 밖에서 부른다): 자기와 남은 하위·체크 항목·정렬 값·대기열 항목을 로컬에서 바로 지운다.
-  /// 서버에 없으므로 서버 호출도 휴지통도 없다.
+  /// 휴지통은 없다. 다시 보내는 중이라 요청이 이미 나갔으면 서버에서도 영구 삭제한다 (없는 ID 면 서버는 아무것도 하지 않는다).
   Future<void> _deleteKept(String id) async {
     await _absorbKeptWrites();
+    var purging = false;
     await _store.transaction(() async {
-      final kept = _keptIn(await _store.queueEntries()).tasks;
-      final rows = await _store.allRows('tasks');
-      final ids = <String>{id};
-      for (var grew = true; grew;) {
-        grew = false;
-        for (final row in rows) {
-          if (ids.contains(row['parent_id']) &&
-              kept.contains(row['id']) &&
-              ids.add(row['id']! as String)) {
-            grew = true;
-          }
-        }
-      }
+      final unsaved = await _unsavedTaskIds();
+      final ids = _subtree(id, await _store.allRows('tasks'), unsaved).toSet();
+      final sent = [
+        for (final entry in await _store.queueEntries())
+          if (entry.kind == queueInsertTask &&
+              entry.isResending &&
+              entry.attempts > 0 &&
+              ids.contains(entry.payload['id']))
+            entry.payload['id']! as String,
+      ];
       await _removeLocalTasks(ids);
+      if (sent.isNotEmpty) {
+        await _applyRpcInTransaction(
+          Rpc.purgeTasks(taskIds: sent, skipTrash: true),
+          targetTable: 'tasks',
+          targetId: sent.first,
+          effect: LocalEffect(
+            deletes: [for (final sentId in sent) (table: 'tasks', id: sentId)],
+          ),
+        );
+        purging = true;
+      }
     });
+    if (purging) {
+      _afterWrite();
+    }
   }
 
   /// 서버에 없는 할 일들을 로컬에서 지운다 (딸린 항목·정렬 값·대기열 항목까지). 트랜잭션 안에서 부른다.
@@ -420,15 +432,44 @@ extension SyncEngineReject on SyncEngine {
     await _store.markQueueEntry(entry.seq, queueHeld, errorCode: code);
   }
 
-  /// 새 행의 넣기를 화면에 남긴다.
+  /// 새 행의 넣기를 화면에 남긴다. 남은 것을 다시 보냈다가 또 거절된 것은 안내 없이 남긴다.
   Future<void> _markKept(QueueEntry entry, String code) async {
-    await _store.markQueueEntry(entry.seq, queueKept, errorCode: code);
+    if (entry.payload[fromKeptKey] == true) {
+      // 견줄 내용은 보낸 때의 것 그대로다: 보낸 뒤에 고친 것은 다음에 닫을 때 다시 간다.
+      await _store.markQueueEntry(entry.seq, queueKept, errorCode: code);
+      return;
+    }
+    await _store.transaction(() async {
+      await _store.replaceQueueEntry(
+        entry.seq,
+        payload: {
+          ...entry.payload,
+          _snapshotKey: entry.kind == queueInsertTask
+              ? await _treeSnapshot(entry.payload['id']! as String)
+              : await _checklistSnapshot(
+                  (entry.payload['row']! as Map)['task_id']! as String,
+                ),
+        },
+      );
+      await _store.markQueueEntry(entry.seq, queueKept, errorCode: code);
+    });
     _notice(
       SyncNoticeKind.saveFailed,
       table: entry.rejectedTable,
       rowId: entry.rejectedRowId,
       code: code,
     );
+  }
+
+  /// 다시 보내지 못한 남은 것 출신: 다시 남긴다. 보내지 못했으므로 다음에 닫을 때 다시 시도하게 견줄 내용을 비운다.
+  Future<void> _keepUnsent(QueueEntry entry) async {
+    await _store.transaction(() async {
+      await _store.replaceQueueEntry(
+        entry.seq,
+        payload: {...entry.payload, _snapshotKey: ''},
+      );
+      await _store.markQueueEntry(entry.seq, queueKept);
+    });
   }
 
   /// 새 할 일의 넣기가 거절됐다.
