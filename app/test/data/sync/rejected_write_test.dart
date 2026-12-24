@@ -18,6 +18,12 @@ import '../../support/sync_harness.dart';
 
 const old = '2026-11-10T08:00:00.000000+00:00';
 
+const _rlsError = RemoteException(
+  status: 403,
+  code: '42501',
+  message: 'new row violates row-level security policy',
+);
+
 /// 서버의 RLS(42501)·외래 참조를 흉내 낸다.
 class RlsRemote extends FakeRemote {
   RlsRemote(super.clock) : super(userId: 'user-a');
@@ -25,14 +31,13 @@ class RlsRemote extends FakeRemote {
   /// 다른 계정의 토큰: 내 행이 하나도 보이지 않는다.
   bool foreignSession = false;
 
-  static const _rls = RemoteException(
-    status: 403,
-    code: '42501',
-    message: 'new row violates row-level security policy',
-  );
+  static const _rls = _rlsError;
 
   bool _missingList(Object? id) => id != null && serverListById('$id') == null;
   bool _missingTask(Object? id) => id != null && serverTaskById('$id') == null;
+
+  bool _missingGroup(String table, Object? id) =>
+      table == 'lists' && id != null && serverRow('list_groups', '$id') == null;
 
   @override
   Future<void> insertTask(JsonRow row) async {
@@ -46,7 +51,8 @@ class RlsRemote extends FakeRemote {
 
   @override
   Future<void> insertRow(String table, JsonRow row) async {
-    if (table == 'checklist_items' && _missingTask(row['task_id'])) {
+    if (_missingGroup(table, row['group_id']) ||
+        table == 'checklist_items' && _missingTask(row['task_id'])) {
       throw _rls;
     }
     await super.insertRow(table, row);
@@ -62,9 +68,11 @@ class RlsRemote extends FakeRemote {
     if (foreignSession) {
       throw const RemoteException(status: 404, message: 'NOT_FOUND');
     }
-    if (table == 'tasks' &&
-        (_missingList(changes['list_id']) ||
-            _missingTask(changes['parent_id']))) {
+    if (_missingGroup(table, changes['group_id']) ||
+        table == 'tasks' &&
+            ((serverTaskById(id)?['deleted_at'] == null &&
+                    _missingList(changes['list_id'])) ||
+                _missingTask(changes['parent_id']))) {
       throw _rls;
     }
     return super.updateRow(
@@ -75,9 +83,16 @@ class RlsRemote extends FakeRemote {
     );
   }
 
+  /// 이 테이블의 행 읽기는 네트워크가 끊긴다.
+  String? failFetchOf;
+
   @override
-  Future<JsonRow?> fetchRow(String table, String id) async =>
-      foreignSession ? null : super.fetchRow(table, id);
+  Future<JsonRow?> fetchRow(String table, String id) async {
+    if (table == failFetchOf) {
+      throw const RemoteException.network();
+    }
+    return foreignSession ? null : super.fetchRow(table, id);
+  }
 
   @override
   Future<void> upsertRows(
@@ -195,6 +210,190 @@ void main() {
     await send();
     expect(r.serverTaskById(id), isNotNull, reason: '뒤의 쓰기가 막혔다');
   }
+
+  group('§8.1 H1 없어진 것을 가리키는 쓰기', () {
+    test('§8.1 H1-a 목록이 지워진 새 할 일 → 받은편지함', () async {
+      r.tables['lists']!.removeWhere((l) => l['id'] == 'l2');
+      final id = (await h.engine.createTask('글', listId: 'l2'))!;
+      await expectNotBlocked();
+      expect(r.serverTaskById(id)?['list_id'], SyncHarness.inboxId);
+      expect((await h.localTask(id))?['list_id'], SyncHarness.inboxId);
+      expect(
+        notices.where((n) => n.kind == SyncNoticeKind.movedToInbox),
+        hasLength(1),
+      );
+    });
+
+    test('§8.1 H1-b 새 목록이 한도로 거절 + 그 안의 새 할 일 → 받은편지함', () async {
+      r.insertRowErrors.add(
+        const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'),
+      );
+      final list = await h.engine.createList('셋');
+      final id = (await h.engine.createTask('글', listId: list))!;
+      await expectNotBlocked();
+      expect(r.serverTaskById(id)?['list_id'], SyncHarness.inboxId);
+    });
+
+    test('§8.1 H1-c 부모가 영구 삭제된 새 하위 할 일 → 부모 연결을 비워 보냄', () async {
+      r.tables['tasks']!.removeWhere((t) => t['id'] == 'y');
+      final id = (await h.engine.createTask('글', parentId: 'y'))!;
+      await expectNotBlocked();
+      expect(r.serverTaskById(id), isNotNull);
+      expect(r.serverTaskById(id)?['parent_id'], isNull);
+    });
+
+    test('§8.1 H1-e 삭제 기록에 있는 ID 는 되살리지 않고 글을 보관한다', () async {
+      r.tables['lists']!.removeWhere((l) => l['id'] == 'l2');
+      r.addDeletion(
+        serverDeletion(
+          id: 'd1',
+          changedAt: '2026-11-10T08:30:00.000000+00:00',
+          tableName: 'tasks',
+          rowId: 'task-1',
+        ),
+      );
+      final id = (await h.engine.createTask('글', listId: 'l2'))!;
+      await expectNotBlocked();
+      expect(r.serverTaskById(id), isNull);
+      expect(await statuses(), contains('held'));
+    });
+
+    test('§8.1 H1-f 받은편지함도 한도면 남기고 대기열은 계속', () async {
+      r.tables['lists']!.removeWhere((l) => l['id'] == 'l2');
+      r.insertErrors.add(
+        const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'),
+      );
+      final id = (await h.engine.createTask('글', listId: 'l2'))!;
+      await expectNotBlocked();
+      expect((await h.localTask(id))?['list_id'], SyncHarness.inboxId);
+      expect(await h.store.watchSyncError().first, isNotNull);
+    });
+
+    test('§8.1 H1-g 기존 할 일을 없어진 목록으로 옮김 → 원래 목록, 다른 변경은 보냄', () async {
+      r.tables['lists']!.removeWhere((l) => l['id'] == 'l2');
+      await h.engine.updateRow('tasks', 'x', {'list_id': 'l2', 'title': '새'});
+      await expectNotBlocked();
+      expect(r.serverTaskById('x')!['list_id'], SyncHarness.inboxId);
+      expect(r.serverTaskById('x')!['title'], '새');
+    });
+
+    test('§8.1 H1-h 수동 정렬 묶음에 없는 할 일 하나 → 그 줄만 뺀다', () async {
+      r.tables['tasks']!.removeWhere((t) => t['id'] == 'y');
+      await h.engine.saveSortOrders('v', {'x': 1, 'y': 2});
+      await expectNotBlocked();
+      expect([for (final s in r.tables['sort_orders']!) s['task_id']], ['x']);
+    });
+
+    test('§8.1 H1-i 영구 삭제된 할 일의 항목 넣기 → 글 보관, 대기열 계속', () async {
+      await h.engine.updateRow('tasks', 'y', {'kind': 'checklist'});
+      await send();
+      r.tables['tasks']!.removeWhere((t) => t['id'] == 'y');
+      await h.engine.addChecklistItem('y', '우유');
+      await expectNotBlocked();
+      expect(await statuses(), contains('held'));
+    });
+
+    test('§8.1 H1-j 기존 할 일을 한도로 거절된 새 목록으로 옮김 → 원래 목록', () async {
+      r.insertRowErrors.add(
+        const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'),
+      );
+      final list = await h.engine.createList('셋');
+      await h.engine.moveTaskToList('x', list);
+      await expectNotBlocked();
+      expect((await h.localTask('x'))!['list_id'], SyncHarness.inboxId);
+      expect(await queue(), isEmpty);
+    });
+
+    test('§8.3 목록이 없어진 새 하위 할 일은 옮겨 간 부모의 목록으로 간다', () async {
+      r.tables['lists']!.removeWhere((l) => l['id'] == 'l2');
+      final id = (await h.engine.createTask('글', listId: 'l2', parentId: 'y'))!;
+      await expectNotBlocked();
+      expect(
+        [r.serverTaskById(id)?['list_id'], r.serverTaskById(id)?['parent_id']],
+        [SyncHarness.inboxId, 'y'],
+      );
+      expect(
+        notices.where((n) => n.kind == SyncNoticeKind.movedToInbox),
+        isEmpty,
+      );
+    });
+
+    test('§8.3 3.3-15 진단 읽기가 끊기면 아무것도 바꾸지 않고, 이어지면 처리한다', () async {
+      r.tables['lists']!.removeWhere((l) => l['id'] == 'l2');
+      // 받은편지함 확인 읽기 뒤의 읽기가 끊긴다.
+      r.failFetchOf = 'tasks';
+      final id = (await h.engine.createTask('글', listId: 'l2'))!;
+      await settle();
+      expect(await statuses(), ['pending']);
+      expect((await h.localTask(id))?['list_id'], 'l2');
+      r.failFetchOf = null;
+      await send();
+      expect(r.serverTaskById(id)?['list_id'], SyncHarness.inboxId);
+    });
+
+    test('§8.3 목록·부모가 다 있는데 RLS 로 거절되면 거절로 보지 않고 넘긴다', () async {
+      r.insertErrors.add(_rlsError);
+      final id = (await h.engine.createTask('글', listId: 'l2'))!;
+      await settle();
+      expect(await statuses(), ['pending']);
+      expect(await h.store.watchSyncError().first, isNull);
+      expect(notices, isEmpty);
+      h.scheduler.advance(const Duration(milliseconds: syncRetryIntervalMs));
+      await settle();
+      expect(r.serverTaskById(id)?['list_id'], 'l2');
+    });
+
+    test('§8.3 원래 목록도 옮길 목록도 없으면 받은편지함으로 보낸다', () async {
+      r.tables['lists']!.removeWhere((l) => l['id'] == 'l2');
+      r.serverTaskById('x')!['list_id'] = 'gone';
+      await h.engine.updateRow('tasks', 'x', {'list_id': 'l2'});
+      await expectNotBlocked();
+      expect(r.serverTaskById('x')!['list_id'], SyncHarness.inboxId);
+      expect(
+        notices.where((n) => n.kind == SyncNoticeKind.movedToInbox),
+        hasLength(1),
+      );
+    });
+
+    test('§8.3 이미 휴지통에 있는 할 일은 휴지통에 둔다', () async {
+      // 원래 목록과 함께 휴지통으로 간 할 일(R7)을 없어진 목록으로 옮기며 제목을 고쳤다.
+      r.serverTaskById('x')!
+        ..['deleted_at'] = r.nowText
+        ..['version'] = 2;
+      r.tables['lists']!.removeWhere((l) => l['id'] == 'l2');
+      await h.engine.updateRow('tasks', 'x', {'list_id': 'l2', 'title': '새'});
+      await expectNotBlocked();
+      expect(r.serverTaskById('x')!['deleted_at'], isNotNull);
+      expect((await h.localTask('x'))!['deleted_at'], isNotNull);
+      expect(await queue(), isEmpty);
+      expect(r.serverTaskById('x')!['title'], '새', reason: '고친 글은 남는다');
+    });
+
+    test('§8.3 지워진 폴더를 가리키는 새 목록은 폴더 없이 저장한다', () async {
+      r.tables['list_groups']!.add(
+        tableRow('list_groups', 'g', changedAt: old),
+      );
+      await h.engine.pull();
+      await settle();
+      r.tables['list_groups']!.clear();
+      final list = await h.engine.createRow('lists', {
+        'name': '셋',
+        'sort_order': 9,
+        'group_id': 'g',
+      });
+      await expectNotBlocked();
+      expect(r.serverListById(list)?['group_id'], isNull);
+      expect(r.serverListById(list), isNotNull);
+    });
+
+    test('§8.3 기존 목록을 지워진 폴더로 옮기면 폴더 없이 저장한다', () async {
+      await h.engine.updateRow('lists', 'l2', {'group_id': 'g', 'name': '새 둘'});
+      await expectNotBlocked();
+      expect(r.serverListById('l2')?['group_id'], isNull);
+      expect(r.serverListById('l2')?['name'], '새 둘');
+      expect(await queue(), isEmpty);
+    });
+  });
 
   group('§8.3 H2 응답을 잃은 이름 바꾸기·지우기', () {
     for (final (name, act) in <(String, Future<void> Function(SyncHarness))>[
