@@ -410,27 +410,29 @@ class FakeRemote implements Remote {
         ..['completed_at'] = checked ? now : null
         ..['version'] = (item['version']! as int) + 1
         ..['changed_at'] = now;
-      var parentChanged = false;
+      // 서버는 부모를 고치는 UPDATE 마다 version 을 1 올린다 (T1): 되돌림·진행률·상태가 각각이다.
+      var updates = 0;
       if (!checked && allBefore && task['status'] != 'open') {
         task
           ..['status'] = 'open'
           ..['completed_at'] = null;
-        parentChanged = true;
+        updates++;
       }
       if (args['p_progress'] != null &&
           task['progress'] != args['p_progress']) {
         task['progress'] = args['p_progress'];
-        parentChanged = true;
+        updates++;
       }
       if (args['p_task_status'] != null) {
         task
           ..['status'] = args['p_task_status']
           ..['completed_at'] = now;
-        parentChanged = true;
+        updates++;
       }
+      final parentChanged = updates > 0;
       if (parentChanged) {
         task
-          ..['version'] = (task['version']! as int) + 1
+          ..['version'] = (task['version']! as int) + updates
           ..['changed_at'] = now;
       }
       return {

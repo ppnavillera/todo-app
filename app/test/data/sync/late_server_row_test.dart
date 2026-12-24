@@ -540,6 +540,23 @@ void main() {
       expect(await store.queueEntries(), isEmpty, reason: '전제: 다 보냈다');
     }
 
+    test('D3z 끝 상태: 고치고 응답 전에 휴지통 (= H3)', () async {
+      await start();
+      await firstPull();
+      r.hold('updateRow:x');
+      await h.engine.updateTask('x', {'title': '새'});
+      await r.arrived.future;
+      await h.engine.deleteTask('x');
+      r.gate.complete();
+      await settle();
+      await sendAll();
+      expect(
+        r.serverRow('tasks', 'x')!['deleted_at'],
+        isNotNull,
+        reason: '끝나고도 삭제가 풀림',
+      );
+    });
+
     test('§8.3 D4z 끝 상태: 휴지통 대기 중 다른 기기가 고침 (충돌이면 삭제가 취소된다)', () async {
       await start();
       await firstPull();
@@ -622,6 +639,11 @@ void main() {
       await settle();
       await h.engine.pull();
       expect(during!['deleted_at'], isNotNull, reason: '보내는 동안 목록에 다시 보임');
+      expect(
+        (await store.getRow('tasks', 'x'))!['deleted_at'],
+        isNotNull,
+        reason: '끝나고도 삭제가 풀림',
+      );
     });
 
     test('D4 당겨오기: 휴지통 보내기가 대기 중(오프라인)이고 다른 기기가 제목을 바꿈', () async {
