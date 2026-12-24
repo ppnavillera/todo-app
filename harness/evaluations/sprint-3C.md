@@ -1020,7 +1020,7 @@ H3 은 이 함수로 고쳐지지 않는다. 앞 쓰기가 성공할 때 뒤에 
 | 3 | 바뀐 시험·기준 전/후, 틀린 구현 시험, 정책 값 | 끝 | `…-oldtests.log`, `…-mutants.log`, `…-literals.log` |
 | 4 | 웹 두 브라우저·오프라인 H1·H2·H3·D2·C1~C5·S18 | 끝 (배포 빌드 모두 통과, 디버그 빌드는 C2 실패 → 찾은 것 1) | `checks/sprint-3C-fix.mjs`, `…-web-H.log`, `…-rel-*.log` |
 | 5 | A35 지연 비교 | 끝 | `…-a35-latency.log` |
-| 6 | `run-all.sh`·sync-acceptance·웹 4A-1~4B-3 전체 모드 | 안 함 | |
+| 6 | `run-all.sh`·sync-acceptance·웹 4A-1~4B-3 전체 모드 | run-all 끝(1종 실패 → 원인 확인), 웹 전체 모드 도는 중 | `…-runall.log`, `…-a23-latency.log`, `…-webfull-*.log` |
 | 7 | 웹 새로 고침·탭 닫기 재기 | 끝 | `…-web-reload.log` |
 | 8 | 안드로이드 (백업·회귀·「항목 추가」·뒤로 갈 때 저장) | 끝 (직접 확인, 회귀 5종, 3C 1단계 통과. 기기 간 전송은 확인 불가) | `…-android-regress*.log`, `…-android-direct*.log` |
 | 9 | B17 (가) 5번 | 안 함 | |
@@ -1130,3 +1130,9 @@ apk SHA-256 `9102b87e…`(옛 빌드 위에 설치). 에뮬레이터 PRI 31~97, 
 | U1~U7 | `app/test/data/sync/`(conflict_merge·conflict_autosave·conflict_engine·conflict_rpc·pull_version·pull_overlap·pull_deletions 등) | 줄마다 § 번호가 든 시험이 있고 1단계 VM 에서 모두 통과 |
 | D1~D4 | 서버 SQL | 이번 묶음은 `supabase/` 를 바꾸지 않아 다시 돌리지 않음. 남의 행 막힘은 2단계 실제 응답과 `run-all.sh` 의 서버 검사로 본다 |
 | U8~U15, P1~P7 | | 시작이 6·E0 이후라 해당 없음 |
+
+### 6단계 — `run-all.sh` (2026-12-25 00:05~01:01)
+
+**종료 1**. OK 22, SKIP 35(통과 근거 아님), FAIL 1. `sync-acceptance` PASS 7(S1 1139ms, S2 1474ms, S3 복구 뒤 844ms, S4 화면·REST 0행, S5 새 브라우저). SWEEP 0.
+
+FAIL 은 4A-1 A23(메뉴 순서: 고정한 목록이 맨 위가 아님) 하나다. **회귀가 아니다.** 실패 직후 찍은 화면은 순서가 맞다. 메뉴는 표마다 따로 구독해(이번에 안 바뀐 `menu_data.dart`) 고정 줄이 목록 줄보다 조금 늦게 자리를 잡는데, 스크립트는 Work 줄만 기다리고 곧바로 읽었다. 배포 빌드로 번갈아 15번씩 잰 「Work 보임 → 고정이 맨 위」는 고치기 전(522fbed) 0~43ms, 지금 18~86ms. 스크립트가 도착을 기다린 뒤 읽게 고쳤다(단언은 그대로).
