@@ -907,4 +907,154 @@ void main() {
       expect(await h.store.getRow('checklist_items', kept), isNotNull);
     });
   });
+
+  group('§8.1 2.6 이미 failed 로 남은 항목의 정리', () {
+    Future<void> fail(String kind) async {
+      final entry = (await queue()).where((e) => e.kind == kind).first;
+      await h.store.markQueueEntryFailed(entry.seq, 'VALIDATION');
+    }
+
+    Future<void> expectClean() async {
+      await send();
+      expect((await statuses()).where((s) => s == 'failed'), isEmpty);
+      expect(await h.store.watchSyncError().first, isNull);
+    }
+
+    test('§8.1 2.6 서버에 간 적 없는 새 할 일은 다시 보낸다', () async {
+      r.insertErrors.add(const RemoteException.network());
+      final id = (await h.engine.createTask('글'))!;
+      await settle();
+      await fail('insert_task');
+      await expectClean();
+      expect(r.serverTaskById(id)?['title'], '글');
+    });
+
+    test('§8.1 2.6 사용자가 지운 새 할 일은 보내지 않고 치운다', () async {
+      r.insertErrors.add(const RemoteException.network());
+      final id = (await h.engine.createTask('글'))!;
+      await settle();
+      await h.engine.deleteTask(id);
+      await fail('insert_task');
+      await fail('trash_tasks');
+      await expectClean();
+      expect(r.serverTaskById(id), isNull);
+      expect(await h.localTask(id), isNull);
+    });
+
+    test('§8.3 2.6 서버가 안 바꾼 필드의 failed 수정은 다시 보낸다', () async {
+      r.updateErrors.add(const RemoteException.network());
+      await h.engine.updateTask('x', {'title': '새'});
+      await settle();
+      await fail('update_row');
+      await expectClean();
+      expect(r.serverTaskById('x')!['title'], '새');
+    });
+
+    test('§8.3 2.6 서버가 바꾼 필드는 서버 값을 두고 글을 보관한다', () async {
+      r.updateErrors.add(const RemoteException.network());
+      await h.engine.updateTask('x', {'title': '새'});
+      await settle();
+      await fail('update_row');
+      r.serverTaskById('x')!
+        ..['title'] = '남'
+        ..['version'] = 2
+        ..['changed_at'] = r.nowText;
+      await expectClean();
+      expect((await h.localTask('x'))!['title'], '남');
+      expect(await statuses(), ['held']);
+    });
+
+    test('§8.3 2.6 failed 삭제는 다시 실행하지 않고 서버 상태로', () async {
+      r.trashErrors.add(const RemoteException.network());
+      await h.engine.deleteTask('x');
+      await settle();
+      await fail('trash_tasks');
+      final calls = r.trashCalls;
+      await expectClean();
+      expect(r.trashCalls, calls);
+      expect((await h.localTask('x'))!['deleted_at'], isNull);
+    });
+
+    test('§8.3 2.6 확인 읽기가 끊기면 아무것도 바꾸지 않고, 이어지면 정리한다', () async {
+      r.insertErrors.add(const RemoteException.network());
+      final id = (await h.engine.createTask('글'))!;
+      await settle();
+      await h.engine.deleteTask(id);
+      await fail('insert_task');
+      await fail('trash_tasks');
+      r.failFetchOf = 'lists';
+      await h.engine.flush(force: true);
+      await settle();
+      expect(await statuses(), ['failed', 'failed']);
+      r.failFetchOf = 'tasks';
+      await h.engine.flush(force: true);
+      await settle();
+      expect(await statuses(), [
+        'failed',
+        'failed',
+      ], reason: '지운 글이 되살아나면 안 된다');
+      r.failFetchOf = null;
+      await expectClean();
+      expect(r.serverTaskById(id), isNull);
+      expect(await h.localTask(id), isNull);
+    });
+
+    test('§8.1 2.6 서버에 이미 있는 새 할 일의 넣기는 지운다', () async {
+      r
+        ..insertStoresBeforeError = true
+        ..insertErrors.add(const RemoteException.network());
+      final id = (await h.engine.createTask('글'))!;
+      await settle();
+      await fail('insert_task');
+      final inserts = r.insertCalls;
+      await expectClean();
+      expect(r.insertCalls, inserts);
+      expect(await queue(), isEmpty);
+      expect((await h.localTask(id))!['title'], '글');
+    });
+
+    test('§8.3 2.6 다시 보냈는데 또 거절되면 화면에 남는다', () async {
+      r.insertErrors.add(const RemoteException.network());
+      final id = (await h.engine.createTask('글'))!;
+      await settle();
+      await h.engine.updateTask(id, {'title': '고친 글'});
+      await settle();
+      await fail('insert_task');
+      r.insertErrors
+        ..clear()
+        ..add(const RemoteException(status: 422, message: 'LIMIT_EXCEEDED'));
+      await send();
+      expect(await statuses(), [queueKept]);
+      expect((await h.localTask(id))!['title'], '고친 글');
+      expect(await h.store.watchSyncError().first, isNotNull);
+    });
+
+    test('§8.3 2.6 failed 새 체크 항목은 지금 글로 다시 보낸다', () async {
+      await h.engine.updateTask('y', {'kind': 'checklist'});
+      await send();
+      r.insertRowErrors.addAll(const [
+        RemoteException.network(),
+        RemoteException.network(),
+      ]);
+      await h.engine.addChecklistItem('y', '우유');
+      await settle();
+      await fail('insert_row');
+      await expectClean();
+      expect(
+        [for (final item in r.tables['checklist_items']!) item['title']],
+        ['우유'],
+      );
+    });
+
+    test('§8.3 2.6 영구 삭제된 할 일의 failed 수정은 로컬 행을 지우고 글을 보관한다', () async {
+      r.updateErrors.add(const RemoteException.network());
+      await h.engine.updateTask('x', {'title': '새'});
+      await settle();
+      await fail('update_row');
+      r.tables['tasks']!.removeWhere((t) => t['id'] == 'x');
+      await expectClean();
+      expect(await h.localTask('x'), isNull);
+      expect(await statuses(), ['held']);
+    });
+  });
 }
