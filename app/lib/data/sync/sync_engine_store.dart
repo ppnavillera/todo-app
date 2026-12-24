@@ -14,6 +14,8 @@ enum _PendingDelete { none, gone, trashed }
 /// 서버에서 읽은 행 하나 (`row` 가 null 이면 서버에 없다).
 typedef _ServerRow = ({String table, String id, JsonRow? row});
 
+int _versionOf(JsonRow row) => (row['version']! as num).toInt();
+
 extension SyncEngineStore on SyncEngine {
   /// 서버에 요청하기 **전에** 읽어 둔다.
   Future<String?> _deletionsMark() => _store.cursor('deletions');
@@ -64,8 +66,6 @@ extension SyncEngineStore on SyncEngine {
     }
     return result;
   }
-
-  static int _versionOf(JsonRow row) => (row['version']! as num).toInt();
 
   /// 받은 [server] 행을 지금 넣으면 안 되는가 (다시 읽어야 한다). 트랜잭션 안에서 부른다.
   Future<bool> _isStaleRow(
@@ -153,5 +153,226 @@ extension SyncEngineStore on SyncEngine {
       }
     }
     return false;
+  }
+}
+
+/// 뒤에 선 휴지통 보내기의 기대 version 맞추기 (00 §8.1·§8.3, H3).
+///
+/// 「고치고 바로 지움」은 휴지통 보내기의 기대 version 이 고치기 전 값이라, 내 수정이 올린 version 때문에 충돌로 읽혀 삭제가 취소된다.
+/// **내 쓰기가 올린 만큼만** 올린다: 휴지통 항목이 바로 그 시작 값을 기대할 때만 바꾸고, 다른 기기가 고쳤을 수 있으면 올리지 않는다
+/// (충돌이 되어 삭제가 취소된다).
+extension SyncEngineTrashVersions on SyncEngine {
+  /// [afterSeq] 뒤의 휴지통 보내기 가운데 [id] 를 [from] 으로 기대하는 것을 [to] 로 올린다.
+  Future<void> _bumpLaterTrash(
+    int afterSeq,
+    String id, {
+    required int from,
+    required int to,
+  }) async {
+    if (from == to) {
+      return;
+    }
+    for (final other in await _pendingAfter(afterSeq)) {
+      final versions = other.payload['expected_versions'];
+      if (other.kind != queueTrashTasks ||
+          versions is! Map ||
+          (versions[id] as num?)?.toInt() != from) {
+        continue;
+      }
+      await _store.replaceQueueEntry(
+        other.seq,
+        payload: {
+          ...other.payload,
+          'expected_versions': {...Map<String, Object?>.from(versions), id: to},
+        },
+      );
+    }
+  }
+
+  /// 서버가 돌려준 할 일([server])의 사용자 값이 로컬과 같은가. 뒤에 선 내 쓰기가 바꾸는 값과 [except] 는 보지 않는다.
+  /// 다르면 그 version 에 다른 기기의 수정이 섞였을 수 있다. 서버 행에 없는 열은 비교하지 않는다.
+  Future<bool> _sameUserFields(
+    int seq,
+    String taskId,
+    JsonRow server, {
+    Set<String> except = const {},
+    List<String> Function(List<String>)? retag,
+  }) async {
+    final local = await _store.getRow('tasks', taskId);
+    if (local == null) {
+      return false;
+    }
+    final skip = {...except};
+    for (final entry in await _pendingAfter(seq)) {
+      final payload = entry.payload;
+      if (entry.kind == queueUpdateRow &&
+          payload['table'] == 'tasks' &&
+          payload['id'] == taskId) {
+        skip.addAll((payload['changes']! as Map).keys.cast<String>());
+      } else if (entry.kind == queueRpc && entry.rowIds.contains(taskId)) {
+        switch (payload['name']) {
+          case SyncEngine._renameTagRpcName || SyncEngine._deleteTagRpcName:
+            skip.add('tags');
+          case SyncEngine._modeSwitchRpcName:
+            skip.addAll(['kind', 'content']);
+          case SyncEngine._deleteListRpcName:
+            skip.add('parent_id');
+          default:
+            skip.addAll(['status', 'progress']);
+        }
+      }
+    }
+    for (final field in SyncEngine._userFields) {
+      if (skip.contains(field) || !server.containsKey(field)) {
+        continue;
+      }
+      if (field == 'tags') {
+        final theirs = {...?(server[field] as List?)};
+        final current = [...?(local[field] as List?)].cast<String>();
+        // 지금 처리한 태그 작업은 로컬에 다시 입혀지지 않았을 수 있다 (앞 쓰기의 결과가 옛 태그를 다시 넣었을 때).
+        final mine = {...retag == null ? current : retag(current)};
+        if (theirs.length != mine.length || !theirs.containsAll(mine)) {
+          return false;
+        }
+      } else if (!deepEquals(server[field], local[field])) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// R1·R10 성공: 대상 할 일의 뒤 휴지통 보내기를 서버가 돌려준 version 으로 올린다.
+  Future<void> _bumpTrashAfterRpc(
+    QueueEntry entry,
+    String id,
+    JsonRow task,
+  ) async {
+    final args = entry.payload['args'];
+    final from = args is Map
+        ? (args['p_expected_version'] as num?)?.toInt()
+        : null;
+    if (from == null) {
+      return;
+    }
+    final to = _versionOf(task);
+    final bool mine;
+    if (entry.payload['name'] == SyncEngine._modeSwitchRpcName) {
+      // R10 은 다시 보내면 저장된 지금 행을 돌려준다. 유실된 첫 시도의 본문 비우기까지 반영돼 있으면 두 번 올라 있다.
+      final then = entry.payload['then'];
+      mine =
+          to == from + 1 ||
+          (entry.attempts > 0 &&
+              to == from + 2 &&
+              then is Map &&
+              task['content'] == then['content']);
+    } else {
+      mine = entry.attempts == 0 || to == from + 1;
+    }
+    if (mine) {
+      await _bumpLaterTrash(entry.seq, id, from: from, to: to);
+    }
+  }
+
+  /// R12 태그 이름 바꾸기·지우기 성공: 붙어 있던 할 일마다 서버 version 이 올랐는데 결과에 실리지 않는다. 뒤에 그 할 일의
+  /// 보류 쓰기가 있으면 다시 읽어, 내 태그 작업만 반영된 것으로 보일 때 기대 version 을 올린다. 읽지 못하면 그대로 둔다.
+  Future<void> _bumpAfterTagRpc(QueueEntry entry) async {
+    final name = entry.payload['name'];
+    final effect = entry.payload['effect'];
+    final args = entry.payload['args'];
+    if ((name != SyncEngine._renameTagRpcName &&
+            name != SyncEngine._deleteTagRpcName) ||
+        effect is! Map ||
+        args is! Map) {
+      return;
+    }
+    for (final ref in (effect['changed'] as List?) ?? const []) {
+      if (ref is! Map || ref['table'] != 'tasks') {
+        continue;
+      }
+      final id = ref['id']! as String;
+      final waiting = (await _pendingAfter(entry.seq)).any(
+        (other) =>
+            other.rowIds.contains(id) ||
+            (other.payload['task_ids'] as List?)?.contains(id) == true,
+      );
+      if (!waiting) {
+        continue;
+      }
+      JsonRow? server;
+      try {
+        server = await _remote.fetchRow('tasks', id);
+      } on RemoteException {
+        continue; // RPC 는 이미 반영됐다. 올리지 못하면 뒤의 쓰기가 충돌로 읽힌다
+      }
+      if (server == null) {
+        continue;
+      }
+      final tags = (server['tags'] as List?) ?? const [];
+      final applied = name == SyncEngine._renameTagRpcName
+          ? tags.contains(args['p_new_name']) && !tags.contains(args['p_name'])
+          : !tags.contains(args['p_name']);
+      final to = _versionOf(server);
+      final fetched = server;
+      List<String> retag(List<String> tags) =>
+          name == SyncEngine._renameTagRpcName
+          ? renameTagInList(
+              tags,
+              args['p_name']! as String,
+              args['p_new_name']! as String,
+            )
+          : removeTagFromList(tags, args['p_name']! as String);
+      await _store.transaction(() async {
+        if (!applied ||
+            !await _sameUserFields(entry.seq, id, fetched, retag: retag)) {
+          return;
+        }
+        await _bumpExpected(entry.seq, id, from: to - 1, to: to);
+      });
+    }
+  }
+
+  /// 할 일 [id] 를 [from] 으로 기대하는 뒤 보류 쓰기(수정·RPC·휴지통)와 로컬 version 을 [to] 로 올린다.
+  Future<void> _bumpExpected(
+    int afterSeq,
+    String id, {
+    required int from,
+    required int to,
+  }) async {
+    for (final other in await _pendingAfter(afterSeq)) {
+      final payload = other.payload;
+      if (other.kind == queueUpdateRow &&
+          payload['table'] == 'tasks' &&
+          payload['id'] == id &&
+          payload['expected_version'] == from) {
+        await _store.replaceQueueEntry(
+          other.seq,
+          payload: {...payload, 'expected_version': to},
+        );
+      } else if (other.kind == queueRpc) {
+        final target = payload['target'];
+        final args = payload['args'];
+        if (target is Map &&
+            target['table'] == 'tasks' &&
+            target['id'] == id &&
+            args is Map &&
+            args['p_expected_version'] == from) {
+          await _store.replaceQueueEntry(
+            other.seq,
+            payload: {
+              ...payload,
+              'args': {
+                ...Map<String, Object?>.from(args),
+                'p_expected_version': to,
+              },
+            },
+          );
+        }
+      }
+    }
+    await _bumpLaterTrash(afterSeq, id, from: from, to: to);
+    final local = await _store.getRow('tasks', id);
+    if (local != null && _versionOf(local) == from) {
+      await _store.putRow('tasks', {...local, 'version': to});
+    }
   }
 }

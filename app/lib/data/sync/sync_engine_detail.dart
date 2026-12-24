@@ -358,6 +358,11 @@ extension SyncEngineDetail on SyncEngine {
           progress != ((task['progress'] as num?)?.toInt() ?? 0) ||
           complete ||
           reopen;
+      // R9 는 부모를 고치는 UPDATE 마다 version 을 올린다 (되돌림·진행률·완료). 응답에 실린 version 이 내 것인지 볼 때 쓴다 (H3).
+      final taskBump =
+          (reopen ? 1 : 0) +
+          (progress != ((task['progress'] as num?)?.toInt() ?? 0) ? 1 : 0) +
+          (complete ? 1 : 0);
       await _applyRpcInTransaction(
         Rpc.setChecklistItemChecked(
           itemId: itemId,
@@ -381,6 +386,7 @@ extension SyncEngineDetail on SyncEngine {
             if (taskChanged) (table: 'tasks', row: newTask),
           ],
         ),
+        extra: {'task_id': taskId, 'task_bump': taskBump},
       );
       result = CheckResult(
         changed: true,
@@ -607,6 +613,11 @@ extension SyncEngineDetail on SyncEngine {
     }
     final task = result['task'] ?? result['parentTask'];
     if (task is Map && task['id'] is String) {
+      await _bumpTrashAfterCheck(
+        entry,
+        task['id']! as String,
+        Map<String, Object?>.from(task),
+      );
       await _bumpTo(
         entry.seq,
         'tasks',
@@ -670,7 +681,14 @@ extension SyncEngineDetail on SyncEngine {
           expectedVersion: version,
           changes: Map<String, Object?>.from(then),
         );
-        await _applyUpdateResult(entry.seq, 'tasks', id, row, mark: since);
+        await _applyUpdateResult(
+          entry.seq,
+          'tasks',
+          id,
+          row,
+          sentVersion: version,
+          mark: since,
+        );
         return;
       } on RemoteException catch (e) {
         if (!_isVersionConflict(e) || attempt >= conflictRetryMax) {
@@ -680,7 +698,14 @@ extension SyncEngineDetail on SyncEngine {
         if (server == null) {
           throw const RemoteException(status: 404, message: 'NOT_FOUND');
         }
-        version = (server['version']! as num).toInt();
+        final current = (server['version']! as num).toInt();
+        // 앞선 시도의 본문 비우기가 반영되고 응답만 잃었으면 그만큼 뒤 휴지통 보내기를 올린다 (H3).
+        if (entry.attempts > 0 &&
+            current == version + 1 &&
+            server['content'] == then['content']) {
+          await _bumpLaterTrash(entry.seq, id, from: version, to: current);
+        }
+        version = current;
       }
     }
   }

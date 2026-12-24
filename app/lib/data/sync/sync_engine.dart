@@ -1566,6 +1566,24 @@ class SyncEngine {
   static const _checkRpcName = 'set_checklist_item_checked';
   static const _modeSwitchRpcName = 'switch_task_to_checklist';
 
+  static const _renameTagRpcName = 'rename_tag';
+  static const _deleteTagRpcName = 'delete_tag';
+
+  /// 사용자가 고치는 `tasks` 열. 내 RPC 뒤의 서버 행에 다른 기기의 수정이 섞였는지 볼 때 비교한다 (H3).
+  static const _userFields = [
+    'title',
+    'content',
+    'kind',
+    'status',
+    'priority',
+    'progress',
+    'list_id',
+    'parent_id',
+    'tags',
+    'start_local',
+    'due_local',
+  ];
+
   /// 서버가 영구히 거절하면 로컬 효과를 되돌리는 상세의 RPC 이름들.
   static const _revertingRpcNames = {
     _purgeRpcName,
@@ -1628,14 +1646,22 @@ class SyncEngine {
       if (attempt > 0) {
         since = await _deletionsMark();
       }
+      final sent = (payload['expected_version']! as num).toInt();
       try {
         final row = await _remote.updateRow(
           table,
           id,
-          expectedVersion: (payload['expected_version']! as num).toInt(),
+          expectedVersion: sent,
           changes: Map<String, Object?>.from(payload['changes']! as Map),
         );
-        await _applyUpdateResult(entry.seq, table, id, row, mark: since);
+        await _applyUpdateResult(
+          entry.seq,
+          table,
+          id,
+          row,
+          sentVersion: sent,
+          mark: since,
+        );
         return;
       } on RemoteException catch (e) {
         if (!_isVersionConflict(e)) {
@@ -1646,6 +1672,7 @@ class SyncEngine {
         }
         final fromDetails = serverRowOf(e);
         late ConflictResolution resolution;
+        var myOwn = false;
         final stored = await _storeServerRows(
           seq: entry.seq,
           mark: since,
@@ -1657,6 +1684,13 @@ class SyncEngine {
             if (server == null) {
               throw const RemoteException(status: 404, message: 'NOT_FOUND');
             }
+            // 앞선 보내기가 반영되고 응답만 잃었으면: 한 번 올라 있고 내가 보낸 값이 모두 그대로다.
+            myOwn =
+                entry.attempts > 0 &&
+                server['version'] == sent + 1 &&
+                (payload['changes']! as Map).entries.every(
+                  (change) => deepEquals(server[change.key], change.value),
+                );
             resolution = resolveFieldConflict(
               base: Map<String, Object?>.from(payload['base']! as Map),
               mine: Map<String, Object?>.from(payload['changes']! as Map),
@@ -1683,6 +1717,9 @@ class SyncEngine {
               );
             }
             await _bumpLaterRpcs(entry.seq, table, id, serverVersion);
+            if (myOwn && table == 'tasks') {
+              await _bumpLaterTrash(entry.seq, id, from: sent, to: sent + 1);
+            }
             if (resolution.resend.isEmpty) {
               await _store.removeQueueEntry(entry.seq);
             } else {
@@ -1760,12 +1797,87 @@ class SyncEngine {
     }
   }
 
+  /// 충돌로 돌아온 R1·R9 가 실은 내 앞선 시도의 결과이면(응답 유실) 뒤 휴지통 보내기를 올린다. [rows] 는 `표/id` 별 서버 행.
+  Future<void> _bumpTrashAfterLostRpc(
+    QueueEntry entry,
+    Map<String, JsonRow?> rows, {
+    required bool reachedGoal,
+  }) async {
+    final args = entry.payload['args'];
+    final target = entry.payload['target'];
+    if (args is! Map || target is! Map) {
+      return;
+    }
+    final expected = (args['p_expected_version'] as num?)?.toInt();
+    final targetRow = rows['${target['table']}/${target['id']}'];
+    if (entry.payload['name'] == _checkRpcName) {
+      if (expected != null &&
+          targetRow != null &&
+          targetRow['is_checked'] == args['p_is_checked'] &&
+          targetRow['version'] == expected + 1) {
+        final taskId = entry.payload['task_id'] as String?;
+        final task = rows['tasks/$taskId'];
+        if (taskId != null && task != null) {
+          await _bumpTrashAfterCheck(entry, taskId, task);
+        }
+      }
+      return;
+    }
+    if (!reachedGoal || target['table'] != 'tasks') {
+      return;
+    }
+    if (expected != null && targetRow?['version'] == expected + 1) {
+      await _bumpLaterTrash(
+        entry.seq,
+        target['id']! as String,
+        from: expected,
+        to: expected + 1,
+      );
+    }
+    // 함께 닫은 하위 할 일: 닫기는 한 번 올린다.
+    final effect = entry.payload['effect'];
+    for (final ref
+        in (effect is Map ? effect['changed'] as List? : null) ?? const []) {
+      final row = ref is Map ? rows['${ref['table']}/${ref['id']}'] : null;
+      if (ref is Map && ref['table'] == 'tasks' && row != null) {
+        final version = (row['version']! as num).toInt();
+        await _bumpLaterTrash(
+          entry.seq,
+          ref['id']! as String,
+          from: version - 1,
+          to: version,
+        );
+      }
+    }
+  }
+
+  /// R9 가 부모를 올린 만큼(`task_bump`: 되돌림·진행률·완료 각각 1) 뒤 휴지통 보내기를 올린다.
+  Future<void> _bumpTrashAfterCheck(
+    QueueEntry entry,
+    String taskId,
+    JsonRow task,
+  ) async {
+    final bump = (entry.payload['task_bump'] as num?)?.toInt() ?? 0;
+    if (bump == 0 ||
+        !await _sameUserFields(
+          entry.seq,
+          taskId,
+          task,
+          except: const {'status', 'progress'},
+        )) {
+      return;
+    }
+    final version = (task['version']! as num).toInt();
+    await _bumpLaterTrash(entry.seq, taskId, from: version - bump, to: version);
+  }
+
   /// R1 가 성공했다: 서버가 돌려준 대상 행의 version 을 뒤 보류 항목(수정·RPC)의 기대 version 으로 올리고 로컬 행의 version 도 맞춘다.
   /// 돌려준 값에 행이 없으면(다른 RPC) 아무것도 하지 않는다.
   Future<void> _applyRpcResult(QueueEntry entry, Object? result) async {
     final target = entry.payload['target'];
     final task = result is Map ? result['task'] : null;
     if (target is! Map || task is! Map || task['version'] is! num) {
+      await _bumpAfterTagRpc(entry);
       return;
     }
     final table = target['table']! as String;
@@ -1779,6 +1891,9 @@ class SyncEngine {
         );
       }
       await _bumpLaterRpcs(entry.seq, table, id, version);
+      if (table == 'tasks') {
+        await _bumpTrashAfterRpc(entry, id, Map<String, Object?>.from(task));
+      }
       final local = await _store.getRow(table, id);
       if (local != null && (local['version'] as num) < version) {
         await _store.putRow(table, {...local, 'version': version});
@@ -1800,7 +1915,12 @@ class SyncEngine {
               (other.payload['target'] as Map?)?['id'] == child)
             other,
       ];
-      if (pending.isEmpty) {
+      final trashed = (await _pendingAfter(entry.seq)).any(
+        (other) =>
+            other.kind == queueTrashTasks &&
+            (other.payload['task_ids']! as List).contains(child),
+      );
+      if (pending.isEmpty && !trashed) {
         continue;
       }
       try {
@@ -1818,6 +1938,13 @@ class SyncEngine {
               );
             }
             await _bumpLaterRpcs(entry.seq, table, child, childVersion.toInt());
+            // 닫기는 한 번 올린다. 그보다 많이 올랐으면 다른 기기가 고친 것이라 휴지통은 올리지 않는다.
+            await _bumpLaterTrash(
+              entry.seq,
+              child,
+              from: childVersion.toInt() - 1,
+              to: childVersion.toInt(),
+            );
           });
         }
       } on RemoteException {
@@ -1834,6 +1961,7 @@ class SyncEngine {
     String table,
     String id,
     JsonRow serverRow, {
+    required int sentVersion,
     required String? mark,
   }) async {
     final version = (serverRow['version']! as num).toInt();
@@ -1845,6 +1973,9 @@ class SyncEngine {
         );
       }
       await _bumpLaterRpcs(seq, table, id, version);
+      if (table == 'tasks') {
+        await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
+      }
     });
     final stored = await _storeServerRows(
       seq: seq,
@@ -1950,6 +2081,10 @@ class SyncEngine {
               for (final ref in refs('changed'))
                 byKey['${ref['table']}/${ref['id']}'],
             ].every((row) => row != null && goal.matches(row));
+        // 앞선 보내기가 반영되고 응답만 잃은 R1·R9 는 뒤 휴지통 보내기의 기대 version 을 맞춘다.
+        if (entry.attempts > 0) {
+          await _bumpTrashAfterLostRpc(entry, byKey, reachedGoal: reachedGoal);
+        }
         if (!reachedGoal) {
           for (final ref in inserted) {
             await _store.deleteRow(
