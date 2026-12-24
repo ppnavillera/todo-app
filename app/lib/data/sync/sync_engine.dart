@@ -2590,6 +2590,7 @@ class SyncEngine {
     for (final MapEntry(key: table, value: ids) in idsByTable.entries) {
       await _store.deleteRows(table, ids);
     }
+    await _holdKeptItemsOf({...?idsByTable['tasks']});
   }
 }
 

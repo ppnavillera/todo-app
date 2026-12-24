@@ -407,6 +407,10 @@ extension SyncEngineKept on SyncEngine {
           ? _remote.insertTask(values)
           : _remote.insertRow(table, values);
     }
+    // 넣은 뒤 누가 고쳤으면(version 이 처음 값이 아니면) 내 값으로 덮지 않는다 (00 §8.3).
+    if ((server['version']! as num).toInt() != 1) {
+      return _keepServer(entry, table, id, values);
+    }
     // 비운 값은 넣기에 싣지 않으므로, 비울 수 있는 열은 없는 것도 견준다.
     final changes = <String, Object?>{
       for (final column in _insertColumns[table]!)
@@ -422,6 +426,49 @@ extension SyncEngineKept on SyncEngine {
         expectedVersion: (server['version']! as num).toInt(),
         changes: changes,
       );
+    }
+  }
+
+  /// 넣기는 반영됐는데 그 뒤에 서버의 행이 바뀌었다: 서버 값을 두고, 다른 글은 보관하고 「다른 기기에서 바뀜」을 알린다.
+  Future<void> _keepServer(
+    QueueEntry entry,
+    String table,
+    String id,
+    Map<String, Object?> values,
+  ) async {
+    String plain(Object? text) =>
+        '${text ?? ''}'.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    JsonRow? server;
+    var differs = false;
+    final stored = await _storeServerRows(
+      seq: entry.seq,
+      mark: await _deletionsMark(),
+      rereadIfOlder: true,
+      read: (_) async {
+        server = await _remote.fetchRow(table, id);
+        return [(table: table, id: id, row: server)];
+      },
+      also: (rows, later) async {
+        final text = _textOf(table, id, {
+          for (final field in const ['title', 'content'])
+            if (plain(server?[field]) != plain(values[field]))
+              field: values[field],
+        });
+        if (server == null) {
+          await _store.deleteRow(table, id);
+        }
+        differs = text != null;
+        if (text != null) {
+          await _holdText(table, id, text);
+        }
+      },
+    );
+    if (!stored) {
+      // 읽는 사이가 계속 바뀐다: 항목을 두고 다음에 다시 보낸다.
+      throw const RemoteException.network();
+    }
+    if (differs) {
+      _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
     }
   }
 }

@@ -64,11 +64,15 @@ extension SyncEngineReject on SyncEngine {
       return null;
     }
     // 세는 것과 지우는 것([_deleteKept])은 같다: 자신과 서버에 아직 없는 하위.
-    final ids = _subtree(
-      taskId,
-      await _store.allRows('tasks'),
-      await _queuedTaskIds(),
-    );
+    final rows = await _store.allRows('tasks');
+    final gone = {
+      for (final other in rows)
+        if (other['deleted_at'] != null) other['id'],
+    };
+    final ids = [
+      for (final id in _subtree(taskId, rows, await _queuedTaskIds()))
+        if (!gone.contains(id)) id,
+    ];
     if (ids.length == 1 &&
         '${row['title'] ?? ''}'.trim().isEmpty &&
         '${row['content'] ?? ''}'.trim().isEmpty &&
@@ -464,6 +468,25 @@ extension SyncEngineReject on SyncEngine {
       if (held != null) {
         await _holdText('checklist_items', id, held);
       }
+    }
+  }
+
+  /// 할 일이 다른 곳에서 영구 삭제됐다: 그 밑의 남은 새 체크 항목은 글만 보관한다 (00 §8.3, C5).
+  Future<void> _holdKeptItemsOf(Set<String> taskIds) async {
+    if (taskIds.isEmpty) {
+      return;
+    }
+    for (final entry in await _store.queueEntries()) {
+      final row = entry.payload['row'];
+      if (entry.status != queueKept ||
+          entry.kind != queueInsertRow ||
+          entry.payload['table'] != 'checklist_items' ||
+          row is! Map ||
+          !taskIds.contains(row['task_id'])) {
+        continue;
+      }
+      await _holdOrRemove(entry, await _heldNow(entry), null);
+      await _store.deleteRow('checklist_items', row['id']! as String);
     }
   }
 
