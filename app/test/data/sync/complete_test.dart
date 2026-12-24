@@ -330,10 +330,11 @@ void main() {
           'completed',
           reason: '거절된 쓰기는 서버 값으로 되돌린다',
         );
-        expect(
-          (await entries()).single.errorCode,
-          ErrorCode.limitExceeded.code,
-        );
+        expect(await entries(), isEmpty, reason: '실패 항목을 남기지 않는다');
+        expect(await h.store.watchSyncError().first, isNull);
+        expect(notices.map((n) => (n.kind, n.code, n.rowId)), [
+          (SyncNoticeKind.saveFailed, ErrorCode.limitExceeded.code, 'a3'),
+        ]);
       },
     );
   });

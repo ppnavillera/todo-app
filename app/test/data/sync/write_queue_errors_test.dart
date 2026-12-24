@@ -191,7 +191,7 @@ void main() {
         (422, 'DEPTH_EXCEEDED'),
       ]) {
         test(
-          '§8.1 Q28 $status $code: failed 가 되고 코드가 기록되며 원격 호출은 1번뿐이고 로컬 행은 남는다',
+          '§8.3 $status $code: 화면에 남기고(kept) 코드가 기록되며 확인하려고 한 번만 더 보내고 로컬 행은 남는다',
           () async {
             h.remote.insertErrors.add(
               RemoteException(status: status, message: code),
@@ -200,7 +200,7 @@ void main() {
             await h.engine.idle();
 
             final entry = (await entries()).single;
-            expect(entry.status, queueFailed);
+            expect(entry.status, queueKept);
             expect(entry.errorCode, code);
             expect(
               await h.localTask('task-1'),
@@ -210,35 +210,37 @@ void main() {
 
             h.scheduler.advance(const Duration(seconds: 30));
             await h.engine.idle();
-            expect(h.remote.insertCalls, 1, reason: '재시도 없음');
+            // version 충돌은 서버가 답한 것이라 세션을 다시 확인하지 않는다.
+            expect(
+              h.remote.insertCalls,
+              code == 'VERSION_CONFLICT' ? 1 : 2,
+              reason: '그 뒤 재시도 없음',
+            );
             expect(await h.store.watchSyncError().first, code);
           },
         );
       }
 
-      test('§8.1 Q28 같은 행에 걸린 뒤 항목도 failed 로 두고 다른 행의 항목은 계속 보낸다', () async {
-        h.remote.insertErrors.add(
-          const RemoteException(status: 400, message: 'VALIDATION'),
-        );
-        await h.engine.createTask('실패할 것'); // task-1
-        await h.engine.deleteTask('task-1'); // 같은 행에 걸린 뒤 항목
-        await h.engine.createTask('다른 행'); // task-2
-        await h.engine.idle();
+      test(
+        '§8.3 올라가기 전에 지운 할 일이 거절되면 오류 줄 없이 버리고 글만 보관하며, 다른 행은 계속 보낸다',
+        () async {
+          h.remote.insertErrors.add(
+            const RemoteException(status: 400, message: 'VALIDATION'),
+          );
+          await h.engine.createTask('실패할 것'); // task-1
+          await h.engine.deleteTask('task-1'); // 같은 행에 걸린 뒤 항목
+          await h.engine.createTask('다른 행'); // task-2
+          await h.engine.idle();
 
-        final byRow = {
-          for (final e in await entries()) '${e.kind}:${e.rowIds.single}': e,
-        };
-        expect(byRow['insert_task:task-1']!.status, queueFailed);
-        expect(byRow['trash_tasks:task-1']!.status, queueFailed);
-        expect(byRow['trash_tasks:task-1']!.errorCode, 'VALIDATION');
-        expect(
-          byRow.containsKey('insert_task:task-2'),
-          isFalse,
-          reason: '다른 행의 항목은 보내져 대기열에서 빠졌다',
-        );
-        expect(h.remote.serverTaskById('task-2'), isNotNull);
-        expect(h.remote.trashCalls, 0, reason: '실패한 행의 뒤 항목은 보내지 않는다');
-      });
+          final left = (await entries()).single;
+          expect((left.kind, left.status), (queueInsertTask, queueHeld));
+          expect((left.payload['held']! as Map)['title'], '실패할 것');
+          expect(await h.localTask('task-1'), isNull);
+          expect(await h.store.watchSyncError().first, isNull);
+          expect(h.remote.serverTaskById('task-2'), isNotNull);
+          expect(h.remote.trashCalls, 0, reason: '서버에 없는 행의 삭제는 보내지 않는다');
+        },
+      );
 
       test('§8.1 Q28 실패한 insert_task 의 로컬 행은 지워지지 않고 당겨오기도 건드리지 않는다', () async {
         h.remote.insertErrors.add(

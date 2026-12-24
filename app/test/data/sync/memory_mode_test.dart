@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/data/local/app_database.dart';
 import 'package:todo_app/data/local/drift_local_store.dart';
+import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/local/storage_mode.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/remote/rpc_calls.dart';
@@ -180,19 +181,15 @@ void main() {
     },
   );
 
-  test(
-    'B-flutter §4.3 Q62 서버가 영구 오류(400)로 거절해도 항목은 failed 로 남지 않고 되돌린다',
-    () async {
-      h.remote.insertErrors.add(
-        const RemoteException(status: 400, message: 'VALIDATION'),
-      );
-      final id = (await h.engine.createTask('거절될 글'))!;
-      await h.engine.idle();
-      expect(await h.localTask(id), isNull);
-      expect(await h.store.queueEntries(), isEmpty);
-      expect(await h.store.watchSyncError().first, isNull);
-    },
-  );
+  test('B-flutter §4.3 서버가 거절한 새 할 일은 메모리 DB 모드에서도 화면에 남는다 (C4)', () async {
+    h.remote.insertErrors.add(
+      const RemoteException(status: 400, message: 'VALIDATION'),
+    );
+    final id = (await h.engine.createTask('거절될 글'))!;
+    await h.engine.idle();
+    expect((await h.localTask(id))?['title'], '거절될 글');
+    expect((await h.store.queueEntries()).single.status, queueKept);
+  });
 
   test(
     'B-flutter §4.3 Q62 수동 정렬 저장이 실패하면 새로 넣은 정렬 행은 지우고 바꾼 행은 이전 값으로 돌아간다',

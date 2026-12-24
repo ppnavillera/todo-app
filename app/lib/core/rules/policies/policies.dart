@@ -131,6 +131,20 @@ const int deletionBatchSize = 500;
 /// 00 §8.1 쓰기 대기열 전송·당겨오기가 실패한 뒤 다시 시도하는 간격(ms) — 명세에 값 없음, 새로 정함 〔바뀔 수 있음〕. Q28, Q31.
 const int syncRetryIntervalMs = 3000;
 
+/// 00 §8.3 서버의 일시 오류로 보아 멈췄다가 다시 보내는 HTTP 상태 — (새로 정함, 2026-12-24 사람 결정, 3C).
+const Set<int> resendErrorStatuses = {401, 408, 429, 500, 502, 503, 504};
+
+/// 00 §8.3 다시 보내는 PostgREST 코드 (데이터베이스에 연결하지 못함) — (새로 정함, 3C) 〔바뀔 수 있음〕.
+const Set<String> resendErrorCodes = {
+  'PGRST000',
+  'PGRST001',
+  'PGRST002',
+  'PGRST003',
+};
+
+/// 00 §8.3 서버가 그 값을 받지 않는다는 SQLSTATE (널·외래 키·유일·검사 제약 위반). `22xxx`(값 형식)도 같이 본다 — (새로 정함, 3C) 〔바뀔 수 있음〕.
+const Set<String> rejectingSqlStates = {'23502', '23503', '23505', '23514'};
+
 /// 00 §8.1 원격 요청(대기열 보내기·당겨오기·충돌 때 다시 읽기) 하나를 기다리는 시간의 상한(ms) — 명세에 값 없음, (새로 정함) 〔바뀔 수 있음〕. Q74.
 /// 넘으면 그 요청을 끊고 HTTP 연결 묶음을 새로 만든 뒤 일시 오류로 보아 [syncRetryIntervalMs] 뒤에 다시 보낸다.
 const int remoteRequestTimeoutMs = 15000;

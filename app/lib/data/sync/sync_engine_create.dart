@@ -68,11 +68,13 @@ extension SyncEngineCreate on SyncEngine {
       final free = limits.free;
       final pro = limits.pro;
       if (free != null && pro != null) {
+        final kept = await keptTaskIds();
         var openCount = 0;
         for (final row in rows) {
           if (row['list_id'] == inherit.listId &&
               row['status'] == 'open' &&
-              row['deleted_at'] == null) {
+              row['deleted_at'] == null &&
+              !kept.contains(row['id'])) {
             openCount++;
           }
         }
@@ -199,7 +201,10 @@ extension SyncEngineCreate on SyncEngine {
           taskId == parentId ||
           task['deleted_at'] != null ||
           parent['deleted_at'] != null ||
-          parent['kind'] == 'note') {
+          parent['kind'] == 'note' ||
+          // 서버에 없는 할 일 밑에는 서버의 할 일을 붙일 수 없다 (3C 4.2-6).
+          (await keptTaskIds()).contains(parentId) &&
+              !(await keptTaskIds()).contains(taskId)) {
         return;
       }
       final parentList = await _store.getRow('lists', '${parent['list_id']}');
@@ -246,11 +251,13 @@ extension SyncEngineCreate on SyncEngine {
         final pro = limits.pro;
         if (free != null && pro != null) {
           final targetListId = '${parent['list_id']}';
+          final kept = await keptTaskIds();
           var openCount = 0;
           for (final r in rows) {
             if (r['list_id'] == targetListId &&
                 r['status'] == 'open' &&
-                r['deleted_at'] == null) {
+                r['deleted_at'] == null &&
+                !kept.contains(r['id'])) {
               openCount++;
             }
           }

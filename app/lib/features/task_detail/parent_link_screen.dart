@@ -120,6 +120,21 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
   String? _notice;
   Timer? _noticeTimer;
 
+  /// 서버에 간 적 없이 화면에 남은 할 일 (3C): 서버의 할 일은 그 밑에 붙일 수 없어 후보에서 뺀다.
+  Set<String> _kept = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      widget.session.engine.keptTaskIds().then((ids) {
+        if (mounted && ids.isNotEmpty) {
+          setState(() => _kept = ids);
+        }
+      }),
+    );
+  }
+
   @override
   void dispose() {
     _noticeTimer?.cancel();
@@ -241,7 +256,10 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
     };
     final all = parentCandidates(
       selfId: widget.selfId,
-      tasks: _toTasks(taskRows),
+      tasks: _toTasks([
+        for (final r in taskRows)
+          if (!_kept.contains(r['id']) || _kept.contains(widget.selfId)) r,
+      ]),
       closedListIds: closed,
     );
     final byId = {for (final r in taskRows) r['id']! as String: r};

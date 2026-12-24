@@ -204,13 +204,13 @@ void main() {
       expect(row['version'], 2);
     });
 
-    test('§8.2-2 Q29 failed 항목은 보류가 아니라서 서버 행으로 덮인다', () async {
+    test('§8.2-2 Q29 남은(kept) 항목은 보류가 아니라서 서버 행으로 덮인다', () async {
       h.remote.insertErrors.add(
         const RemoteException(status: 400, message: 'VALIDATION'),
       );
       await h.engine.createTask('실패할 제목');
       await h.engine.idle();
-      expect((await h.store.queueEntries()).single.status, queueFailed);
+      expect((await h.store.queueEntries()).single.status, queueKept);
       h.remote.addTask(
         serverTask(
           id: 'task-1',

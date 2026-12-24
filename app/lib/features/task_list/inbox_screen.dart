@@ -726,16 +726,15 @@ class _StorageErrorLine extends StatelessWidget {
   }
 }
 
-/// 영구 거절된 쓰기 한 줄 (접근성 이름 `동기화 오류`). 서버 오류 코드를 글자로 보이지 않고 문구 표의 글자를 보인다 (4A-2 권장 수정 4, K6).
+/// 서버가 거절해 화면에 남은 새 할 일·체크 항목 한 줄 (접근성 이름 `동기화 오류`). 서버 오류 코드를 글자로 보이지 않고 문구 표의 글자를 보인다 (4A-2 권장 수정 4, K6).
 class _SyncErrorLine extends StatelessWidget {
   const _SyncErrorLine({required this.store});
 
   final LocalStore store;
 
-  /// 가장 앞의 실패 항목이 쓰려던 테이블·행 (문구가 대상을 가린다).
+  /// 줄이 가리키는 항목이 쓰려던 테이블·행 (문구가 대상을 가린다).
   Future<String> _text(String code) async {
-    final entries = await store.queueEntries();
-    final failed = entries.where((e) => !e.isPending).firstOrNull;
+    final failed = await visibleSyncError(store);
     return rejectionTextFor(
       store,
       code: code,

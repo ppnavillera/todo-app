@@ -190,8 +190,19 @@ class TaskDetailViewState extends State<TaskDetailView>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.session.engine.addInputFlusher(_flushForJudgment);
     _autosave = _makeAutosave(widget.taskId, '', '');
     _bind(widget.taskId);
+  }
+
+  /// 빈 새 행의 거절을 판정하기 전에 치던 제목·본문을 저장한다 (3C 4.1). 아직 더하지 않은 「항목 추가」 글이 있으면 true (빈 행이 아니다).
+  Future<bool> _flushForJudgment(String taskId) async {
+    if (taskId != _boundId) {
+      return false;
+    }
+    _autosave.flushNow();
+    await _lastSave;
+    return _drafts.add.trim().isNotEmpty;
   }
 
   /// 앱이 가려지면(hidden·paused, 웹은 탭 숨김) 치던 제목·본문·항목 제목을 내보내고 「항목 추가」 줄의 글은 항목으로 더한다: 그대로
@@ -219,6 +230,7 @@ class TaskDetailViewState extends State<TaskDetailView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.session.engine.removeInputFlusher(_flushForJudgment);
     _leaveAll();
     _toastTimer?.cancel();
     _tagFocusTimer?.cancel();

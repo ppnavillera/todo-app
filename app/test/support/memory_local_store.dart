@@ -179,6 +179,28 @@ class MemoryLocalStore implements LocalStore {
   }
 
   @override
+  Future<void> markQueueEntry(
+    int seq,
+    String status, {
+    String? errorCode,
+  }) async {
+    final index = _queue.indexWhere((e) => e.seq == seq);
+    if (index < 0) {
+      return;
+    }
+    final old = _queue[index];
+    _queue[index] = QueueEntry(
+      seq: seq,
+      kind: old.kind,
+      rowIds: old.rowIds,
+      payload: old.payload,
+      status: status,
+      errorCode: errorCode,
+      attempts: old.attempts,
+    );
+  }
+
+  @override
   Future<void> bumpQueueAttempts(int seq) async {
     final index = _queue.indexWhere((e) => e.seq == seq);
     if (index < 0) {

@@ -240,8 +240,8 @@ void main() {
       await settle(tester);
 
       expect(
-        find.text('죄송합니다. 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 최대 500개의 할 일을 추가하세요.'),
-        findsOneWidget,
+        tester.widget<Text>(find.byKey(const Key('sync-error'))).data,
+        '죄송합니다. 할일의 개수 제한에 도달했습니다. 지금 업그레이드하여 최대 500개의 할 일을 추가하세요.',
       );
       expect(
         find.text('LIMIT_EXCEEDED'),
@@ -269,8 +269,10 @@ void main() {
       await typeAndSend(tester, '검증 실패');
       await settle(tester);
 
-      expect(find.byKey(const Key('sync-error')), findsOneWidget);
-      expect(find.text('저장하지 못했습니다'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('sync-error'))).data,
+        '저장하지 못했습니다',
+      );
       expect(find.text('VALIDATION'), findsNothing);
       expect(semanticsStarting('동기화 오류'), findsOneWidget);
       await closeApp(tester, bed);
@@ -292,7 +294,11 @@ void main() {
         await typeAndSend(tester, '거절 $code');
         await settle(tester);
 
-        expect(find.text(text), findsOneWidget, reason: code);
+        expect(
+          tester.widget<Text>(find.byKey(const Key('sync-error'))).data,
+          text,
+          reason: code,
+        );
         expect(find.text(code), findsNothing);
         await closeApp(tester, bed);
       }

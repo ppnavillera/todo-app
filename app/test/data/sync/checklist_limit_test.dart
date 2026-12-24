@@ -132,7 +132,7 @@ void main() {
 
   group('§4.1 서버가 거절할 때 (T6, A22 서버 거절 경로)', () {
     test(
-      '§4.1 로컬은 한도 아래인데 서버가 LIMIT_EXCEEDED 로 거절하면 로컬 항목을 지우고(유령 항목 없음) 거절 코드·대상(checklist_items)을 실은 안내가 난다',
+      '§4.1 로컬은 한도 아래인데 서버가 LIMIT_EXCEEDED 로 거절하면 항목을 화면에 남기고(kept) 거절 코드·대상(checklist_items)을 실은 안내가 난다',
       () async {
         await start(count: 1);
         h.remote.insertRowErrors.add(
@@ -142,9 +142,10 @@ void main() {
         expect(await localCount(), 2, reason: '거절 전에는 로컬 먼저');
         await h.engine.idle();
         await pumpEventQueue();
-        expect(await localCount(), 1, reason: '유령 항목 없음');
-        expect(await h.store.getRow('checklist_items', id!), isNull);
-        expect(await entries(), isEmpty);
+        expect(await localCount(), 2, reason: '사용자가 쓴 글은 남는다 (C5)');
+        expect(await h.store.getRow('checklist_items', id!), isNotNull);
+        expect((await entries()).single.status, queueKept);
+        expect(await h.store.watchSyncError().first, 'LIMIT_EXCEEDED');
         expect(
           notices.map((n) => (n.kind, n.code, n.table, n.rowId)).toList(),
           [
@@ -169,7 +170,8 @@ void main() {
       await h.engine.idle();
       await pumpEventQueue();
       await h.engine.idle();
-      expect(await h.store.getRow('checklist_items', a!), isNull);
+      expect(await h.store.getRow('checklist_items', a!), isNotNull);
+      expect(h.remote.serverRow('checklist_items', a), isNull);
       expect(await h.store.getRow('checklist_items', b!), isNotNull);
       expect(h.remote.serverRow('checklist_items', b), isNotNull);
     });

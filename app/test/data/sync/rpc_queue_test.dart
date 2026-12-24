@@ -277,7 +277,7 @@ void main() {
       ),
     ]) {
       test(
-        '§8.1 Q28 $kind: 400 VALIDATION 은 failed 로 표시되고 같은 행의 뒤 항목도 failed, 다른 행은 계속 보낸다',
+        '§8.3 $kind: 400 VALIDATION 은 확인 뒤 되돌리고 failed 를 남기지 않으며, 다른 행은 계속 보낸다',
         () async {
           h.remote
             ..updateErrors.add(
@@ -293,7 +293,11 @@ void main() {
           await h.engine.createTask('다른 행'); // 다른 행은 계속 보낸다
           await h.engine.idle();
           final list = await entries();
-          expect(list.where((e) => e.kind == kind).single.status, queueFailed);
+          expect(
+            list.map((e) => (e.kind, e.status)),
+            kind == queueUpdateRow ? [(kind, queueHeld)] : isEmpty,
+          );
+          expect(await h.store.watchSyncError().first, isNull);
           expect(
             list.any((e) => e.kind == queueInsertTask),
             isFalse,
@@ -305,8 +309,8 @@ void main() {
             h.remote.rpcCalls.length +
                 h.remote.updateCalls.length +
                 h.remote.insertedRows.length,
-            1,
-            reason: '재시도 없음',
+            2,
+            reason: '확인하려고 한 번 더 보내고 끝낸다',
           );
         },
       );

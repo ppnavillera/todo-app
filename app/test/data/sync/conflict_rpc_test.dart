@@ -331,15 +331,15 @@ void main() {
     '00 §8.3 영구 오류 분류: VERSION_CONFLICT 가로채기는 update_row·rpc·trash_tasks 에서만 (해석 1)',
     () {
       test(
-        '§8.1 Q28 insert_task 의 409 VERSION_CONFLICT 는 기존대로 failed 다',
+        '§8.3 insert_task 의 409 VERSION_CONFLICT 는 거절이다: 화면에 남긴다(kept)',
         () async {
           h.remote.insertErrors.add(
             const RemoteException(status: 409, message: 'VERSION_CONFLICT'),
           );
           await h.engine.createTask('넣기');
           await h.engine.idle();
-          expect((await entries()).single.status, queueFailed);
-          expect(notices, isEmpty);
+          expect((await entries()).single.status, queueKept);
+          expect(notices.map((n) => n.kind), [SyncNoticeKind.saveFailed]);
         },
       );
     },

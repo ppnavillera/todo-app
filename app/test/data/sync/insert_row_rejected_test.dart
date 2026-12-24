@@ -54,8 +54,8 @@ void main() {
           expect(notices.map((n) => n.kind), [SyncNoticeKind.saveFailed]);
           expect(
             h.remote.insertedRows.where((e) => e.table == 'lists'),
-            hasLength(1),
-            reason: '다시 보내지 않는다',
+            hasLength(2),
+            reason: '확인하려고 한 번만 더 보낸다 (00 §8.3)',
           );
         },
       );
@@ -107,7 +107,7 @@ void main() {
         h.remote.insertedRows
             .where((e) => e.table == 'lists')
             .map((e) => e.row['name']),
-        ['거절', '통과'],
+        ['거절', '거절', '통과'],
       );
     });
 

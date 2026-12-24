@@ -27,6 +27,12 @@ const String queueDeleteRow = 'delete_row';
 const String queuePending = 'pending';
 const String queueFailed = 'failed';
 
+/// 서버에 간 적 없는 새 할 일·체크 항목의 넣기가 거절됐다: 행은 화면에 남고 「동기화 오류」를 보인다 (00 §8.3, 3C).
+const String queueKept = 'kept';
+
+/// 서버에 있던 행의 거절된 수정: 서버 상태로 되돌렸고 사용자가 쓴 글만 보관한다 (00 §8.3, 3C).
+const String queueHeld = 'held';
+
 /// 화면이 읽는 목록 한 줄.
 class LocalList {
   const LocalList({
@@ -91,6 +97,20 @@ class QueueEntry {
   final int attempts;
 
   bool get isPending => status == queuePending;
+
+  /// 서버에 간 적 없는 행의 ID: 거절돼 남은(`kept`, 옛 `failed`) 새 할 일·체크 항목의 넣기. 아니면 null.
+  String? get keptRowId {
+    if (status != queueKept && status != queueFailed) {
+      return null;
+    }
+    if (kind == queueInsertTask) {
+      return payload['id'] as String?;
+    }
+    if (kind == queueInsertRow && payload['table'] == 'checklist_items') {
+      return (payload['row'] as Map?)?['id'] as String?;
+    }
+    return null;
+  }
 
   /// 이 항목이 쓰려던 테이블 (화면 문구가 대상을 가리는 데 쓴다, 4A-2 권장 수정 4). 모르면 null.
   /// 할 일 넣기·휴지통은 `tasks`, 행 넣기·수정·지우기·여러 행 upsert 는 내용의 `table`, RPC 는 대상 행의 테이블이다.
@@ -200,6 +220,9 @@ abstract interface class LocalStore {
 
   Future<void> removeQueueEntry(int seq);
 
+  /// 항목의 상태를 바꾼다 (`kept`·`held`·다시 `pending`).
+  Future<void> markQueueEntry(int seq, String status, {String? errorCode});
+
   Future<void> markQueueEntryFailed(int seq, String errorCode);
 
   /// 보낸 횟수를 1 올린다.
@@ -223,4 +246,28 @@ abstract interface class LocalStore {
   Future<void> notifyExternalChanges();
 
   Future<void> close();
+}
+
+/// 화면의 「동기화 오류」 줄이 가리키는 항목: 거절돼 남은(`kept`, 아직 정리하지 않은 옛 `failed`) 것 가운데 첫 것. 없으면 null.
+/// 체크 항목은 그 할 일이 휴지통에 있거나 목록이 보관됐거나 없으면 세지 않는다 (글은 남는다, 3C C5).
+Future<QueueEntry?> visibleSyncError(LocalStore store) async {
+  for (final entry in await store.queueEntries()) {
+    if (entry.status != queueKept && entry.status != queueFailed) {
+      continue;
+    }
+    if (entry.kind == queueInsertRow &&
+        entry.payload['table'] == 'checklist_items') {
+      final row = entry.payload['row'] as Map?;
+      final task = await store.getRow('tasks', '${row?['task_id']}');
+      if (task == null || task['deleted_at'] != null) {
+        continue;
+      }
+      final list = await store.getRow('lists', '${task['list_id']}');
+      if (list == null || list['is_closed'] == true) {
+        continue;
+      }
+    }
+    return entry;
+  }
+  return null;
 }

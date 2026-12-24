@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/errors/error_messages.dart';
+import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_notice.dart';
 
@@ -53,7 +54,37 @@ void main() {
   });
 
   test(
-    '§8.1 §5.5 서버가 DEPTH_EXCEEDED 로 거절하면 로컬 하위 행이 지워지고 대기열이 비며 안내가 한 번 나간다',
+    '§8.1 §5.5 빈 하위 행을 서버가 DEPTH_EXCEEDED 로 거절하면 로컬 행이 지워지고 대기열이 비며 안내가 한 번 나간다',
+    () async {
+      h.remote.insertErrors.add(
+        const RemoteException(status: 422, message: 'DEPTH_EXCEEDED'),
+      );
+      final id = await h.engine.createTask(
+        '',
+        listId: SyncHarness.inboxId,
+        parentId: 'p',
+        revertOnReject: true,
+      );
+      expect(await h.localTask(id!), isNotNull, reason: '로컬 먼저');
+      await h.engine.flush(force: true);
+      await h.engine.idle();
+      await pumpEventQueue();
+      expect(await h.localTask(id), isNull);
+      expect(await h.store.queueEntries(), isEmpty);
+      expect(notices.map((n) => (n.kind, n.code)), [
+        (SyncNoticeKind.saveFailed, 'DEPTH_EXCEEDED'),
+      ]);
+      expect(
+        serverRejectionText(notices.single.code!),
+        depthRejectionText,
+        reason: '안내 문구는 조상 4개일 때의 막힘 안내와 같은 글',
+      );
+      expect(h.remote.serverTaskById(id), isNull, reason: '서버에는 처음부터 없다');
+    },
+  );
+
+  test(
+    '§8.1 §5.5 글이 있는 하위 행을 서버가 DEPTH_EXCEEDED 로 거절하면 화면에 남기고(kept) 안내가 한 번 나간다',
     () async {
       h.remote.insertErrors.add(
         const RemoteException(status: 422, message: 'DEPTH_EXCEEDED'),
@@ -68,8 +99,8 @@ void main() {
       await h.engine.flush(force: true);
       await h.engine.idle();
       await pumpEventQueue();
-      expect(await h.localTask(id), isNull);
-      expect(await h.store.queueEntries(), isEmpty);
+      expect((await h.localTask(id))?['title'], '하위');
+      expect((await h.store.queueEntries()).single.status, queueKept);
       expect(notices.map((n) => (n.kind, n.code)), [
         (SyncNoticeKind.saveFailed, 'DEPTH_EXCEEDED'),
       ]);

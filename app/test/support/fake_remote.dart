@@ -7,6 +7,7 @@ import 'package:todo_app/data/local/table_keys.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
 import 'package:todo_app/data/sync/timestamps.dart';
+import 'package:todo_app/data/sync/write_errors.dart';
 
 import 'rows.dart';
 
@@ -522,6 +523,30 @@ class FakeRemote implements Remote {
 
   List<JsonRow> get serverTasks => tables['tasks']!;
 
+  // ── 거절의 되풀이 (00 §8.3) ──────────────────────────────────────
+  /// 서버의 거절은 정해진 것이라 같은 쓰기를 다시 보내면 같은 답이 온다. 엔진은 거절을 믿기 전에 같은 쓰기를 한 번 더 보내므로,
+  /// 주입한 거절(끊김·일시 오류가 아닌 것)은 **같은 내용의 다음 호출에도 한 번** 낸다. 두 번째에는 통과해야 하는 시험만 끈다.
+  bool rejectionsRepeat = true;
+  final Map<String, RemoteException> _rejected = {};
+
+  /// [signature] 호출에 낼 오류가 있으면 던진다 (되풀이할 거절 또는 [queue] 의 다음 것).
+  RemoteException? _nextError(String signature, List<RemoteException> queue) {
+    final again = _rejected.remove(signature);
+    if (again != null) {
+      return again;
+    }
+    if (queue.isEmpty) {
+      return null;
+    }
+    final error = queue.removeAt(0);
+    if (rejectionsRepeat &&
+        error.message != 'VERSION_CONFLICT' &&
+        classifyWriteFailure(error) == WriteFailure.reject) {
+      _rejected[signature] = error;
+    }
+    return error;
+  }
+
   int fetchCount(String table) => fetches.where((f) => f.table == table).length;
 
   @override
@@ -530,7 +555,7 @@ class FakeRemote implements Remote {
     callLog.add('insert:${row['id']}');
     insertedPayloads.add(Map<String, Object?>.from(row));
     await insertGate?.future;
-    final error = insertErrors.isEmpty ? null : insertErrors.removeAt(0);
+    final error = _nextError('insert:${jsonEncode(row)}', insertErrors);
     final hangAfter = error == null && applyThenHangInserts > 0;
     if (hangAfter) {
       applyThenHangInserts--;
@@ -582,8 +607,12 @@ class FakeRemote implements Remote {
     callLog.add('trash:${taskIds.join(',')}');
     trashedVersions.add(Map<String, int>.from(expectedVersions));
     await trashGate?.future;
-    if (trashErrors.isNotEmpty) {
-      throw trashErrors.removeAt(0);
+    final error = _nextError(
+      'trash:${taskIds.join(',')}:$expectedVersions',
+      trashErrors,
+    );
+    if (error != null) {
+      throw error;
     }
     for (final id in taskIds) {
       final row = serverTaskById(id);
@@ -662,8 +691,12 @@ class FakeRemote implements Remote {
     callLog.add('insertRow:$table:${row['id']}');
     insertedRows.add((table: table, row: Map<String, Object?>.from(row)));
     await insertRowGate?.future;
-    if (insertRowErrors.isNotEmpty) {
-      throw insertRowErrors.removeAt(0);
+    final error = _nextError(
+      'insertRow:$table:${jsonEncode(row)}',
+      insertRowErrors,
+    );
+    if (error != null) {
+      throw error;
     }
     if (serverRow(table, row['id']! as String) != null) {
       return; // 같은 ID 는 무시한다
@@ -753,8 +786,12 @@ class FakeRemote implements Remote {
     if (rejected != null) {
       throw rejected;
     }
-    if (updateErrors.isNotEmpty) {
-      throw updateErrors.removeAt(0);
+    final error = _nextError(
+      'update:$table:$id:$expectedVersion:${jsonEncode(changes)}',
+      updateErrors,
+    );
+    if (error != null) {
+      throw error;
     }
     final row = serverRow(table, id);
     if (row == null) {
@@ -792,8 +829,9 @@ class FakeRemote implements Remote {
       rows: [for (final r in rows) Map<String, Object?>.from(r)],
       onConflict: onConflict,
     ));
-    if (upsertErrors.isNotEmpty) {
-      throw upsertErrors.removeAt(0);
+    final error = _nextError('upsert:$table:${jsonEncode(rows)}', upsertErrors);
+    if (error != null) {
+      throw error;
     }
     for (final row in rows) {
       final existing =
@@ -826,8 +864,9 @@ class FakeRemote implements Remote {
   Future<void> deleteRow(String table, String id) async {
     callLog.add('delete:$table:$id');
     deleteCalls.add((table: table, id: id));
-    if (deleteRowErrors.isNotEmpty) {
-      throw deleteRowErrors.removeAt(0);
+    final error = _nextError('delete:$table:$id', deleteRowErrors);
+    if (error != null) {
+      throw error;
     }
     final existed = serverRow(table, id) != null;
     tables[table]!.removeWhere((r) => r[keyColumnOf(table)] == id);
@@ -861,8 +900,9 @@ class FakeRemote implements Remote {
     callLog.add('rpc:$name');
     rpcCalls.add((name: name, args: Map<String, Object?>.from(args)));
     await rpcGate?.future;
-    if (rpcErrors.isNotEmpty) {
-      throw rpcErrors.removeAt(0);
+    final error = _nextError('rpc:$name:${jsonEncode(args)}', rpcErrors);
+    if (error != null) {
+      throw error;
     }
     final result = rpcHandlers[name]?.call(args);
     if (rpcLoseResponses > 0) {

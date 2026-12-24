@@ -33,10 +33,12 @@ import 'id_generator.dart';
 import 'send_lock.dart';
 import 'sync_notice.dart';
 import 'timestamps.dart';
+import 'write_errors.dart';
 
 part 'sync_engine_attachment.dart';
 part 'sync_engine_create.dart';
 part 'sync_engine_detail.dart';
+part 'sync_engine_reject.dart';
 part 'sync_engine_store.dart';
 
 /// 만료된 접근 토큰(401)을 받았을 때 세션을 갱신한다 (00 §6 「Supabase 세션, SDK 가 저장·자동 갱신」).
@@ -165,6 +167,19 @@ class SyncEngine {
   ScheduledTask? _collectTask;
   ScheduledTask? _retryTask;
 
+  /// 건너뛴 쓰기를 다시 보내 볼 예약. 새 쓰기를 막지 않도록 [_retryTask] 와 따로 둔다 (3C 3.2).
+  ScheduledTask? _skipTask;
+
+  /// 열린 상세가 등록하는 「저장 전 입력 내보내기」. 빈 새 행의 거절을 판정하기 전에 부른다 (3C 4.1).
+  /// 받은 할 일이 자기 것이면 치던 제목·본문을 저장하고, 아직 더하지 않은 글이 있으면 true.
+  final Set<Future<bool> Function(String taskId)> _inputFlushers = {};
+
+  void addInputFlusher(Future<bool> Function(String taskId) flusher) =>
+      _inputFlushers.add(flusher);
+
+  void removeInputFlusher(Future<bool> Function(String taskId) flusher) =>
+      _inputFlushers.remove(flusher);
+
   Future<void>? _pulling;
   bool _pullAgain = false;
 
@@ -292,6 +307,7 @@ class SyncEngine {
     _disposed = true;
     _collectTask?.cancel();
     _retryTask?.cancel();
+    _skipTask?.cancel();
     _lockCheck?.cancel();
     unawaited(_queueWatch?.cancel());
     unawaited(_lock.release());
@@ -477,11 +493,23 @@ class SyncEngine {
   /// **중복 방지 (Q33 (1))**: 트랜잭션 안에서 행을 다시 읽어 이미 `deleted_at` 이 켜졌거나 같은 행에 보류 중인
   /// `trash_tasks` 가 있으면 대기열에 다시 넣지 않는다 (같은 DB 를 쓰는 탭 둘이 같은 삭제를 두 번 넣지 않게).
   Future<void> deleteTask(String id) async {
+    // 서버에 간 적 없이 남은 할 일은 로컬에서 바로 지운다 (휴지통도 서버 호출도 없다, 00 §8.3).
+    final kept = await keptTaskIds();
+    if (kept.contains(id)) {
+      await _deleteKept(id);
+      return;
+    }
     var queued = false;
     await _store.transaction(() async {
       final row = await _store.getRow('tasks', id);
       if (row == null || row['deleted_at'] != null) {
         return;
+      }
+      // 그 밑에 남은 하위가 있으면 연결만 끊는다: 저장된 적 없는 글을 말없이 지우지 않는다 (3C X9).
+      for (final child in await _store.allRows('tasks')) {
+        if (child['parent_id'] == id && kept.contains(child['id'])) {
+          await _store.putRow('tasks', {...child, 'parent_id': null});
+        }
       }
       for (final entry in await _store.queueEntries()) {
         if (entry.isPending &&
@@ -523,6 +551,10 @@ class SyncEngine {
   /// 서버가 거절하면(영구 오류) 로컬을 서버 행으로 되돌린다 (`_revert`). 이미 서버에 없으면(`NOT_FOUND`) 끝난 것으로 본다.
   /// 판정(비었는가)은 호출하는 쪽이 `shouldPurgeEmptyTask` 로 한다. 4B-1 에는 부르는 화면이 없다 (연결은 4B-2).
   Future<void> purgeEmptyTask(String id) async {
+    if ((await keptTaskIds()).contains(id)) {
+      await _deleteKept(id);
+      return;
+    }
     final row = await _store.getRow('tasks', id);
     if (row == null) {
       return;
@@ -722,7 +754,9 @@ class SyncEngine {
   /// 한도 값을 아직 못 읽었으면 막지 않는다 (서버가 판정한다).
   Future<bool> _reopenAllowed(JsonRow row) async {
     final listId = row['list_id'] as String?;
-    if (listId == null) {
+    // 서버에 없는 남은 할 일은 서버 한도에 세지 않는다: 자기 되돌리기는 검사하지 않고, 남의 검사에서도 뺀다 (3C 4.2-3).
+    final kept = await keptTaskIds();
+    if (listId == null || kept.contains(row['id'])) {
       return true;
     }
     final plan = (await _store.allRows(
@@ -744,7 +778,8 @@ class SyncEngine {
     for (final task in await _store.allRows('tasks')) {
       if (task['list_id'] == listId &&
           task['status'] == 'open' &&
-          task['deleted_at'] == null) {
+          task['deleted_at'] == null &&
+          !kept.contains(task['id'])) {
         openCount++;
       }
     }
@@ -1372,44 +1407,44 @@ class SyncEngine {
   }
 
   /// 보낼 수 있는 항목을 모두 보낸다. 일시 오류로 멈췄으면 false.
+  ///
+  /// 거절인지 알 수 없는 항목은 이번 회차만 넘기고, 거기에 기대는 뒤 항목도 함께 넘긴 뒤 나머지를 보낸다 (00 §8.3, 3C 3.2).
+  /// 거절은 세션을 확인하고 같은 쓰기를 한 번 더 보내 같은 오류일 때만 처리한다.
   Future<bool> _flushOnce() async {
     var refreshed = false;
+    final skipped = <int>{};
+    final skippedRows = <String>{};
+    ({int seq, String error})? confirmed;
     while (!_disposed && _permission) {
-      final entries = await _store.queueEntries();
-      // 실패한 항목이 걸린 행: 같은 행에 걸린 뒤 항목도 함께 실패로 둔다 (다른 행은 계속 보낸다).
-      final blocked = <String, String>{};
-      for (final entry in entries) {
-        if (!entry.isPending) {
-          for (final rowId in entry.rowIds) {
-            blocked[rowId] = entry.errorCode ?? 'ERROR';
+      // 남은 행을 향한 쓰기를 치우는 것과 다음 항목을 고르는 것을 한 트랜잭션으로 한다: 그 사이에 화면이 넣은 남은 행의
+      // 수정이 서버로 나가지 않게.
+      final next = await _store.transaction(() async {
+        await _absorbKeptWrites();
+        for (final entry in await _store.queueEntries()) {
+          if (!entry.isPending) {
+            continue;
           }
-        }
-      }
-      QueueEntry? next;
-      for (final entry in entries) {
-        if (!entry.isPending) {
-          continue;
-        }
-        final code = entry.rowIds
-            .map((id) => blocked[id])
-            .whereType<String>()
-            .firstOrNull;
-        if (code != null) {
-          await _store.markQueueEntryFailed(entry.seq, code);
-          for (final rowId in entry.rowIds) {
-            blocked[rowId] = code;
+          if (skipped.contains(entry.seq) ||
+              referencedIds(entry).any(skippedRows.contains)) {
+            skipped.add(entry.seq);
+            skippedRows.addAll(entry.rowIds);
+            continue;
           }
-          continue;
+          await _store.bumpQueueAttempts(entry.seq);
+          return entry;
         }
-        next = entry;
-        break;
-      }
+        return null;
+      });
       if (next == null) {
+        _scheduleSkipRetry(needed: skipped.isNotEmpty);
         return true;
+      }
+      void skip(QueueEntry entry) {
+        skipped.add(entry.seq);
+        skippedRows.addAll(entry.rowIds);
       }
 
       try {
-        await _store.bumpQueueAttempts(next.seq);
         await _send(next, await _deletionsMark());
         await _store.removeQueueEntry(next.seq);
         refreshed = false;
@@ -1424,16 +1459,6 @@ class SyncEngine {
           _scheduleRetry();
           return false;
         }
-        if (!_store.isPersistent) {
-          // 메모리 DB 모드 (온라인 우선처럼, Q62): 보내기가 실패하면 항목을 지우고 로컬 변경을 되돌린 뒤 「저장 못 함」 안내.
-          if (!await _revert(
-            next,
-            code: e.isNetwork ? null : e.message.trim(),
-          )) {
-            return _retryLater();
-          }
-          continue;
-        }
         if (_isUniqueViolation(e) && next.kind == queueInsertRow) {
           // 서버에 같은 자연 키의 다른 ID 행이 있다 (Q59 P2): 서버 값을 따른다. 이 넣기 항목은 지우고
           // 그 테이블을 처음부터 다시 읽어 서버 행으로 로컬 행을 바꾼다. 대기열 머리를 막지 않는다.
@@ -1443,65 +1468,70 @@ class SyncEngine {
           unawaited(pull());
           continue;
         }
-        if (_isPermanent(e) &&
-            next.kind == queueInsertRow &&
-            _menuCreatedTables.contains(next.payload['table'])) {
-          // 4A-1 계약 단계 3 (Q-a): 메뉴의 「새로 만들기」(목록·태그)를 서버가 거절했다(예: 목록 수 한도 LIMIT_EXCEEDED).
-          // 목록·태그는 사용자가 쓴 글이 아니라 이름 하나뿐이므로 로컬 행을 지우고(메뉴에 유령 줄이 남지 않게) 안내를 보인다.
-          // 안내에 거절 코드·대상 테이블을 실어 화면이 문구 표(목록 한도 → Q6 문구)로 바꿔 쓴다 (4A-2 권장 수정 4).
-          if (!await _revert(next, code: e.message.trim())) {
+        final failure = classifyWriteFailure(e);
+        if (failure != WriteFailure.reject && !_store.isPersistent) {
+          // 메모리 DB 모드 (온라인 우선처럼, Q62): 서버의 거절이 아닌 실패는 항목을 지우고 로컬 변경을 되돌린 뒤 「저장 못 함」 안내.
+          if (!await _revert(
+            next,
+            code: e.isNetwork ? null : e.message.trim(),
+          )) {
             return _retryLater();
           }
           continue;
         }
-        if (_isPermanent(e) &&
-            next.kind == queueInsertTask &&
-            _insertRevertCodes.contains(e.message.trim()) &&
-            _revertOnRejectInserts.contains(next.payload['id'])) {
-          // 4B-2 (Q125, A10 (3)·A26): 새 상세를 열 때 만든 행(또는 하위 할 일)의 넣기를 서버가 T4·T5 로 거절했다. 열린 상세가 읽을 수 있게 안내를 먼저 내고
-          // 로컬 행을 지운다 (사용자가 쓴 글을 지우는 것이 아니라 서버가 받지 않은 빈 행이다). 입력 중이던 글은 잃는다 (알려진 한계).
-          _revertOnRejectInserts.remove(next.payload['id']);
-          if (!await _revert(next, code: e.message.trim())) {
-            return _retryLater();
+        if (failure == WriteFailure.resend) {
+          // 일시 오류: 남기고 멈춘다. 뒤 항목은 보내지 않는다.
+          _scheduleRetry();
+          return false;
+        }
+        if (failure == WriteFailure.skip) {
+          skip(next);
+          continue;
+        }
+        final error = '${e.status}|${e.code}|${e.message}';
+        // version 충돌의 상한 초과는 서버가 행을 돌려준 것이라 세션을 다시 확인하지 않는다.
+        if (!_isVersionConflict(e)) {
+          if (confirmed?.seq != next.seq) {
+            if (!await _confirmSession()) {
+              return _retryLater();
+            }
+            confirmed = (seq: next.seq, error: error);
+            continue; // 같은 쓰기를 한 번 더 보낸다
           }
-          continue;
-        }
-        if (_isPermanent(e) &&
-            next.kind == queueUpdateRow &&
-            _editRejectedCodes.contains(e.message.trim())) {
-          // 4B-1 (A11, §7.1): 다른 기기에서 보관·삭제됐는데 아직 당겨오기 전에 상세에서 고친 값이 서버(T2·R9)에서 `LIST_CLOSED`·`IN_TRASH` 로
-          // 거절됐다. 서버가 그 행의 편집을 금지한 것이므로 보낼 값이 없다: 로컬을 서버 행으로 되돌리고 항목을 지운 뒤, 거절 코드를 실은 안내를 낸다
-          // (화면이 할 일/노트 문구로 바꿔 토스트를 띄운다).
-          if (!await _revert(next, code: e.message.trim())) {
-            return _retryLater();
+          if (confirmed!.error != error) {
+            skip(next);
+            continue;
           }
-          continue;
         }
-        if (_isPermanent(e) &&
-            next.kind == queueRpc &&
-            _revertingRpcNames.contains(next.payload['name'])) {
-          // 4B-1: 로컬 효과를 이미 쓴 상세의 RPC(빈 할 일 정리 R6·항목 체크 R9·체크리스트 전환 R10)를 서버가 거절했다. 로컬을 서버 행으로 되돌리고
-          // 거절 코드를 실은 안내를 낸다 (유령 항목·되살아난 행·본문만 지워진 모드가 남지 않게). 빈 할 일 정리는 이미 서버에 없으면(NOT_FOUND) 끝난 것이다.
-          if (next.payload['name'] == _purgeRpcName &&
-              e.message.trim() == 'NOT_FOUND') {
-            await _store.removeQueueEntry(next.seq);
-          } else if (!await _revert(next, code: e.message.trim())) {
+        switch (await _handleRejected(next, e)) {
+          case _Handled.done:
+            confirmed = null;
+          case _Handled.resend:
             return _retryLater();
-          }
-          continue;
+          case _Handled.skip:
+            skip(next);
         }
-        if (_isPermanent(e)) {
-          // 영구 오류: 이 항목만 failed 로 표시한다. 로컬 행은 지우지 않는다 (사용자가 만든 글을 잃지 않게).
-          await _store.markQueueEntryFailed(next.seq, e.message.trim());
-          unawaited(pull()); // 보류가 아니게 됐으므로 서버 값으로 되돌릴 수 있다 (실패한 trash_tasks)
-          continue;
-        }
-        // 일시 오류(네트워크·408·401 반복·429·5xx, 분류표에 없는 모든 것): 남기고 멈춘다. 뒤 항목은 보내지 않는다.
-        _scheduleRetry();
-        return false;
       }
     }
     return true;
+  }
+
+  void _scheduleSkipRetry({required bool needed}) {
+    if (!needed) {
+      _skipTask?.cancel();
+      _skipTask = null;
+      return;
+    }
+    if (_disposed || (_skipTask?.isActive ?? false)) {
+      return;
+    }
+    _skipTask = _scheduler.after(
+      const Duration(milliseconds: syncRetryIntervalMs),
+      () {
+        _skipTask = null;
+        unawaited(flush());
+      },
+    );
   }
 
   /// 되돌리기가 상한까지 다시 읽고도 낡아 항목을 남겼다: 재시도를 예약하고 멈춘다.
@@ -1514,7 +1544,12 @@ class SyncEngine {
   Future<void> _send(QueueEntry entry, String? mark) {
     switch (entry.kind) {
       case queueInsertTask:
-        return _remote.insertTask(entry.payload);
+        // 넣기의 내용은 서버로 가는 행 그대로다: `_` 로 시작하는 로컬 표시는 뺀다.
+        return _remote.insertTask({
+          for (final field in entry.payload.entries)
+            if (!field.key.startsWith('_') && field.key != _heldKey)
+              field.key: field.value,
+        });
       case queueInsertRow:
         return _remote.insertRow(
           entry.payload['table']! as String,
@@ -1555,9 +1590,6 @@ class SyncEngine {
     }
   }
 
-  /// 메뉴의 「새로 만들기」가 만드는 테이블 (4A-1 계약 단계 3 Q-a). 서버가 넣기를 거절하면 로컬 행을 되돌린다.
-  static const _menuCreatedTables = {'lists', 'tags', 'checklist_items'};
-
   /// R7 의 서버 함수 이름 (`Rpc.deleteList`).
   static const _deleteListRpcName = 'delete_list';
 
@@ -1584,31 +1616,8 @@ class SyncEngine {
     'due_local',
   ];
 
-  /// 서버가 영구히 거절하면 로컬 효과를 되돌리는 상세의 RPC 이름들.
-  static const _revertingRpcNames = {
-    _purgeRpcName,
-    _checkRpcName,
-    _modeSwitchRpcName,
-  };
-
-  /// 편집 금지·한도·깊이로 서버가 거절하는 코드 (spec §7.1 `IN_TRASH`·`LIST_CLOSED`·`LIMIT_EXCEEDED`·`DEPTH_EXCEEDED`). 수정 쓰기(우선순위·태그·이동·고정·
-  /// 제목·본문·부모 연결)가 이 코드로 거절되면 로컬을 되돌린다 (4B-1 A11, 이동이 대상 목록 한도 T5 에 걸리는 경우 포함. 4B-2: 부모 연결이 깊이 T4 에 걸리는 경우).
-  static const _editRejectedCodes = {
-    'IN_TRASH',
-    'LIST_CLOSED',
-    'LIMIT_EXCEEDED',
-    'DEPTH_EXCEEDED',
-  };
-
   /// 4B-2: 새 행 넣기를 되돌리는 거절 코드 (T5 목록 한도, T4 깊이).
   static const _insertRevertCodes = {'LIMIT_EXCEEDED', 'DEPTH_EXCEEDED'};
-
-  /// 영구 오류 = HTTP 400·403·404·409·422 **이고** 메시지가 spec §7.1 코드 문자열일 때만 (Q28).
-  bool _isPermanent(RemoteException e) =>
-      !e.isNetwork &&
-      e.status != null &&
-      permanentErrorStatuses.contains(e.status) &&
-      permanentErrorCodes.contains(e.message.trim());
 
   bool _isUniqueViolation(RemoteException e) =>
       !e.isNetwork && e.code == uniqueViolationCode;
@@ -2109,14 +2118,25 @@ class SyncEngine {
     }
   }
 
-  /// 메모리 DB 모드에서 보내기가 실패했다 (Q62): 항목을 지우고 로컬 변경을 되돌린다 — 넣은 행은 지우고, 바꾼 행은 서버 행으로
-  /// 복원한다 (서버에 닿지 못하면 고치기 전 값 `base` 로). 그리고 「저장 못 함」 안내.
-  Future<bool> _revert(QueueEntry entry, {String? code}) async {
+  /// 항목의 로컬 변경을 되돌린다: 넣은 행은 지우고, 바꾼 행은 서버 행으로 복원한다. 그리고 「저장 못 함」 안내.
+  ///
+  /// - [strict] 가 거짓(메모리 DB 모드의 보내기 실패, Q62): 서버에 닿지 못하면 고치기 전 값 `base` 로 되돌린다.
+  /// - 참(서버의 거절, 00 §8.3): 서버 행을 읽지 못하면 아무것도 바꾸지 않고 false. 서버에 없는 행은 로컬에서 지운다 (영구 삭제된 것은
+  ///   되살리지 않는다). [held] 가 있으면 항목을 지우지 않고 그 글을 보관한다.
+  Future<bool> _revert(
+    QueueEntry entry, {
+    String? code,
+    bool strict = false,
+    Map<String, Object?>? held,
+  }) async {
     final payload = entry.payload;
     Future<JsonRow?> tryFetch(String table, String id) async {
       try {
         return await _remote.fetchRow(table, id);
       } on Object {
+        if (strict) {
+          rethrow;
+        }
         return null;
       }
     }
@@ -2178,7 +2198,7 @@ class SyncEngine {
             // 서버에 닿지 못했으면 고치기 전 값으로. 그사이 지워진 행은 다시 만들지 않는다.
             final table = payload['table']! as String;
             final local = await _store.getRow(table, payload['id']! as String);
-            if (rows.single.row == null && local != null) {
+            if (!strict && rows.single.row == null && local != null) {
               await _store.putRow(table, {
                 ...local,
                 ...Map<String, Object?>.from(payload['base']! as Map),
@@ -2209,7 +2229,22 @@ class SyncEngine {
               }
             }
         }
-        await _store.removeQueueEntry(entry.seq);
+        if (strict) {
+          // 서버에 없는 행은 지운다. 아직 넣는 중이거나 화면에 남긴 행은 서버에 없는 것이 당연하다.
+          final unsent = {
+            for (final other in await _store.queueEntries())
+              if (other.seq != entry.seq && other.kind == queueInsertTask)
+                other.payload['id']
+              else if (other.seq != entry.seq && other.kind == queueInsertRow)
+                (other.payload['row'] as Map?)?['id'],
+          };
+          for (final item in rows) {
+            if (item.row == null && !unsent.contains(item.id)) {
+              await _store.deleteRow(item.table, item.id);
+            }
+          }
+        }
+        await _holdOrRemove(entry, held, code);
       },
     );
     if (!stored) {

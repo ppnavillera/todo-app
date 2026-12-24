@@ -134,7 +134,7 @@ void main() {
   });
 
   test(
-    '§8.3 Q60 (7) 다시 보낸 수정이 또 충돌하면 상한(conflictRetryMax)까지만 되풀이하고 넘으면 failed VERSION_CONFLICT 로 끝난다',
+    '§8.3 Q60 (7) 다시 보낸 수정이 또 충돌하면 상한(conflictRetryMax)까지만 되풀이하고 넘으면 거절로 다뤄 서버 값을 두고 글을 보관한다',
     () async {
       // 서버가 우리 수정을 받을 때마다 다른 기기가 또 필드를 바꾸는 상황: 매번 낡은 version 으로 충돌시킨다.
       var calls = 0;
@@ -149,13 +149,16 @@ void main() {
           );
         }),
       );
+      // 다른 기기가 고친 뒤의 서버 행: 위 오류들이 알리는 version 이상이다.
+      h.remote.serverTaskById('x')!['version'] = 200;
       await h.engine.updateTask('x', {'title': '나'});
       await h.engine.idle();
       await pumpEventQueue();
 
       final entry = (await entries()).single;
-      expect(entry.status, queueFailed);
+      expect(entry.status, queueHeld);
       expect(entry.errorCode, 'VERSION_CONFLICT');
+      expect((await h.localTask('x'))!['title'], '가');
       expect(
         h.remote.updateCalls.length,
         conflictRetryMax + 1,
@@ -171,14 +174,20 @@ void main() {
     },
   );
 
-  test('§7 Q60 (3) 다른 사용자의 행(안 보임)을 고치면 NOT_FOUND 로 failed 가 된다', () async {
-    h.remote.tables['tasks']!.removeWhere((r) => r['id'] == 'x'); // 서버에서 안 보인다
-    await h.engine.updateTask('x', {'title': '나'});
-    await h.engine.idle();
-    final entry = (await entries()).single;
-    expect(entry.status, queueFailed);
-    expect(entry.errorCode, 'NOT_FOUND');
-  });
+  test(
+    '§7 Q60 (3) 서버에 없는 행(영구 삭제)을 고치면 NOT_FOUND 거절: 되살리지 않고 글을 보관한다',
+    () async {
+      h.remote.tables['tasks']!.removeWhere(
+        (r) => r['id'] == 'x',
+      ); // 서버에서 안 보인다
+      await h.engine.updateTask('x', {'title': '나'});
+      await h.engine.idle();
+      final entry = (await entries()).single;
+      expect(entry.status, queueHeld);
+      expect(entry.errorCode, 'NOT_FOUND');
+      expect(await h.localTask('x'), isNull, reason: '영구 삭제된 것은 되살리지 않는다');
+    },
+  );
 
   test('§7 GET/PATCH /settings: 수정 응답 행(T7 보정 결과)이 로컬 행에 반영된다', () async {
     h.remote.tables['user_settings']!.add(

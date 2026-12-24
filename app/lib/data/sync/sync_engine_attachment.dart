@@ -228,6 +228,10 @@ extension SyncEngineAttachment on SyncEngine {
     if (task == null || task['deleted_at'] != null) {
       return AttachGate.notFound;
     }
+    // 서버에 없는 남은 할 일에는 붙일 수 없다: 파일 고르기 전에 막는다 (3C 4.2-4).
+    if ((await keptTaskIds()).contains(taskId)) {
+      return AttachGate.notFound;
+    }
     final facts = await _attachmentFacts(taskId);
     return switch (checkAttachmentAllowed(
       isPro: facts.isPro,

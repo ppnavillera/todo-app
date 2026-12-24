@@ -200,6 +200,10 @@ extension SyncEngineDetail on SyncEngine {
       });
       final now = _nowText();
       for (final item in items) {
+        // 남은 항목(C5)은 글이 본문으로 갔으니 로컬에서 지운다.
+        if (await _removeKeptItem(item['id']! as String)) {
+          continue;
+        }
         await _updateRowInTransaction(
           'checklist_items',
           item['id']! as String,
@@ -237,10 +241,12 @@ extension SyncEngineDetail on SyncEngine {
       final limits = await _limitOf('max_checklist_items');
       final free = limits.free;
       final pro = limits.pro;
+      final keptItems = await _keptItemIds();
       if (free != null &&
           pro != null &&
           !checklistItemAddAllowed(
-            itemCount: items.length,
+            // 서버에 없는 남은 항목은 서버 한도에 세지 않는다 (C5).
+            itemCount: items.where((i) => !keptItems.contains(i['id'])).length,
             isPro: limits.isPro,
             freeLimit: free,
             proLimit: pro,
@@ -296,8 +302,16 @@ extension SyncEngineDetail on SyncEngine {
   );
 
   /// 항목 삭제 표시 (`deleted_at`).
-  Future<void> deleteChecklistItem(String itemId) =>
-      updateRow('checklist_items', itemId, {'deleted_at': _nowText()});
+  /// 서버에 간 적 없이 남은 항목은 로컬에서 바로 지운다 (C5).
+  Future<void> deleteChecklistItem(String itemId) async {
+    var removed = false;
+    await _store.transaction(() async {
+      removed = await _removeKeptItem(itemId);
+    });
+    if (!removed) {
+      await updateRow('checklist_items', itemId, {'deleted_at': _nowText()});
+    }
+  }
 
   /// 항목 체크 바꾸기 (R9, 로컬 먼저): 체크·완료 시각을 넣고(되돌리면 지운다), 진행률을 다시 계산하고(`checklistProgress`),
   /// 마지막 항목을 체크해 할 일이 미완료이고 하위 할 일이 모두 완료돼 있으면 할 일도 완료한다(`shouldAutoComplete`, 반복 할 일은 이번 스프린트에
@@ -319,7 +333,21 @@ extension SyncEngineDetail on SyncEngine {
       if (task == null || task['deleted_at'] != null) {
         return;
       }
-      final items = await _itemsOf(taskId);
+      // 서버에 간 적 없이 남은 항목(C5)은 서버가 모른다: 그 항목의 체크는 항목 행만 바꾸고, 다른 항목의 진행률·자동 완료에서 뺀다.
+      final keptItems = await _keptItemIds();
+      if (keptItems.contains(itemId)) {
+        await _store.putRow('checklist_items', {
+          ...item,
+          'is_checked': checked,
+          'completed_at': checked ? _nowText() : null,
+        });
+        result = const CheckResult(changed: true);
+        return;
+      }
+      final items = [
+        for (final i in await _itemsOf(taskId))
+          if (!keptItems.contains(i['id'])) i,
+      ];
       final allBefore =
           items.isNotEmpty && items.every((i) => i['is_checked'] == true);
       final after = [
@@ -435,11 +463,13 @@ extension SyncEngineDetail on SyncEngine {
       final free = limits.free;
       final pro = limits.pro;
       if (free != null && pro != null) {
+        final kept = await keptTaskIds();
         var openCount = 0;
         for (final row in await _store.allRows('tasks')) {
           if (row['list_id'] == listId &&
               row['status'] == 'open' &&
-              row['deleted_at'] == null) {
+              row['deleted_at'] == null &&
+              !kept.contains(row['id'])) {
             openCount++;
           }
         }

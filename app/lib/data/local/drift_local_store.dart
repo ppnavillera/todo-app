@@ -371,6 +371,19 @@ class DriftLocalStore implements LocalStore {
   );
 
   @override
+  Future<void> markQueueEntry(int seq, String status, {String? errorCode}) =>
+      _db.customUpdate(
+        'UPDATE write_queue SET status = ?, error_code = ? WHERE seq = ?',
+        variables: [
+          Variable.withString(status),
+          Variable<String>(errorCode),
+          Variable.withInt(seq),
+        ],
+        updates: {_db.writeQueue},
+        updateKind: UpdateKind.update,
+      );
+
+  @override
   Future<void> bumpQueueAttempts(int seq) => _db.customUpdate(
     'UPDATE write_queue SET attempts = attempts + 1 WHERE seq = ?',
     variables: [Variable.withInt(seq)],
@@ -393,18 +406,15 @@ class DriftLocalStore implements LocalStore {
     };
   }
 
+  /// 체크 항목의 줄은 할 일·목록 상태에도 달려 있어 모든 표를 지켜본다.
   @override
   Stream<String?> watchSyncError() => _db
-      .customSelect(
-        "SELECT error_code FROM write_queue WHERE status = 'failed' ORDER BY seq ASC LIMIT 1",
-        readsFrom: {_db.writeQueue},
-      )
+      .customSelect('SELECT 1', readsFrom: _db.allTables.toSet())
       .watch()
-      .map(
-        (rows) => rows.isEmpty
-            ? null
-            : rows.first.readNullable<String>('error_code') ?? 'ERROR',
-      );
+      .asyncMap((_) async {
+        final entry = await visibleSyncError(this);
+        return entry == null ? null : entry.errorCode ?? 'ERROR';
+      });
 
   @override
   Future<String?> cursor(String table) async {

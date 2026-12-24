@@ -1,0 +1,545 @@
+part of 'sync_engine.dart';
+
+/// 거절된 쓰기 (00 §8.3, 3C 후속, 사람 결정 2026-12-24).
+///
+/// - 서버에 간 적 없는 새 할 일·체크 항목은 `kept`: 행이 화면에 남고 「동기화 오류」를 보인다. 그 행을 향한 뒤 쓰기는 보내지 않는다
+///   (로컬에 먼저 썼으므로 행에는 이미 반영돼 있다).
+/// - 서버에 있던 행의 거절된 수정은 서버 상태로 되돌리고 안내하며, 사용자가 쓴 글은 `held` 로 보관한다.
+/// - 거절은 세션을 확인하고(내 받은편지함 행 읽기) 같은 쓰기를 한 번 더 보내 같은 오류일 때만 믿는다 (`_flushOnce`).
+
+/// 거절 처리의 결과.
+enum _Handled {
+  /// 끝냈거나 고쳐 두었다: 다음 항목으로.
+  done,
+
+  /// 필요한 것을 읽지 못했다: 아무것도 바꾸지 않았고 잠시 뒤 다시.
+  resend,
+
+  /// 지금은 알 수 없다: 이번 회차만 넘긴다.
+  skip,
+}
+
+/// 보관한 글의 항목 내용 (`held`). 다시 시도·버리기 화면은 스프린트 9.
+const String _heldKey = 'held';
+
+/// 화면에 남은 행.
+typedef _Kept = ({Set<String> tasks, Set<String> items});
+
+extension SyncEngineReject on SyncEngine {
+  // ── 남은 행 ───────────────────────────────────────────────────────
+
+  _Kept _keptIn(List<QueueEntry> entries) {
+    final tasks = <String>{};
+    final items = <String>{};
+    for (final entry in entries) {
+      final id = entry.keptRowId;
+      if (id != null) {
+        (entry.kind == queueInsertTask ? tasks : items).add(id);
+      }
+    }
+    return (tasks: tasks, items: items);
+  }
+
+  /// 서버에 간 적 없이 화면에 남은 할 일 ID 들. 로컬 한도 검사·상위 연결 후보·첨부·지우기가 따로 다룬다.
+  Future<Set<String>> keptTaskIds() async =>
+      _keptIn(await _store.queueEntries()).tasks;
+
+  Future<Set<String>> _keptItemIds() async =>
+      _keptIn(await _store.queueEntries()).items;
+
+  /// 남은 행을 향한 보류 쓰기를 치운다. 보내기 전에, 그리고 남은 행을 다루기 전에 부른다.
+  Future<void> _absorbKeptWrites() async {
+    if (!(await _store.queueEntries()).any((e) => e.keptRowId != null)) {
+      return;
+    }
+    await _store.transaction(() async {
+      final kept = _keptIn(await _store.queueEntries());
+      await _dropWritesFor(kept.tasks, kept.items, removeInserts: false);
+    });
+  }
+
+  /// [tasks]·[items] 를 향한 대기열 항목을 치운다 (트랜잭션 안에서 부른다).
+  ///
+  /// [removeInserts] 가 거짓이면(남은 행) 새 하위 할 일의 넣기는 함께 남기고(`kept`), 남은 부모에 연결한 **서버의** 할 일은 연결을
+  /// 되돌리고 안내한다. 참이면(남은 행을 지움) 그 행의 넣기까지 모두 지운다.
+  Future<void> _dropWritesFor(
+    Set<String> tasks,
+    Set<String> items, {
+    required bool removeInserts,
+  }) async {
+    Future<bool> itemOfDeadTask(String itemId) async {
+      final item = await _store.getRow('checklist_items', itemId);
+      return item != null && tasks.contains(item['task_id']);
+    }
+
+    for (final entry in await _store.queueEntries()) {
+      if (entry.status == queueHeld) {
+        continue;
+      }
+      final payload = entry.payload;
+      var drop = false;
+      switch (entry.kind) {
+        case queueInsertTask:
+          if (removeInserts) {
+            drop = tasks.contains(payload['id']);
+          } else if (entry.isPending && tasks.contains(payload['parent_id'])) {
+            // 남은 할 일 밑의 새 하위: 서버에 부모가 없다. 함께 남긴다 (C1).
+            tasks.add(payload['id']! as String);
+            await _store.markQueueEntry(entry.seq, queueKept);
+          }
+        case queueInsertRow:
+          if (payload['table'] == 'checklist_items') {
+            final row = payload['row']! as Map;
+            drop =
+                tasks.contains(row['task_id']) ||
+                (removeInserts && items.contains(row['id']));
+          }
+        case queueUpdateRow:
+          final table = payload['table']! as String;
+          final id = payload['id']! as String;
+          if (table == 'tasks') {
+            if (tasks.contains(id)) {
+              drop = true;
+            } else if (tasks.contains(
+              (payload['changes']! as Map)['parent_id'],
+            )) {
+              await _unlinkFromKept(entry);
+            }
+          } else if (table == 'checklist_items') {
+            drop = items.contains(id) || await itemOfDeadTask(id);
+          }
+        case queueDeleteRow:
+          drop = tasks.contains(payload['id']) || items.contains(payload['id']);
+        case queueTrashTasks:
+          final ids = (payload['task_ids']! as List).cast<String>();
+          final rest = [
+            for (final id in ids)
+              if (!tasks.contains(id)) id,
+          ];
+          if (rest.isEmpty) {
+            drop = true;
+          } else if (rest.length < ids.length) {
+            await _store.replaceQueueEntry(
+              entry.seq,
+              rowIds: rest,
+              payload: {...payload, 'task_ids': rest},
+            );
+          }
+        case queueRpc:
+          final target = payload['target'] as Map?;
+          final id = target?['id'];
+          final table = target?['table'];
+          if ((table == 'tasks' && tasks.contains(id)) ||
+              (table == 'checklist_items' &&
+                  (items.contains(id) || await itemOfDeadTask('$id')))) {
+            drop = true;
+          } else {
+            await _stripRefs(entry, {...tasks, ...items});
+          }
+        case queueUpsertRows:
+          drop = await _stripSortRows(entry, tasks);
+      }
+      if (drop) {
+        await _store.removeQueueEntry(entry.seq);
+      }
+    }
+  }
+
+  /// 남은 부모에 연결한 수정: 서버가 받을 수 없으므로 연결만 되돌리고 안내한다. 함께 바꾼 값은 보낸다.
+  Future<void> _unlinkFromKept(QueueEntry entry) async {
+    final payload = entry.payload;
+    final id = payload['id']! as String;
+    final changes = Map<String, Object?>.from(payload['changes']! as Map)
+      ..remove('parent_id');
+    final base = Map<String, Object?>.from(payload['base']! as Map);
+    final before = base.remove('parent_id');
+    final local = await _store.getRow('tasks', id);
+    if (local != null) {
+      await _store.putRow('tasks', {...local, 'parent_id': before});
+    }
+    if (changes.isEmpty) {
+      await _store.removeQueueEntry(entry.seq);
+    } else {
+      await _store.replaceQueueEntry(
+        entry.seq,
+        payload: {...payload, 'changes': changes, 'base': base},
+      );
+    }
+    _notice(SyncNoticeKind.saveFailed, table: 'tasks', rowId: id);
+  }
+
+  /// RPC 의 로컬 효과 목록에서 남은 행을 뺀다: 충돌·되돌리기가 서버에 없는 행을 다시 읽어 지우지 않게.
+  Future<void> _stripRefs(QueueEntry entry, Set<String> ids) async {
+    final effect = entry.payload['effect'];
+    if (effect is! Map || !entry.rowIds.any(ids.contains)) {
+      return;
+    }
+    List<Object?> rest(Object? refs) => [
+      for (final ref in (refs as List?) ?? const [])
+        if (ref is! Map || !ids.contains(ref['id'])) ref,
+    ];
+    await _store.replaceQueueEntry(
+      entry.seq,
+      rowIds: [
+        for (final id in entry.rowIds)
+          if (!ids.contains(id)) id,
+      ],
+      payload: {
+        ...entry.payload,
+        'effect': {
+          'inserted': rest(effect['inserted']),
+          'changed': rest(effect['changed']),
+          'deleted': rest(effect['deleted']),
+        },
+      },
+    );
+  }
+
+  /// 수동 정렬 묶음에서 [tasks] 의 줄을 뺀다. 남는 줄이 없으면 true (항목을 지운다).
+  Future<bool> _stripSortRows(QueueEntry entry, Set<String> tasks) async {
+    final payload = entry.payload;
+    if (payload['table'] != 'sort_orders') {
+      return false;
+    }
+    final rows = payload['rows']! as List;
+    // `rows` 와 `rowIds` 는 같은 순서다 (`saveSortOrders`).
+    final keep = [
+      for (var i = 0; i < rows.length; i++)
+        if (!tasks.contains((rows[i] as Map)['task_id'])) i,
+    ];
+    if (keep.length == rows.length) {
+      return false;
+    }
+    if (keep.isEmpty) {
+      return true;
+    }
+    final rowIds = [
+      for (final i in keep)
+        if (i < entry.rowIds.length) entry.rowIds[i],
+    ];
+    await _store.replaceQueueEntry(
+      entry.seq,
+      rowIds: rowIds,
+      payload: {
+        ...payload,
+        'rows': [for (final i in keep) rows[i]],
+        'created': [
+          for (final id in (payload['created'] as List?) ?? const [])
+            if (rowIds.contains(id)) id,
+        ],
+        'previous': [
+          for (final prev in (payload['previous'] as List?) ?? const [])
+            if (prev is Map && rowIds.contains(prev['id'])) prev,
+        ],
+      },
+    );
+    return false;
+  }
+
+  /// 남은 할 일을 지운다 (트랜잭션 밖에서 부른다): 자기와 남은 하위·체크 항목·정렬 값·대기열 항목을 로컬에서 바로 지운다.
+  /// 서버에 없으므로 서버 호출도 휴지통도 없다.
+  Future<void> _deleteKept(String id) async {
+    await _absorbKeptWrites();
+    await _store.transaction(() async {
+      final kept = _keptIn(await _store.queueEntries()).tasks;
+      final rows = await _store.allRows('tasks');
+      final ids = <String>{id};
+      for (var grew = true; grew;) {
+        grew = false;
+        for (final row in rows) {
+          if (ids.contains(row['parent_id']) &&
+              kept.contains(row['id']) &&
+              ids.add(row['id']! as String)) {
+            grew = true;
+          }
+        }
+      }
+      await _removeLocalTasks(ids);
+    });
+  }
+
+  /// 서버에 없는 할 일들을 로컬에서 지운다 (딸린 항목·정렬 값·대기열 항목까지). 트랜잭션 안에서 부른다.
+  Future<void> _removeLocalTasks(Set<String> ids) async {
+    final items = {
+      for (final item in await _store.allRows('checklist_items'))
+        if (ids.contains(item['task_id'])) item['id']! as String,
+    };
+    await _dropWritesFor(ids, items, removeInserts: true);
+    for (final item in items) {
+      await _store.deleteRow('checklist_items', item);
+    }
+    for (final row in await _store.allRows('sort_orders')) {
+      if (ids.contains(row['task_id'])) {
+        await _store.deleteRow('sort_orders', keyOf('sort_orders', row));
+      }
+    }
+    for (final id in ids) {
+      await _store.deleteRow('tasks', id);
+    }
+  }
+
+  /// 남은 체크 항목을 지운다 (트랜잭션 안에서 부른다). 남은 것이 아니면 false.
+  Future<bool> _removeKeptItem(String itemId) async {
+    if (!(await _keptItemIds()).contains(itemId)) {
+      return false;
+    }
+    await _dropWritesFor({}, {itemId}, removeInserts: true);
+    await _store.deleteRow('checklist_items', itemId);
+    return true;
+  }
+
+  // ── 거절 처리 ─────────────────────────────────────────────────────
+
+  /// 같은 세션으로 내 받은편지함 행이 읽히는가. 세션 없음·갱신 중·계정 전환을 거절로 읽지 않게 한다 (3C 3.2).
+  Future<bool> _confirmSession() async {
+    final inbox = await _store.inboxList();
+    if (inbox == null) {
+      return false;
+    }
+    try {
+      return await _remote.fetchRow('lists', inbox.id) != null;
+    } on RemoteException {
+      return false;
+    }
+  }
+
+  /// 확인까지 마친 거절 [e] 를 [entry] 의 종류대로 처리한다.
+  Future<_Handled> _handleRejected(QueueEntry entry, RemoteException e) async {
+    // 처리하는 사이 지워진 항목(남은 것 지우기)은 버린다.
+    if (!(await _store.queueEntries()).any((q) => q.seq == entry.seq)) {
+      return _Handled.done;
+    }
+    final code = e.message.trim();
+    try {
+      switch (entry.kind) {
+        case queueInsertTask:
+          return await _rejectedNewTask(entry, code);
+        case queueInsertRow:
+          return entry.payload['table'] == 'checklist_items'
+              ? await _rejectedNewItem(entry, code)
+              : await _rejectedWrite(entry, code);
+        case queueRpc:
+          return await _rejectedRpc(entry, code);
+        default:
+          return await _rejectedWrite(entry, code);
+      }
+    } on RemoteException {
+      // 진단에 필요한 읽기가 실패했다: 아무것도 바꾸지 않고 다시 보낸다.
+      return _Handled.resend;
+    }
+  }
+
+  /// 서버 상태로 되돌리고 안내한다. 사용자가 쓴 글이 있으면 보관한다.
+  Future<_Handled> _rejectedWrite(QueueEntry entry, String code) async =>
+      await _revert(entry, code: code, strict: true, held: _heldOf(entry))
+      ? _Handled.done
+      : _Handled.resend;
+
+  /// 보관할 글. 할 일의 제목·본문, 체크 항목의 글. 목록·태그 이름, 삭제·완료·정렬·고정은 글이 아니다.
+  Map<String, Object?>? _heldOf(QueueEntry entry) {
+    final payload = entry.payload;
+    final (String table, Object? id, Object? values) = switch (entry.kind) {
+      queueInsertTask => ('tasks', payload['id'], payload),
+      queueInsertRow => (
+        payload['table']! as String,
+        (payload['row'] as Map?)?['id'],
+        payload['row'],
+      ),
+      queueUpdateRow => (
+        payload['table']! as String,
+        payload['id'],
+        payload['changes'],
+      ),
+      _ => ('', null, null),
+    };
+    if ((table != 'tasks' && table != 'checklist_items') || values is! Map) {
+      return null;
+    }
+    final text = <String, Object?>{
+      for (final field in const ['title', 'content'])
+        if ('${values[field] ?? ''}'.trim().isNotEmpty) field: values[field],
+    };
+    return text.isEmpty ? null : {'table': table, 'id': id, ...text};
+  }
+
+  /// [seq] 항목을 보관한 글로 바꾼다. 보관할 글이 없으면 지운다.
+  Future<void> _holdOrRemove(
+    QueueEntry entry,
+    Map<String, Object?>? held,
+    String? code,
+  ) async {
+    if (held == null) {
+      await _store.removeQueueEntry(entry.seq);
+      return;
+    }
+    await _store.replaceQueueEntry(
+      entry.seq,
+      payload: {...entry.payload, _heldKey: held},
+    );
+    await _store.markQueueEntry(entry.seq, queueHeld, errorCode: code);
+  }
+
+  /// 새 행의 넣기를 화면에 남긴다.
+  Future<void> _markKept(QueueEntry entry, String code) async {
+    await _store.markQueueEntry(entry.seq, queueKept, errorCode: code);
+    _notice(
+      SyncNoticeKind.saveFailed,
+      table: entry.rejectedTable,
+      rowId: entry.rejectedRowId,
+      code: code,
+    );
+  }
+
+  /// 새 할 일의 넣기가 거절됐다.
+  Future<_Handled> _rejectedNewTask(QueueEntry entry, String code) async {
+    final id = entry.payload['id']! as String;
+    final row = await _store.getRow('tasks', id);
+    final userDeleted =
+        row == null ||
+        (await _pendingAfter(entry.seq)).any(
+          (other) =>
+              (other.kind == queueTrashTasks &&
+                  (other.payload['task_ids']! as List).contains(id)) ||
+              (other.kind == queueDeleteRow && other.payload['id'] == id),
+        );
+    if (await _remote.fetchRow('tasks', id) != null) {
+      // 앞선 시도가 반영되고 응답만 잃었다: 성공이다.
+      await _store.removeQueueEntry(entry.seq);
+      return _Handled.done;
+    }
+    if (userDeleted) {
+      // 올라가기 전에 지운 할 일: 오류 줄 없이 버리고 글만 보관한다.
+      final held = _heldOf(entry);
+      await _store.transaction(() async {
+        await _holdOrRemove(entry, held, code);
+        await _removeLocalTasks({id});
+      });
+      return _Handled.done;
+    }
+    // Q125 (4B-2 A10(3)·A26): 새 상세를 열 때 만든 **빈** 행의 넣기가 한도·깊이로 거절되면 행을 지운다.
+    if (SyncEngine._insertRevertCodes.contains(code) &&
+        _revertOnRejectInserts.contains(id) &&
+        await _isStillEmpty(id)) {
+      _revertOnRejectInserts.remove(id);
+      return await _revert(entry, code: code) ? _Handled.done : _Handled.resend;
+    }
+    _revertOnRejectInserts.remove(id);
+    await _markKept(entry, code);
+    return _Handled.done;
+  }
+
+  /// 새로 만든 행에 아직 아무 글도 없는가. 열린 상세의 저장 전 입력을 먼저 로컬에 넣은 뒤 본다.
+  Future<bool> _isStillEmpty(String id) async {
+    var typing = false;
+    for (final flush in _inputFlushers.toList()) {
+      typing = await flush(id) || typing;
+    }
+    if (typing) {
+      return false;
+    }
+    final row = await _store.getRow('tasks', id);
+    return row != null &&
+        '${row['title'] ?? ''}'.trim().isEmpty &&
+        '${row['content'] ?? ''}'.trim().isEmpty &&
+        !await taskHasDependents(id) &&
+        await taskAttachmentCount(id) == 0;
+  }
+
+  /// 새 체크 항목의 넣기가 거절됐다 (C5: 화면에 남긴다).
+  Future<_Handled> _rejectedNewItem(QueueEntry entry, String code) async {
+    final row = entry.payload['row']! as Map;
+    final id = row['id']! as String;
+    final local = await _store.getRow('checklist_items', id);
+    if (await _remote.fetchRow('checklist_items', id) != null) {
+      await _store.removeQueueEntry(entry.seq);
+      return _Handled.done;
+    }
+    if (local == null || local['deleted_at'] != null) {
+      await _store.transaction(() async {
+        await _store.removeQueueEntry(entry.seq);
+        await _store.deleteRow('checklist_items', id);
+      });
+      return _Handled.done;
+    }
+    await _markKept(entry, code);
+    return _Handled.done;
+  }
+
+  /// RPC 가 거절됐다.
+  Future<_Handled> _rejectedRpc(QueueEntry entry, String code) async {
+    final name = entry.payload['name'];
+    if (code == 'NOT_FOUND') {
+      // 빈 할 일 정리: 서버에 이미 없으면 끝난 것이다.
+      if (name == SyncEngine._purgeRpcName) {
+        await _store.removeQueueEntry(entry.seq);
+        return _Handled.done;
+      }
+      // 이름 바꾸기·지우기의 재전송: 대상 ID 의 서버 상태가 이미 그것이면 성공이다.
+      if (await _rpcAlreadyDone(entry)) {
+        await _applyRpcResult(entry, null);
+        await _store.removeQueueEntry(entry.seq);
+        unawaited(pull()); // 성공한 쓰기다 (00 §8.1 「내 쓰기 뒤」)
+        return _Handled.done;
+      }
+    }
+    final result = await _rejectedWrite(entry, code);
+    if (result == _Handled.done && name == SyncEngine._renameTagRpcName) {
+      await _restorePinnedTagName(entry);
+    }
+    return result;
+  }
+
+  Future<bool> _rpcAlreadyDone(QueueEntry entry) async {
+    final name = entry.payload['name'];
+    final target = entry.payload['target'];
+    final args = entry.payload['args'];
+    if (target is! Map || args is! Map) {
+      return false;
+    }
+    final table = target['table']! as String;
+    final id = target['id']! as String;
+    switch (name) {
+      case SyncEngine._renameTagRpcName:
+        return (await _remote.fetchRow(table, id))?['name'] ==
+            args['p_new_name'];
+      case SyncEngine._deleteTagRpcName || SyncEngine._deleteListRpcName:
+        return await _remote.fetchRow(table, id) == null;
+    }
+    return false;
+  }
+
+  /// 거절된 태그 이름 바꾸기 뒤에 대기 중인 고정 저장은 새 이름을 싣고 있다: 옛 이름으로 고쳐 보낸다.
+  Future<void> _restorePinnedTagName(QueueEntry rename) async {
+    final args = rename.payload['args']! as Map;
+    final from = args['p_new_name'];
+    final to = args['p_name'];
+    await _store.transaction(() async {
+      for (final entry in await _pendingAfter(rename.seq)) {
+        if (entry.kind != queueRpc || entry.payload['name'] != 'put_pins') {
+          continue;
+        }
+        final pinArgs = entry.payload['args']! as Map;
+        await _store.replaceQueueEntry(
+          entry.seq,
+          payload: {
+            ...entry.payload,
+            'args': {
+              ...Map<String, Object?>.from(pinArgs),
+              'p_items': [
+                for (final item in pinArgs['p_items']! as List)
+                  item is Map && item['type'] == 'tag' && item['id'] == from
+                      ? {...item, 'id': to}
+                      : item,
+              ],
+            },
+          },
+        );
+      }
+      for (final pin in await _store.allRows('pins')) {
+        if (pin['type'] == 'tag' && pin['ref_id'] == from) {
+          await _store.putRow('pins', {...pin, 'ref_id': to});
+        }
+      }
+    });
+  }
+}

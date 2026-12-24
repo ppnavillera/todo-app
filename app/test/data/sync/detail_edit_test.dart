@@ -65,7 +65,14 @@ void main() {
             ['가', ''],
             reason: '서버 값으로 되돌림',
           );
-          expect(await entries(), isEmpty, reason: '실패 항목을 남기지 않는다');
+          final left = (await entries()).single;
+          expect(left.status, queueHeld, reason: '실패 항목이 아니라 보관한 글이다');
+          expect(left.payload['held'], {
+            'table': 'tasks',
+            'id': 'x',
+            'title': '고친 제목',
+            'content': '고친 본문',
+          });
           expect(
             notices.map((n) => (n.kind, n.code, n.table, n.rowId)).toList(),
             [(SyncNoticeKind.saveFailed, code, 'tasks', 'x')],
@@ -87,19 +94,19 @@ void main() {
       );
     });
 
-    test(
-      '§7.1 다른 영구 오류(VALIDATION)는 이 경로가 아니다 — 대기열 항목이 failed 로 남고 안내는 없다 (4A-2 규칙 그대로)',
-      () async {
-        h.remote.updateErrors.add(
-          const RemoteException(status: 400, message: 'VALIDATION'),
-        );
-        await h.engine.updateTask('x', {'title': '고친 제목'}, autosave: true);
-        await h.engine.idle();
-        await pumpEventQueue();
-        expect((await entries()).single.status, queueFailed);
-        expect(notices, isEmpty);
-      },
-    );
+    test('§7.1 다른 거절(VALIDATION)도 서버 값으로 되돌리고 안내하며 글은 보관한다', () async {
+      h.remote.updateErrors.add(
+        const RemoteException(status: 400, message: 'VALIDATION'),
+      );
+      await h.engine.updateTask('x', {'title': '고친 제목'}, autosave: true);
+      await h.engine.idle();
+      await pumpEventQueue();
+      expect((await h.localTask('x'))!['title'], '가');
+      expect((await entries()).single.status, queueHeld);
+      expect(notices.map((n) => (n.kind, n.code)), [
+        (SyncNoticeKind.saveFailed, 'VALIDATION'),
+      ]);
+    });
   });
 
   group('§8.3 상세 저장 경로의 충돌 (U1·U2·U3)', () {
