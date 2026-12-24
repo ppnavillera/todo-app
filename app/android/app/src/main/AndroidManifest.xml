@@ -9,7 +9,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 자동 백업과 기기 간 전송에서 앱 데이터를 뺀다: 원본은 서버에 있고, 옛 쓰기 대기열이 복원되어 다시 나가지 않게 한다 -->
     <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="할일앱"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
