@@ -1673,6 +1673,7 @@ class SyncEngine {
         final fromDetails = serverRowOf(e);
         late ConflictResolution resolution;
         var myOwn = false;
+        late JsonRow compared; // 견준 서버 행 (내 값을 입히기 전)
         final stored = await _storeServerRows(
           seq: entry.seq,
           mark: since,
@@ -1684,6 +1685,7 @@ class SyncEngine {
             if (server == null) {
               throw const RemoteException(status: 404, message: 'NOT_FOUND');
             }
+            compared = server;
             // 앞선 보내기가 반영되고 응답만 잃었으면: 한 번 올라 있고 내가 보낸 값이 모두 그대로다.
             myOwn =
                 entry.attempts > 0 &&
@@ -1729,7 +1731,7 @@ class SyncEngine {
                 'changes': resolution.resend,
                 'base': {
                   for (final field in resolution.resend.keys)
-                    field: fromDetails?[field] ?? rows.single.row![field],
+                    field: compared[field],
                 },
               };
               await _store.replaceQueueEntry(entry.seq, payload: payload);
@@ -1965,31 +1967,29 @@ class SyncEngine {
     required String? mark,
   }) async {
     final version = (serverRow['version']! as num).toInt();
-    await _store.transaction(() async {
-      for (final other in await _laterUpdates(seq, table, id)) {
-        await _store.replaceQueueEntry(
-          other.seq,
-          payload: {...other.payload, 'expected_version': version},
-        );
-      }
-      await _bumpLaterRpcs(seq, table, id, version);
-      if (table == 'tasks') {
-        await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
-      }
-    });
     final stored = await _storeServerRows(
       seq: seq,
       mark: mark,
       rereadIfOlder: false,
-      read: (reread) async {
-        final row = reread == 0 ? serverRow : await _remote.fetchRow(table, id);
-        // 로컬의 version 이 더 높으면 그사이 더 새 것을 받았다: 넣지 않는다.
-        final local = await _store.getRow(table, id);
-        final older =
-            row != null &&
-            local != null &&
-            (row['version']! as num) < (local['version']! as num);
-        return [(table: table, id: id, row: older ? null : row)];
+      read: (reread) async => [
+        (
+          table: table,
+          id: id,
+          row: reread == 0 ? serverRow : await _remote.fetchRow(table, id),
+        ),
+      ],
+      // 뒤 보류 쓰기의 기대 version 올리기와 행 넣기가 한 트랜잭션이다: 사이에 끼는 지우기·당겨오기가 반쪽만 보지 않는다.
+      also: (_, _) async {
+        for (final other in await _laterUpdates(seq, table, id)) {
+          await _store.replaceQueueEntry(
+            other.seq,
+            payload: {...other.payload, 'expected_version': version},
+          );
+        }
+        await _bumpLaterRpcs(seq, table, id, version);
+        if (table == 'tasks') {
+          await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
+        }
       },
     );
     if (!stored) {

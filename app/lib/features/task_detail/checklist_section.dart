@@ -43,9 +43,10 @@ class ChecklistDrafts {
     return shown[id] = text;
   }
 
-  /// 고친 제목 모두.
-  Map<String, String> takeAll() => {
-    for (final id in _titles.keys.toList()) id: ?take(id),
+  /// 고친 제목 모두. [blanks] 가 거짓이면 비운 칸은 꺼내지 않고 둔다.
+  Map<String, String> takeAll({bool blanks = true}) => {
+    for (final id in _titles.keys.toList())
+      if (blanks || _titles[id]!.text.trim().isNotEmpty) id: ?take(id),
   };
 
   void forget(String id) {
@@ -178,10 +179,13 @@ class _ChecklistSectionState extends State<ChecklistSection> {
     }
     final drafts = widget.drafts;
     drafts.add = ''; // 더하는 동안 상세가 닫혀도 두 번 더하지 않는다
-    if (await widget.onAdd(trimmed)) {
-      _add.clear();
-    } else if (drafts.add.isEmpty) {
+    final added = await widget.onAdd(trimmed);
+    if (!added && drafts.add.isEmpty) {
       drafts.add = text;
+    }
+    // 그 사이 다른 할 일로 바뀌었으면 이 칸은 없다. 다음 글을 치기 시작했으면 지우지 않는다.
+    if (added && mounted && drafts.add.isEmpty) {
+      _add.clear();
     }
     if (mounted) {
       _addFocus.requestFocus(); // 계속 다음 항목을 입력할 수 있다

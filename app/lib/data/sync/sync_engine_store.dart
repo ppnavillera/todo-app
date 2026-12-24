@@ -96,14 +96,13 @@ extension SyncEngineStore on SyncEngine {
     if (_pendingDelete(later, table, id) == _PendingDelete.gone) {
       return;
     }
+    final local = await _store.getRow(table, id);
+    if (local != null && _versionOf(server) < _versionOf(local)) {
+      return; // 그사이 더 새 것을 받았다
+    }
     await _store.putRow(
       table,
-      _overlayPending(
-        table,
-        server,
-        later,
-        local: await _store.getRow(table, id),
-      ),
+      _overlayPending(table, server, later, local: local),
     );
   }
 

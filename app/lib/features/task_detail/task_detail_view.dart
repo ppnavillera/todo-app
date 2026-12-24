@@ -201,7 +201,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       flushPending();
-      unawaited(_flushItems(includeAdd: false));
+      unawaited(_flushItems(leaving: false));
     }
   }
 
@@ -430,18 +430,19 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
   }
 
-  /// 치던 항목 제목(과 [includeAdd] 이면 「항목 추가」 줄)을 저장한다 (S18·P3). 꺼내는 것은 부르는 즉시이고 넣기가 끝나면 끝난다.
+  /// 치던 항목 제목(과 [leaving] 이면 「항목 추가」 줄)을 저장한다 (S18·P3). 꺼내는 것은 부르는 즉시이고 넣기가 끝나면 끝난다.
   /// 「항목 추가」 글이 한도에 걸리면 안내를 띄우고 글을 남긴 뒤 false. 편집이 막힌 상태면 보내지 않는다.
-  Future<bool> _flushItems({bool includeAdd = true}) {
+  /// [leaving] 이 거짓이면(앱이 뒤로 감) 비운 제목은 두고 「항목 추가」 줄도 두지 않고 보낸다: 다시 치려던 항목이 지워지지 않게.
+  Future<bool> _flushItems({bool leaving = true}) {
     final id = _boundId;
     final drafts = _drafts;
-    final renames = drafts.takeAll();
+    final renames = drafts.takeAll(blanks: leaving);
     if (_block != EditBlock.none) {
       return Future.value(true);
     }
     final live = {for (final item in _items) item['id']};
     renames.removeWhere((itemId, _) => !live.contains(itemId));
-    final add = includeAdd && closingAddsTypedChecklistItem ? drafts.add : '';
+    final add = leaving && closingAddsTypedChecklistItem ? drafts.add : '';
     if (add.trim().isNotEmpty) {
       drafts.add = '';
     }
