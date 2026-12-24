@@ -123,6 +123,14 @@
 
 ## 기록
 
+### 2026-12-24 스프린트 3C 후속 수정: Q150 겹친 당겨오기 (generator, 평가 전) — 커밋 `6adb78e`·`3175594`
+
+- **고친 것** `6adb78e`: `_pullOnce` 가 회차마다 모든 표의 커서를 첫 요청 전에 읽고, 반영 트랜잭션 맨 앞에서 모두 비교한다. 다르면 버리고 다시 당겨온다. 다시 당겨오는 횟수는 `pullStaleRetryMax`(3, 새로 정함). 넘으면 `StalePullException` — 앱은 `pullFailed` 를 바꾸지 않고 재시도 예약, 주기 작업은 `end error StalePullException`(다음 주기, Q76).
+- **시험** `3175594` `app/test/data/sync/pull_stale_test.dart`: 엔진 둘(웹의 다른 탭 = 연결 하나, 주기 작업 = 같은 파일의 두 연결). 고치기 전 로그 `artifacts/sprint-3C-q150-before-fix.log`, 일부러 틀린 판 여섯 `sprint-3C-q150-mutant-*.log`(모두 실패, 되돌린 뒤 `git diff -- app` 비어 있음).
+- **확인**: `flutter analyze` 0, `flutter test` VM 2928·`TZ=America/New_York` 2928, Chrome `test/core` 1459, 옵션 없는 `flutter build web`(`font-subset` 정상), 디버그 apk 빌드(설치 안 함), `run-all.sh`(안드로이드·SKIP_BUILD 변수 없음) 종료 0·FAIL 0줄, 약 52분(`artifacts/sprint-3C-q150-run-all.log`). 안드로이드 스크립트는 전부 SKIP 이다. 기기·브라우저에서 겹침을 만들어 보지는 않았다.
+- **남은 것(고치지 않음, Q150)**: 당겨오기 밖에서 서버 행을 받아 나중에 `putRow` 하는 곳은 같은 틈이 있다(코드로만 확인): `_sendUpdate` 충돌, `_applyUpdateResult`(`local == null` 이면 넣음), `_handleRpcConflict`, `_revert`, 첨부 올리기 뒤. 전송과 당겨오기는 동시에 도므로 엔진 하나에서도 가능해 보인다. 받은 뒤 넣기 전에 영구 삭제와 5초 넘게 뒤인 삭제 기록의 반영이 모두 끼어야 한다.
+- **다음**: 평가자가 `run-all.sh` 전체와 동기화·안드로이드 회귀를 돌린다. 3C 안드로이드 검사는 `end pulled` 를 기대하므로, 주기 작업 중에 앱 쪽 당겨오기가 네 번 잇달아 반영하면 `end error StalePullException` 으로 FAIL 이 날 수 있다(드물 것으로 본다, 재 보지 않음).
+
 ### 2026-12-24 스프린트 3C 후속 수정: 첫 당겨오기 지연 A+B (generator, 평가 전) — 커밋 `b9d132a`~`2d00eac`
 
 - **A** `97f25dd`: 받은 삭제 기록을 표마다 모아 `LocalStore.deleteRows` 로 지운다. 한 문장의 ID 수 상한 `deletionBatchSize = 500`(새로 정함).
