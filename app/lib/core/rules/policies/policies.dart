@@ -746,3 +746,7 @@ const bool attachmentEntryShowsKindCard = true;
 
 /// §5.8 한 번에 한 파일만 고른다(`allowMultiple: false`) — [추정] (spec 은 무료 「한 번에 1개」만 [미확인] 으로 두고 Pro 는 말하지 않는다). Q129 (5).
 const bool attachmentPickSingleFile = true;
+
+/// §5.5 「항목 추가」 줄에 치고 Enter 없이 상세를 닫거나 벗어나면 그 글을 항목으로 더한다 (공백만 있으면 더하지 않는다) — 원본 동작 [미확인].
+/// 앱에서 확인 필요. 사람 결정 2026-12-24 (P3). false 면 버린다.
+const bool closingAddsTypedChecklistItem = true;

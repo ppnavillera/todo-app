@@ -119,7 +119,8 @@ class _BlockingFormatter extends TextInputFormatter {
   }
 }
 
-class TaskDetailViewState extends State<TaskDetailView> {
+class TaskDetailViewState extends State<TaskDetailView>
+    with WidgetsBindingObserver {
   final _title = TextEditingController();
   final _body = TextEditingController();
   final _titleFocus = FocusNode();
@@ -131,6 +132,9 @@ class TaskDetailViewState extends State<TaskDetailView> {
   JsonRow? _task;
   JsonRow? _list;
   List<JsonRow> _items = const [];
+
+  /// 체크리스트 칸에 치던 글 (지금 묶인 할 일의 것).
+  ChecklistDrafts _drafts = ChecklistDrafts();
   List<JsonRow> _children = const [];
   bool _seen = false;
   bool _closeRequested = false;
@@ -185,8 +189,20 @@ class TaskDetailViewState extends State<TaskDetailView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _autosave = _makeAutosave(widget.taskId, '', '');
     _bind(widget.taskId);
+  }
+
+  /// 앱이 뒤로 가면 치던 제목·본문·항목 제목을 내보낸다: 그대로 종료되면 닫는 길을 지나지 않는다 (S18, 사람 결정 2026-12-24).
+  /// 「항목 추가」 줄은 상세를 닫는 것이 아니라 그대로 둔다.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      flushPending();
+      unawaited(_flushItems(includeAdd: false));
+    }
   }
 
   @override
@@ -202,6 +218,7 @@ class TaskDetailViewState extends State<TaskDetailView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _leaveAll();
     _toastTimer?.cancel();
     _tagFocusTimer?.cancel();
@@ -228,6 +245,9 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _task = null;
     _list = null;
     _items = const [];
+    _drafts = ChecklistDrafts(
+      add: widget.session.checklistAddDrafts.remove(id) ?? '',
+    );
     _children = const [];
     _seen = false;
     _closeRequested = false;
@@ -307,8 +327,13 @@ class TaskDetailViewState extends State<TaskDetailView> {
     _holdTimer = null;
     widget.session.engine.discardAttachmentUris(id);
     _autosave.flushNow();
-    final saving = _lastSave;
+    // 치던 체크리스트 글도 내보낸다 (S18·P3). 빈 행 정리는 이것까지 끝난 뒤에 판정한다.
+    final saving = Future.wait([_lastSave, _flushItems()]);
     _autosave.dispose();
+    // 더하지 못한 「항목 추가」 글은 다시 열 때까지 둔다.
+    if (_drafts.add.trim().isNotEmpty) {
+      widget.session.checklistAddDrafts[id] = _drafts.add;
+    }
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -403,6 +428,52 @@ class TaskDetailViewState extends State<TaskDetailView> {
     } on Object {
       // 닫는 길을 막지 않는다.
     }
+  }
+
+  /// 치던 항목 제목(과 [includeAdd] 이면 「항목 추가」 줄)을 저장한다 (S18·P3). 꺼내는 것은 부르는 즉시이고 넣기가 끝나면 끝난다.
+  /// 「항목 추가」 글이 한도에 걸리면 안내를 띄우고 글을 남긴 뒤 false. 편집이 막힌 상태면 보내지 않는다.
+  Future<bool> _flushItems({bool includeAdd = true}) {
+    final id = _boundId;
+    final drafts = _drafts;
+    final renames = drafts.takeAll();
+    if (_block != EditBlock.none) {
+      return Future.value(true);
+    }
+    final live = {for (final item in _items) item['id']};
+    renames.removeWhere((itemId, _) => !live.contains(itemId));
+    final add = includeAdd && closingAddsTypedChecklistItem ? drafts.add : '';
+    if (add.trim().isNotEmpty) {
+      drafts.add = '';
+    }
+    final session = widget.session;
+    return () async {
+      try {
+        for (final MapEntry(key: itemId, value: title) in renames.entries) {
+          await session.engine.renameChecklistItem(itemId, title);
+        }
+        if (add.trim().isEmpty) {
+          return true;
+        }
+        final (result, _) = await session.engine.addChecklistItem(id, add);
+        if (result == AddItemResult.added) {
+          return true;
+        }
+        // 글을 잃지 않는다: 지금 칸이면 칸에, 이미 떠났으면 다시 열 때 칸에.
+        if (identical(drafts, _drafts) && mounted) {
+          drafts.add = add;
+        } else {
+          session.checklistAddDrafts[id] = add;
+        }
+        if (result != AddItemResult.limitReached) {
+          return true;
+        }
+        session.engine.noticeChecklistLimit();
+        return false;
+      } on Object {
+        session.checklistAddDrafts[id] = add; // 저장소 오류: 닫는 길을 막지 않는다
+        return true;
+      }
+    }();
   }
 
   /// 내용 자리의 마지막 높이 (낮은 모양에서 커서를 따라 스크롤하는 데만 쓴다).
@@ -1484,7 +1555,11 @@ class TaskDetailViewState extends State<TaskDetailView> {
     }
     final engine = widget.session.engine;
     if (task['kind'] == 'checklist') {
-      await engine.switchToText(_boundId); // 확인 없이 바로
+      // 치던 항목이 본문에 들어가게 먼저 저장한다 (S18). 새 항목이 한도에 걸리면 글이 칸에 남게 바꾸지 않는다.
+      final id = _boundId;
+      if (await _flushItems() && mounted && _boundId == id) {
+        await engine.switchToText(id); // 확인 없이 바로
+      }
       return;
     }
     if (task['kind'] != 'text') {
@@ -1643,6 +1718,8 @@ class TaskDetailViewState extends State<TaskDetailView> {
           if (isChecklist) ...[
             const SizedBox(height: 12),
             ChecklistSection(
+              key: ValueKey('checklist-$_boundId'),
+              drafts: _drafts,
               items: _displayItems(),
               onToggle: (id, checked) => unawaited(_toggleItem(id, checked)),
               onRename: _renameItem,

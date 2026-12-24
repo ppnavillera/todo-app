@@ -288,6 +288,13 @@ extension SyncEngineDetail on SyncEngine {
     await updateRow('checklist_items', itemId, {'title': text});
   }
 
+  /// 상세를 닫으며 낸 새 항목이 한도에 걸렸다(보내지 않았다): 상세가 없어도 목록 화면의 안내 줄에 한도 안내를 보인다 (S18·P3).
+  void noticeChecklistLimit() => _notice(
+    SyncNoticeKind.saveFailed,
+    table: 'checklist_items',
+    code: ErrorCode.limitExceeded.code,
+  );
+
   /// 항목 삭제 표시 (`deleted_at`).
   Future<void> deleteChecklistItem(String itemId) =>
       updateRow('checklist_items', itemId, {'deleted_at': _nowText()});

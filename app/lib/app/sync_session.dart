@@ -47,6 +47,9 @@ class SyncSession {
   /// 빠른 추가 입력 보관 (앱이 켜져 있는 동안만, 한 사용자의 묶음에 딸린다: 로그아웃하면 사라진다, §5.7 [추정], H-i).
   final QuickAddDrafts quickAddDrafts = QuickAddDrafts();
 
+  /// 상세를 닫으며 항목으로 더하지 못한 「항목 추가」 줄의 글 (할 일 ID → 글, 앱이 켜져 있는 동안만). 다시 열면 칸에 남아 있다 (S18·P3).
+  final Map<String, String> checklistAddDrafts = {};
+
   late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(
     engine,
     // 백그라운드 작업이 같은 DB 파일에 쓴 행을 앞으로 올 때 다시 읽는다 (Q71 (2)).
