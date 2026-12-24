@@ -542,6 +542,8 @@ try {
 
   // =========================== A23 메뉴 순서·없는 줄·누르면 그 목록 ========================================
   await check('A23', async () => {
+    // 메뉴는 표마다 따로 그려져 고정 줄이 목록 줄보다 수십 ms 늦게 자리를 잡는다(3C 수정 묶음 검수에서 잼, 앞 빌드도 같음). 도착만 기다리고 단언은 그대로다.
+    await until(async () => (await menuRows(main))[0]?.name === `${S} Personal`, SYNC_WAIT);
     const rows = await menuRows(main);
     const names = rows.map((r) => r.name);
     const idx = (n) => names.indexOf(n);
