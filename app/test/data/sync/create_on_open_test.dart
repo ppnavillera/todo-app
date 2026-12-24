@@ -382,12 +382,8 @@ void main() {
       test(
         '§5.2 열자마자 닫기(V17): 넣기 응답 전에 정리가 대기열에 들어가도 순서가 지켜져 서버에 행이 남지 않는다',
         () async {
-          h.remote.rpcHandlers['purge_tasks'] = (args) {
-            h.remote.tables['tasks']!.removeWhere(
-              (row) => (args['p_task_ids']! as List).contains(row['id']),
-            );
-            return null;
-          };
+          // 서버처럼 삭제 기록(T9)을 남기는 가짜 정리. 넣기 직후의 당겨오기가 정리 전에 읽은 행을 늦게 반영해도 다음 당겨오기가 지운다.
+          h.remote.installPurgeTasks();
           await addServerTask(h, 'a', extra: {'sort_order': 1.0});
           final gate = h.remote.insertGate = Completer<void>(); // 넣기 응답을 붙잡아 둔다
           final id = (await h.engine.createTaskAfter('a')).taskId!;

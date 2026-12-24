@@ -570,7 +570,7 @@ extension SyncEngineDetail on SyncEngine {
   // ── 보내기 쪽 ───────────────────────────────────────────────────────
 
   /// RPC 한 건 보내기와 그 결과 처리. R9·R10 은 자기 결과 모양(`item`/`task`/`parentTask`)이 있어 따로 처리한다.
-  Future<Object?> _sendRpcBody(QueueEntry entry) async {
+  Future<Object?> _sendRpcBody(QueueEntry entry, String? mark) async {
     final name = entry.payload['name']! as String;
     final result = await _remote.rpc(
       name,
@@ -581,7 +581,7 @@ extension SyncEngineDetail on SyncEngine {
         await _applyChecklistCheckedResult(entry, result);
       case SyncEngine._modeSwitchRpcName:
         await _applyRpcResult(entry, result);
-        await _sendContentClear(entry, result);
+        await _sendContentClear(entry, result, mark);
       default:
         await _applyRpcResult(entry, result);
     }
@@ -643,7 +643,11 @@ extension SyncEngineDetail on SyncEngine {
 
   /// R10 성공 뒤의 별도 수정 (본문 비우기, Q106): R10 이 돌려준 할 일 version 으로 보낸다. 버전 충돌이면 서버 version 을 다시 읽어 상한까지 다시 보낸다.
   /// R10 은 첫 항목 ID 가 이미 있으면 저장된 결과를 돌려주므로 이 수정이 실패해 항목이 다시 보내져도 항목은 두 번 생기지 않는다.
-  Future<void> _sendContentClear(QueueEntry entry, Object? result) async {
+  Future<void> _sendContentClear(
+    QueueEntry entry,
+    Object? result,
+    String? mark,
+  ) async {
     final then = entry.payload['then'];
     final target = entry.payload['target'];
     if (then is! Map ||
@@ -654,7 +658,11 @@ extension SyncEngineDetail on SyncEngine {
     }
     final id = target['id']! as String;
     var version = ((result['task'] as Map)['version']! as num).toInt();
+    var since = mark;
     for (var attempt = 0; ; attempt++) {
+      if (attempt > 0) {
+        since = await _deletionsMark();
+      }
       try {
         final row = await _remote.updateRow(
           'tasks',
@@ -662,7 +670,7 @@ extension SyncEngineDetail on SyncEngine {
           expectedVersion: version,
           changes: Map<String, Object?>.from(then),
         );
-        await _applyUpdateResult(entry.seq, 'tasks', id, row);
+        await _applyUpdateResult(entry.seq, 'tasks', id, row, mark: since);
         return;
       } on RemoteException catch (e) {
         if (!_isVersionConflict(e) || attempt >= conflictRetryMax) {

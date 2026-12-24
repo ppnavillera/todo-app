@@ -400,16 +400,25 @@ extension SyncEngineAttachment on SyncEngine {
       return const AttachResult(AttachOutcome.failed);
     }
 
-    // 올리기 성공: 서버가 정한 `created_at`·`version` 이 든 행을 읽어 로컬에 넣는다.
-    JsonRow? server;
+    // 올리기 성공: 서버가 정한 `created_at`·`version` 이 든 행을 읽어 로컬에 넣는다. 읽는 사이 지워졌으면(서버에 없음) 넣지도 세지도 않는다.
+    var stored = false;
     try {
-      server = await _remote.fetchRow('attachments', id);
+      stored = await _storeServerRows(
+        seq: 0,
+        mark: await _deletionsMark(),
+        rereadIfOlder: false,
+        read: (_) async => [
+          (
+            table: 'attachments',
+            id: id,
+            row: await _remote.fetchRow('attachments', id),
+          ),
+        ],
+      );
     } on RemoteException {
-      server = null;
+      stored = false;
     }
-    if (server != null) {
-      await _store.putRow('attachments', server);
-    } else {
+    if (!stored) {
       // 읽지 못했다: 행은 서버에 있으므로 당겨오기가 가져온다. 그때까지는 올린 첨부로 계속 센다.
       _attachmentState.unconfirmed[id] = _attachmentState.uploading[id]!;
       unawaited(pull());
