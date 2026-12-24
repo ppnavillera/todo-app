@@ -278,7 +278,7 @@ void main() {
 
   tearDown(() => h.dispose());
 
-  group('Q151 (1) 서버 행을 받은 뒤 늦게 넣기 → 영구 삭제한 행', () {
+  group('§8.2-3 Q151 (1) 서버 행을 받은 뒤 늦게 넣기 → 영구 삭제한 행', () {
     test('P2 수정 결과 _applyUpdateResult', () async {
       await start();
       await firstPull();
@@ -445,7 +445,7 @@ void main() {
     });
   });
 
-  group('Q151 (2) 로컬에서 읽어 둔 행을 나중에 다시 넣기 → 영구 삭제한 행', () {
+  group('§8.2-3 Q151 (2) 로컬에서 읽어 둔 행을 나중에 다시 넣기 → 영구 삭제한 행', () {
     for (final (name, act) in <(String, Future<void> Function())>[
       ('L1 목록 지우기 deleteList', () => h.engine.deleteList('l2')),
       ('L2 태그 이름 바꾸기 renameTag', () => h.engine.renameTag('home', 'work')),
@@ -507,7 +507,7 @@ void main() {
     });
   });
 
-  group('Q151 (2) 로컬에서 읽어 둔 행을 나중에 다시 넣기 → 영구 삭제한 행', () {
+  group('§8.2-3 Q151 (2) 로컬에서 읽어 둔 행을 나중에 다시 넣기 → 영구 삭제한 행', () {
     test('L5 되돌리기 _revert: 정렬 옛 값 (메모리 DB 모드)', () async {
       await start(memory: true);
       r.tables['sort_orders']!.add(
@@ -537,7 +537,7 @@ void main() {
     });
   });
 
-  group('Q151 (3) 내가 지웠고 아직 보내지 않은 삭제를 다시 보는가', () {
+  group('§8.2-3 Q151 (3) 내가 지웠고 아직 보내지 않은 삭제를 다시 보는가', () {
     Future<void> sendAll() async {
       for (var i = 0; i < 3; i++) {
         await h.engine.flush(force: true);
@@ -684,7 +684,7 @@ void main() {
   });
 
   group(
-    'Q151 (3) 내가 지웠고 아직 보내지 않은 삭제를 다시 보는가 (다른 기기 없음, 그 표에서 가장 최근에 바뀐 행 = 겹침 안)',
+    '§8.2-3 Q151 (3) 내가 지웠고 아직 보내지 않은 삭제를 다시 보는가 (다른 기기 없음, 그 표에서 가장 최근에 바뀐 행 = 겹침 안)',
     () {
       test('D5b 당겨오기: 폴더 지우기 대기 중 (폴더 가운데 가장 최근에 바뀐 것, 한 시간 전)', () async {
         await start();
@@ -827,7 +827,7 @@ void main() {
     },
   );
 
-  group('대조: 순서가 겹치지 않으면', () {
+  group('§8.2-3 대조: 순서가 겹치지 않으면', () {
     test('C1 응답을 넣은 뒤 삭제와 당겨오기', () async {
       await start();
       await firstPull();
@@ -916,7 +916,7 @@ void main() {
     });
   });
 
-  group('Q151 (4) 받은 옛 행이 그사이 당겨온 새 행을 덮는가', () {
+  group('§8.2-3 Q151 (4) 받은 옛 행이 그사이 당겨온 새 행을 덮는가', () {
     /// 다른 기기가 x 를 v5 로 바꾸고 29초 뒤 다른 할 일도 바꿨다. 당겨오기가 둘 다 반영한다.
     Future<void> newerElsewhere() async {
       r.serverRow('tasks', 'x')!
