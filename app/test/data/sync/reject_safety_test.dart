@@ -306,12 +306,12 @@ void main() {
 
     test('§8.3 차이 수정이 거절되면 고친 글을 버리지 않고 보관하고 안내한다', () async {
       final id = await lost();
-      // 서버의 행은 옛 글이고 다른 기기가 휴지통으로 보냈다. 뒤에 다른 수정은 없다.
-      r.serverTaskById(id)!
-        ..['title'] = '글'
-        ..['deleted_at'] = r.nowText
-        ..['version'] = 2
-        ..['changed_at'] = r.nowText;
+      // 서버의 행은 넣은 그대로(version 1)인데 글이 우리보다 옛것이고, 그 수정은 서버가 거절한다. 뒤에 다른 수정은 없다.
+      r.serverTaskById(id)!['title'] = '글';
+      r.rejectUpdateFor[id] = const RemoteException(
+        status: 400,
+        message: 'VALIDATION',
+      );
       notices.clear();
       r.offline = false;
       await send();
@@ -320,6 +320,20 @@ void main() {
         notices.where((n) => n.kind == SyncNoticeKind.saveFailed),
         isNotEmpty,
       );
+      expect((await queue()).every((e) => e.status == queueHeld), isTrue);
+      expect((await h.localTask(id))!['title'], '글');
+    });
+
+    test('§8.3 넣은 뒤 휴지통으로 간 행은 휴지통에 두고 다른 글은 보관한다', () async {
+      final id = await lost();
+      r.serverTaskById(id)!
+        ..['title'] = '글'
+        ..['deleted_at'] = r.nowText
+        ..['version'] = 2
+        ..['changed_at'] = r.nowText;
+      r.offline = false;
+      await send();
+      expect(await heldTexts(), ['둘째']);
       expect((await queue()).every((e) => e.status == queueHeld), isTrue);
       expect((await h.localTask(id))!['deleted_at'], isNotNull);
     });
@@ -338,6 +352,32 @@ void main() {
       await send();
       expect(r.serverTaskById(id)!['pinned_at'], isNull);
       expect(await queue(), isEmpty);
+    });
+  });
+
+  group('§8.3 응답을 잃은 뒤 다른 기기가 고친 행', () {
+    test('§8.3 다시 보내며 다른 기기의 값을 덮지 않고 다른 글은 보관한다', () async {
+      r.insertErrors.add(_limit);
+      final id = (await h.engine.createTask('글'))!;
+      await send();
+      await h.engine.updateTask(id, {'title': '둘째'});
+      r.loseInsert = true;
+      await h.engine.resendKept([id]);
+      await settle();
+      r.serverTaskById(id)!
+        ..['title'] = '남의 글'
+        ..['due_local'] = '2026-11-12T00:00:00'
+        ..['version'] = 2
+        ..['changed_at'] = r.nowText;
+      r.offline = false;
+      await send();
+      final server = r.serverTaskById(id)!;
+      expect(server['title'], '남의 글');
+      expect(server['due_local'], '2026-11-12T00:00:00');
+      expect((await h.localTask(id))!['title'], '남의 글');
+      expect((await h.localTask(id))!['due_local'], '2026-11-12T00:00:00');
+      expect(await heldTexts(), ['둘째']);
+      expect((await queue()).every((e) => e.status == queueHeld), isTrue);
     });
   });
 
@@ -388,6 +428,28 @@ void main() {
       expect(await h.localTask(child), isNull);
       expect(r.serverTaskById(child), isNull);
       expect(r.serverTaskById(parent), isNull);
+      expect(await queue(), isEmpty);
+    });
+
+    test('§5.11.8 이미 지운 하위는 세지 않는다', () async {
+      r.insertErrors.add(_limit);
+      final parent = (await h.engine.createTask('부모'))!;
+      await send();
+      await h.engine.updateTask(parent, {'title': '고친 부모'});
+      r.offline = true;
+      await h.engine.resendKept([parent]);
+      await settle();
+      final child = (await h.engine.createTask('하위', parentId: parent))!;
+      await h.engine.createTask('남길 하위', parentId: parent);
+      await settle();
+      await h.engine.deleteTask(child);
+      await settle();
+      expect((await h.engine.permanentDeleteOf(parent))?.count, 2);
+      await h.engine.deleteTask(parent);
+      r.offline = false;
+      await send();
+      expect(r.serverTaskById(child), isNull);
+      expect(await h.localTask(child), isNull);
       expect(await queue(), isEmpty);
     });
   });

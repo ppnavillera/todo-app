@@ -793,7 +793,14 @@ void main() {
       await h.engine.updateTask(id, {'title': '고친 글'});
       await h.engine.completeTask(id);
       await h.engine.pinTask(id);
+      await h.engine.saveSortOrders('list:${SyncHarness.inboxId}', {id: 1.0});
+      await h.engine.updateRow('tasks', id, {'kind': 'checklist'});
+      await h.engine.addChecklistItem(id, '우유');
       await send();
+      expect(await h.store.allRows('sort_orders'), hasLength(1));
+      expect(await h.store.allRows('checklist_items'), hasLength(1));
+      expect(r.tables['sort_orders'], isEmpty);
+      expect(r.tables['checklist_items'], isEmpty);
       final row = (await h.localTask(id))!;
       expect([row['title'], row['status']], ['고친 글', 'completed']);
       expect(row['pinned_at'], isNotNull);
@@ -921,6 +928,24 @@ void main() {
       await send();
       expect(await h.store.watchSyncError().first, isNull);
       expect(await h.store.getRow('checklist_items', kept), isNotNull);
+    });
+
+    test('§5.4 C5 할 일이 다른 곳에서 영구 삭제되면 글은 보관하고 줄이 없어진다', () async {
+      r.tables['tasks']!.removeWhere((t) => t['id'] == 'x');
+      r.addDeletion(
+        serverDeletion(
+          id: 'd9',
+          changedAt: '2026-11-10T09:30:00.000000+00:00',
+          tableName: 'tasks',
+          rowId: 'x',
+        ),
+      );
+      await h.engine.pull();
+      await send();
+      expect(await h.store.watchSyncError().first, isNull);
+      expect(await statuses(), [queueHeld]);
+      expect(((await queue()).single.payload['held']! as Map)['title'], '남는 것');
+      expect(await h.store.getRow('checklist_items', kept), isNull);
     });
   });
 
