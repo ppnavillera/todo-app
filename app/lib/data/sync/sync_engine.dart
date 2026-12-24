@@ -44,6 +44,12 @@ abstract interface class SessionRefresher {
   Future<bool> refreshSession();
 }
 
+/// 당겨오기를 [pullStaleRetryMax] 번 다시 해도 읽는 동안 다른 당겨오기가 먼저 반영해, 아무것도 반영하지 않고 그만뒀다 (00 §8.2, Q150).
+/// 이름은 주기 작업의 `end error` 표지에 그대로 나온다.
+class StalePullException implements Exception {
+  const StalePullException();
+}
+
 /// 동기화 엔진 (00 §8, B-flutter §4.3): 로컬 DB 우선 쓰기 + 쓰기 대기열 + 변경분 당겨오기 + 실시간 신호.
 ///
 /// 원격·로컬 저장소·시계·예약 실행기를 모두 받는다. `DateTime.now()`·`Timer`·`Future.delayed` 를 직접 쓰지 않는다
@@ -2037,6 +2043,10 @@ class SyncEngine {
       _pullAgain = false;
       try {
         await _pullOnce();
+      } on StalePullException {
+        // 상한까지 다시 읽어도 낡았다 (Q150): 아무것도 반영하지 않았다. 성공도 통신 실패도 아니므로 실패 표시는 그대로 두고 재시도로 넘긴다.
+        _scheduleRetry();
+        return;
       } on Object {
         // 읽다가 실패하면 아무것도 바꾸지 않았다. 재시도 간격 뒤 다시 한다.
         if (_pullForceAgain && !_disposed) {
@@ -2073,7 +2083,13 @@ class SyncEngine {
     }
 
     var firstPull = await _isFirstPull();
-    while (true) {
+    for (var attempt = 0; attempt <= pullStaleRetryMax; attempt++) {
+      // 00 §8.2 (Q150): 모든 표의 커서를 **첫 요청 전에** 읽고 이 값으로 받는다. 표를 읽을 때마다 읽으면, 앞 표를 받은 뒤
+      // 다른 당겨오기가 옮긴 `deletions` 커서로 읽어 그 사이의 삭제 기록을 놓치고도 반영 때의 비교를 통과한다.
+      final cursors = <String, String?>{
+        for (final table in pulledTables) table: await _store.cursor(table),
+      };
+
       // 00 §8.2-3: 첫 당겨오기는 다른 표를 읽기 **전에** 가장 최근 삭제 기록을 기준점으로 잡는다. 뒤에 잡으면 읽는 동안
       // 지워진 행의 기록이 기준점보다 앞이 되어 빠질 수 있다. 삭제 기록이 없으면(null) 아래에서 처음부터 읽는다.
       final baseline = firstPull
@@ -2081,10 +2097,8 @@ class SyncEngine {
           : null;
 
       final fetched = <String, List<JsonRow>>{};
-      final cursors = <String, String?>{};
       final from = <String, String?>{};
       for (final table in pulledTables) {
-        cursors[table] = await _store.cursor(table);
         from[table] = firstPull && table == 'deletions'
             ? baseline
             : cursors[table];
@@ -2093,6 +2107,13 @@ class SyncEngine {
 
       // 한 트랜잭션으로 적용한다. 도중에 실패하면 로컬도 커서도 그대로다.
       final applied = await _store.transaction(() async {
+        // 읽은 뒤 다른 당겨오기(백그라운드 작업·웹의 다른 탭)가 반영했으면 받은 것은 낡았을 수 있다: 그쪽이 지운 행을
+        // 되살리거나(그 삭제 기록은 커서가 지나가 다시 오지 않는다) 옛 행으로 덮을 수 있다 (Q150). 아무것도 쓰기 전에 버린다.
+        for (final table in pulledTables) {
+          if (await _store.cursor(table) != cursors[table]) {
+            return false;
+          }
+        }
         // 첫 당겨오기로 읽는 동안 다른 당겨오기(백그라운드 작업·웹의 다른 탭)나 내 쓰기가 로컬을 바꿨으면 받은 것을 버린다.
         // 그쪽이 넣은 행이 이번 기준점보다 앞서 지워졌으면, 그대로 반영할 때 그 삭제 기록을 건너뛴 채 커서가 넘어간다.
         if (firstPull && !await _isFirstPull()) {
@@ -2126,6 +2147,7 @@ class SyncEngine {
       }
       firstPull = false; // 보통 당겨오기로 다시 읽는다
     }
+    throw const StalePullException();
   }
 
   /// 「로컬이 빈 첫 당겨오기」인가 (00 §8.2-3): 모든 표의 커서가 없고, 쓰기 대기열에 항목이 하나도 없고(실패 항목 포함),
