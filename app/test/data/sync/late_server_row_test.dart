@@ -14,6 +14,7 @@ import 'package:todo_app/data/local/drift_local_store.dart';
 import 'package:todo_app/data/local/storage_mode.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
+import 'package:todo_app/data/sync/sync_notice.dart';
 import 'package:todo_app/platform/files/file_picker_port.dart';
 
 import '../../support/fake_ports.dart';
@@ -53,10 +54,17 @@ class HoldRemote extends FakeRemote {
       await g.future;
     }
     if (error != null) {
+      final failure = error as RemoteException;
+      if (noDetails && failure.message == 'VERSION_CONFLICT') {
+        throw RemoteException(status: failure.status, message: failure.message);
+      }
       throw error;
     }
     return value;
   }
+
+  /// 충돌 응답에 현재 행(details)을 싣지 않는다.
+  bool noDetails = false;
 
   /// 행 읽기에 답하기 전에 하는 일.
   Future<void> Function()? onFetchRow;
@@ -1024,5 +1032,111 @@ void main() {
       await settle();
       expect(await store.queueEntries(), isEmpty);
     });
+  });
+
+  group('§8.3 Q151 수정 결과를 넣는 사이', () {
+    /// 수정 응답을 받은 뒤, 로컬에 넣는 도중의 [at] 지점에서 한 번 [meanwhile] 을 한다. 그 지점이 없으면(넣기가 한 번에 끝나면) 뒤에 한다.
+    Future<void> during(Future<void> Function() meanwhile) async {
+      r.hold('updateRow:x');
+      await h.engine.updateTask('x', {'title': '새'});
+      await r.arrived.future;
+      final reached = Completer<void>();
+      final gate = Completer<void>();
+      var done = false;
+      // 첫 트랜잭션 뒤의, 트랜잭션 밖 행 읽기 직후.
+      store.beforeTransaction = () async {
+        store.afterGetRow = () async {
+          done = true;
+          reached.complete();
+          await gate.future;
+        };
+      };
+      r.gate.complete();
+      await Future.any([reached.future, h.engine.idle()]);
+      await meanwhile();
+      if (done) {
+        gate.complete();
+      }
+      store
+        ..beforeTransaction = null
+        ..afterGetRow = null;
+      await h.engine.idle();
+      await pumpEventQueue(times: 200);
+      await h.engine.idle();
+    }
+
+    test('§8.2 그 사이 당겨오기가 넣은 더 새 행은 늦은 수정 결과가 덮지 않는다', () async {
+      await start();
+      await firstPull();
+      await during(() async {
+        r.serverRow('tasks', 'x')!
+          ..['title'] = '남'
+          ..['version'] = 3
+          ..['changed_at'] = at(20);
+        // 커서가 겹침 시간 밖으로 지나가 다음 당겨오기가 x 를 다시 받지 않는다.
+        r.serverRow('tasks', 'keep')!
+          ..['version'] = 2
+          ..['changed_at'] = at(60);
+        await h.engine.pull();
+      });
+      expect((await store.getRow('tasks', 'x'))!['title'], '남');
+      expect((await store.getRow('tasks', 'x'))!['version'], 3);
+    });
+
+    test('§8.3 그 사이에 지우면 삭제가 취소되지 않는다', () async {
+      await start();
+      await firstPull();
+      await during(() => h.engine.deleteTask('x'));
+      await h.engine.flush(force: true);
+      await h.engine.idle();
+      expect(r.serverRow('tasks', 'x')!['deleted_at'], isNotNull);
+      expect((await store.getRow('tasks', 'x'))!['deleted_at'], isNotNull);
+    });
+  });
+
+  group('§8.3 Q151 충돌 뒤 다시 보낼 때의 base', () {
+    for (final noDetails in [false, true]) {
+      test(
+        '§8.3 서버에서 빈 필드를 고치는데 다른 필드의 충돌이 두 번 나도 내 값이 남는다 (details ${noDetails ? '없음' : '있음'})',
+        () async {
+          await start();
+          await firstPull();
+          final notices = <SyncNotice>[];
+          h.engine.notices.listen(notices.add);
+          final row = r.serverRow('tasks', 'x')!;
+          row
+            ..['title'] = '남1'
+            ..['version'] = 2;
+          r
+            ..noDetails = noDetails
+            ..hold('updateRow:x');
+          await h.engine.updateTask('x', {'due_local': '2026-11-20T00:00:00'});
+          await r.arrived.future;
+          if (noDetails) {
+            // 행을 따로 읽는 길: 읽은 뒤에 다른 기기가 또 고친다.
+            final first = r.gate;
+            r.hold('fetchRow:x');
+            first.complete();
+            await r.arrived.future;
+          }
+          row
+            ..['priority'] = 3
+            ..['version'] = 3;
+          r.gate.complete();
+          await h.engine.idle();
+          await pumpEventQueue(times: 200);
+          await h.engine.idle();
+          expect(
+            r.serverRow('tasks', 'x')!['due_local'],
+            '2026-11-20T00:00:00',
+          );
+          expect(
+            (await store.getRow('tasks', 'x'))!['due_local'],
+            '2026-11-20T00:00:00',
+          );
+          expect(notices, isEmpty);
+        },
+      );
+    }
   });
 }

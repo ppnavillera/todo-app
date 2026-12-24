@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/features/task_detail/checklist_section.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
@@ -177,6 +181,24 @@ void main() {
       await closeApp(tester, bed);
     });
 
+    testWidgets('§5.5 S18-g 항목 제목을 비운 채 앱이 뒤로 가면 지우지 않고, 칸을 벗어나면 지운다', (
+      tester,
+    ) async {
+      final bed = await open(tester);
+      await type(tester, itemFields.first, '');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await pause(tester);
+      expect(serverItems(bed), ['우유', '빵']);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tapAt(tester, detailTitleField);
+      expect(serverItems(bed), ['빵']);
+      await closeApp(tester, bed);
+    });
+
     testWidgets('§5.2 S18-g 치던 중 앱이 뒤로 가면(paused) 저장된다', (tester) async {
       final bed = await open(tester);
       await type(tester, itemFields.first, '두유');
@@ -256,6 +278,50 @@ void main() {
         hasLength(1),
       );
       await closeApp(tester, bed);
+    });
+  });
+
+  group('§5.5 「항목 추가」 줄에서 더하는 동안', () {
+    Widget section(String task, Future<bool> Function(String) onAdd) =>
+        MaterialApp(
+          home: Material(
+            child: ChecklistSection(
+              key: ValueKey(task),
+              drafts: ChecklistDrafts(),
+              items: const [],
+              onToggle: (_, _) {},
+              onRename: (_, _) {},
+              onAdd: onAdd,
+              formatter: FilteringTextInputFormatter.singleLineFormatter,
+            ),
+          ),
+        );
+
+    testWidgets('§5.5 ITEM-147 다른 할 일로 바뀌어도 오류가 나지 않는다', (tester) async {
+      final done = Completer<bool>();
+      await tester.pumpWidget(section('a', (_) => done.future));
+      await tester.enterText(find.byType(TextField), '두부');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.pumpWidget(section('b', (_) async => true));
+      done.complete(true);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('§5.5 ITEM-147 그 사이에 친 다음 글은 칸에 남는다', (tester) async {
+      final done = Completer<bool>();
+      await tester.pumpWidget(section('a', (_) => done.future));
+      await tester.enterText(find.byType(TextField), '두부');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '콩');
+      done.complete(true);
+      await tester.pump();
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '콩',
+      );
     });
   });
 
