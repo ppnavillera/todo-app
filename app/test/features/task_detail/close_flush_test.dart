@@ -391,4 +391,154 @@ void main() {
       await closeApp(tester, bed);
     });
   });
+
+  group('§5.5 「항목 추가」 줄과 앱이 뒤로 갈 때 (사람 결정 2026-12-24)', () {
+    void life(WidgetTester tester, List<AppLifecycleState> states) {
+      for (final state in states) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+    }
+
+    /// 안드로이드가 내는 순서 그대로: 가려질 때와 돌아올 때.
+    void hide(WidgetTester tester) => life(tester, const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]);
+    void show(WidgetTester tester) => life(tester, const [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]);
+    String addText(WidgetTester tester) =>
+        tester.widget<TextField>(itemFields.last).controller!.text;
+
+    testWidgets('§5.5 가려지면(paused) 항목으로 더하고, 돌아오면 칸은 비고 목록에 보인다', (
+      tester,
+    ) async {
+      final bed = await open(tester);
+      await type(tester, itemFields.last, '두부');
+      hide(tester);
+      await pause(tester);
+      expect(serverItems(bed), ['우유', '빵', '두부']);
+      show(tester);
+      await pause(tester);
+      expect(serverItems(bed), ['우유', '빵', '두부']);
+      expect(addText(tester), '');
+      expect(
+        tester.widgetList<TextField>(itemFields).map((f) => f.controller!.text),
+        contains('두부'),
+      );
+      await closeApp(tester, bed);
+    });
+
+    testWidgets('§5.5 hidden 만 와도 더한다 (웹의 탭 숨김)', (tester) async {
+      final bed = await open(tester);
+      await type(tester, itemFields.last, '두부');
+      life(tester, const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]);
+      await pause(tester);
+      expect(serverItems(bed), ['우유', '빵', '두부']);
+      expect(addText(tester), '');
+      life(tester, const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]);
+      await closeApp(tester, bed);
+    });
+
+    testWidgets('§5.5 inactive(알림창·권한 창)로는 아무것도 더하거나 저장하지 않는다', (tester) async {
+      final bed = await open(tester);
+      await type(tester, itemFields.first, '두유');
+      await type(tester, detailTitleField, '새 제목');
+      // 제목 칸으로 옮기며 항목 제목은 저장된다. 그 뒤에 새 항목 줄에 친다.
+      await type(tester, itemFields.last, '두부');
+      life(tester, const [AppLifecycleState.inactive]);
+      await tester.pump(const Duration(milliseconds: 50));
+      await settle(tester);
+      expect(serverItems(bed), ['두유', '빵']);
+      expect(addText(tester), '두부');
+      life(tester, const [AppLifecycleState.resumed]);
+      await closeApp(tester, bed);
+    });
+
+    testWidgets('§5.5 공백만 있으면 더하지 않는다', (tester) async {
+      final bed = await open(tester);
+      await type(tester, itemFields.last, '   ');
+      hide(tester);
+      await pause(tester);
+      expect(serverItems(bed), ['우유', '빵']);
+      expect(bed.harness.remote.insertedRows, isEmpty);
+      show(tester);
+      await closeApp(tester, bed);
+    });
+
+    testWidgets('§5.5 조합 중인 한글도 빠지지 않고 한 번만 더한다', (tester) async {
+      final bed = await open(tester);
+      await tester.tap(itemFields.last);
+      await tester.pump();
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '두부',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 1, end: 2),
+        ),
+      );
+      await tester.pump();
+      hide(tester);
+      await pause(tester);
+      show(tester);
+      await pause(tester);
+      expect(serverItems(bed), ['우유', '빵', '두부']);
+      expect(addText(tester), '');
+      await pressEscape(tester);
+      await pause(tester);
+      expect(serverItems(bed), ['우유', '빵', '두부']);
+      await closeApp(tester, bed);
+    });
+
+    testWidgets('§5.5 가려진 직후 뒤로가기로 닫아도 항목은 하나다', (tester) async {
+      final bed = await open(tester);
+      await type(tester, itemFields.last, '두부');
+      hide(tester);
+      show(tester);
+      await tester.binding.handlePopRoute();
+      await pause(tester);
+      await pause(tester);
+      expect(detailRoot, findsNothing);
+      expect(serverItems(bed), ['우유', '빵', '두부']);
+      await closeApp(tester, bed);
+    });
+
+    testWidgets('§5.5 뒤로가기로 닫은 직후 가려져도 항목은 하나다', (tester) async {
+      final bed = await open(tester);
+      await type(tester, itemFields.last, '두부');
+      await tester.binding.handlePopRoute();
+      hide(tester);
+      await pause(tester);
+      await pause(tester);
+      expect(serverItems(bed), ['우유', '빵', '두부']);
+      show(tester);
+      await closeApp(tester, bed);
+    });
+
+    testWidgets('§5.11.9 가려질 때 한도에 걸리면 안내를 띄우고 글은 칸에 남는다', (tester) async {
+      final bed = await open(tester, freeItems: 2);
+      await type(tester, itemFields.last, '두부');
+      hide(tester);
+      await pause(tester);
+      expect(serverItems(bed), ['우유', '빵']);
+      show(tester);
+      await pause(tester);
+      expect(addText(tester), '두부');
+      expect(
+        find.textContaining('하위 할일의 개수 제한에 도달했습니다'),
+        findsWidgets,
+        reason: '한도 안내',
+      );
+      await closeApp(tester, bed);
+    });
+  });
 }
