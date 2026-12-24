@@ -194,14 +194,14 @@ class TaskDetailViewState extends State<TaskDetailView>
     _bind(widget.taskId);
   }
 
-  /// 앱이 뒤로 가면 치던 제목·본문·항목 제목을 내보낸다: 그대로 종료되면 닫는 길을 지나지 않는다 (S18, 사람 결정 2026-12-24).
-  /// 「항목 추가」 줄은 상세를 닫는 것이 아니라 그대로 둔다.
+  /// 앱이 가려지면(hidden·paused, 웹은 탭 숨김) 치던 제목·본문·항목 제목을 내보내고 「항목 추가」 줄의 글은 항목으로 더한다: 그대로
+  /// 종료되면 닫는 길을 지나지 않는다 (S18·P3, 사람 결정 2026-12-24). 알림창·권한 창(inactive)에는 하지 않는다.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       flushPending();
-      unawaited(_flushItems(leaving: false));
+      unawaited(_flushItems(blanks: false));
     }
   }
 
@@ -430,24 +430,29 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
   }
 
-  /// 치던 항목 제목(과 [leaving] 이면 「항목 추가」 줄)을 저장한다 (S18·P3). 꺼내는 것은 부르는 즉시이고 넣기가 끝나면 끝난다.
+  /// 항목 쓰기의 순서: 뒤의 내보내기(닫기)는 앞의 것(앱이 가려질 때)이 끝난 뒤에 끝나야 빈 행 정리 판정이 그 항목을 본다.
+  Future<void> _itemWrites = Future<void>.value();
+
+  /// 치던 항목 제목과 「항목 추가」 줄을 저장한다 (S18·P3). 꺼내는 것은 부르는 즉시이고 넣기가 끝나면 끝난다.
   /// 「항목 추가」 글이 한도에 걸리면 안내를 띄우고 글을 남긴 뒤 false. 편집이 막힌 상태면 보내지 않는다.
-  /// [leaving] 이 거짓이면(앱이 뒤로 감) 비운 제목은 두고 「항목 추가」 줄도 두지 않고 보낸다: 다시 치려던 항목이 지워지지 않게.
-  Future<bool> _flushItems({bool leaving = true}) {
+  /// [blanks] 가 거짓이면(앱이 가려짐) 비운 제목은 두고 보낸다: 다시 치려던 항목이 지워지지 않게.
+  Future<bool> _flushItems({bool blanks = true}) {
     final id = _boundId;
     final drafts = _drafts;
-    final renames = drafts.takeAll(blanks: leaving);
+    final renames = drafts.takeAll(blanks: blanks);
     if (_block != EditBlock.none) {
       return Future.value(true);
     }
     final live = {for (final item in _items) item['id']};
     renames.removeWhere((itemId, _) => !live.contains(itemId));
-    final add = leaving && closingAddsTypedChecklistItem ? drafts.add : '';
+    final add = closingAddsTypedChecklistItem ? drafts.add : '';
     if (add.trim().isNotEmpty) {
-      drafts.add = '';
+      drafts.replaceAdd(''); // 바로 비운다: 가려짐과 닫기가 이어져도 한 번만 더한다
     }
     final session = widget.session;
-    return () async {
+    final previous = _itemWrites;
+    final done = () async {
+      await previous;
       try {
         for (final MapEntry(key: itemId, value: title) in renames.entries) {
           await session.engine.renameChecklistItem(itemId, title);
@@ -459,9 +464,11 @@ class TaskDetailViewState extends State<TaskDetailView>
         if (result == AddItemResult.added) {
           return true;
         }
-        // 글을 잃지 않는다: 지금 칸이면 칸에, 이미 떠났으면 다시 열 때 칸에.
+        // 글을 잃지 않는다: 지금 칸이면 칸에(그 사이 새로 친 글이 없을 때), 이미 떠났으면 다시 열 때 칸에.
         if (identical(drafts, _drafts) && mounted) {
-          drafts.add = add;
+          if (drafts.add.isEmpty) {
+            drafts.replaceAdd(add);
+          }
         } else {
           session.checklistAddDrafts[id] = add;
         }
@@ -475,6 +482,8 @@ class TaskDetailViewState extends State<TaskDetailView>
         return true;
       }
     }();
+    _itemWrites = done;
+    return done;
   }
 
   /// 내용 자리의 마지막 높이 (낮은 모양에서 커서를 따라 스크롤하는 데만 쓴다).

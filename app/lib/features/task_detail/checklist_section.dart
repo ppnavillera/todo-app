@@ -14,6 +14,15 @@ class ChecklistDrafts {
   /// 「항목 추가」 줄에 치던 글.
   String add;
 
+  /// 칸이 있으면 등록해 둔다: 상세가 치던 새 항목 글을 꺼내거나 되돌릴 때 칸의 글도 맞춘다.
+  void Function(String text)? showAdd;
+
+  /// [add] 를 바꾸고 칸에도 보인다.
+  void replaceAdd(String text) {
+    add = text;
+    showAdd?.call(text);
+  }
+
   /// 칸에 마지막으로 넣었거나 저장한 제목. 저장 판단은 지금 행이 아니라 이 값과 견준다: 커서만 둔 사이 다른 기기가 바꾼 이름을
   /// 옛 이름으로 덮지 않는다.
   final Map<String, String> shown = {};
@@ -100,17 +109,32 @@ class _ChecklistSectionState extends State<ChecklistSection> {
   @override
   void initState() {
     super.initState();
+    widget.drafts.showAdd = _showAdd;
     _sync();
+  }
+
+  void _showAdd(String text) {
+    _add.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
   }
 
   @override
   void didUpdateWidget(ChecklistSection oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.drafts != widget.drafts) {
+      oldWidget.drafts.showAdd = null;
+      widget.drafts.showAdd = _showAdd;
+    }
     _sync();
   }
 
   @override
   void dispose() {
+    if (widget.drafts.showAdd == _showAdd) {
+      widget.drafts.showAdd = null;
+    }
     for (final c in _controllers.values) {
       c.dispose();
     }
