@@ -881,3 +881,18 @@
 
 - 스크립트마다 끝난 뒤 설치된 apk 의 해시를 다시 봤고 2절과 같다. qemu PRI 최저 31(20초마다), 「응답하지 않음」 창 0. 새 계정은 4A-2 가 만든 1개다.
 - 로그: `artifacts/sprint-3C-q2-android-<스프린트>.log`, `sprint-3C-q2-watch-<스프린트>.log`.
+
+**3C 1단계 (JWT 창이 필요 없는 범위, 13:30~14:16)**: 종료 0, PASS 12, FAIL 0. 이번 수정이 바꾼 주기 작업 경로를 기기에서 확인했다.
+- 앱이 뒤에 살아 있을 때(B15): 표지 `start` → `session main` → `end pulled`, 다른 기기의 할 일이 시작 1,417ms 뒤 로컬에 도착(한계 5,000).
+- 앱이 죽은 뒤(B16): 표지 `start` → `session storage` → `end pulled`, 2,378ms.
+- B13·B14·B19 도 PASS, 금지 로그 0. 감시 기록에 빠진 구간 없음(20초마다 138줄, PRI 최저 31).
+- 2단계(B17·B18)는 돌리지 않았다. 통과로 치지 않는다.
+
+### 7. 정적 검사와 단위 시험 (14:17~14:23)
+| 명령 | 결과 |
+|---|---|
+| `flutter analyze` | 경고 0 |
+| `flutter test` (VM) | 2,929개 통과 |
+| `TZ=America/New_York flutter test` | 2,929개 통과 |
+| `flutter test --platform chrome test/core` | 1,459개 통과 |
+| `flutter build web` (옵션 없음) | 40초에 끝남. 글꼴 도구가 멈추지 않았다 |
