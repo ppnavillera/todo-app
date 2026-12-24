@@ -68,6 +68,14 @@ class RlsRemote extends FakeRemote {
     if (foreignSession) {
       throw const RemoteException(status: 404, message: 'NOT_FOUND');
     }
+    // 서버의 t2_guard: 휴지통의 할 일은 되살리기(list_id·deleted_at 만) 말고는 어떤 수정도 거절한다.
+    if (table == 'tasks' &&
+        serverTaskById(id)?['deleted_at'] != null &&
+        !(changes.containsKey('deleted_at') &&
+            changes['deleted_at'] == null &&
+            changes.keys.every(const {'list_id', 'deleted_at'}.contains))) {
+      throw const RemoteException(status: 403, message: 'IN_TRASH');
+    }
     if (_missingGroup(table, changes['group_id']) ||
         table == 'tasks' &&
             ((serverTaskById(id)?['deleted_at'] == null &&
@@ -365,8 +373,16 @@ void main() {
       await expectNotBlocked();
       expect(r.serverTaskById('x')!['deleted_at'], isNotNull);
       expect((await h.localTask('x'))!['deleted_at'], isNotNull);
-      expect(await queue(), isEmpty);
-      expect(r.serverTaskById('x')!['title'], '새', reason: '고친 글은 남는다');
+      // 서버는 휴지통의 할 일에 수정을 받지 않는다: 안내하고 고친 글은 보관한다.
+      expect(r.serverTaskById('x')!['title'], isNot('새'));
+      final held = await queue();
+      expect([for (final e in held) e.status], [queueHeld]);
+      expect((held.single.payload['held']! as Map)['title'], '새');
+      expect(
+        [for (final n in notices) n.kind],
+        [SyncNoticeKind.saveFailed],
+        reason: '고친 글은 남는다',
+      );
     });
 
     test('§8.3 지워진 폴더를 가리키는 새 목록은 폴더 없이 저장한다', () async {

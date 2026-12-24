@@ -63,18 +63,12 @@ extension SyncEngineReject on SyncEngine {
     if (row == null || row['deleted_at'] != null) {
       return null;
     }
-    final rows = await _store.allRows('tasks');
-    final ids = <String>{taskId};
-    for (var grew = true; grew;) {
-      grew = false;
-      for (final other in rows) {
-        if (other['deleted_at'] == null &&
-            ids.contains(other['parent_id']) &&
-            ids.add(other['id']! as String)) {
-          grew = true;
-        }
-      }
-    }
+    // 세는 것과 지우는 것([_deleteKept])은 같다: 자신과 서버에 아직 없는 하위.
+    final ids = _subtree(
+      taskId,
+      await _store.allRows('tasks'),
+      await _queuedTaskIds(),
+    );
     if (ids.length == 1 &&
         '${row['title'] ?? ''}'.trim().isEmpty &&
         '${row['content'] ?? ''}'.trim().isEmpty &&
@@ -284,12 +278,15 @@ extension SyncEngineReject on SyncEngine {
     await _absorbKeptWrites();
     var purging = false;
     await _store.transaction(() async {
-      final unsaved = await _unsavedTaskIds();
-      final ids = _subtree(id, await _store.allRows('tasks'), unsaved).toSet();
+      final ids = _subtree(
+        id,
+        await _store.allRows('tasks'),
+        await _queuedTaskIds(),
+      ).toSet();
       final sent = [
         for (final entry in await _store.queueEntries())
           if (entry.kind == queueInsertTask &&
-              entry.isResending &&
+              entry.isPending &&
               entry.attempts > 0 &&
               ids.contains(entry.payload['id']))
             entry.payload['id']! as String,
@@ -393,22 +390,7 @@ extension SyncEngineReject on SyncEngine {
       : _Handled.resend;
 
   /// 보관할 글. 할 일의 제목·본문, 체크 항목의 글. 목록·태그 이름, 삭제·완료·정렬·고정은 글이 아니다.
-  Map<String, Object?>? _heldOf(QueueEntry entry) {
-    final payload = entry.payload;
-    final (String table, Object? id, Object? values) = switch (entry.kind) {
-      queueInsertTask => ('tasks', payload['id'], payload),
-      queueInsertRow => (
-        payload['table']! as String,
-        (payload['row'] as Map?)?['id'],
-        payload['row'],
-      ),
-      queueUpdateRow => (
-        payload['table']! as String,
-        payload['id'],
-        payload['changes'],
-      ),
-      _ => ('', null, null),
-    };
+  Map<String, Object?>? _textOf(String table, Object? id, Object? values) {
     if ((table != 'tasks' && table != 'checklist_items') || values is! Map) {
       return null;
     }
@@ -417,6 +399,72 @@ extension SyncEngineReject on SyncEngine {
         if ('${values[field] ?? ''}'.trim().isNotEmpty) field: values[field],
     };
     return text.isEmpty ? null : {'table': table, 'id': id, ...text};
+  }
+
+  /// 이 쓰기가 보내려던 글.
+  Map<String, Object?>? _heldOf(QueueEntry entry) {
+    final payload = entry.payload;
+    return switch (entry.kind) {
+      queueInsertTask => _textOf('tasks', payload['id'], payload),
+      queueInsertRow => _textOf(
+        payload['table']! as String,
+        (payload['row'] as Map?)?['id'],
+        payload['row'],
+      ),
+      queueUpdateRow => _textOf(
+        payload['table']! as String,
+        payload['id'],
+        payload['changes'],
+      ),
+      _ => null,
+    };
+  }
+
+  /// 새 행의 넣기를 버릴 때 보관할 글: 처음 `payload` 가 아니라 **마지막에 친 글**(로컬 행, 행이 이미 없으면 뒤의 수정까지).
+  Future<Map<String, Object?>?> _heldNow(QueueEntry entry) async {
+    final task = entry.kind == queueInsertTask;
+    final table = task ? 'tasks' : entry.payload['table']! as String;
+    final values = task ? entry.payload : entry.payload['row']! as Map;
+    final id = values['id']! as String;
+    var row = await _store.getRow(table, id);
+    if (row == null) {
+      row = Map<String, Object?>.from(values);
+      for (final other in await _store.queueEntries()) {
+        if (other.kind == queueUpdateRow &&
+            other.payload['table'] == table &&
+            other.payload['id'] == id) {
+          row.addAll(
+            Map<String, Object?>.from(other.payload['changes']! as Map),
+          );
+        }
+      }
+    }
+    return _textOf(table, id, row);
+  }
+
+  /// 글만 담은 보관 항목을 더한다 (트랜잭션 안에서 부른다).
+  Future<void> _holdText(
+    String table,
+    String id,
+    Map<String, Object?> held,
+  ) async {
+    final seq = await _store.enqueue(
+      kind: queueUpdateRow,
+      rowIds: [id],
+      payload: {'table': table, 'id': id, _heldKey: held},
+    );
+    await _store.markQueueEntry(seq, queueHeld);
+  }
+
+  /// 함께 지워지는 체크 항목의 글을 보관한다 (트랜잭션 안에서 부른다).
+  Future<void> _holdItemsOf(String taskId) async {
+    for (final item in await _liveItems(taskId)) {
+      final id = item['id']! as String;
+      final held = _textOf('checklist_items', id, item);
+      if (held != null) {
+        await _holdText('checklist_items', id, held);
+      }
+    }
   }
 
   /// [seq] 항목을 보관한 글로 바꾼다. 보관할 글이 없으면 지운다.
@@ -490,6 +538,10 @@ extension SyncEngineReject on SyncEngine {
               (other.kind == queueDeleteRow && other.payload['id'] == id),
         );
     if (await _remote.fetchRow('tasks', id) != null) {
+      // 다시 보내기의 차이 수정이 거절됐다.
+      if (entry.payload[fromKeptKey] == true) {
+        return _rejectedDiff(entry, e, 'tasks', id);
+      }
       // 앞선 시도가 반영되고 응답만 잃었다: 성공이다.
       await _store.removeQueueEntry(entry.seq);
       return _Handled.done;
@@ -497,7 +549,6 @@ extension SyncEngineReject on SyncEngine {
     final purged = await _remote.hasDeletion('tasks', id);
     if (userDeleted || purged) {
       // 올라가기 전에 지운 할 일: 오류 줄 없이 버리고 글만 보관한다. 다른 곳에서 영구 삭제된 것은 되살리지 않고 안내한다.
-      final held = _heldOf(entry);
       if (!userDeleted) {
         _notice(
           SyncNoticeKind.saveFailed,
@@ -507,7 +558,8 @@ extension SyncEngineReject on SyncEngine {
         );
       }
       await _store.transaction(() async {
-        await _holdOrRemove(entry, held, code);
+        await _holdOrRemove(entry, await _heldNow(entry), code);
+        await _holdItemsOf(id);
         await _removeLocalTasks({id});
       });
       return _Handled.done;
@@ -552,6 +604,9 @@ extension SyncEngineReject on SyncEngine {
     final id = row['id']! as String;
     final local = await _store.getRow('checklist_items', id);
     if (await _remote.fetchRow('checklist_items', id) != null) {
+      if (entry.payload[fromKeptKey] == true) {
+        return _rejectedDiff(entry, e, 'checklist_items', id);
+      }
       await _store.removeQueueEntry(entry.seq);
       return _Handled.done;
     }
@@ -564,7 +619,6 @@ extension SyncEngineReject on SyncEngine {
     }
     if (await _remote.hasDeletion('checklist_items', id) ||
         await _gone('tasks', row['task_id']! as String)) {
-      final held = _heldOf(entry);
       _notice(
         SyncNoticeKind.saveFailed,
         table: 'checklist_items',
@@ -572,7 +626,7 @@ extension SyncEngineReject on SyncEngine {
         code: code,
       );
       await _store.transaction(() async {
-        await _holdOrRemove(entry, held, code);
+        await _holdOrRemove(entry, await _heldNow(entry), code);
         await _store.deleteRow('checklist_items', id);
       });
       return _Handled.done;
@@ -582,6 +636,48 @@ extension SyncEngineReject on SyncEngine {
       return _Handled.skip;
     }
     await _markKept(entry, code);
+    return _Handled.done;
+  }
+
+  /// 서버에 이미 있는 행으로 보낸 차이 수정([_sendRebuilt])이 거절됐다: 다른 거절된 수정처럼 서버 값으로 되돌리고
+  /// 안내하며 글은 보관한다. version 충돌은 그 사이 서버가 바뀐 것이라 다시 견줘 보낸다.
+  Future<_Handled> _rejectedDiff(
+    QueueEntry entry,
+    RemoteException e,
+    String table,
+    String id,
+  ) async {
+    if (_isVersionConflict(e)) {
+      return _Handled.resend;
+    }
+    final code = e.message.trim();
+    final mine =
+        (entry.kind == queueInsertTask ? entry.payload : entry.payload['row'])!
+            as Map;
+    JsonRow? server;
+    final stored = await _storeServerRows(
+      seq: entry.seq,
+      mark: await _deletionsMark(),
+      rereadIfOlder: true,
+      read: (_) async {
+        server = await _remote.fetchRow(table, id);
+        return [(table: table, id: id, row: server)];
+      },
+      also: (rows, later) async {
+        final text = _textOf(table, id, {
+          for (final field in const ['title', 'content'])
+            if (server?[field] != mine[field]) field: mine[field],
+        });
+        await _holdOrRemove(entry, text, code);
+        if (server == null) {
+          await _store.deleteRow(table, id);
+        }
+      },
+    );
+    if (!stored) {
+      return _Handled.resend;
+    }
+    _notice(SyncNoticeKind.saveFailed, table: table, rowId: id, code: code);
     return _Handled.done;
   }
 

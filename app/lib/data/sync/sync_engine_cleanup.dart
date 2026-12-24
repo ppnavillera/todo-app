@@ -79,9 +79,11 @@ extension SyncEngineCleanup on SyncEngine {
     if (!userDeleted && !purged) {
       return;
     }
-    final held = purged ? _heldOf(entry) : null;
     await _store.transaction(() async {
-      await _holdOrRemove(entry, held, null);
+      await _holdOrRemove(entry, purged ? await _heldNow(entry) : null, null);
+      if (purged && task) {
+        await _holdItemsOf(id);
+      }
       if (task) {
         await _removeLocalTasks({id});
       } else {
@@ -108,15 +110,18 @@ extension SyncEngineCleanup on SyncEngine {
           }
           root = parent;
         }
-        // 목록 지우기가 켠 삭제 표시는 넣을 내용이 아니다. 목록이 없으면 받은편지함으로.
-        final inbox = await _store.inboxList();
+        // 목록 지우기가 켠 삭제 표시는 넣을 내용이 아니다. 목록이 없으면 상위의 목록이나 받은편지함으로.
+        final top = rows.where((r) => r['id'] == root).first;
+        final home = await _store.getRow('lists', '${top['list_id']}') == null
+            ? await _homeFor(top)
+            : null;
         for (final member in _subtree(root, rows, unsent)) {
           final row = rows.where((r) => r['id'] == member).first;
-          final list = await _store.getRow('lists', '${row['list_id']}');
           await _store.putRow('tasks', {
             ...row,
             'deleted_at': null,
-            if (list == null && inbox != null) 'list_id': inbox.id,
+            if (home != null) 'list_id': home.listId,
+            if (home != null && member == root) 'parent_id': home.parentId,
           });
         }
         // 다시 만든 넣기는 대기열 뒤에 선다: 앞에 남은 이 행들의 쓰기는 로컬 행에 이미 있으므로 치운다.
@@ -135,7 +140,7 @@ extension SyncEngineCleanup on SyncEngine {
     }
     if (await _gone('tasks', taskId)) {
       await _store.transaction(() async {
-        await _holdOrRemove(entry, _heldOf(entry), null);
+        await _holdOrRemove(entry, await _heldNow(entry), null);
         await _store.deleteRow('checklist_items', entry.keptRowId!);
       });
       return;
@@ -165,7 +170,6 @@ extension SyncEngineCleanup on SyncEngine {
       await drop();
       return;
     }
-    final server = await _remote.fetchRow(table, id);
     final mine = <String, Object?>{};
     final base = <String, Object?>{};
     for (final entry in entries) {
@@ -177,68 +181,61 @@ extension SyncEngineCleanup on SyncEngine {
         );
       }
     }
-    final resend = <String, Object?>{};
-    final lost = <String, Object?>{};
-    for (final field in mine.keys) {
-      if (server != null && deepEquals(server[field], mine[field])) {
-        continue;
-      }
-      if (server != null && deepEquals(server[field], base[field])) {
-        resend[field] = mine[field];
-      } else {
-        lost[field] = mine[field];
-      }
-    }
-    final text = <String, Object?>{
-      if (table == 'tasks' || table == 'checklist_items')
-        for (final field in const ['title', 'content'])
-          if ('${lost[field] ?? ''}'.trim().isNotEmpty) field: lost[field],
-    };
-    await _store.transaction(() async {
-      if (server == null) {
-        await _store.deleteRow(table, id);
-      } else {
-        final later = <String, Object?>{
-          for (final other in await _store.queueEntries())
-            if (other.isPending &&
-                other.kind == queueUpdateRow &&
-                other.payload['id'] == id)
-              ...Map<String, Object?>.from(other.payload['changes']! as Map),
-        };
-        await _store.putRow(table, {...server, ...resend, ...later});
-      }
-      if (resend.isEmpty) {
-        await drop();
-      } else {
-        final first = entries.first;
-        await _store.replaceQueueEntry(
-          first.seq,
-          payload: {
-            'table': table,
-            'id': id,
-            'expected_version': (server!['version']! as num).toInt(),
-            'changes': resend,
-            'base': {for (final field in resend.keys) field: server[field]},
-            'autosave': false,
-          },
-        );
-        await _store.markQueueEntry(first.seq, queuePending);
-        for (final entry in entries.skip(1)) {
-          await _store.removeQueueEntry(entry.seq);
+    JsonRow? server;
+    var resend = <String, Object?>{};
+    var lost = <String, Object?>{};
+    // 서버 행은 Q151 의 길로만 넣는다: 읽는 사이 영구 삭제됐거나 더 새 행을 받았으면 다시 읽는다.
+    await _storeServerRows(
+      seq: entries.first.seq,
+      mark: await _deletionsMark(),
+      rereadIfOlder: true,
+      read: (_) async {
+        final row = server = await _remote.fetchRow(table, id);
+        resend = {};
+        lost = {};
+        for (final field in mine.keys) {
+          if (row != null && deepEquals(row[field], mine[field])) {
+            continue;
+          }
+          if (row != null && deepEquals(row[field], base[field])) {
+            resend[field] = mine[field];
+          } else {
+            lost[field] = mine[field];
+          }
         }
-      }
-      if (text.isNotEmpty) {
-        final seq = await _store.enqueue(
-          kind: queueUpdateRow,
-          rowIds: [id],
-          payload: {
-            'table': table,
-            'id': id,
-            _heldKey: {'table': table, 'id': id, ...text},
-          },
-        );
-        await _store.markQueueEntry(seq, queueHeld);
-      }
-    });
+        return [
+          (table: table, id: id, row: row == null ? null : {...row, ...resend}),
+        ];
+      },
+      also: (rows, later) async {
+        if (server == null) {
+          await _store.deleteRow(table, id);
+        }
+        if (resend.isEmpty) {
+          await drop();
+        } else {
+          final first = entries.first;
+          await _store.replaceQueueEntry(
+            first.seq,
+            payload: {
+              'table': table,
+              'id': id,
+              'expected_version': _versionOf(server!),
+              'changes': resend,
+              'base': {for (final field in resend.keys) field: server![field]},
+              'autosave': false,
+            },
+          );
+          await _store.markQueueEntry(first.seq, queuePending);
+          for (final entry in entries.skip(1)) {
+            await _store.removeQueueEntry(entry.seq);
+          }
+        }
+        final text = _textOf(table, id, lost);
+        if (text != null) {
+          await _holdText(table, id, text);
+        }
+      },
+    );
   }
 }

@@ -52,6 +52,20 @@ const Map<String, List<String>> _insertColumns = {
   ],
 };
 
+/// 넣는 열 가운데 비울 수 있는 것.
+const Set<String> _nullableColumns = {
+  'parent_id',
+  'start_local',
+  'due_local',
+  'time_zone',
+  'repeat_rule',
+  'repeat_basis',
+  'repeat_first_date',
+  'next_occurrence_at',
+  'completed_at',
+  'pinned_at',
+};
+
 JsonRow _insertValues(String table, JsonRow row) => {
   for (final column in _insertColumns[table]!)
     if (row[column] != null) column: row[column],
@@ -68,6 +82,13 @@ extension SyncEngineKept on SyncEngine {
           entry.payload['id']! as String,
     };
   }
+
+  /// 넣기가 아직 대기열에 있는 할 일 (보류·남은 것·옛 `failed`): 서버에 있다고 확인되지 않았다.
+  Future<Set<String>> _queuedTaskIds() async => {
+    for (final entry in await _store.queueEntries())
+      if (entry.kind == queueInsertTask && entry.status != queueHeld)
+        entry.payload['id']! as String,
+  };
 
   /// [rootId] 와 그 밑의 [among] 에 든 할 일. 부모가 먼저다.
   List<String> _subtree(String rootId, List<JsonRow> rows, Set<String> among) {
@@ -291,6 +312,31 @@ extension SyncEngineKept on SyncEngine {
     }
   }
 
+  /// 담긴 목록이 없어진 남은 뿌리 할 일 [row] 가 갈 곳: 상위가 살아 있으면 상위의 목록, 아니면 상위를 떼고 받은편지함
+  /// (00 §8.3, 계약 E3). 받은편지함을 아직 모르면 null.
+  Future<({String listId, Object? parentId, bool inbox})?> _homeFor(
+    JsonRow row,
+  ) async {
+    final parentId = row['parent_id'];
+    if (parentId is String) {
+      final parent = await _store.getRow('tasks', parentId);
+      if (parent != null && parent['deleted_at'] == null) {
+        final list = await _store.getRow('lists', '${parent['list_id']}');
+        if (list != null && list['is_closed'] != true) {
+          return (
+            listId: parent['list_id']! as String,
+            parentId: parentId,
+            inbox: false,
+          );
+        }
+      }
+    }
+    final inbox = await _store.inboxList();
+    return inbox == null
+        ? null
+        : (listId: inbox.id, parentId: null, inbox: true);
+  }
+
   /// 남은 할 일의 목록이 지워지거나 보관됐으면 받은편지함으로 옮겨 다시 보낸다 (C3). 옮긴 것이 있으면 true.
   Future<bool> _rehomeKept() async {
     // 옛 `failed` 는 정리(2.6)가 먼저 본다.
@@ -298,11 +344,8 @@ extension SyncEngineKept on SyncEngine {
       return false;
     }
     final moved = <String>[];
+    var rebuilt = false;
     await _store.transaction(() async {
-      final inbox = await _store.inboxList();
-      if (inbox == null) {
-        return;
-      }
       final current = _keptIn([
         for (final entry in await _store.queueEntries())
           if (entry.status == queueKept) entry,
@@ -320,22 +363,30 @@ extension SyncEngineKept on SyncEngine {
         if (!gone && !marked) {
           continue;
         }
+        final home = await _homeFor(row);
+        if (home == null) {
+          continue;
+        }
         for (final member in _subtree(id, rows, current)) {
           final task = rows.where((r) => r['id'] == member).first;
           await _store.putRow('tasks', {
             ...task,
-            'list_id': inbox.id,
+            'list_id': home.listId,
+            if (member == id) 'parent_id': home.parentId,
             'deleted_at': null,
           });
         }
         await _rebuildTree(id);
-        moved.add(id);
+        if (home.inbox) {
+          moved.add(id);
+        }
+        rebuilt = true;
       }
     });
     for (final id in moved) {
       _notice(SyncNoticeKind.movedToInbox, table: 'tasks', rowId: id);
     }
-    return moved.isNotEmpty;
+    return rebuilt;
   }
 
   /// 「남은 것 출신」의 넣기: 앞선 시도가 반영되고 응답만 잃었으면 그 뒤에 고친 것이 버려지지 않게 차이를 수정으로 보낸다.
@@ -356,10 +407,13 @@ extension SyncEngineKept on SyncEngine {
           ? _remote.insertTask(values)
           : _remote.insertRow(table, values);
     }
+    // 비운 값은 넣기에 싣지 않으므로, 비울 수 있는 열은 없는 것도 견준다.
     final changes = <String, Object?>{
-      for (final value in values.entries)
-        if (value.key != 'id' && !deepEquals(server[value.key], value.value))
-          value.key: value.value,
+      for (final column in _insertColumns[table]!)
+        if (column != 'id' &&
+            (values[column] != null || _nullableColumns.contains(column)) &&
+            !deepEquals(server[column], values[column]))
+          column: values[column],
     };
     if (changes.isNotEmpty) {
       await _remote.updateRow(
