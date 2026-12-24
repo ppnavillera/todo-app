@@ -62,6 +62,9 @@ mkdir -p artifacts
 export PLAYWRIGHT_BROWSERS_PATH=0   # 브라우저는 node_modules 안에 있다
 fail=0
 found=0
+ok=0
+skipped=0
+failed=0
 
 # 원본 이름·도메인 검사. 출력은 파일 경로:줄 번호뿐이다.
 ../tools/sweep_check.sh || fail=1
@@ -79,13 +82,24 @@ for f in "${scripts[@]+"${scripts[@]}"}"; do
   # 확장자까지 넣는다: sprint-1.mjs 와 sprint-1.sh 처럼 이름이 같은 스크립트의 로그가 덮어써지지 않게.
   log="artifacts/run-all-${f}.log"
   if "${cmd[@]}" >"$log" 2>&1; then
-    echo "OK    $f  ($(grep -c '^PASS' "$log" || true) pass)"
+    # 종료 0 이어도 PASS 줄이 하나도 없으면 검사한 것이 아니다. OK 로 적지 않는다 (2026-12-24 사람 결정).
+    passes="$(grep -c '^PASS' "$log" || true)"
+    if [ "$passes" -gt 0 ]; then
+      ok=$((ok + 1))
+      echo "OK    $f  ($passes pass)"
+    else
+      skipped=$((skipped + 1))
+      reason="$(grep -m1 '^SKIP' "$log" | cut -c6- || true)"
+      echo "SKIP  $f  (${reason:-PASS 줄 없음})"
+    fi
   else
     fail=1
+    failed=$((failed + 1))
     echo "FAIL  $f  → $log"
     grep '^FAIL' "$log" | head -10
   fi
 done
 
 [ "$found" -eq 1 ] || echo "검증 스크립트가 아직 없습니다."
+echo "요약: OK $ok, SKIP $skipped, FAIL $failed (SKIP 은 통과 근거가 아니다)"
 exit $fail
