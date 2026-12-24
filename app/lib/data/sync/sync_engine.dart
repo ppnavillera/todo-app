@@ -2082,13 +2082,15 @@ class SyncEngine {
       }
     }
 
-    var firstPull = await _isFirstPull();
+    // 00 §8.2 (Q150): 모든 표의 커서를 **첫 요청 전에** 읽고 이 값으로 받는다. 표를 읽을 때마다 읽으면, 앞 표를 받은 뒤
+    // 다른 당겨오기가 옮긴 `deletions` 커서로 읽어 그 사이의 삭제 기록을 놓치고도 반영 때의 비교를 통과한다.
+    // 조회는 한 번이다: 켜자마자 목록을 그리는 동안에는 조회마다 밀려 첫 요청이 늦는다.
+    var cursors = await _store.cursors();
+    var firstPull = await _isFirstPull(cursors);
     for (var attempt = 0; attempt <= pullStaleRetryMax; attempt++) {
-      // 00 §8.2 (Q150): 모든 표의 커서를 **첫 요청 전에** 읽고 이 값으로 받는다. 표를 읽을 때마다 읽으면, 앞 표를 받은 뒤
-      // 다른 당겨오기가 옮긴 `deletions` 커서로 읽어 그 사이의 삭제 기록을 놓치고도 반영 때의 비교를 통과한다.
-      final cursors = <String, String?>{
-        for (final table in pulledTables) table: await _store.cursor(table),
-      };
+      if (attempt > 0) {
+        cursors = await _store.cursors();
+      }
 
       // 00 §8.2-3: 첫 당겨오기는 다른 표를 읽기 **전에** 가장 최근 삭제 기록을 기준점으로 잡는다. 뒤에 잡으면 읽는 동안
       // 지워진 행의 기록이 기준점보다 앞이 되어 빠질 수 있다. 삭제 기록이 없으면(null) 아래에서 처음부터 읽는다.
@@ -2109,14 +2111,15 @@ class SyncEngine {
       final applied = await _store.transaction(() async {
         // 읽은 뒤 다른 당겨오기(백그라운드 작업·웹의 다른 탭)가 반영했으면 받은 것은 낡았을 수 있다: 그쪽이 지운 행을
         // 되살리거나(그 삭제 기록은 커서가 지나가 다시 오지 않는다) 옛 행으로 덮을 수 있다 (Q150). 아무것도 쓰기 전에 버린다.
+        final current = await _store.cursors();
         for (final table in pulledTables) {
-          if (await _store.cursor(table) != cursors[table]) {
+          if (current[table] != cursors[table]) {
             return false;
           }
         }
         // 첫 당겨오기로 읽는 동안 다른 당겨오기(백그라운드 작업·웹의 다른 탭)나 내 쓰기가 로컬을 바꿨으면 받은 것을 버린다.
         // 그쪽이 넣은 행이 이번 기준점보다 앞서 지워졌으면, 그대로 반영할 때 그 삭제 기록을 건너뛴 채 커서가 넘어간다.
-        if (firstPull && !await _isFirstPull()) {
+        if (firstPull && !await _isFirstPull(current)) {
           return false;
         }
         final pending = [
@@ -2152,11 +2155,9 @@ class SyncEngine {
 
   /// 「로컬이 빈 첫 당겨오기」인가 (00 §8.2-3): 모든 표의 커서가 없고, 쓰기 대기열에 항목이 하나도 없고(실패 항목 포함),
   /// 로컬 표가 모두 비었다. `deletions` 커서만 보면 삭제 기록이 0개였던 계정은 늘 첫 당겨오기가 되어 이후의 삭제를 놓친다.
-  Future<bool> _isFirstPull() async {
-    for (final table in pulledTables) {
-      if (await _store.cursor(table) != null) {
-        return false;
-      }
+  Future<bool> _isFirstPull(Map<String, String> cursors) async {
+    if (pulledTables.any(cursors.containsKey)) {
+      return false;
     }
     if ((await _store.queueEntries()).isNotEmpty) {
       return false;

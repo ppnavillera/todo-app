@@ -419,6 +419,20 @@ class DriftLocalStore implements LocalStore {
   }
 
   @override
+  Future<Map<String, String>> cursors() async {
+    final rows = await _db
+        .customSelect(
+          'SELECT sync_table, value FROM sync_cursors',
+          readsFrom: {_db.syncCursors},
+        )
+        .get();
+    return {
+      for (final row in rows)
+        row.read<String>('sync_table'): row.read<String>('value'),
+    };
+  }
+
+  @override
   Future<void> setCursor(String table, String value) async {
     await _db.customInsert(
       'INSERT OR REPLACE INTO sync_cursors (sync_table, value) VALUES (?, ?)',

@@ -209,6 +209,9 @@ class MemoryLocalStore implements LocalStore {
   Future<String?> cursor(String table) async => _cursors[table];
 
   @override
+  Future<Map<String, String>> cursors() async => Map.of(_cursors);
+
+  @override
   Future<void> setCursor(String table, String value) async {
     _cursors[table] = value;
   }

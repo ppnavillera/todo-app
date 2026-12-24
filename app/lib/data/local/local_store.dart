@@ -213,6 +213,9 @@ abstract interface class LocalStore {
 
   Future<String?> cursor(String table);
 
+  /// 모든 테이블의 커서를 **조회 한 번**으로 읽는다 (00 §8.2). 커서가 없는 테이블은 맵에 없다.
+  Future<Map<String, String>> cursors();
+
   Future<void> setCursor(String table, String value);
 
   /// 같은 DB 파일을 연 **다른 엔진**(안드로이드 백그라운드 주기 작업)이 행을 바꿨을 수 있으니 관찰 스트림(`watch*`)이 다시 읽게 한다.

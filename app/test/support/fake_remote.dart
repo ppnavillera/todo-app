@@ -827,7 +827,22 @@ class FakeRemote implements Remote {
     if (deleteRowErrors.isNotEmpty) {
       throw deleteRowErrors.removeAt(0);
     }
+    final existed = serverRow(table, id) != null;
     tables[table]!.removeWhere((r) => r[keyColumnOf(table)] == id);
+    if (existed) {
+      // 서버 T9: 지운 행은 삭제 기록에 남는다 (00 §4). 지우기 전에 받아 둔 행이 반영돼도 다음 당겨오기가 지운다.
+      addDeletion({
+        'id': 'del-$id',
+        'user_id': userId,
+        'created_at': nowText,
+        'updated_at': nowText,
+        'changed_at': nowText,
+        'version': 1,
+        'table_name': table,
+        'row_id': id,
+        'deleted_at': nowText,
+      });
+    }
     if (table == 'list_groups') {
       // 서버 `lists.group_id ... on delete set null` (00 §2.2): 폴더를 지우면 안의 목록의 group_id 가 비고 행이 바뀐 것으로 올라온다.
       for (final list in tables['lists']!.where((r) => r['group_id'] == id)) {
