@@ -123,12 +123,14 @@
 
 ## 기록
 
-### 2026-12-24 스프린트 3C 후속 수정: Q150 겹친 당겨오기 (generator, 평가 전) — 커밋 `6adb78e`·`3175594`
+### 2026-12-24 스프린트 3C 후속 수정: Q150 겹친 당겨오기 (generator, 평가 전) — 커밋 `6adb78e`·`3175594`·`9251434`
 
 - **고친 것** `6adb78e`: `_pullOnce` 가 회차마다 모든 표의 커서를 첫 요청 전에 읽고, 반영 트랜잭션 맨 앞에서 모두 비교한다. 다르면 버리고 다시 당겨온다. 다시 당겨오는 횟수는 `pullStaleRetryMax`(3, 새로 정함). 넘으면 `StalePullException` — 앱은 `pullFailed` 를 바꾸지 않고 재시도 예약, 주기 작업은 `end error StalePullException`(다음 주기, Q76).
-- **시험** `3175594` `app/test/data/sync/pull_stale_test.dart`: 엔진 둘(웹의 다른 탭 = 연결 하나, 주기 작업 = 같은 파일의 두 연결). 고치기 전 로그 `artifacts/sprint-3C-q150-before-fix.log`, 일부러 틀린 판 여섯 `sprint-3C-q150-mutant-*.log`(모두 실패, 되돌린 뒤 `git diff -- app` 비어 있음).
+- **시험** `3175594` `app/test/data/sync/pull_stale_test.dart`: 엔진 둘(웹의 다른 탭 = 연결 하나, 주기 작업 = 같은 파일의 두 연결). `9251434` 첫 당겨오기의 재확인. 고치기 전 로그 `artifacts/sprint-3C-q150-before-fix.log`(그때 20개 중 16개 실패)와 `…-before-fix-original.log`(원래 재현 시험: 29초 쪽은 다음 당겨오기 뒤에도 남고 3초 쪽은 지워짐), 일부러 틀린 판 여덟 `sprint-3C-q150-mutant-*.log`(모두 실패, 되돌린 뒤 `lib` diff 0).
 - **확인**: `flutter analyze` 0, `flutter test` VM 2928·`TZ=America/New_York` 2928, Chrome `test/core` 1459, 옵션 없는 `flutter build web`(`font-subset` 정상), 디버그 apk 빌드(설치 안 함), `run-all.sh`(안드로이드·SKIP_BUILD 변수 없음) 종료 0·FAIL 0줄, 약 52분(`artifacts/sprint-3C-q150-run-all.log`). 안드로이드 스크립트는 전부 SKIP 이다. 기기·브라우저에서 겹침을 만들어 보지는 않았다.
-- **남은 것(고치지 않음, Q150)**: 당겨오기 밖에서 서버 행을 받아 나중에 `putRow` 하는 곳은 같은 틈이 있다(코드로만 확인): `_sendUpdate` 충돌, `_applyUpdateResult`(`local == null` 이면 넣음), `_handleRpcConflict`, `_revert`, 첨부 올리기 뒤. 전송과 당겨오기는 동시에 도므로 엔진 하나에서도 가능해 보인다. 받은 뒤 넣기 전에 영구 삭제와 5초 넘게 뒤인 삭제 기록의 반영이 모두 끼어야 한다.
+- **남은 것(고치지 않음, Q151)**: 당겨오기 밖에서 서버 행을 받아 나중에 `putRow` 하는 곳은 같은 틈이 있다(코드로만 확인).
+- **지우는 경로(코드로 확인, 고치지 않음)**: `setCursor` 는 당겨오기 한 곳뿐이고, `deleteCursor`(자연 키 충돌)는 새 비교가 보호한다. 내 영구 삭제(R6)·목록·태그·폴더·고정·첨부 지우기는 커서를 건드리지 않으며, 진행 중이던 당겨오기가 그 행을 잠깐 되살릴 수 있다. 서버에서 지워지면 삭제 기록이 생겨(T9 가 그 표들에 모두 있다) 다음 당겨오기가 지운다. `_applyRow` 의 보류 지우기 확인은 할 일 정리와 첨부에만 있어 목록·태그·폴더·고정은 보내기 전에도 잠깐 되살아날 수 있다. 거절된 넣기의 정리는 서버에 없던 행이라 해당 없다.
+- **평가자가 볼 것**: 이제 보통 당겨오기도 버려지면 14개 표를 다시 읽어 그만큼 늦어진다. 「로컬이 빈 채 다시 켜기」 10번과 B17 (가) 5번의 요청별 기록에서 같은 표 묶음이 두 번 나오면 버린 회차다. 5초나 4.5초를 넘으면 이것부터 본다.
 - **다음**: 평가자가 `run-all.sh` 전체와 동기화·안드로이드 회귀를 돌린다. 3C 안드로이드 검사는 `end pulled` 를 기대하므로, 주기 작업 중에 앱 쪽 당겨오기가 네 번 잇달아 반영하면 `end error StalePullException` 으로 FAIL 이 날 수 있다(드물 것으로 본다, 재 보지 않음).
 
 ### 2026-12-24 스프린트 3C 후속 수정: 첫 당겨오기 지연 A+B (generator, 평가 전) — 커밋 `b9d132a`~`2d00eac`
