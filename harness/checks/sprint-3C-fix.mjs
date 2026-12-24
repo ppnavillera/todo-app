@@ -364,6 +364,24 @@ await group('C2', async () => {
     need({ [`넣기 반영·답 유실(HTTP ${s.status})`]: s.status === 201, [`다른 기기 글 보존(${x?.content})`]: x?.content === 'other device', [`안내(${nn.join(';')})`]: nn.some((y) => y.includes(CHANGED)), '뒤의 쓰기 감': flow });
     return `다시 보낸 넣기의 답을 잃은 사이 다른 기기가 고침 → 다른 기기 글이 남고 「${CHANGED}」, 대기열 계속`;
   }, [B]);
+  // C1: 남은 부모에 하위·태그를 달고 자리가 나면 부모부터 함께 간다
+  await check('C2-4', async () => {
+    const k = `c1p${st}`; for (let i = 0; i < 4; i++) await freeOne(l); await sleep(7000);
+    await rejected(l, k, { before: async () => { await D.openDetailByRow(B, k); await moreMenu(B, '하위 할일 추가'); await L.typeIntoAny(B, SEL.newItemInput(B), `c1s${st}`); await SEL.addButton(B).click(); await sleep(1200); for (let i = 0; i < 5 && ((await SEL.quickAdd(B).count()) || (await D.detailOpenCount(B))); i++) { await B.keyboard.press('Escape'); await sleep(600); } } });
+    await sleep(2500); const none = !(await byTitle(k)) && !(await byTitle(`c1s${st}`)); for (let i = 0; i < 4; i++) await freeOne(l); await collect(B); const m = net.length;
+    await D.openDetailByRow(B, k); await btn(B, '태그 입력').click(); await sleep(600); await typeIn(B, tb(B, '태그').first(), `c1t${st}`); await B.keyboard.press('Enter'); await sleep(900); const before = posts(m); await D.closeDetail(B);
+    const r = await srv(async () => { const x = await byTitle(k), y = await byTitle(`c1s${st}`); return x && y ? { x, y } : null; }, SYNC_WAIT + 8000); await sleep(3000); const ord = net.slice(m).filter((x) => x.tag === 'B' && x.m === 'POST' && x.path === 'tasks').map((x) => (x.body.includes(k) ? '부모' : '하위'));
+    need({ '거절된 동안 서버에 없음': none, '닫기 전 0회': before === 0, '부모·하위 서버에': r.ok, '하위의 부모 연결': r.value?.y?.parent_id === r.value?.x?.id && !!r.value, [`태그(${r.value?.x?.tags})`]: r.value?.x?.tags?.includes(`c1t${st}`), [`순서·횟수(${ord})`]: JSON.stringify(ord) === JSON.stringify(['부모', '하위']), '줄 없음': !(await lineNow(B, '동기화 오류')) });
+    return `남은 부모(태그 붙임)와 하위가 부모부터 한 번씩 [${ord}] 도착, 연결·태그 그대로, 줄 없음`;
+  }, [B]);
+  // C2 ②: 상세를 닫지 않고 목록을 옮기기만 해도 한 번 간다
+  await check('C2-5', async () => {
+    const k = `c2m${st}`; await freeOne(l); await freeOne(l); await sleep(7000); await rejected(l, k); await sleep(2500); await D.openDetailByRow(B, k); const m = net.length;
+    await B.getByRole('button', { name: /^목록 이동/ }).first().click(); await sleep(900); await btn(B, '목록 기본함').click();
+    const r = await srv(() => byTitle(k), SYNC_WAIT + 5000); await sleep(3000); const n1 = posts(m); if (await D.detailOpenCount(B)) await D.closeDetail(B); await sleep(4000);
+    need({ '받은편지함에 저장': r.value?.list_id === inbox.id, [`옮길 때 1회(${n1})`]: n1 === 1, [`그 뒤 닫아도 더 안 감(${posts(m)})`]: posts(m) === 1, '줄 없음': !(await lineNow(B, '동기화 오류')) });
+    return '남은 할 일을 다른 목록으로 옮기면 바로 한 번 보내 저장됨, 줄 없음';
+  }, [B]);
 });
 await group('C3', async () => {
   await check('C3-1', async () => {
