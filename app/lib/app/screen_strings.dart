@@ -84,14 +84,17 @@ const String emailTakenMessage = '이미 가입된 이메일입니다.';
 
 /// [임시, Q84] 재설정 요청 화면 (spec §6 「새로 정함」은 문구가 없다).
 const String resetRequestTitle = '비밀번호 찾기';
-String resetRequestSent(String email) => '$email(으)로 비밀번호 재설정 메일을 보냈습니다. 메일함을 확인하세요.';
+String resetRequestSent(String email) =>
+    '$email(으)로 비밀번호 재설정 메일을 보냈습니다. 메일함을 확인하세요.';
 
 /// [임시, Q84] `/reset-password` 정식 화면.
 const String resetTitle = '새 비밀번호 설정';
 const String resetNewPasswordLabel = '새 비밀번호';
 const String resetPasswordHint = '8~64자';
-const String resetNoSessionGuide = '재설정 링크가 없거나 올바르지 않습니다. 로그인 화면에서 비밀번호 찾기를 다시 하세요.';
-const String resetNeedMailGuide = '비밀번호는 재설정 메일의 링크로만 바꿀 수 있습니다. 로그인 화면의 비밀번호 찾기에서 메일을 받으세요.';
+const String resetNoSessionGuide =
+    '재설정 링크가 없거나 올바르지 않습니다. 로그인 화면에서 비밀번호 찾기를 다시 하세요.';
+const String resetNeedMailGuide =
+    '비밀번호는 재설정 메일의 링크로만 바꿀 수 있습니다. 로그인 화면의 비밀번호 찾기에서 메일을 받으세요.';
 const String resetToLoginButton = '로그인으로';
 const String resetToListButton = '목록으로';
 const String resetSaveButton = '저장';
@@ -315,7 +318,8 @@ const String a11yDetailClose = '상세 닫기';
 const String a11yDetailTitle = '상세 제목';
 const String a11yDetailBody = '상세 본문';
 const String a11yDetailNotice = '상세 안내';
-String a11yTaskOpen(String title) => '${title.isEmpty ? emptyTitleText : title} 열기';
+String a11yTaskOpen(String title) =>
+    '${title.isEmpty ? emptyTitleText : title} 열기';
 
 /// 상세의 체크 상자(날짜 줄 왼쪽). 목록 행의 `{제목} 완료`·`{제목} 완료 해제` 와 겹치지 않게(폭 1200 이상에서는 목록과 같이 보인다) 접두를 달리했다.
 const String a11yDetailComplete = '상세 완료';
@@ -335,7 +339,8 @@ const String detailBodyHint = '설명';
 const String detailTitleHint = '제목';
 
 /// 상세의 날짜 줄에서 오늘·내일 뒤에 날짜를 붙이는 꼴: 「오늘, 12월 9일」 [확인: 원본 화면 `12-detail-text`].
-String detailDateWithDay(String relative, int month, int day) => '$relative, $month월 $day일';
+String detailDateWithDay(String relative, int month, int day) =>
+    '$relative, $month월 $day일';
 
 // ── 할 일 상세: 모드·체크리스트·변환 (4B-1 단계 4, 계약 3장·8장) ─────────────────
 
@@ -347,7 +352,8 @@ const String a11yToText = '텍스트로 변환';
 const String markdownConfirmTitle = '검사 대상/항목';
 
 /// [확인: 보조 도구(apktool), spec §5.4] 마크다운 확인 대화상자의 본문 (글자 그대로).
-const String markdownConfirmBody = '모드를 전환하면, 현재의 인쇄 형식은 더 이상 사용할 수 없습니다. 계속 진행하시겠습니까?';
+const String markdownConfirmBody =
+    '모드를 전환하면, 현재의 인쇄 형식은 더 이상 사용할 수 없습니다. 계속 진행하시겠습니까?';
 
 /// [확인: 보조 도구(apktool), spec §5.4] 마크다운 확인 대화상자의 「계속」 단추.
 const String markdownConfirmContinue = '계속';
@@ -467,14 +473,16 @@ const String subtaskBlockedNotice = depthRejectionText;
 const String a11yDetailBack = '상세 뒤로';
 
 /// 하위 줄(체크 모양 포함) 전체가 하나의 열기 단추다 (계약 3장). 제목이 비면 `하위 제목 없음 열기`.
-String a11ySubtaskOpen(String title) => '하위 ${title.isEmpty ? emptyTitleText : title} 열기';
+String a11ySubtaskOpen(String title) =>
+    '하위 ${title.isEmpty ? emptyTitleText : title} 열기';
 
 /// 부모 연결 화면의 접근성 이름 (계약 3장): 루트 `부모 연결 화면`, 닫기 `부모 연결 닫기`, 확정 `부모 연결 확인`(고르기 전 비활성), 칸 `부모 검색`, 후보 `부모 후보 {제목}`.
 const String a11yParentLinkScreen = '부모 연결 화면';
 const String a11yParentLinkClose = '부모 연결 닫기';
 const String a11yParentLinkConfirm = '부모 연결 확인';
 const String a11yParentSearch = '부모 검색';
-String a11yParentCandidate(String title) => '부모 후보 ${title.isEmpty ? emptyTitleText : title}';
+String a11yParentCandidate(String title) =>
+    '부모 후보 ${title.isEmpty ? emptyTitleText : title}';
 
 /// [확인: 원본 화면 `22`] 부모 연결 화면의 머리 글·검색 안내 글·후보 묶음 머리 글.
 const String parentLinkTitle = '부모 작업 연결';
@@ -508,4 +516,5 @@ const String attachReadFailedNotice = '파일을 읽지 못했습니다.';
 const String attachOpenFailedNotice = '파일을 열 수 없습니다.';
 
 /// [임시, Q130] 파일 크기 한도를 넘었을 때 (한도는 요금제의 크기 한도를 MB 로 바꾼 값이다).
-String attachTooLargeNotice(int megabytes) => '파일이 너무 큽니다. 최대 ${megabytes}MB 까지 첨부할 수 있습니다.';
+String attachTooLargeNotice(int megabytes) =>
+    '파일이 너무 큽니다. 최대 ${megabytes}MB 까지 첨부할 수 있습니다.';
