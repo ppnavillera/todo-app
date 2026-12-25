@@ -283,13 +283,19 @@ extension SyncEngineSchedule on SyncEngine {
     final base = Map<String, Object?>.from(
       scheduled.first[_scheduleBaseKey]! as Map,
     );
-    return !sameSchedule(row, base) &&
+    final moved =
+        !sameSchedule(row, base) &&
         !scheduled.any(
           (payload) => sameSchedule(row, {
             ...Map<String, Object?>.from(payload[_scheduleBaseKey]! as Map),
             ..._taskChangesOf(payload),
           }),
         );
+    // version 은 올리지 않아도, 다른 행의 닫기에 얹힌 것은 막히지 않는다.
+    if (moved && _isRepeating(row)) {
+      await _keepLaterRepeatingOpen(seq, taskId, row);
+    }
+    return moved;
   }
 
   /// 버리기로 한 일정 수정([entries], 순서대로)을 대기열에서 뺀다. 건너뛰기가 바꾼 항목은 뒤의 것부터 되돌린다
@@ -374,7 +380,13 @@ extension SyncEngineSchedule on SyncEngine {
             );
           }
         }
-        await _bumpLaterRpcs(entry.seq, 'checklist_items', id, from + 1);
+        await _bumpLaterRpcs(
+          entry.seq,
+          'checklist_items',
+          id,
+          from + 1,
+          server: local, // 항목 행에는 반복이 없다
+        );
         for (final other in await _pendingAfter(entry.seq)) {
           final reverts = other.payload[_revertItemsKey];
           if (reverts is List) {
@@ -395,5 +407,139 @@ extension SyncEngineSchedule on SyncEngine {
         await _store.putRow('checklist_items', {...local, 'version': from + 1});
       }
     });
+  }
+}
+
+bool _isRepeating(Map<Object?, Object?> row) =>
+    '${row['repeat_rule'] ?? ''}'.isNotEmpty;
+
+/// 서버 행은 반복인데 로컬 행은 아직 모른다. 이때 로컬 version 만 올리면, 당겨오기 전에 누른 완료가 새 version 으로 가서
+/// 시리즈를 닫는다: 올리지 않고 당겨오기가 행 전체를 받게 둔다.
+bool _repeatNotReceived(
+  String table,
+  JsonRow local,
+  Map<Object?, Object?> server,
+) => table == 'tasks' && _isRepeating(server) && !_isRepeating(local);
+
+/// 반복 할 일이 다음 회차 없이 닫히지 않게 한다 (§5.9.7). R1 의 닫기는 기대 version 이 막지만, R9 의 `p_task_status`(마지막
+/// 항목 체크)와 R1 의 `p_completed_child_ids`(부모 완료)는 서버가 그 할 일의 version 을 보지 않아 보내는 쪽에서 뺀다.
+extension SyncEngineRepeatGuard on SyncEngine {
+  /// 서버 행([server])으로 [taskId] 가 반복인 것을 알았다: [afterSeq] 뒤의 보류 RPC 에서 그 할 일 닫기를 뺀다. 그 앞에 내
+  /// 반복 지우기가 남아 있으면 그대로 둔다. 트랜잭션 안에서 부른다.
+  Future<void> _keepLaterRepeatingOpen(
+    int afterSeq,
+    String taskId,
+    Map<Object?, Object?> server,
+  ) async {
+    for (final other in await _pendingAfter(afterSeq)) {
+      if (_isScheduleEdit(other, taskId)) {
+        final changes = _taskChangesOf(other.payload);
+        if (changes.containsKey('repeat_rule') && !_isRepeating(changes)) {
+          return;
+        }
+      }
+      if (other.kind == queueRpc &&
+          await _withoutClosing(other, taskId) != null) {
+        // 먼저 완료로 보였던 로컬 행을 서버 값으로 돌리고 알린다.
+        final local = await _store.getRow('tasks', taskId);
+        if (local != null && local['status'] != server['status']) {
+          await _store.putRow('tasks', {
+            ...local,
+            'status': server['status'],
+            'completed_at': server['completed_at'],
+          });
+        }
+        _notice(SyncNoticeKind.changedElsewhere, table: 'tasks', rowId: taskId);
+      }
+    }
+  }
+
+  /// 보내기 직전: 당겨오기로 반복인 것을 이미 받은 할 일은 [entry] 가 닫지 않는다. 뒤에 선 내 수정이 만든 반복은 닫기보다
+  /// 나중이라 보지 않는다. 보낼 항목을 돌려준다.
+  Future<QueueEntry> _keepReceivedRepeatingOpen(QueueEntry entry) async {
+    var result = entry;
+    final args = entry.payload['args'];
+    if (args is! Map) {
+      return result;
+    }
+    final closing = [
+      if (entry.payload['name'] == SyncEngine._checkRpcName &&
+          entry.payload['task_id'] is String)
+        entry.payload['task_id']! as String,
+      for (final id in (args['p_completed_child_ids'] as List?) ?? const [])
+        '$id',
+    ];
+    for (final taskId in closing) {
+      var dropped = false;
+      await _store.transaction(() async {
+        final local = await _store.getRow('tasks', taskId);
+        if (local == null || !_isRepeating(local)) {
+          return;
+        }
+        for (final other in await _pendingAfter(entry.seq)) {
+          if (_isScheduleEdit(other, taskId) &&
+              _isRepeating(_taskChangesOf(other.payload))) {
+            return;
+          }
+        }
+        final open = await _withoutClosing(result, taskId);
+        if (open != null) {
+          result = open;
+          dropped = true;
+        }
+      });
+      if (dropped) {
+        _notice(SyncNoticeKind.changedElsewhere, table: 'tasks', rowId: taskId);
+      }
+    }
+    return result;
+  }
+
+  /// RPC 항목 [entry] 에서 [taskId] 를 닫는 부분을 빼고 저장한다. 뺄 것이 없으면 null.
+  Future<QueueEntry?> _withoutClosing(QueueEntry entry, String taskId) async {
+    final payload = entry.payload;
+    final args = payload['args'];
+    if (args is! Map) {
+      return null;
+    }
+    final Map<String, Object?> next;
+    if (payload['name'] == SyncEngine._checkRpcName) {
+      final status = args['p_task_status'];
+      if (payload['task_id'] != taskId || status == null || status == 'open') {
+        return null;
+      }
+      next = {
+        ...payload,
+        'args': {...Map<String, Object?>.from(args), 'p_task_status': null},
+        // 완료가 빠진 만큼 서버가 부모를 덜 올린다.
+        'task_bump': ((payload['task_bump'] as num?)?.toInt() ?? 1) - 1,
+      };
+    } else {
+      final children = args['p_completed_child_ids'];
+      if (children is! List || !children.contains(taskId)) {
+        return null;
+      }
+      final rest = [
+        for (final id in children)
+          if (id != taskId) id,
+      ];
+      final effect = Map<String, Object?>.from(payload['effect']! as Map);
+      next = {
+        ...payload,
+        'args': {
+          ...Map<String, Object?>.from(args),
+          'p_completed_child_ids': rest.isEmpty ? null : rest,
+        },
+        'effect': {
+          ...effect,
+          'changed': [
+            for (final ref in (effect['changed'] as List?) ?? const [])
+              if ((ref as Map)['id'] != taskId) ref,
+          ],
+        },
+      };
+    }
+    await _store.replaceQueueEntry(entry.seq, payload: next);
+    return (await _store.queueEntries()).firstWhere((e) => e.seq == entry.seq);
   }
 }

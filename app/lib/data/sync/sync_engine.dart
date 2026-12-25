@@ -1663,11 +1663,7 @@ class SyncEngine {
           return _remote.trashTasks(taskIds: ids, expectedVersions: versions);
         });
       case queueRpc:
-        return _sendWithRpcConflict(
-          entry,
-          mark,
-          () => _sendRpcBody(entry, mark),
-        );
+        return _sendRpc(entry, mark);
       case queueUpdateRow:
         return _sendUpdate(entry, mark);
       case queueUpsertRows:
@@ -1683,6 +1679,11 @@ class SyncEngine {
       default:
         throw const RemoteException(status: 400, message: 'VALIDATION');
     }
+  }
+
+  Future<void> _sendRpc(QueueEntry entry, String? mark) async {
+    final open = await _keepReceivedRepeatingOpen(entry);
+    await _sendWithRpcConflict(open, mark, () => _sendRpcBody(open, mark));
   }
 
   /// R7 의 서버 함수 이름 (`Rpc.deleteList`).
@@ -2139,18 +2140,21 @@ class SyncEngine {
   /// 같은 행을 대상으로 하는 뒤쪽 보류 RPC 들의 기대 version 을 [version] 으로 올린다. 앞의 쓰기(수정·다른 RPC)가 서버에서 version 을
   /// 올렸으므로, 그대로 두면 오프라인에서 쌓인 「완료 → 되돌리기」「수정 → 완료」가 충돌로 읽힌다 (00 §8.1, 4A-2 A46).
   ///
-  /// [server] 는 그 행의 서버 값이다. 반복 할 일이면 뒤에 선 「닫기」의 version 은 올리지 않는다 (§5.9.7): R1 은 `p_repeat_result`
-  /// 없는 닫기로 시리즈를 통째로 닫는다. 올리지 않은 닫기는 충돌로 돌아와 되돌리고 안내한다. 뒤의 내 수정이 반복을 지우면
-  /// 그 수정이 반영된 서버 값으로 다시 불려 그때 올라간다.
+  /// [server] 는 그 행의 서버 값이다(반복이 없는 표는 그 행). 반복 할 일이면 뒤에 선 「닫기」의 version 은 올리지 않는다
+  /// (§5.9.7): R1 은 `p_repeat_result` 없는 닫기로 시리즈를 통째로 닫는다. 올리지 않은 닫기는 충돌로 돌아와 되돌리고 안내한다.
+  /// 뒤의 내 수정이 반복을 지우면 그 수정이 반영된 서버 값으로 다시 불려 그때 올라간다. 다른 행의 닫기에 얹혀 닫는 것은
+  /// version 이 막지 못하므로 그 자리에서 뺀다 ([_keepLaterRepeatingOpen]).
   Future<void> _bumpLaterRpcs(
     int afterSeq,
     String table,
     String id,
     int version, {
-    Map<Object?, Object?>? server,
+    required Map<Object?, Object?> server,
   }) async {
-    final repeating =
-        table == 'tasks' && '${server?['repeat_rule'] ?? ''}'.isNotEmpty;
+    final repeating = table == 'tasks' && _isRepeating(server);
+    if (repeating) {
+      await _keepLaterRepeatingOpen(afterSeq, id, server);
+    }
     for (final other in await _store.queueEntries()) {
       if (other.seq <= afterSeq || !other.isPending || other.kind != queueRpc) {
         continue;
@@ -2298,7 +2302,9 @@ class SyncEngine {
         await _bumpTrashAfterRpc(entry, id, Map<String, Object?>.from(task));
       }
       final local = await _store.getRow(table, id);
-      if (local != null && (local['version'] as num) < version) {
+      if (local != null &&
+          (local['version'] as num) < version &&
+          !_repeatNotReceived(table, local, task)) {
         await _store.putRow(table, {...local, 'version': version});
       }
     });
@@ -2402,7 +2408,13 @@ class SyncEngine {
             payload: {...other.payload, 'expected_version': version},
           );
         }
-        await _bumpLaterRpcs(seq, table, id, version, server: stored);
+        await _bumpLaterRpcs(
+          seq,
+          table,
+          id,
+          version,
+          server: stored ?? serverRow,
+        );
         if (table == 'tasks') {
           await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
         }

@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/data/sync/sync_engine.dart';
 import 'package:todo_app/data/sync/sync_notice.dart';
 
+import '../../support/detail_engine.dart';
 import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
 
@@ -245,6 +248,347 @@ void main() {
       await expectCompleted();
       expect(server()['title'], '남의 제목');
       expect(notices, isEmpty);
+      await h.dispose();
+    });
+  });
+
+  /// 체크리스트 할 일 `x`(항목 `i1`·`i2`)와 R9·R1. 오프라인이면 두 RPC 가 모두 끊긴다.
+  Future<void> setUpChecklist({bool secondChecked = false}) async {
+    await setUpTask({'kind': 'checklist'});
+    h.remote.installChecklistRpcs();
+    final check = h.remote.rpcHandlers['set_checklist_item_checked']!;
+    h.remote.rpcHandlers['set_checklist_item_checked'] = (args) {
+      if (offline) {
+        throw const RemoteException.network();
+      }
+      return check(args);
+    };
+    await addServerItem(h, 'i1', 'x', order: 1);
+    await addServerItem(h, 'i2', 'x', order: 2, checked: secondChecked);
+  }
+
+  /// 부모 `x` 와 하위 할 일 `c`.
+  Future<void> setUpChild() async {
+    await setUpTask();
+    await addServerTask(h, 'c', parentId: 'x');
+  }
+
+  Future<void> check(String itemId) async {
+    await h.engine.setChecklistItemChecked(itemId, checked: true);
+    await h.engine.idle();
+  }
+
+  void childBecomesRepeating() {
+    final row = h.remote.serverTaskById('c')!;
+    row
+      ..addAll(daily)
+      ..['version'] = (row['version']! as int) + 1
+      ..['changed_at'] = h.remote.nowText;
+  }
+
+  /// 연결이 돌아온 뒤 보내기보다 당겨오기가 먼저인 순서.
+  Future<void> reconnectPullingFirst() async {
+    offline = false;
+    h.remote.rejectUpdateFor.clear();
+    await h.engine.pull();
+    await h.engine.idle();
+    await reconnect();
+  }
+
+  Future<void> expectChildStillRepeating() async {
+    final child = h.remote.serverTaskById('c')!;
+    expect(child['status'], 'open');
+    expect(child['repeat_rule'], 'RRULE:FREQ=DAILY;INTERVAL=1');
+    expect((await h.localTask('c'))!['status'], 'open');
+    expect(server()['status'], 'completed', reason: '부모의 완료는 들어간다');
+    expect((await local())['status'], 'completed');
+    expect(notices.map((n) => n.rowId), contains('c'));
+    expect(await h.store.queueEntries(), isEmpty);
+  }
+
+  Future<QueueEntry> queuedRpc(String name, String status) async =>
+      (await h.store.queueEntries()).singleWhere(
+        (e) =>
+            e.payload['name'] == name &&
+            (e.payload['args']! as Map)['p_new_status'] == status,
+      );
+
+  group('§5.9.7 §8.3 앞의 다른 쓰기 뒤에 선 「완료」', () {
+    test(
+      '§5.9.7 §5.5 마지막이 아닌 항목을 체크하고 완료한 사이 다른 기기가 반복을 켜면 닫지 않고 안내한다',
+      () async {
+        await setUpChecklist();
+        goOffline();
+        await check('i1');
+        await complete();
+        otherWrites(daily);
+
+        await reconnect();
+
+        await expectStillRepeating();
+        expect(
+          h.remote.serverRow('checklist_items', 'i1')!['is_checked'],
+          true,
+        );
+        await h.dispose();
+      },
+    );
+
+    test(
+      '§5.9.7 다시 보낸 체크리스트 전환이 반복이 된 행을 돌려주면 뒤의 완료 version 을 올리지 않는다',
+      () async {
+        await setUpTask({'content': '가\n나'});
+        h.remote.installChecklistRpcs();
+        final switchMode = h.remote.rpcHandlers['switch_task_to_checklist']!;
+        var lost = false;
+        h.remote.rpcHandlers['switch_task_to_checklist'] = (args) {
+          if (offline) {
+            throw const RemoteException.network();
+          }
+          final result = switchMode(args);
+          if (!lost) {
+            lost = true;
+            throw const RemoteException.network(); // 반영됐고 응답만 잃었다
+          }
+          return result;
+        };
+        goOffline();
+        expect(
+          await h.engine.switchToChecklist('x'),
+          ModeSwitchResult.switched,
+        );
+        await h.engine.idle();
+        await complete();
+        final asked = (await queuedRpc(
+          'set_task_status',
+          'completed',
+        )).payload['args']!;
+        offline = false;
+        await h.engine.flush(force: true);
+        await h.engine.idle();
+        otherWrites(daily);
+        // 전환은 다시 가고, 뒤의 본문 비우기는 끊긴다: 대기열에 남은 완료를 본다.
+        await h.engine.flush(force: true);
+        await h.engine.idle();
+
+        expect(
+          ((await queuedRpc('set_task_status', 'completed')).payload['args']!
+              as Map)['p_expected_version'],
+          (asked as Map)['p_expected_version'],
+        );
+
+        await reconnect();
+        await expectStillRepeating();
+        await h.dispose();
+      },
+    );
+
+    test(
+      '§5.9.7 함께 닫힌 하위 할 일이 그사이 반복이 되면 그 뒤에 선 완료의 version 을 올리지 않는다',
+      () async {
+        await setUpChild();
+        final setStatus = h.remote.rpcHandlers['set_task_status']!;
+        var calls = 0;
+        h.remote.rpcHandlers['set_task_status'] = (args) {
+          if (offline || ++calls > 1) {
+            throw const RemoteException.network();
+          }
+          final result = setStatus(args);
+          childBecomesRepeating(); // 내가 닫은 직후 다른 기기가 반복을 켰다
+          return result;
+        };
+        goOffline();
+        await h.engine.completeTask('x');
+        await h.engine.idle();
+        await h.engine.reopenTask('c');
+        await h.engine.idle();
+        await h.engine.completeTask('c');
+        await h.engine.idle();
+        final asked =
+            ((await h.store.queueEntries()).last.payload['args']!
+                as Map)['p_expected_version'];
+        offline = false;
+        h.remote.rejectUpdateFor.clear();
+        await h.engine.flush(force: true);
+        await h.engine.idle();
+
+        final left = await h.store.queueEntries();
+        expect(left, hasLength(2), reason: '하위의 되돌리기와 완료가 남았다');
+        expect(
+          (left.first.payload['args']! as Map)['p_expected_version'],
+          h.remote.serverTaskById('c')!['version'],
+          reason: '되돌리기는 새 version 으로 올린다',
+        );
+        expect(
+          (left.last.payload['args']! as Map)['p_expected_version'],
+          asked,
+        );
+        await h.dispose();
+      },
+    );
+  });
+
+  group('§5.9.7 §5.5 뒤에 선 마지막 항목 체크', () {
+    test('§5.9.7 우선순위를 고치고 마지막 항목을 체크한 사이 반복이 켜지면 항목만 체크하고 안내한다', () async {
+      await setUpChecklist(secondChecked: true);
+      goOffline();
+      await edit({'priority': 5});
+      await check('i1');
+      otherWrites(daily);
+
+      await reconnect();
+
+      await expectStillRepeating();
+      expect(h.remote.serverRow('checklist_items', 'i1')!['is_checked'], true);
+      await h.dispose();
+    });
+
+    test('§5.9.7 항목을 차례로 모두 체크한 사이 반복이 켜지면 닫지 않고 안내한다', () async {
+      await setUpChecklist();
+      goOffline();
+      await check('i1');
+      await check('i2');
+      otherWrites(daily);
+
+      await reconnect();
+
+      await expectStillRepeating();
+      expect(h.remote.serverRow('checklist_items', 'i2')!['is_checked'], true);
+      await h.dispose();
+    });
+
+    test('§5.9.7 §8.3 뒤에 내 날짜 수정이 남아 있어도 항목 응답이 반복을 알려 주면 닫기를 뺀다', () async {
+      await setUpChecklist();
+      goOffline();
+      await check('i1');
+      await check('i2');
+      await edit({
+        'start_local': '2027-03-20T09:00:00',
+        'due_local': '2027-03-20T11:00:00',
+        'time_zone': 'Asia/Seoul',
+      });
+      otherWrites(daily);
+
+      await reconnect();
+
+      await expectStillRepeating();
+      await h.dispose();
+    });
+
+    test('§5.9.7 당겨오기가 먼저 반복을 알려 주면 보내기 전에 닫기를 뺀다', () async {
+      await setUpChecklist(secondChecked: true);
+      goOffline();
+      await check('i1');
+      otherWrites(daily);
+
+      await reconnectPullingFirst();
+
+      await expectStillRepeating();
+      expect(h.remote.serverRow('checklist_items', 'i1')!['is_checked'], true);
+      await h.dispose();
+    });
+
+    test('§5.9.7 반복을 지우고 마지막 항목을 체크하면 완료된다', () async {
+      await setUpChecklist(secondChecked: true);
+      otherWrites(daily);
+      await h.engine.pull();
+      await h.engine.idle();
+      goOffline();
+      await edit({'priority': 5});
+      await edit(repeatRemoved);
+      await check('i1');
+
+      await reconnect();
+
+      expect(server()['status'], 'completed');
+      expect(server()['repeat_rule'], isNull);
+      expect((await local())['status'], 'completed');
+      expect(notices, isEmpty);
+      await h.dispose();
+    });
+
+    test('§8.3 다른 기기가 제목만 바꿔도 마지막 항목 체크는 완료시킨다', () async {
+      await setUpChecklist();
+      goOffline();
+      await check('i1');
+      await check('i2');
+      otherWrites({'title': '남의 제목'});
+
+      await reconnectPullingFirst();
+
+      expect(server()['status'], 'completed');
+      expect((await local())['status'], 'completed');
+      expect(notices, isEmpty);
+      await h.dispose();
+    });
+  });
+
+  group('§5.9.7 §5.11.5 뒤에 선 부모 완료가 함께 닫는 하위 할 일', () {
+    test('§5.9.7 하위를 고치고 부모를 완료한 사이 하위에 반복이 켜지면 하위는 닫지 않고 안내한다', () async {
+      await setUpChild();
+      goOffline();
+      h.remote.rejectUpdateFor['c'] = const RemoteException.network();
+      await h.engine.updateTask('c', {'priority': 5});
+      await h.engine.idle();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      childBecomesRepeating();
+
+      await reconnect();
+
+      await expectChildStillRepeating();
+      await h.dispose();
+    });
+
+    test('§5.9.7 당겨오기가 먼저 하위의 반복을 알려 주면 부모 완료에서 뺀다', () async {
+      await setUpChild();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      childBecomesRepeating();
+
+      await reconnectPullingFirst();
+
+      await expectChildStillRepeating();
+      await h.dispose();
+    });
+
+    test('§5.11.5 다른 기기가 하위의 제목만 바꾸면 함께 완료된다', () async {
+      await setUpChild();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      final row = h.remote.serverTaskById('c')!;
+      row
+        ..['title'] = '남의 제목'
+        ..['version'] = (row['version']! as int) + 1
+        ..['changed_at'] = h.remote.nowText;
+
+      await reconnectPullingFirst();
+
+      expect(h.remote.serverTaskById('c')!['status'], 'completed');
+      expect(server()['status'], 'completed');
+      expect(notices, isEmpty);
+      await h.dispose();
+    });
+  });
+
+  group('§5.9.7 응답으로 version 만 받은 반복 할 일', () {
+    test('§5.9.7 항목 체크 직후 당겨오기가 끊겨도 이어 누른 완료가 시리즈를 닫지 않는다', () async {
+      await setUpChecklist();
+      otherWrites(daily);
+      h.remote.fetchErrors.addAll(
+        List.filled(20, const RemoteException.network()),
+      );
+      await check('i1');
+      expect((await local())['repeat_rule'], isNull, reason: '아직 받지 못했다');
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      h.remote.fetchErrors.clear();
+
+      await reconnect();
+
+      await expectStillRepeating();
       await h.dispose();
     });
   });

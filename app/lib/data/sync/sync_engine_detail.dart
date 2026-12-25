@@ -737,9 +737,11 @@ extension SyncEngineDetail on SyncEngine {
           payload: {...other.payload, 'expected_version': version.toInt()},
         );
       }
-      await _bumpLaterRpcs(seq, table, id, version.toInt());
+      await _bumpLaterRpcs(seq, table, id, version.toInt(), server: row);
       final local = await _store.getRow(table, id);
-      if (local != null && (local['version'] as num) < version) {
+      if (local != null &&
+          (local['version'] as num) < version &&
+          !_repeatNotReceived(table, local, row)) {
         await _store.putRow(table, {...local, 'version': version.toInt()});
       }
     });
@@ -778,14 +780,20 @@ extension SyncEngineDetail on SyncEngine {
         read: (_) async => [
           (table: 'tasks', id: id, row: await _remote.fetchRow('tasks', id)),
         ],
-        also: (_, _) async {
+        also: (rows, _) async {
           for (final other in await _laterUpdates(entry.seq, 'tasks', id)) {
             await _store.replaceQueueEntry(
               other.seq,
               payload: {...other.payload, 'expected_version': mine},
             );
           }
-          await _bumpLaterRpcs(entry.seq, 'tasks', id, mine);
+          await _bumpLaterRpcs(
+            entry.seq,
+            'tasks',
+            id,
+            mine,
+            server: rows.single.row ?? const {},
+          );
           await _bumpLaterTrash(entry.seq, id, from: seen, to: mine);
         },
       );
