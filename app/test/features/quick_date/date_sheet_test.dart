@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/app/app_theme.dart';
 import 'package:todo_app/core/clock/clock.dart';
 import 'package:todo_app/core/rules/quick_date/quick_date.dart';
 import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
+import 'package:todo_app/features/quick_date/date_layout.dart';
 import 'package:todo_app/features/quick_date/date_sheet.dart';
 
 import 'date_test_harness.dart';
@@ -87,6 +89,31 @@ void main() {
       await tester.pumpAndSettle();
       await press(tester, '저장');
       expect(saved(results), initial);
+      semantics.dispose();
+    });
+  });
+
+  group('§5.6 달력의 오늘과 지난 날 (캡처 61d·63)', () {
+    Color? circle(WidgetTester tester, String label) {
+      final box = tester.widget<Container>(
+        find.descendant(
+          of: find.bySemanticsLabel(label),
+          matching: find.byType(Container),
+        ),
+      );
+      return (box.decoration! as BoxDecoration).color;
+    }
+
+    testWidgets('§5.6 고르지 않은 오늘은 흰 원, 지난 날을 고르면 빨간 원', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester);
+      // 처음에는 오늘이 고른 날이다.
+      expect(circle(tester, '12월 24일'), appPrimaryColor);
+      await press(tester, '12월 10일');
+      expect(circle(tester, '12월 10일'), calendarPastSelectedColor);
+      expect(circle(tester, '12월 24일'), Colors.white);
+      await press(tester, '12월 30일');
+      expect(circle(tester, '12월 30일'), appPrimaryColor);
       semantics.dispose();
     });
   });

@@ -202,6 +202,7 @@ class _DurationTabState extends State<DurationTab> {
           MonthCalendar(
             month: _month,
             currentYear: year,
+            today: widget.today,
             selected: {startOfDay(picking ? fields.end : fields.start)},
             onDay: (day) {
               setState(() => _picking = null);

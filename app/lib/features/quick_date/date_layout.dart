@@ -41,6 +41,9 @@ const Color dateFaintColor = Color(0xFFABABAB);
 /// 시트 아래 「삭제」의 색.
 const Color dateDeleteColor = Color(0xFFE03131);
 
+/// 지난 날을 골랐을 때의 동그라미 (캡처 `63`).
+const Color calendarPastSelectedColor = Color(0xFFE13E39);
+
 /// 잠긴 값의 투명도 (캡처 `34`).
 const double lockedOpacity = 0.45;
 

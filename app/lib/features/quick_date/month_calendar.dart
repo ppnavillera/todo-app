@@ -21,6 +21,7 @@ class MonthCalendar extends StatelessWidget {
     required this.onMonth,
     this.shaded = const {},
     this.accent,
+    this.today,
     this.isDisabled,
     this.titleInset = 13,
     this.titleColor,
@@ -45,6 +46,9 @@ class MonthCalendar extends StatelessWidget {
 
   /// 파란 글자로 보일 날 (종료일 창의 할 일 날짜, 캡처 `40`).
   final DateTime? accent;
+
+  /// 날짜를 고르는 달력의 오늘. 고르지 않은 오늘은 흰 원에 파란 글자(캡처 `61d`), 지난 날을 고르면 빨간 원(캡처 `63`).
+  final DateTime? today;
   final bool Function(DateTime day)? isDisabled;
   final ValueChanged<DateTime> onDay;
   final ValueChanged<DateTime> onMonth;
@@ -123,9 +127,11 @@ class MonthCalendar extends StatelessWidget {
     final isSelected = selected.contains(day);
     final isShaded = !isSelected && shaded.contains(day);
     final enabled = !(isDisabled?.call(day) ?? false);
+    final isToday = day == today;
+    final isPast = today != null && day.isBefore(today!);
     final color = isSelected
         ? Colors.white
-        : isShaded || day == accent
+        : isShaded || isToday || day == accent
         ? appPrimaryColor
         : enabled
         ? popupTextColor
@@ -148,9 +154,11 @@ class MonthCalendar extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: isSelected
-                  ? appPrimaryColor
+                  ? (isPast ? calendarPastSelectedColor : appPrimaryColor)
                   : isShaded
                   ? repeatDayBackground
+                  : isToday
+                  ? Colors.white
                   : null,
             ),
             child: Text(

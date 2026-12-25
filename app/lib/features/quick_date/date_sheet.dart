@@ -600,6 +600,7 @@ class _DateSheetState extends State<DateSheet> {
       MonthCalendar(
         month: _month,
         currentYear: today.year,
+        today: today,
         selected: {startOfDay(start ?? today)},
         shaded: shaded,
         onDay: (day) => _apply(_draft.pickDay(day)),
