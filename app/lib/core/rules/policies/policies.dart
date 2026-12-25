@@ -32,7 +32,7 @@
 /// 22. 범위 선택지 문구, 날짜 변경 대화상자 제목 → [editScopeChoiceLabels], [editScopeTitleSameFrameAsDelete]
 /// 23. 시리즈 나누기 UNTIL → [seriesSplitUntilIsDayBefore]
 /// 24. 「이 회차와 이후」 삭제 확정 → [deleteFromThisAndFutureAlsoTrashesTask]
-/// 25. 알림 선택 목록의 설정 두 개, 종일 끝 기준 항목 → [reminderOptionsEndAnchorOnTimeSetting], [reminderOptionsForbidEndAnchorSetting], [allDayEndAnchorItemByListCondition]
+/// 25. 알림 선택 목록의 설정 두 개 → [reminderOptionsEndAnchorOnTimeSetting], [reminderOptionsForbidEndAnchorSetting] (종일 끝 기준 항목은 §5.10.4 조건이라 값이 아니다)
 /// 26. 근사 밀리초 값으로 정렬하는지 → [approxMillisUsedForSorting]
 /// 27. 되돌리기 안내 모양·시간 → [undoNoticeDuration]
 /// 28. 일반·전체 목록의 삭제 대기 감추기 → [hidePendingDeleteInLists]
@@ -310,9 +310,6 @@ const bool reminderOptionsEndAnchorOnTimeSetting = true;
 /// §5.10.2 알림 선택 목록 3번의 별도 금지 설정(켜지면 끝 기준 항목을 넣지 않음) — [미확인]. 00 §10: 꺼짐.
 /// 사용처: 2단계 `reminder_time`.
 const bool reminderOptionsForbidEndAnchorSetting = false;
-
-/// §5.10.4 종일 끝 기준 항목은 목록 조건대로 넣음 — [미확인]. 00 §10. 사용처: 2단계 `reminder_time`.
-const bool allDayEndAnchorItemByListCondition = true;
 
 /// §5.10.3 근사 밀리초 값으로 정렬하는지 — [추정]. 00 §10: 식별에만 씀(false). Q43: 선택 결과도 정렬하지 않는다.
 const bool approxMillisUsedForSorting = false;
@@ -793,3 +790,22 @@ const bool presetChangeDropsRepeatEnd = true;
 /// §5.9.2 사용자 지정 화면에 보이지 않는 건너뛰기 플래그(공휴일·공식 근무일)는 탭과 주기를 바꾸지 않으면 다시 저장할 때 남긴다
 /// — [추정] (spec 은 플래그를 규칙에 옮긴다고만 적음, 화면에 스위치는 없음: 결16). 표에 없는 새 갈래.
 const bool customKeepsHiddenSkipFlags = true;
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 5B: 알림 고르기 (계약 sprint-5B). 모두 〔바뀔 수 있음〕. 값마다 표시는 하나다.
+// ════════════════════════════════════════════════════════════════════
+
+/// §5.10.2 알림 선택 목록의 끝 기준 줄 글 — [추정] (원본은 영어 예시 그림 「At the end」만 봄, 캡처 `44`). 표에 없는 새 갈래.
+const String reminderEndLineLabel = '끝날 때';
+
+/// §5.10.2 「최근 사용」 칸의 머리글 — [추정] (원본에서 못 봄). 표에 없는 새 갈래.
+const String reminderRecentHeading = '최근 사용';
+
+/// §5.10.2 「최근 사용」 칸은 「사용자 설정」 줄 위에 둔다 — [추정] (원본에서 못 봄). false 면 그 아래. 표에 없는 새 갈래.
+const bool reminderRecentAboveCustomRow = true;
+
+/// §5.10.2 종일 사용자 정의의 「n일 전」 바퀴 상한 — [추정] (원본 캡처 `43b` 에는 상한이 안 보임). 표에 없는 새 갈래.
+const int reminderAllDayCustomMaxDays = 60;
+
+/// §5.10.2 종일 사용자 정의의 「n주 전」 바퀴 상한 — [추정] (원본 캡처 `43c` 에는 상한이 안 보임). 표에 없는 새 갈래.
+const int reminderAllDayCustomMaxWeeks = 8;
