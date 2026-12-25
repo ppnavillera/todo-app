@@ -59,7 +59,8 @@ class CustomRuleResult {
   final String basis;
 
   @override
-  bool operator ==(Object other) => other is CustomRuleResult && other.rule == rule && other.basis == basis;
+  bool operator ==(Object other) =>
+      other is CustomRuleResult && other.rule == rule && other.basis == basis;
 
   @override
   int get hashCode => Object.hash(rule, basis);
@@ -84,7 +85,9 @@ CustomRuleResult? buildCustomRule(CustomRuleInput input) {
     if (input.skipWeekend) 'WEEKEND',
     if (input.skipOfficialWorkday) 'OFFICIAL_WORKDAY',
   ];
-  final interval = input.interval < 1 ? 1 : input.interval; // 간격 0 은 1 로 바꾼다 [확인].
+  final interval = input.interval < 1
+      ? 1
+      : input.interval; // 간격 0 은 1 로 바꾼다 [확인].
   switch (input.tab) {
     case CustomBasisTab.dates:
       if (input.dates.isEmpty) {
@@ -97,7 +100,11 @@ CustomRuleResult? buildCustomRule(CustomRuleInput input) {
         if (input.until != null) MapEntry('UNTIL', input.until),
       ];
       // 날짜 직접 선택의 건너뛰기는 공휴일뿐이다.
-      final rule = RepeatRule(isErule: true, parts: parts, skip: input.skipHoliday ? const ['HOLIDAY'] : const []);
+      final rule = RepeatRule(
+        isErule: true,
+        parts: parts,
+        skip: input.skipHoliday ? const ['HOLIDAY'] : const [],
+      );
       return CustomRuleResult(rule.format(), '0');
     case CustomBasisTab.completion:
       // 주기와 간격(0 이하면 1) + 건너뛰기 플래그. 요일·일자는 넣지 않는다. 매주 주기면 주말 건너뛰기는 끈다.
@@ -122,27 +129,44 @@ CustomRuleResult? buildCustomRule(CustomRuleInput input) {
       int? workday;
       switch (input.freq) {
         case 'WEEKLY':
-          if (input.weekdays.isNotEmpty) parts.add(MapEntry('BYDAY', input.weekdays.join(',')));
+          if (input.weekdays.isNotEmpty)
+            parts.add(MapEntry('BYDAY', input.weekdays.join(',')));
         case 'MONTHLY':
           if (input.workdayFlag != null) {
             // 근무일 플래그가 켜져 있으면 그것만 넣는다.
             workday = input.workdayFlag;
           } else if (input.weekdays.isEmpty) {
-            if (input.monthDay != null) parts.add(MapEntry('BYMONTHDAY', '${input.monthDay}'));
+            if (input.monthDay != null)
+              parts.add(MapEntry('BYMONTHDAY', '${input.monthDay}'));
           } else {
-            parts.add(MapEntry('BYDAY', [for (final d in input.weekdays) byDayToken(input.nthWeek, d)].join(',')));
+            parts.add(
+              MapEntry(
+                'BYDAY',
+                [
+                  for (final d in input.weekdays) byDayToken(input.nthWeek, d),
+                ].join(','),
+              ),
+            );
           }
         case 'YEARLY':
-          if (input.month != null) parts.add(MapEntry('BYMONTH', '${input.month}'));
-          if (input.weekdays.isNotEmpty) parts.add(MapEntry('BYDAY', input.weekdays.join(',')));
-          if (input.monthDay != null) parts.add(MapEntry('BYMONTHDAY', '${input.monthDay}'));
+          if (input.month != null)
+            parts.add(MapEntry('BYMONTH', '${input.month}'));
+          if (input.weekdays.isNotEmpty)
+            parts.add(MapEntry('BYDAY', input.weekdays.join(',')));
+          if (input.monthDay != null)
+            parts.add(MapEntry('BYMONTHDAY', '${input.monthDay}'));
         default:
           break;
       }
       if (input.count != null) parts.add(MapEntry('COUNT', '${input.count}'));
       if (input.until != null) parts.add(MapEntry('UNTIL', input.until));
       // 마감일 기준도 주말·공휴일 건너뛰기 플래그를 규칙에 그대로 옮긴다.
-      final rule = RepeatRule(isErule: false, parts: parts, skip: skip, workday: workday);
+      final rule = RepeatRule(
+        isErule: false,
+        parts: parts,
+        skip: skip,
+        workday: workday,
+      );
       return CustomRuleResult(rule.format(), '0');
   }
 }
