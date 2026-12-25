@@ -95,7 +95,33 @@ void main() {
       await retry();
 
       expect(server()['content'], '남의 본문');
+      expect((await h.localTask('x'))!['content'], '남의 본문');
       expect(notices, hasLength(1));
+      await h.dispose();
+    });
+
+    test('§8.3 응답을 잃은 전환 뒤에 쌓인 본문 저장은 남의 본문을 견주지 않고 덮지 않는다', () async {
+      await setUpTask();
+      final handler = h.remote.rpcHandlers['switch_task_to_checklist']!;
+      var lost = true;
+      h.remote.rpcHandlers['switch_task_to_checklist'] = (args) {
+        final result = handler(args);
+        if (lost) {
+          lost = false;
+          throw const RemoteException.network('response lost');
+        }
+        return result;
+      };
+      await h.engine.switchToChecklist('x');
+      await h.engine.idle();
+      await h.engine.updateTask('x', {'content': '내 메모'});
+      await h.engine.idle();
+      otherWrites({'content': '남의 본문'});
+
+      await retry();
+
+      expect(server()['content'], '남의 본문');
+      expect(await held('content'), ['내 메모']);
       await h.dispose();
     });
 
@@ -189,6 +215,17 @@ void main() {
       expect(await held('title'), ['남의 제목']);
       expect(notices, hasLength(1));
 
+      h.engine.dispose();
+      h = SyncHarness.create(
+        store: h.store,
+        remote: h.remote,
+        clock: h.clock,
+        scheduler: h.scheduler,
+      );
+      h.engine.notices.listen(
+        (n) =>
+            n.kind == SyncNoticeKind.changedElsewhere ? notices.add(n) : null,
+      );
       await retry();
 
       expect(server()['title'], '내 제목');
@@ -196,4 +233,120 @@ void main() {
       await h.dispose();
     },
   );
+
+  group('§8.3 Q210 체크 항목: version 충돌의 길', () {
+    Future<void> setUpItem() async {
+      await setUpTask(content: '');
+      h.remote.tables['checklist_items']!.add(
+        tableRow(
+          'checklist_items',
+          'i1',
+          changedAt: '2026-11-10T08:30:01.000000+00:00',
+          extra: {
+            'task_id': 'x',
+            'title': '우유',
+            'is_checked': false,
+            'sort_order': 1.0,
+          },
+        ),
+      );
+      otherWrites({'kind': 'checklist'});
+      await h.engine.pull();
+      await h.engine.idle();
+      notices.clear();
+    }
+
+    Map<String, Object?> item() => h.remote.serverRow('checklist_items', 'i1')!;
+
+    void otherChanges(Map<String, Object?> fields) {
+      h.clock.advance(const Duration(seconds: 1));
+      item()
+        ..addAll(fields)
+        ..['version'] = (item()['version']! as int) + 1
+        ..['changed_at'] = h.remote.nowText;
+    }
+
+    test('§8.3 이름 바꾸기가 충돌하면 서버 제목이 남고 내 제목은 보관·안내', () async {
+      await setUpItem();
+      otherChanges({'title': '저지방 우유'});
+      await h.engine.renameChecklistItem('i1', '두유', seen: '우유');
+      await h.engine.idle();
+      expect(item()['title'], '저지방 우유');
+      expect(await held('title'), ['두유']);
+      expect(notices, hasLength(1));
+      await h.dispose();
+    });
+
+    test('§8.3 비워 지우는데 당겨오지 않은 남의 제목이 있으면 그 제목을 보관·안내', () async {
+      await setUpItem();
+      otherChanges({'title': '저지방 우유'});
+      await h.engine.renameChecklistItem('i1', '', seen: '우유');
+      await h.engine.idle();
+      expect(item()['deleted_at'], isNotNull);
+      expect(await held('title'), ['저지방 우유']);
+      expect(notices, hasLength(1));
+      await h.dispose();
+    });
+
+    test('§8.3 끊긴 채 이름을 바꾸고 지운 사이 남이 이름을 바꿨으면 그 제목을 보관한다', () async {
+      await setUpItem();
+      h.remote.rejectUpdateFor['i1'] = const RemoteException.network();
+      await h.engine.renameChecklistItem('i1', '두유', seen: '우유');
+      await h.engine.renameChecklistItem('i1', '', seen: '두유');
+      await h.engine.idle();
+      h.remote.rejectUpdateFor.clear();
+      otherChanges({'title': '저지방 우유'});
+      await retry();
+      expect(await held('title'), contains('저지방 우유'));
+      expect(notices, isNotEmpty);
+      await h.dispose();
+    });
+
+    test('§5.4 글 모드로 바꿔 지우는 항목의 남의 제목도 보관·안내', () async {
+      await setUpItem();
+      otherChanges({'title': '저지방 우유'});
+      await h.engine.switchToText('x');
+      await h.engine.idle();
+      expect(await held('title'), ['저지방 우유']);
+      expect(notices, isNotEmpty);
+      await h.dispose();
+    });
+
+    test('§8.3 남이 제목을 안 바꾼 항목을 지울 때는 보관·안내가 없다', () async {
+      await setUpItem();
+      otherChanges({'sort_order': 2.0});
+      await h.engine.renameChecklistItem('i1', '', seen: '우유');
+      await h.engine.idle();
+      expect(item()['deleted_at'], isNotNull);
+      expect(await held('title'), isEmpty);
+      expect(notices, isEmpty);
+      await h.dispose();
+    });
+  });
+
+  test('§8.3 Q210 우선순위·태그·목록을 저장할 때 그 칸만 보낸다', () async {
+    await setUpTask();
+    otherWrites({'title': '남의 제목'});
+    await h.engine.pull();
+    await h.engine.idle();
+    h.remote.updateCalls.clear();
+    await h.engine.setTaskPriority('x', 5);
+    await h.engine.idle();
+    await h.engine.updateTask('x', {
+      'tags': ['a'],
+    });
+    await h.engine.idle();
+    await h.engine.updateTask('x', {'list_id': 'list-other'});
+    await h.engine.idle();
+    expect(
+      [for (final call in h.remote.updateCalls) call.changes.keys.toList()],
+      [
+        ['priority'],
+        ['tags'],
+        ['list_id'],
+      ],
+    );
+    expect(server()['title'], '남의 제목');
+    await h.dispose();
+  });
 }

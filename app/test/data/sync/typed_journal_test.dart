@@ -153,6 +153,22 @@ void main() {
       expect(notices, isEmpty);
     });
 
+    test('§8.3 Q210 본문만 치던 글을 저장할 때 그 사이 바뀐 제목은 남는다', () async {
+      final journal = await start();
+      journal.forTask('x').type(contentSlot, '새 본문', base: '본문');
+      h.remote.serverTaskById('x')!
+        ..['title'] = '남의 제목'
+        ..['version'] = 2
+        ..['changed_at'] = h.remote.nowText;
+      await h.engine.pull();
+      await h.engine.idle();
+      await reopen();
+      expect(serverText('tasks', 'x', 'content'), '새 본문');
+      expect(serverText('tasks', 'x', 'title'), '남의 제목');
+      expect(await held(), isEmpty);
+      expect(notices, isEmpty);
+    });
+
     test('§5.2 이 페이지가 저장하려던 값이 먼저 들어갔어도 마지막 글을 저장한다', () async {
       final journal = await start();
       final task = journal.forTask('x')..type(titleSlot, '제목ab', base: '제목');

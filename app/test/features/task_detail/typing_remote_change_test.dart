@@ -336,6 +336,27 @@ void main() {
     });
   }
 
+  for (final wide in const [false, true]) {
+    testWidgets(
+      '§8.3 Q210 「다른 기기에서 바뀜」이 ${wide ? '넓은 화면에서는 패널 옆에 바로' : '좁은 화면에서는 상세를 닫으면'} 보인다',
+      (tester) async {
+        final bed = await openDetailApp(
+          tester,
+          size: wide ? const Size(1400, 900) : const Size(500, 900),
+        );
+        await openRow(tester, '장보기');
+        await type(tester, detailTitleField, '장보기 내일');
+        await other(tester, bed, {'title': '남의 제목'});
+        await advanceApp(tester, bed, d(5000));
+        if (!wide) {
+          await pressEscape(tester);
+        }
+        expect(find.text('다른 기기에서 바뀜'), findsOneWidget);
+        await closeApp(tester, bed);
+      },
+    );
+  }
+
   testWidgets('§8.3 Q210 같은 본문을 비우는 저장도 남의 글을 보관한다', (tester) async {
     final bed = await open(tester);
     final notices = await listen(bed);
