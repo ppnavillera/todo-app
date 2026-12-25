@@ -1694,6 +1694,7 @@ class SyncEngine {
   static const _modeSwitchRpcName = 'switch_task_to_checklist';
 
   static const _repeatScopeRpcName = 'apply_repeat_scope';
+  static const _setStatusRpcName = 'set_task_status';
 
   static const _renameTagRpcName = 'rename_tag';
   static const _deleteTagRpcName = 'delete_tag';
@@ -1865,7 +1866,13 @@ class SyncEngine {
                 payload: {...other.payload, 'expected_version': serverVersion},
               );
             }
-            await _bumpLaterRpcs(entry.seq, table, id, serverVersion);
+            await _bumpLaterRpcs(
+              entry.seq,
+              table,
+              id,
+              serverVersion,
+              server: compared,
+            );
             if (myOwn && table == 'tasks') {
               await _bumpLaterTrash(entry.seq, id, from: sent, to: sent + 1);
             }
@@ -2131,12 +2138,19 @@ class SyncEngine {
 
   /// 같은 행을 대상으로 하는 뒤쪽 보류 RPC 들의 기대 version 을 [version] 으로 올린다. 앞의 쓰기(수정·다른 RPC)가 서버에서 version 을
   /// 올렸으므로, 그대로 두면 오프라인에서 쌓인 「완료 → 되돌리기」「수정 → 완료」가 충돌로 읽힌다 (00 §8.1, 4A-2 A46).
+  ///
+  /// [server] 는 그 행의 서버 값이다. 반복 할 일이면 뒤에 선 「닫기」의 version 은 올리지 않는다 (§5.9.7): R1 은 `p_repeat_result`
+  /// 없는 닫기로 시리즈를 통째로 닫는다. 올리지 않은 닫기는 충돌로 돌아와 되돌리고 안내한다. 뒤의 내 수정이 반복을 지우면
+  /// 그 수정이 반영된 서버 값으로 다시 불려 그때 올라간다.
   Future<void> _bumpLaterRpcs(
     int afterSeq,
     String table,
     String id,
-    int version,
-  ) async {
+    int version, {
+    Map<Object?, Object?>? server,
+  }) async {
+    final repeating =
+        table == 'tasks' && '${server?['repeat_rule'] ?? ''}'.isNotEmpty;
     for (final other in await _store.queueEntries()) {
       if (other.seq <= afterSeq || !other.isPending || other.kind != queueRpc) {
         continue;
@@ -2151,6 +2165,9 @@ class SyncEngine {
           target['id'] == id &&
           args is Map &&
           args.containsKey('p_expected_version')) {
+        if (repeating && _closesWholeTask(other.payload)) {
+          continue;
+        }
         await _store.replaceQueueEntry(
           other.seq,
           payload: {
@@ -2163,6 +2180,14 @@ class SyncEngine {
         );
       }
     }
+  }
+
+  /// 다음 회차 없이 할 일을 닫는 R1 호출인가.
+  static bool _closesWholeTask(JsonRow payload) {
+    final args = payload['args']! as Map;
+    return payload['name'] == _setStatusRpcName &&
+        args['p_new_status'] != 'open' &&
+        args['p_repeat_result'] == null;
   }
 
   /// 충돌로 돌아온 R1·R9 가 실은 내 앞선 시도의 결과이면(응답 유실) 뒤 휴지통 보내기를 올린다. [rows] 는 `표/id` 별 서버 행.
@@ -2262,7 +2287,13 @@ class SyncEngine {
           payload: {...other.payload, 'expected_version': version},
         );
       }
-      await _bumpLaterRpcs(entry.seq, table, id, version);
+      await _bumpLaterRpcs(
+        entry.seq,
+        table,
+        id,
+        version,
+        server: Map<String, Object?>.from(task),
+      );
       if (table == 'tasks') {
         await _bumpTrashAfterRpc(entry, id, Map<String, Object?>.from(task));
       }
@@ -2312,7 +2343,13 @@ class SyncEngine {
                 },
               );
             }
-            await _bumpLaterRpcs(entry.seq, table, child, childVersion.toInt());
+            await _bumpLaterRpcs(
+              entry.seq,
+              table,
+              child,
+              childVersion.toInt(),
+              server: row,
+            );
             // 닫기는 한 번 올린다. 그보다 많이 올랐으면 다른 기기가 고친 것이라 휴지통은 올리지 않는다.
             await _bumpLaterTrash(
               entry.seq,
@@ -2365,7 +2402,7 @@ class SyncEngine {
             payload: {...other.payload, 'expected_version': version},
           );
         }
-        await _bumpLaterRpcs(seq, table, id, version);
+        await _bumpLaterRpcs(seq, table, id, version, server: stored);
         if (table == 'tasks') {
           await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
         }
@@ -2464,9 +2501,8 @@ class SyncEngine {
                   ].every((row) => row != null && goal.matches(row));
         if (isSkip) {
           final id = target!['id']! as String;
-          final expected = ((payload['args']! as Map)['p_expected_version']
-                  as num)
-              .toInt();
+          final expected =
+              ((payload['args']! as Map)['p_expected_version'] as num).toInt();
           if (!reachedGoal) {
             // 뒤의 일정 수정은 이 건너뛰기 위에 만든 것이라 함께 버린다.
             await _dropScheduleEdits([
@@ -2476,7 +2512,12 @@ class SyncEngine {
           } else if (entry.attempts > 0 &&
               targetRow?['version'] == expected + 1) {
             // 앞선 보내기가 반영되고 응답만 잃었다: 뒤의 쓰기(두 번째 건너뛰기 등)가 그 version 을 잇는다.
-            await _bumpExpected(entry.seq, id, from: expected, to: expected + 1);
+            await _bumpExpected(
+              entry.seq,
+              id,
+              from: expected,
+              to: expected + 1,
+            );
             await _bumpSkipItems(entry);
           }
         }
@@ -2897,7 +2938,8 @@ class SyncEngine {
         // 일정 수정은 내가 고른 묶음 전체를 보인다: 바꾼 열만 얹으면 남의 값과 섞인 일정(마감 < 시작 등)이 보인다.
         result = {
           ...result,
-          if (entry.payload[_scheduleBaseKey] case final Map<dynamic, dynamic> base)
+          if (entry.payload[_scheduleBaseKey]
+              case final Map<dynamic, dynamic> base)
             ...Map<String, Object?>.from(base),
           ...Map<String, Object?>.from(entry.payload['changes']! as Map),
         };
