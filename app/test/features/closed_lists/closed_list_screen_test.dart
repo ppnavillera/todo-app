@@ -1,0 +1,382 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/app/app_theme.dart';
+import 'package:todo_app/core/rules/list_rules/completed_filter.dart';
+import 'package:todo_app/core/rules/list_rules/list_kind.dart';
+import 'package:todo_app/core/rules/list_rules/menu_model.dart';
+import 'package:todo_app/features/closed_lists/closed_list_screen.dart';
+
+const _lists = [
+  MenuListRow(id: 'inbox', name: '받은편지함', isInbox: true),
+  MenuListRow(id: 'family', name: '가족', groupId: 'g', sortOrder: 2),
+  MenuListRow(id: 'work', name: '회사', sortOrder: 3),
+  MenuListRow(id: 'closed', name: '보관', isClosed: true),
+];
+const _groups = [MenuGroupRow(id: 'g', name: '집', sortOrder: 1)];
+
+/// 2026-12-24 (목) 12:00.
+final _now = DateTime.utc(2026, 12, 24, 12);
+
+MenuTaskRow _t(
+  String id, {
+  DateTime? at,
+  String list = 'inbox',
+  int status = 2,
+}) => MenuTaskRow(
+  id: id,
+  title: id,
+  listId: list,
+  status: status,
+  completedAtWall: at ?? _now,
+);
+
+class _Fake {
+  _Fake(List<MenuTaskRow> tasks) : tasks = ValueNotifier(tasks);
+
+  final ValueNotifier<List<MenuTaskRow>> tasks;
+  final controller = ClosedListController();
+  final calls = <String>[];
+  DateTime? pickedAt = DateTime.utc(2026, 12, 23, 18);
+  (DateTime, DateTime)? pickedRange;
+
+  /// 0 = 화면, 1 = 다른 화면.
+  final page = ValueNotifier(0);
+
+  String _ids(Set<String> ids) => (ids.toList()..sort()).join(',');
+
+  Widget screen(ListScreen screen) => MaterialApp(
+    theme: buildAppTheme(),
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    supportedLocales: const [Locale('ko')],
+    locale: const Locale('ko'),
+    home: ListenableBuilder(
+      listenable: Listenable.merge([tasks, page]),
+      builder: (context, _) => page.value == 1
+          ? const Scaffold(body: Text('다른 화면'))
+          : ClosedListScreen(
+              screen: screen,
+              tasks: tasks.value,
+              lists: _lists,
+              groups: _groups,
+              tagNames: const ['home', 'important'],
+              now: _now,
+              controller: controller,
+              onReopen: (ids) {
+                calls.add('reopen ${_ids(ids)}');
+                tasks.value = [
+                  ...tasks.value.where((t) => !ids.contains(t.id)),
+                ];
+              },
+              onOpen: (id) => calls.add('open $id'),
+              onMove: (ids) => calls.add('move ${_ids(ids)}'),
+              onDelete: (ids) => calls.add('delete ${_ids(ids)}'),
+              onSetCompletedAt: (ids, at) =>
+                  calls.add('at ${_ids(ids)} ${at.toIso8601String()}'),
+              onSetPriority: (ids, p) => calls.add('priority ${_ids(ids)} $p'),
+              onAddTags: (ids, tags) =>
+                  calls.add('tags ${_ids(ids)} ${tags.join('+')}'),
+              pickCompletedAt: (_, _) async => pickedAt,
+              pickRange: (_, _, _, _) async => pickedRange,
+            ),
+    ),
+  );
+}
+
+Future<_Fake> _pump(
+  WidgetTester tester,
+  List<MenuTaskRow> tasks, {
+  ListScreen screen = ListScreen.completed,
+}) async {
+  tester.view.physicalSize = const Size(393, 800);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final fake = _Fake(tasks);
+  await tester.pumpWidget(fake.screen(screen));
+  await tester.pumpAndSettle();
+  return fake;
+}
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _label(WidgetTester tester, String label) =>
+    _tap(tester, find.bySemanticsLabel(label));
+
+Future<void> _text(WidgetTester tester, String text) =>
+    _tap(tester, find.text(text));
+
+Future<void> _more(WidgetTester tester, String item) async {
+  await _label(tester, '선택 더보기');
+  await _text(tester, item);
+}
+
+/// 둘을 골라 둔다.
+Future<void> _selectTwo(WidgetTester tester) async {
+  await tester.longPress(find.text('a'));
+  await tester.pumpAndSettle();
+  await _text(tester, 'b');
+}
+
+void main() {
+  testWidgets('§5.11.3 6B A69 날짜 머리글 「목, 오늘」·개수, 보관 목록·휴지통은 없다', (
+    tester,
+  ) async {
+    await _pump(tester, [
+      _t('a'),
+      _t('b', at: DateTime.utc(2026, 12, 23, 9)),
+      _t('x', list: 'closed'),
+      MenuTaskRow(
+        id: 'trashed',
+        title: 'trashed',
+        listId: 'inbox',
+        status: 2,
+        deletedAt: _now,
+        completedAtWall: _now,
+      ),
+    ]);
+    expect(find.text('완료'), findsOneWidget);
+    expect(find.bySemanticsLabel('목, 오늘 1개'), findsOneWidget);
+    expect(find.bySemanticsLabel('수, 12월 23일 1개'), findsOneWidget);
+    expect(find.text('x'), findsNothing);
+    expect(find.text('trashed'), findsNothing);
+    expect(
+      tester.widget<Text>(find.text('a')).style!.decoration,
+      isNull,
+      reason: '`6-08` 취소선 없음',
+    );
+  });
+
+  testWidgets('§5.11.3 [확인] 없으면 빈 목록, 「선택」은 흐림', (tester) async {
+    await _pump(tester, const []);
+    await _label(tester, '목록 옵션');
+    await _text(tester, '선택');
+    expect(find.textContaining('선택됨'), findsNothing);
+  });
+
+  testWidgets('§5.11.3 머리를 누르면 접고, 체크 상자는 취소 완료, 줄은 상세', (tester) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    await _label(tester, '목, 오늘 2개');
+    expect(find.text('a'), findsNothing);
+    await _label(tester, '목, 오늘 2개');
+    await _text(tester, 'a');
+    await _label(tester, 'b 완료 해제');
+    expect(fake.calls, ['open a', 'reopen b']);
+  });
+
+  testWidgets('§5.11.3 6B A70 `6-09` 「지난주」 ✓ 는 지난주만, ✕ 는 그대로', (tester) async {
+    await _pump(tester, [
+      _t('a'),
+      _t('b', at: DateTime.utc(2026, 12, 19, 23, 59)),
+    ]);
+    await _label(tester, '목록 옵션');
+    await _text(tester, '필터');
+    expect(find.text('선택 기준/조건'), findsOneWidget);
+    expect(find.text('전체'), findsOneWidget);
+    expect(find.text('이번 주 (12월 20일 - 12월 26일)'), findsOneWidget);
+    expect(find.text('이번 달'), findsOneWidget);
+    expect(find.text('사용자 설정'), findsOneWidget);
+    await _text(tester, '지난주 (12월 13일 - 12월 19일)');
+    await _label(tester, '필터 닫기');
+    expect(find.text('a'), findsOneWidget);
+    await _label(tester, '목록 옵션');
+    await _text(tester, '필터');
+    await _text(tester, '지난주 (12월 13일 - 12월 19일)');
+    await _label(tester, '필터 적용');
+    expect(find.text('a'), findsNothing);
+    expect(find.text('b'), findsOneWidget);
+  });
+
+  testWidgets('§5.11.3 6B A74 「사용자 설정」 어제~어제', (tester) async {
+    final fake = await _pump(tester, [
+      _t('a'),
+      _t('b', at: DateTime.utc(2026, 12, 23, 18)),
+    ]);
+    final yesterday = DateTime.utc(2026, 12, 23);
+    fake.pickedRange = (yesterday, yesterday);
+    await _label(tester, '목록 옵션');
+    await _text(tester, '필터');
+    await _text(tester, '사용자 설정');
+    expect(find.text('사용자 설정 (12월 23일 - 12월 23일)'), findsOneWidget);
+    await _label(tester, '필터 적용');
+    expect(find.text('a'), findsNothing);
+    expect(find.text('b'), findsOneWidget);
+  });
+
+  testWidgets('§5.11.3 6B A71 「목록」 탭에서 폴더를 고르면 그 폴더 것만, 비우면 모두', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [
+      _t('a', list: 'family'),
+      _t('b', list: 'work'),
+    ]);
+    await _label(tester, '목록 옵션');
+    await _text(tester, '필터');
+    await _label(tester, '목록 필터');
+    expect(find.text('기본함'), findsOneWidget);
+    expect(find.text('보관'), findsNothing);
+    await _text(tester, '집');
+    await _label(tester, '필터 적용');
+    expect(find.text('a'), findsOneWidget);
+    expect(find.text('b'), findsNothing);
+    expect(fake.controller.filter.groupIds, {'g'});
+
+    // 폴더 안의 하나를 빼면 폴더 선택이 풀린다. 남은 것이 없으니 모든 목록.
+    await _label(tester, '목록 옵션');
+    await _text(tester, '필터');
+    await _label(tester, '목록 필터');
+    await _text(tester, '가족');
+    await _label(tester, '필터 적용');
+    expect(fake.controller.filter.groupIds, isEmpty);
+    expect(fake.controller.filter.listIds, isEmpty);
+    expect(find.text('b'), findsOneWidget);
+  });
+
+  testWidgets('§5.11.3 6B A72 60개: 처음 50개, 내리면 10개 더, 갔다 와도 필터 유지', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [
+      for (var i = 0; i < 60; i++)
+        _t('t$i', at: _now.subtract(Duration(minutes: i))),
+    ]);
+    expect(find.bySemanticsLabel('목, 오늘 60개'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('t59'), 400);
+    expect(find.text('t59'), findsOneWidget);
+
+    fake.controller.filter = const CompletedFilter(listIds: {'work'});
+    fake.page.value = 1;
+    await tester.pumpAndSettle();
+    fake.page.value = 0;
+    await tester.pumpAndSettle();
+    expect(fake.controller.filter.listIds, {'work'});
+    expect(find.text('t0'), findsNothing);
+  });
+
+  testWidgets('§5.11.3 6B A134 고른 채 다른 화면에 갔다 와도 선택 유지, 빠진 것은 뺀다', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [_t('a'), _t('b'), _t('c')]);
+    await _selectTwo(tester);
+    expect(find.text('2 선택됨'), findsOneWidget);
+    fake.page.value = 1;
+    await tester.pumpAndSettle();
+    fake.page.value = 0;
+    await tester.pumpAndSettle();
+    expect(find.text('2 선택됨'), findsOneWidget);
+    fake.tasks.value = [_t('a'), _t('c')];
+    await tester.pumpAndSettle();
+    expect(find.text('1 선택됨'), findsOneWidget);
+  });
+
+  testWidgets('§5.11.3 `6-10` 선택 아래 줄은 이동·삭제·더보기(날짜 없음), 모두·묶음 선택', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [
+      _t('a'),
+      _t('b', at: DateTime.utc(2026, 12, 23)),
+    ]);
+    await tester.tap(find.text('a'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('1 선택됨'), findsOneWidget);
+    expect(find.bySemanticsLabel('선택 날짜'), findsNothing);
+    expect(find.bySemanticsLabel('선택 이동'), findsOneWidget);
+    await _text(tester, '모두 선택');
+    expect(find.text('2 선택됨'), findsOneWidget);
+    await _label(tester, '수, 12월 23일 모두 선택');
+    expect(find.text('1 선택됨'), findsOneWidget);
+    await _label(tester, '선택 이동');
+    expect(fake.calls, ['move a']);
+    expect(find.textContaining('선택됨'), findsNothing);
+  });
+
+  testWidgets('§5.11.3 6B A65 0개면 아래 줄 단추가 눌리지 않는다, 뒤로가기로 끝', (tester) async {
+    final fake = await _pump(tester, [_t('a')]);
+    await _label(tester, '목록 옵션');
+    await _text(tester, '선택');
+    expect(find.text('0 선택됨'), findsOneWidget);
+    await _label(tester, '선택 삭제');
+    await _more(tester, '취소 완료');
+    expect(fake.calls, isEmpty);
+    await tester.tapAt(const Offset(5, 300));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('완료'), findsOneWidget);
+  });
+
+  testWidgets('§5.11.3 [확인] 선택 더보기: 취소 완료·완료 시각 수정·중요도 설정', (tester) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    await _selectTwo(tester);
+    await _more(tester, '완료 시각 수정');
+    await _selectTwo(tester);
+    await _more(tester, '중요도 설정');
+    await _label(tester, '우선순위 높음');
+    await _selectTwo(tester);
+    await _more(tester, '취소 완료');
+    expect(fake.calls, [
+      'at a,b 2026-12-23T18:00:00.000Z',
+      'priority a,b 5',
+      'reopen a,b',
+    ]);
+  });
+
+  testWidgets('§5.11.3 6B A76 `6-20` 「태그 추가」는 더하기: 기존 + 새 이름, 취소면 선택 유지', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    await _selectTwo(tester);
+    await _more(tester, '태그');
+    expect(find.text('태그 추가'), findsOneWidget);
+    expect(find.text('태그를 입력하세요'), findsOneWidget);
+    await _text(tester, '취소');
+    expect(find.text('2 선택됨'), findsOneWidget);
+    expect(fake.calls, isEmpty);
+    await _more(tester, '태그');
+    await _label(tester, '태그 선택 home');
+    await tester.enterText(find.byType(TextField), ' 새것 ');
+    await _text(tester, '확인');
+    expect(fake.calls, ['tags a,b home+새것']);
+  });
+
+  testWidgets('§5.11.7 6A A35 49개는 창 없이, 50개는 확인 창', (tester) async {
+    final fake = await _pump(tester, [for (var i = 0; i < 50; i++) _t('t$i')]);
+    await _label(tester, '목록 옵션');
+    await _text(tester, '선택');
+    await _text(tester, '모두 선택');
+    await _label(tester, '선택 삭제');
+    expect(find.text('50개의 작업을 삭제하시겠습니까?'), findsOneWidget);
+    await _text(tester, '취소');
+    expect(fake.calls, isEmpty);
+    await _label(tester, 't0 선택');
+    await _label(tester, '선택 삭제');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(fake.calls.single.startsWith('delete '), isTrue);
+  });
+
+  testWidgets('§5.11.3 6B A73 계획 취소: 필터만(목록 탭만), 되돌려 비면 빈 화면', (tester) async {
+    final fake = await _pump(tester, [
+      _t('a', status: -1),
+      _t('done'),
+    ], screen: ListScreen.abandoned);
+    expect(find.text('계획 취소'), findsOneWidget);
+    expect(find.text('done'), findsNothing);
+    await _label(tester, '목록 옵션');
+    expect(find.text('선택'), findsNothing);
+    await _text(tester, '필터');
+    expect(find.text('전체'), findsNothing);
+    expect(find.bySemanticsLabel('기간 필터'), findsNothing);
+    expect(find.text('회사'), findsOneWidget);
+    await _label(tester, '필터 닫기');
+    await tester.longPress(find.text('a'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('선택됨'), findsNothing);
+    await _label(tester, 'a 계획 취소 해제');
+    // 길게 누르기는 선택이 아니라 보통 누르기다.
+    expect(fake.calls, ['open a', 'reopen a']);
+    expect(find.text('a'), findsNothing);
+    expect(find.text('계획 취소'), findsOneWidget);
+  });
+}
