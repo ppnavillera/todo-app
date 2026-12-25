@@ -364,11 +364,46 @@ const Map<String, String> sharedTestdata = {
       "expect": { "start": "2026-10-21T09:00", "due": "2026-10-22T09:00", "allDay": false }
     },
     {
-      "id": "timed-to-all-day-plus-one-day",
-      "source": "§5.6 시각 유지: 시간 지정 → 종일로 바뀌면 길이에서 1일을 더한다 (시각 없음, 09:00~11:00 → 길이 2시간 + 1일)",
+      "id": "timed-to-all-day-same-day",
+      "source": "§5.6 시각 유지(2026-12-26): 시간 지정 → 종일은 걸친 날, 하루 안이면 마감 없음 (09:00~11:00)",
       "input": { "op": "applyNoTime", "now": "2026-10-21T08:00",
         "current": { "start": "2026-10-21T09:00", "due": "2026-10-21T11:00", "allDay": false } },
-      "expect": { "start": "2026-10-21T00:00", "due": "2026-10-22T02:00", "allDay": true }
+      "expect": { "start": "2026-10-21T00:00", "due": null, "allDay": true }
+    },
+    {
+      "id": "timed-to-all-day-overnight",
+      "source": "§5.6 시각 유지(2026-12-26): 시간 지정 → 종일은 걸친 날, 22:00~다음 날 01:00 은 이틀",
+      "input": { "op": "applyNoTime", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T22:00", "due": "2026-10-22T01:00", "allDay": false } },
+      "expect": { "start": "2026-10-21T00:00", "due": "2026-10-23T00:00", "allDay": true }
+    },
+    {
+      "id": "timed-to-all-day-due-midnight",
+      "source": "§5.6 시각 유지(2026-12-26): 시간 지정 → 종일은 걸친 날, 마감이 다음 날 00:00 이면 (마감 − 1ms) 로 하루",
+      "input": { "op": "applyNoTime", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T09:00", "due": "2026-10-22T00:00", "allDay": false } },
+      "expect": { "start": "2026-10-21T00:00", "due": null, "allDay": true }
+    },
+    {
+      "id": "timed-to-all-day-three-days",
+      "source": "§5.6 시각 유지(2026-12-26): 시간 지정 → 종일은 걸친 날, 09:00~이틀 뒤 11:00 은 사흘",
+      "input": { "op": "applyNoTime", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T09:00", "due": "2026-10-23T11:00", "allDay": false } },
+      "expect": { "start": "2026-10-21T00:00", "due": "2026-10-24T00:00", "allDay": true }
+    },
+    {
+      "id": "timed-to-all-day-three-days-earlier-end",
+      "source": "§5.6 시각 유지(2026-12-26): 시간 지정 → 종일은 걸친 날, 11:00~이틀 뒤 09:00 도 사흘",
+      "input": { "op": "applyNoTime", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T11:00", "due": "2026-10-23T09:00", "allDay": false } },
+      "expect": { "start": "2026-10-21T00:00", "due": "2026-10-24T00:00", "allDay": true }
+    },
+    {
+      "id": "timed-to-all-day-without-due",
+      "source": "§5.6 시각 유지(2026-12-26): 시간 지정 → 종일은 걸친 날, 마감이 없었으면 비운다",
+      "input": { "op": "applyNoTime", "now": "2026-10-21T08:00",
+        "current": { "start": "2026-10-21T09:00", "due": null, "allDay": false } },
+      "expect": { "start": "2026-10-21T00:00", "due": null, "allDay": true }
     },
     {
       "id": "clear-date",

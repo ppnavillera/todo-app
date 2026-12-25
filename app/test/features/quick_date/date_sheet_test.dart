@@ -437,8 +437,7 @@ void main() {
     });
   });
 
-  // 지금 계산(§5.6 +1일·−1일)은 기억이 없어도 「같은 시각 다시 넣기」의 길이가 돌아온다. 그래서 다른 시각을 넣고,
-  // 합칠 때의 계산(종일이면 마감 없음·마지막 날 다음 날 00:00)은 도우미에 직접 넣어 본다.
+  // 시각을 지우면 걸친 날만 남으므로(§5.6, 2026-12-26) 창이 열려 있는 동안의 길이는 이 기억이 되살린다.
   group('§5.6 지운 끝 시각 기억 (창이 열려 있는 동안만)', () {
     Future<void> pickNextHour(WidgetTester tester) async {
       await press(tester, '시간 없음');
@@ -536,6 +535,8 @@ void main() {
       );
       await press(tester, '시간 지우기');
       await press(tester, '지속 시간');
+      await press(tester, '끝 날짜 12월 24일 (목)');
+      await press(tester, '12월 25일');
       await press(tester, '끝 날짜 12월 25일 (금)');
       await press(tester, '12월 24일');
       await tester.tap(find.byType(Switch));
@@ -547,6 +548,70 @@ void main() {
       );
       semantics.dispose();
     });
+
+    // 2026-12-26 사람 승인: 시각을 지우면 걸친 날만 종일로 남는다 (§5.6).
+    for (final (name, start, due, expected) in [
+      (
+        '09:00~11:00 은 하루',
+        d(2026, 12, 24, 9),
+        d(2026, 12, 24, 11),
+        DateSpec(start: d(2026, 12, 24), isAllDay: true),
+      ),
+      (
+        '22:00~다음 날 01:00 은 이틀',
+        d(2026, 12, 24, 22),
+        d(2026, 12, 25, 1),
+        DateSpec(
+          start: d(2026, 12, 24),
+          due: d(2026, 12, 26),
+          isAllDay: true,
+        ),
+      ),
+    ]) {
+      testWidgets('§5.6 「시간 지우기」 뒤 저장: $name', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final results = await open(
+          tester,
+          initial: ScheduleDraft(date: DateSpec(start: start, due: due)),
+        );
+        await press(tester, '시간 지우기');
+        await press(tester, '저장');
+        expect(saved(results).date, expected);
+        semantics.dispose();
+      });
+    }
+
+    // Q214 와의 관계: 걸친 날만 남긴 뒤에도 창이 열려 있으면 지운 길이가 돌아온다.
+    for (final (name, start, due) in [
+      ('09:00~이틀 뒤 11:00', d(2026, 12, 24, 9), d(2026, 12, 26, 11)),
+      ('11:00~이틀 뒤 09:00', d(2026, 12, 24, 11), d(2026, 12, 26, 9)),
+      ('09:00~다음 날 00:00', d(2026, 12, 24, 9), d(2026, 12, 25)),
+    ]) {
+      for (final viaSwitch in [false, true]) {
+        testWidgets('§5.6·Q214 $name: 지운 뒤 '
+            '${viaSwitch ? '「하루 종일」을 끄면' : '시각을 넣으면'} 지운 길이가 돌아온다', (tester) async {
+          final semantics = tester.ensureSemantics();
+          final results = await open(
+            tester,
+            initial: ScheduleDraft(date: DateSpec(start: start, due: due)),
+          );
+          await press(tester, '시간 지우기');
+          if (viaSwitch) {
+            await press(tester, '지속 시간');
+            await tester.tap(find.byType(Switch));
+            await tester.pumpAndSettle();
+          } else {
+            await pickNextHour(tester);
+          }
+          await press(tester, '저장');
+          final date = saved(results).date;
+          expect(date.isAllDay, isFalse);
+          expect(date.start, d(2026, 12, 24, 13));
+          expect(date.due!.difference(date.start!), due.difference(start));
+          semantics.dispose();
+        });
+      }
+    }
 
     testWidgets('§5.6 저장하고 닫으면 잊는다', (tester) async {
       final semantics = tester.ensureSemantics();

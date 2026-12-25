@@ -73,7 +73,7 @@ DateTime quickDate(
 /// 새 날짜 [date](그 날 0시)를 적용한다 — 시각 유지 규칙 (모든 날짜 값 공통).
 ///
 /// 지금 값이 종일이 아니고 시작 시각이 있으면 새 날짜에 기존 시·분을 붙여 시간 지정으로 둔다. 그 밖에는 새 날짜 0시 종일.
-/// 시작과 마감이 둘 다 있으면 길이를 유지하고(종일 → 시간 지정은 1일 빼고, 시간 지정 → 종일은 1일 더함), 없으면 마감은 비운다.
+/// 시작과 마감이 둘 다 있으면 길이를 유지하고(종일 → 시간 지정은 1일 뺌), 없으면 마감은 비운다.
 DateSpec applyDate(DateSpec current, DateTime date) {
   final start = current.start;
   final timed = !current.isAllDay && start != null;
@@ -81,7 +81,8 @@ DateSpec applyDate(DateSpec current, DateTime date) {
   return _withStart(current, newStart, newAllDay: !timed);
 }
 
-/// 시작을 [newStart] 로 바꾸고 길이를 유지한다. [newAllDay] 가 지금과 다르면 길이에서 1일을 빼거나 더한다.
+/// 시작을 [newStart] 로 바꾸고 길이를 유지한다. 종일 → 시간 지정이면 길이에서 1일을 뺀다.
+/// (시간 지정 → 종일은 길이를 쓰지 않는다: [applyNoTime].)
 DateSpec _withStart(DateSpec current, DateTime newStart, {required bool newAllDay}) {
   final start = current.start;
   final due = current.due;
@@ -91,8 +92,6 @@ DateSpec _withStart(DateSpec current, DateTime newStart, {required bool newAllDa
   var length = due.difference(start);
   if (current.isAllDay && !newAllDay) {
     length -= const Duration(days: 1);
-  } else if (!current.isAllDay && newAllDay) {
-    length += const Duration(days: 1);
   }
   return DateSpec(start: newStart, due: newStart.add(length), isAllDay: newAllDay);
 }
@@ -107,10 +106,21 @@ DateSpec applyTimeOfDay(DateSpec current, int minuteOfDay, {required DateTime no
   return _withStart(current, newStart, newAllDay: false);
 }
 
-/// 「시각 없음」: 같은 날 0시의 종일 일정 (시작이 없으면 앱 시간대 오늘).
+/// 「시각 없음」·「시간 지우기」: 같은 날 0시의 종일 일정 (시작이 없으면 앱 시간대 오늘).
+///
+/// 시간 지정에 마감이 있었으면 **걸친 날**이 남는다 (§5.6, 2026-12-26 사람 승인): 마지막 날은 (마감 − 1ms)의 날짜이고,
+/// 시작 날과 같거나 앞서면 마감이 없고(하루짜리, §4.5), 아니면 마감은 마지막 날 다음 날 00:00 이다.
 DateSpec applyNoTime(DateSpec current, {required DateTime now, required TimeZones zones}) {
-  final base = current.start ?? startOfDay(wallOf(now, zones.appZone));
-  return _withStart(current, startOfDay(base), newAllDay: true);
+  final first = startOfDay(current.start ?? wallOf(now, zones.appZone));
+  if (current.isAllDay) {
+    return _withStart(current, first, newAllDay: true);
+  }
+  final due = current.due;
+  if (current.start == null || due == null) {
+    return DateSpec(start: first, isAllDay: true);
+  }
+  final last = startOfDay(due.subtract(const Duration(milliseconds: 1)));
+  return DateSpec(start: first, due: last.isAfter(first) ? addDays(last, 1) : null, isAllDay: true);
 }
 
 /// 스마트 시간 결과: [day](그 날 0시)에 [minuteOfDay] 를 더한 시간 지정 일정. 길이를 유지한다 (종일 → 시간 지정은 1일 뺌).
