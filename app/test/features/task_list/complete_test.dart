@@ -374,7 +374,7 @@ void main() {
   });
 
   group('§5.9.7 A49 반복 할 일·노트', () {
-    testWidgets('§5.9.7 A49 반복 할 일의 체크 상자는 눌려도 아무 일이 없고, 노트에는 체크 상자가 없다', (
+    testWidgets('§5.9.7 A49 반복 할 일의 체크 상자는 눌리면 안내만 나오고, 노트에는 체크 상자가 없다', (
       tester,
     ) async {
       final bed = await openApp(
@@ -390,14 +390,18 @@ void main() {
             );
         },
       );
-      expect(tester.widget<TaskCheckBox>(box('R')).enabled, isFalse);
+      // 5A 계약 3장: 흐리게 + 누를 수 있는 상태 (전에는 눌리지 않았다).
+      expect(tester.widget<TaskCheckBox>(box('R')).enabled, isTrue);
+      expect(tester.widget<TaskCheckBox>(box('R')).faded, isTrue);
       expect(box('N'), findsNothing);
 
       await tester.tap(box('R'));
       await settle(tester, rounds: 12);
       expect(find.text('작업이 완료되었습니다.'), findsNothing);
+      expect(find.text('반복 할 일은 아직 완료할 수 없습니다.'), findsOneWidget);
       expect(bed.harness.remote.rpcCalls, isEmpty);
       expect(bed.harness.remote.serverTaskById('r')!['status'], 'open');
+      await tester.pump(noticeToastDuration);
       await closeApp(tester, bed);
     });
   });

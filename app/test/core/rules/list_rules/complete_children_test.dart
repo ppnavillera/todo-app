@@ -57,4 +57,16 @@ void main() {
       expect(undoCompleteTargets('p'), ['p']);
     });
   });
+
+  test('§5.5 A40 반복 규칙이 있는 자손과 그 아래는 닫지 않는다', () {
+    const repeating = [
+      ChildNode(id: 'p'),
+      ChildNode(id: 'r', parentId: 'p', hasRepeat: true),
+      ChildNode(id: 'g', parentId: 'r'),
+      ChildNode(id: 'n', parentId: 'p'),
+      ChildNode(id: 'm', parentId: 'n', hasRepeat: true),
+    ];
+    expect(descendantsToClose('p', repeating), ['n']);
+    expect(descendantsToClose('p', repeating, all: false), ['n']);
+  });
 }

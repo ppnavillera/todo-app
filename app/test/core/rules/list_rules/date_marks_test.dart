@@ -18,33 +18,35 @@ void main() {
   });
 
   test('§5.11.2 차15 isNextWeek: 일요일 시작이면 11-15~11-21', () {
-    bool next(int day) =>
-        isNextWeek(DateTime.utc(2026, 11, day), today: today);
+    bool next(int day) => isNextWeek(DateTime.utc(2026, 11, day), today: today);
     expect(next(14), isFalse);
     expect(next(15), isTrue);
     expect(next(21), isTrue);
     expect(next(22), isFalse);
   });
 
-  test('§5.11.2 차15 isNextWeek: 주 시작이 월요일이면 11-16~11-22, 달력 주가 아니면 7~13일 뒤', () {
-    bool monday(int day) => isNextWeek(
-      DateTime.utc(2026, 11, day),
-      today: today,
-      weekStart: WeekStartDay.monday,
-    );
-    expect(monday(15), isFalse);
-    expect(monday(16), isTrue);
-    expect(monday(22), isTrue);
-    bool rolling(int day) => isNextWeek(
-      DateTime.utc(2026, 11, day),
-      today: today,
-      calendarWeek: false,
-    );
-    expect(rolling(16), isFalse);
-    expect(rolling(17), isTrue);
-    expect(rolling(23), isTrue);
-    expect(rolling(24), isFalse);
-  });
+  test(
+    '§5.11.2 차15 isNextWeek: 주 시작이 월요일이면 11-16~11-22, 달력 주가 아니면 7~13일 뒤',
+    () {
+      bool monday(int day) => isNextWeek(
+        DateTime.utc(2026, 11, day),
+        today: today,
+        weekStart: WeekStartDay.monday,
+      );
+      expect(monday(15), isFalse);
+      expect(monday(16), isTrue);
+      expect(monday(22), isTrue);
+      bool rolling(int day) => isNextWeek(
+        DateTime.utc(2026, 11, day),
+        today: today,
+        calendarWeek: false,
+      );
+      expect(rolling(16), isFalse);
+      expect(rolling(17), isTrue);
+      expect(rolling(23), isTrue);
+      expect(rolling(24), isFalse);
+    },
+  );
 
   test('§5.9.3 showsRepeatMark: 반복이 없거나 남은 횟수가 1이면 그림이 없다', () {
     expect(showsRepeatMark(null), isFalse);
