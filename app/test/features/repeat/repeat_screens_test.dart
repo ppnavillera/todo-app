@@ -319,6 +319,47 @@ void main() {
     });
   });
 
+  group('§5.9.3 종료 창은 범위 밖의 처음 값을 바퀴에 보인다', () {
+    for (final count in const [1, 201]) {
+      testWidgets('§5.9.3 $count회면 바퀴의 값이 $count 다', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await openFrom<RepeatEnd>(
+          tester,
+          (context) => showRepeatEndDialog(
+            context,
+            rule: 'RRULE:FREQ=DAILY;COUNT=$count',
+            taskDate: start,
+            currentYear: 2026,
+            current: RepeatEndCount(count),
+          ),
+        );
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('횟수')),
+          isSemantics(value: '$count'),
+        );
+        semantics.dispose();
+      });
+    }
+
+    testWidgets('§5.9.3 1회에서 2를 누르고 「확인」하면 2회', (tester) async {
+      final results = await openFrom<RepeatEnd>(
+        tester,
+        (context) => showRepeatEndDialog(
+          context,
+          rule: 'RRULE:FREQ=DAILY;COUNT=1',
+          taskDate: start,
+          currentYear: 2026,
+          current: const RepeatEndCount(1),
+        ),
+      );
+      await tester.tap(find.text('2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('확인'));
+      await tester.pumpAndSettle();
+      expect(results, [const RepeatEndCount(2)]);
+    });
+  });
+
   group('휠의 화면 읽기 조작', () {
     testWidgets('§5.9.3 올리기·내리기로 횟수를 바꾼다 (2 아래는 200)', (tester) async {
       final semantics = tester.ensureSemantics();

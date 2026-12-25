@@ -52,12 +52,16 @@ class _RepeatEndDialog extends StatefulWidget {
 class _RepeatEndDialogState extends State<_RepeatEndDialog> {
   late bool _byCount = widget.current is RepeatEndCount;
   late int _count = switch (widget.current) {
-    RepeatEndCount(:final count) => count.clamp(repeatCountMin, repeatCountMax),
+    RepeatEndCount(:final count) => count,
     _ => repeatCountMin,
   };
 
-  /// 바퀴를 움직였는가. 안 움직였으면 범위(2~200) 밖의 처음 값(남은 1회 등)을 그대로 돌려준다.
-  bool _countPicked = false;
+  /// 바퀴의 횟수. 고를 수 있는 것은 2~200 이고, 처음 값이 그 밖(남은 1회 등)이면 그 값도 넣어 보인다.
+  late final List<int> _counts = [
+    if (_count < repeatCountMin) _count,
+    for (var n = repeatCountMin; n <= repeatCountMax; n++) n,
+    if (_count > repeatCountMax) _count,
+  ];
   late DateTime _date = _initialDate();
   late DateTime _month = DateTime.utc(_date.year, _date.month);
 
@@ -71,15 +75,8 @@ class _RepeatEndDialogState extends State<_RepeatEndDialog> {
     return date.isBefore(widget.taskDate) ? widget.taskDate : date;
   }
 
-  RepeatEnd get _result {
-    if (!_byCount) {
-      return RepeatEndDate(_date);
-    }
-    final current = widget.current;
-    return !_countPicked && current is RepeatEndCount
-        ? current
-        : RepeatEndCount(_count);
-  }
+  RepeatEnd get _result =>
+      _byCount ? RepeatEndCount(_count) : RepeatEndDate(_date);
 
   Widget _tab(String name, bool byCount) => UnderlineTab(
     name: name,
@@ -112,15 +109,9 @@ class _RepeatEndDialogState extends State<_RepeatEndDialog> {
                   child: Wheel(
                     name: rs.countWheelName,
                     looping: true,
-                    items: [
-                      for (var n = repeatCountMin; n <= repeatCountMax; n++)
-                        '$n',
-                    ],
-                    index: _count - repeatCountMin,
-                    onChanged: (i) => setState(() {
-                      _count = repeatCountMin + i;
-                      _countPicked = true;
-                    }),
+                    items: [for (final n in _counts) '$n'],
+                    index: _counts.indexOf(_count),
+                    onChanged: (i) => setState(() => _count = _counts[i]),
                   ),
                 ),
                 const SizedBox(
