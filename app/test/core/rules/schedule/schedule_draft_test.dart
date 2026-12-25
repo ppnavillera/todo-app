@@ -194,4 +194,20 @@ void main() {
       expect(startAfter(added, '20261224,20261230'), d(2026, 12, 30, 9));
     });
   });
+
+  group('§5.9.3 「특정 날짜」를 종료일 뒤의 날로만 바꾼 때', () {
+    test('§5.9.3 종료일이 가장 늦은 고른 날이 된다 (회차가 남는다)', () {
+      const next = 'ERULE:NAME=CUSTOM;BYDATE=20270105,20270109;UNTIL=20261231';
+      // 시트가 부르는 순서: withRepeat 다음에 withEnd.
+      final v = ScheduleDraft(
+        date: DateSpec(start: d(2026, 12, 24), isAllDay: true),
+        rule: 'ERULE:NAME=CUSTOM;BYDATE=20261224,20261226;UNTIL=20261231',
+        basis: '0',
+      ).withRepeat(next, '0', today: d(2026, 12, 24));
+      for (final draft in [v, v.withEnd(repeatEndOf(next))]) {
+        expect(draft.date.start, d(2027, 1, 5));
+        expect(repeatEndOf(draft.rule), RepeatEndDate(d(2027, 1, 9)));
+      }
+    });
+  });
 }

@@ -36,7 +36,7 @@ class ScheduleDraft {
   final DateTime? _savedStart;
 
   /// 날짜를 [next] 로 바꾼다. 시작한 날이 달라지면 규칙을 새 날짜에 맞춘다 (§5.9.4 날짜를 바꿀 때). 새 날이 종료일보다
-  /// 늦으면 종료일을 새 날로 옮긴다 (그대로면 회차가 하나도 없다, §5.9.3). 원래 날로 돌아오면 원래 종료일이다.
+  /// 늦으면 종료일을 옮긴다 ([_keepingFirst]). 원래 날로 돌아오면 원래 종료일이다.
   ScheduleDraft withDate(DateSpec next) {
     final start = next.start;
     final anchor = _anchorStart;
@@ -106,7 +106,7 @@ class ScheduleDraft {
     }
     return ScheduleDraft._(
       dated_,
-      rule,
+      _keepingFirst(rule, dated_.start),
       basis,
       rule,
       dated_.start,
@@ -124,7 +124,7 @@ class ScheduleDraft {
     }
     return ScheduleDraft._(
       date,
-      withRepeatEnd(current, end),
+      _keepingFirst(withRepeatEnd(current, end), date.start),
       basis,
       withRepeatEnd(anchor, end),
       _anchorStart,
@@ -174,6 +174,8 @@ class ScheduleDraft {
     ];
   }
 
+  /// 종료일이 시작일보다 이르면 회차가 하나도 없으므로(§5.9.3) 종료일을 옮긴다. 「특정 날짜」는 고른 날이 모두 남게
+  /// 가장 늦은 날로, 그 밖에는 시작일로.
   static String? _keepingFirst(String? rule, DateTime? start) {
     final end = repeatEndOf(rule);
     if (rule == null ||
@@ -182,7 +184,13 @@ class ScheduleDraft {
         !end.date.isBefore(startOfDay(start))) {
       return rule;
     }
-    return withRepeatEnd(rule, RepeatEndDate(startOfDay(start)));
+    var last = startOfDay(start);
+    for (final day in _listedDays(rule)) {
+      if (day.isAfter(last)) {
+        last = day;
+      }
+    }
+    return withRepeatEnd(rule, RepeatEndDate(last));
   }
 
   @override
