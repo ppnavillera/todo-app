@@ -868,3 +868,8 @@ const double swipeDrawerEdgeWidth = 24;
 
 /// §4.10 길게 누른 뒤 이 거리(논리 픽셀)보다 움직이면 선택이 아니라 끌어 순서 바꾸기 — [추정] (Flutter 의 터치 여유 18 과 같게). 결A10.
 const double longPressDragSlop = 18;
+
+// ── 완료 목록 필터 (spec.md §5.11.3, 6B D12·D13) ──────────────────────
+
+/// §5.11.3 목록도 폴더도 고르지 않은 필터(빈 집합)는 「모든 목록」 — [추정]. 6B D12.
+const bool completedEmptyListFilterMeansAll = true;
