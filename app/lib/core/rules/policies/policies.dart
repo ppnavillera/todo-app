@@ -823,3 +823,16 @@ const int reminderScheduleMaxCount = 400;
 
 /// §5.10.3 (B-flutter §4.1) 웹이 예약하는 구간: 다음 24시간.
 const Duration reminderWebWindow = Duration(hours: 24);
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 6A·6B 선행: 삭제 대기·밀기·선택·완료 목록의 순수 규칙 (계약 sprint-6A·6B). 〔바뀔 수 있음〕
+// ════════════════════════════════════════════════════════════════════
+
+// ── 삭제 대기 (spec.md §5.11.7, 6A 결A15·D3) ──────────────────────────
+
+/// §5.11.7 「목록 화면이 안 보이게 되면」의 범위 — 원본 [미확인]. 앱·탭이 안 보일 때와 목록을 다 덮는 화면(설정, 전체 화면 상세)만
+/// (사람 결정 2026-12-25 결A15). 값은 `ListCover` 의 `name`.
+const Set<String> listLeftSurfaces = {'appHidden', 'settingsScreen', 'fullScreenDetail'};
+
+/// §5.11.7 선택 삭제의 50개 판정은 자손을 뺀 **고른 수**로 한다 — [추정]. 6A D3.
+const bool deleteConfirmCountsSelectedOnly = true;
