@@ -431,6 +431,21 @@ void main() {
       await h.dispose();
     });
 
+    test('§5.9.3 A18·Q214 규칙에 없는 시작일의 COUNT=1 은 저장 경로도 건너뛰지 않는다', () async {
+      await setUpTask(
+        daily({
+          'start_local': '2027-03-13T09:00:00',
+          'due_local': null,
+          'repeat_rule':
+              'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;COUNT=1',
+        }),
+      );
+
+      expect(await skip(), ScheduleSaveResult.unavailable);
+      expect(await h.store.queueEntries(), isEmpty);
+      await h.dispose();
+    });
+
     test('§5.9.4 A18b 밀린 프리셋 반복은 오늘 이후 첫 발생일로 간다', () async {
       await setUpTask(
         daily({

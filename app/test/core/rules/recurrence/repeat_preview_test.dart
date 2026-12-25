@@ -191,6 +191,17 @@ void main() {
       );
     });
 
+    test('§5.9.3 A18·Q214 시작일이 규칙에 없어도 COUNT=1 이면 흐리고, 2 면 누를 수 있다', () {
+      // 2027-03-13 은 토요일.
+      final now = DateTime.utc(2027, 3, 1, 3);
+      const weekdays = 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
+      expect(
+        can('$weekdays;COUNT=1', start: d(2027, 3, 13), now: now),
+        isFalse,
+      );
+      expect(can('$weekdays;COUNT=2', start: d(2027, 3, 13), now: now), isTrue);
+    });
+
     test('§5.9.3 Q171 마지막 회차(COUNT=1)·종료일에 닿으면 흐림', () {
       final now = DateTime.utc(2027, 3, 1, 3);
       expect(
