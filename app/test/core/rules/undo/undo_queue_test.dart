@@ -375,6 +375,16 @@ void main() {
       await pumpEventQueue();
       expect(h.changes, before);
     });
+
+    test('§5.11.7 6A D5 치운(dispose) 뒤에는 삭제를 받지 않고 확정하지 않는다', () {
+      final h = _Harness();
+      h.queue.dispose();
+      expect(h.queue.delete(PendingDelete(rowIds: ['a'])), isFalse);
+      expect(h.queue.hiddenIds, isEmpty);
+      expect(h.queue.undoTarget, isNull);
+      h.wait(10000);
+      expect(h.confirmed, isEmpty);
+    });
   });
 
   group('§5.11.7 50개 확인·화면 이탈 범위', () {

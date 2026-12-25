@@ -166,7 +166,11 @@ class UndoQueue {
   /// 고른 행([PendingDelete.rootIds])이 **모두** 이미 대기·확정 중이면 받지 않고 false. 받으면 ↶ 가 뒤 묶음만 빼서
   /// 앞 묶음이 그대로 지운다 (§5.11.7 [확인] 「되돌리면 저장소에 남는 흔적이 없다」).
   /// 자식을 먼저 지우고 부모를 지우는 것은 받는다 (결A2).
+  /// [dispose] 뒤(로그아웃 뒤에 늦게 끝난 동작)에도 받지 않는다. 치운 저장소에 쓰지 않고 할 일이 남는다.
   bool delete(PendingDelete batch) {
+    if (_disposed) {
+      return false;
+    }
     _expire();
     final hidden = hiddenIds;
     if (batch.rootIds.every(hidden.contains)) {
