@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -6,6 +8,7 @@ import 'package:todo_app/app/app_theme.dart';
 import 'package:todo_app/core/rules/list_rules/menu_model.dart';
 import 'package:todo_app/core/rules/trash/restore_plan.dart';
 import 'package:todo_app/core/rules/trash/trash_list.dart';
+import 'package:todo_app/features/trash/trash_row.dart';
 import 'package:todo_app/features/trash/trash_screen.dart';
 
 const _lists = [
@@ -384,18 +387,40 @@ void main() {
       expect(find.text('1 선택됨'), findsOneWidget);
     });
 
-    testWidgets('§5.11.8 6B A62 「삭제」 단추를 잇달아 눌러도 확인 창은 하나다', (tester) async {
-      await _pump(tester, [_t('a')]);
+    testWidgets('§5.11.8 6B A62 「삭제」 단추를 잇달아 눌러도 확인은 한 번만 묻는다', (tester) async {
+      var asked = 0;
+      final answer = Completer<void>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TrashRow(
+              title: 'a',
+              isNote: false,
+              selecting: false,
+              selected: false,
+              onToggleSelect: () {},
+              onCheck: () {},
+              onRestore: () {},
+              onPurge: () {
+                asked++;
+                return answer.future;
+              },
+            ),
+          ),
+        ),
+      );
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: Offset.zero);
       addTearDown(mouse.removePointer);
       await mouse.moveTo(tester.getCenter(find.text('a')));
       await tester.pumpAndSettle();
+      // 다시 그리기 전에 두 번 누른다.
       final button = tester.getCenter(find.bySemanticsLabel('a 영구 삭제'));
       await tester.tapAt(button);
       await tester.tapAt(button);
+      expect(asked, 1);
+      answer.complete();
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
     });
   });
 
