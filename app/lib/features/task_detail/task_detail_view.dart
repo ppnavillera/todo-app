@@ -1065,6 +1065,12 @@ class TaskDetailViewState extends State<TaskDetailView>
           engine.noticeTaskGone(id); // 상세(패널)가 먼저 사라졌다
         }
       },
+      // 방금 저장한 것도 돌아간 것처럼 읽히지 않게 지난 안내를 지운다.
+      onSaved: () {
+        if (mounted && _boundId == id) {
+          _syncNotice.value = null;
+        }
+      },
     );
   }
 

@@ -359,6 +359,31 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('00 §8.3 A20b 지난 안내는 날짜를 다시 저장하면 지운다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
+    await otherDevice(tester, bed, {'due_local': '2026-11-12T12:00:00'});
+    await tapName(tester, '11월 13일');
+    await tapName(tester, '저장');
+    expectNoticeVisible(TaskDetailView);
+
+    await tapName(tester, '날짜 11월 12일, 오후 12:00');
+    await tapName(tester, '11월 13일');
+    await tapName(tester, '저장');
+
+    expect(server(bed)['start_local'], '2026-11-13T09:00');
+    expect(
+      find.descendant(
+        of: find.byType(TaskDetailView),
+        matching: find.text(changedElsewhere),
+      ),
+      findsNothing,
+    );
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
   for (final (frame, size) in [
     ('아래 시트', const Size(500, 900)),
     ('가운데 팝업', const Size(800, 900)),

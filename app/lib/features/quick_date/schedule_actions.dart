@@ -70,6 +70,7 @@ Future<void> _saveDraft(
   required JsonRow seen,
   required ScheduleDraft draft,
   required VoidCallback onFailed,
+  VoidCallback? onSaved,
 }) async {
   try {
     final saved = await session.engine.saveSchedule(
@@ -81,6 +82,8 @@ Future<void> _saveDraft(
     );
     if (saved == ScheduleSaveResult.unavailable) {
       onFailed();
+    } else if (saved == ScheduleSaveResult.saved) {
+      onSaved?.call();
     }
   } on Object {
     onFailed();
@@ -120,6 +123,7 @@ Future<void> editScheduleWithSheet(
   required bool Function() stillOpen,
   required Future<bool> Function() blocked,
   required VoidCallback onFailed,
+  VoidCallback? onSaved,
 }) async {
   final navigator = Navigator.of(context);
   final seen = await session.store.getRow('tasks', taskId);
@@ -161,6 +165,7 @@ Future<void> editScheduleWithSheet(
     seen: seen,
     draft: draft,
     onFailed: onFailed,
+    onSaved: onSaved,
   );
 }
 
