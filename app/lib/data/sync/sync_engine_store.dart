@@ -100,6 +100,13 @@ extension SyncEngineStore on SyncEngine {
     if (local != null && _versionOf(server) < _versionOf(local)) {
       return; // 그사이 더 새 것을 받았다
     }
+    // 살아 있는 서버 행이 왔고 보낼 삭제도 없다: 내 삭제는 취소됐다(충돌·거절). 그 뒤의 삭제는 내 것이 아니다.
+    if (table == 'tasks' &&
+        server.containsKey('deleted_at') &&
+        server['deleted_at'] == null &&
+        _pendingDelete(later, table, id) == _PendingDelete.none) {
+      _deletedHere.remove(id);
+    }
     await _store.putRow(
       table,
       _overlayPending(table, server, later, local: local),

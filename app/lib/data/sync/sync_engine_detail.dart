@@ -353,7 +353,7 @@ extension SyncEngineDetail on SyncEngine {
     final id = itemId ?? _newId();
     var kept = false;
     await _store.transaction(() async {
-      if (_deletedHere.contains(taskId)) {
+      if (await _deletedByMe(taskId)) {
         return;
       }
       final item = await _store.getRow('checklist_items', id);

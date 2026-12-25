@@ -1895,16 +1895,15 @@ class TaskDetailViewState extends State<TaskDetailView>
     return result == AddItemResult.added;
   }
 
+  /// 항목 칸에서 Enter 를 치거나 벗어났다. 편집이 막혔으면 저장하지 않고 친 글을 보관한다 (00 §8.3): 글은 이미 칸에서
+  /// 꺼냈으므로 여기서 버리면 닫을 때도 남지 않는다.
   void _renameItem(String id, String title, String seen) {
-    if (guardEdit()) {
-      return;
-    }
     final journal = _drafts.journal;
-    unawaited(
-      widget.session.engine
-          .renameChecklistItem(id, title, seen: seen)
-          .then((_) => journal?.saved(itemSlot(id), title)),
-    );
+    final engine = widget.session.engine;
+    final saving = guardEdit()
+        ? engine.keepTypedItem(_boundId, title, itemId: id)
+        : engine.renameChecklistItem(id, title, seen: seen);
+    unawaited(saving.then((_) => journal?.saved(itemSlot(id), title)));
   }
 
   Widget _content(BuildContext context, JsonRow task) {

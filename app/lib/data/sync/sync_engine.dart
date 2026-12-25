@@ -109,7 +109,7 @@ class SyncEngine {
   /// 첨부 올리는 중 표지·서명 주소 보관 (메모리, 4B-3).
   final _AttachmentState _attachmentState = _AttachmentState();
 
-  /// 이 실행에서 내가 지운 할 일. 그 치던 글은 다른 기기 때문에 사라진 것이 아니라 보관·안내하지 않는다 (00 §8.3).
+  /// 이 실행에서 내가 지운 할 일 ([_deletedByMe]). 삭제가 취소돼 살아 있는 서버 행이 들어오면 뺀다.
   final Set<String> _deletedHere = {};
 
   final StreamController<SyncNotice> _notices =
@@ -547,10 +547,7 @@ class SyncEngine {
         }
       }
       final version = (row['version'] as num).toInt();
-      final all = await _store.allRows('tasks');
-      _deletedHere.addAll(
-        _subtree(id, all, {for (final task in all) task['id']! as String}),
-      );
+      _deletedHere.add(id);
       row['deleted_at'] = _nowText();
       await _store.putRow('tasks', row);
       await _store.enqueue(
@@ -875,6 +872,24 @@ class SyncEngine {
               row['deleted_at'] != null &&
               !changes.containsKey('deleted_at')));
 
+  /// [taskId] 가 내가 지워서 지금 없는 할 일인가 (자신이나 함께 휴지통에 간 부모를 내가 지웠다). 그 치던 글은 다른 기기
+  /// 때문에 사라진 것이 아니라 보관·안내하지 않는다 (00 §8.3). 살아 있으면 아니다.
+  Future<bool> _deletedByMe(Object? taskId) async {
+    final seen = <String>{};
+    var id = taskId;
+    while (id is String && seen.add(id)) {
+      final row = await _store.getRow('tasks', id);
+      if (row != null && row['deleted_at'] == null) {
+        return false;
+      }
+      if (_deletedHere.contains(id)) {
+        return true;
+      }
+      id = row?['parent_id'];
+    }
+    return false;
+  }
+
   /// [_isGone] 인 행에 친 글을 보관한다 (트랜잭션 안에서 부른다). 새로 보관했으면 true.
   Future<bool> _holdTypedOnGone(
     String table,
@@ -883,8 +898,7 @@ class SyncEngine {
     Map<String, Object?> changes,
     Map<String, Object?> seen,
   ) async {
-    final taskId = table == 'tasks' ? id : row?['task_id'];
-    if (_deletedHere.contains(taskId)) {
+    if (await _deletedByMe(table == 'tasks' ? id : row?['task_id'])) {
       return false;
     }
     final mine = _textOf(table, id, {
