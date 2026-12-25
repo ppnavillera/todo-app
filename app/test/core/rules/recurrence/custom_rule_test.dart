@@ -169,4 +169,41 @@ void main() {
       },
     );
   });
+
+  group('§5.9.2 매월 여러 일자와 매년 n번째 요일', () {
+    CustomRuleResult build({
+      String freq = 'MONTHLY',
+      List<int> monthDays = const [],
+      int? monthDay,
+      int? month,
+      List<String> weekdays = const [],
+    }) => buildCustomRule(
+      CustomRuleInput(
+        tab: CustomBasisTab.due,
+        freq: freq,
+        monthDays: monthDays,
+        monthDay: monthDay,
+        month: month,
+        weekdays: weekdays,
+      ),
+    )!;
+
+    test('§5.9.2 여러 일자는 오름차순, 마지막 날(-1)은 뒤, 겹침은 한 번', () {
+      expect(
+        build(monthDays: [-1, 15, 1, 15]).rule,
+        'RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15,-1',
+      );
+    });
+
+    test('§5.9.2 여러 일자가 비어 있으면 monthDay 하나', () {
+      expect(build(monthDay: 24).rule, 'RRULE:FREQ=MONTHLY;BYMONTHDAY=24');
+    });
+
+    test('§5.9.2 매년 n번째 요일은 주차를 붙인 토큰으로, 일자 없이', () {
+      expect(
+        build(freq: 'YEARLY', month: 3, weekdays: ['2TU']).rule,
+        'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2TU',
+      );
+    });
+  });
 }
