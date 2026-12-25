@@ -410,6 +410,20 @@ void main() {
       ]);
     });
 
+    test('§5.9.3·§5.10.5 종료일 뒤의 회차에는 알림이 없다', () {
+      final s = source(
+        'u',
+        start: '2027-06-08T09:00',
+        rule: 'RRULE:FREQ=DAILY;INTERVAL=1;UNTIL=20270612',
+        reminders: const ['TRIGGER:PT0S', 'TRIGGER:-P1D'],
+      );
+      expect(walls([s], now: '2027-06-10T10:00'), [
+        '2027-06-11T09:00',
+        '2027-06-11T09:00',
+        '2027-06-12T09:00',
+      ]);
+    });
+
     test('§5.10.5 매년 간격 100 하나가 있어도 다른 할 일의 알림은 계획된다', () {
       final list = walls([
         source(
@@ -467,7 +481,10 @@ void main() {
       );
       final failed = <String>[];
       final list = planReminders(
-        sources: [broken, source('ok', start: '2027-06-11T09:00')],
+        sources: [
+          broken,
+          source('ok', start: '2027-06-11T09:00'),
+        ],
         now: instantOf(w('2027-06-10T07:00'), zoneOf(seoul)).toUtc(),
         deviceZone: zoneOf(seoul),
         onSourceError: (taskId, _) => failed.add(taskId),
