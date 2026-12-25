@@ -119,7 +119,9 @@ class ClosedListScreen extends StatefulWidget {
   final VoidCallback? onOpenMenu;
 
   /// 아래는 완료 목록의 선택 동작.
-  final ValueChanged<Set<String>>? onMove;
+  ///
+  /// 이동 창을 연다. 옮겼으면 true (선택 모드 끝), 닫기만 했으면 false (고른 것 유지).
+  final Future<bool> Function(Set<String> ids)? onMove;
   final ValueChanged<Set<String>>? onDelete;
   final void Function(Set<String> ids, DateTime wall)? onSetCompletedAt;
   final void Function(Set<String> ids, int priority)? onSetPriority;
@@ -148,6 +150,7 @@ class _RowItem extends _Item {
 class _ClosedListScreenState extends State<ClosedListScreen> {
   int _limit = completedLoadMoreCount;
   final _collapsed = <SectionHeader>{};
+  bool _moving = false;
 
   bool get _completed => widget.screen == ListScreen.completed;
 
@@ -186,10 +189,28 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
     }
   }
 
+  /// 옮겼을 때만 선택을 끝낸다. 그 사이 화면을 벗어나도 선택은 [ClosedListController] 에 있으므로 거기서 끝낸다.
+  Future<void> _move(Set<String> ids) async {
+    final onMove = widget.onMove;
+    if (onMove == null || _moving) {
+      return;
+    }
+    _moving = true;
+    final controller = _controller;
+    try {
+      if (await onMove(ids)) {
+        controller.selection = const Selection.off();
+      }
+    } finally {
+      _moving = false;
+    }
+  }
+
   /// 선택 동작을 하고 선택 모드를 끝낸다. 창에서 취소하면 선택은 그대로다.
   Future<void> _act(Set<String> ids, SelectionAction action) async {
     if (action == SelectionAction.move) {
-      widget.onMove?.call(ids);
+      await _move(ids);
+      return;
     } else if (action == SelectionAction.delete) {
       if (needsDeleteConfirm(ids.length) &&
           !await confirmBulkDelete(context, count: ids.length)) {

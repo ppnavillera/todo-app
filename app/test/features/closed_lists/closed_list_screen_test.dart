@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -41,10 +43,18 @@ class _Fake {
   DateTime? pickedAt = DateTime.utc(2026, 12, 23, 18);
   (DateTime, DateTime)? pickedRange;
 
+  /// 이동 창의 결과. 옮겼으면 true, 닫았으면 false.
+  Future<bool> Function() moveResult = () async => true;
+
   /// 0 = 화면, 1 = 다른 화면.
   final page = ValueNotifier(0);
 
   String _ids(Set<String> ids) => (ids.toList()..sort()).join(',');
+
+  Future<bool> move(Set<String> ids) {
+    calls.add('move ${_ids(ids)}');
+    return moveResult();
+  }
 
   Widget screen(ListScreen screen) => MaterialApp(
     theme: buildAppTheme(),
@@ -70,7 +80,7 @@ class _Fake {
                 ];
               },
               onOpen: (id) => calls.add('open $id'),
-              onMove: (ids) => calls.add('move ${_ids(ids)}'),
+              onMove: move,
               onDelete: (ids) => calls.add('delete ${_ids(ids)}'),
               onSetCompletedAt: (ids, at) =>
                   calls.add('at ${_ids(ids)} ${at.toIso8601String()}'),
@@ -289,6 +299,38 @@ void main() {
     expect(find.text('1 선택됨'), findsOneWidget);
     await _label(tester, '선택 이동');
     expect(fake.calls, ['move a']);
+    expect(find.textContaining('선택됨'), findsNothing);
+  });
+
+  testWidgets('§5.11.3 `6-10` 이동 창을 닫기만 하면 선택과 고른 것이 남는다', (tester) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    fake.moveResult = () async => false;
+    await _selectTwo(tester);
+    await _label(tester, '선택 이동');
+    expect(fake.calls, ['move a,b']);
+    expect(find.text('2 선택됨'), findsOneWidget);
+    expect(fake.controller.selection.ids, {'a', 'b'});
+
+    // 다시 열어 옮기면 그때 끝난다.
+    fake.moveResult = () async => true;
+    await _label(tester, '선택 이동');
+    expect(fake.calls, ['move a,b', 'move a,b']);
+    expect(find.textContaining('선택됨'), findsNothing);
+  });
+
+  testWidgets('§5.11.3 `6-10` 이동 창이 떠 있는 동안에는 선택이 남고 두 번 열지 않는다', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    final closed = Completer<bool>();
+    fake.moveResult = () => closed.future;
+    await _selectTwo(tester);
+    await _label(tester, '선택 이동');
+    await _label(tester, '선택 이동');
+    expect(fake.calls, ['move a,b']);
+    expect(find.text('2 선택됨'), findsOneWidget);
+    closed.complete(true);
+    await tester.pumpAndSettle();
     expect(find.textContaining('선택됨'), findsNothing);
   });
 
