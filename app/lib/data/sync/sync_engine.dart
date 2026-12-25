@@ -187,6 +187,20 @@ class SyncEngine {
   Future<void>? _pulling;
   bool _pullAgain = false;
 
+  final Completer<bool> _firstPull = Completer<bool>();
+
+  /// 이 엔진의 당겨오기가 처음 성공했을 때 true, 성공하기 전에 닫히면 false. 당겨오기를 새로 시작하지 않는다.
+  Future<bool> get firstPulled => _firstPull.future;
+
+  /// 지금 돌고 있는 당겨오기가 끝날 때. 없으면 바로. 당겨오기를 새로 시작하지 않는다.
+  Future<void> get runningPull => _pulling ?? Future<void>.value();
+
+  void _settleFirstPull(bool pulled) {
+    if (!_firstPull.isCompleted) {
+      _firstPull.complete(pulled);
+    }
+  }
+
   /// 당겨오는 중에 네트워크 복구 신호가 왔다: 지금 당겨오기가 (끊겨서) 실패해도 재시도 시간을 기다리지 않고 바로 다시 당겨온다 (Q74).
   bool _pullForceAgain = false;
   Future<void>? _flushing;
@@ -309,6 +323,7 @@ class SyncEngine {
 
   void dispose() {
     _disposed = true;
+    _settleFirstPull(false);
     _collectTask?.cancel();
     _retryTask?.cancel();
     _skipTask?.cancel();
@@ -2321,6 +2336,7 @@ class SyncEngine {
         return;
       }
       _setPullFailed(false);
+      _settleFirstPull(true);
       // 남은 할 일이 담긴 목록이 다른 곳에서 지워지거나 보관됐을 수 있다 (C3).
       // 당겨오기를 붙잡지 않는다. 남은 것이 있으면 보내기를 돌려 거기서 옮긴다.
       unawaited(_flushIfKept());

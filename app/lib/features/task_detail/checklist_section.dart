@@ -5,14 +5,23 @@ import 'package:flutter/services.dart';
 
 import '../../app/screen_strings.dart' as str;
 import '../../data/remote/remote.dart';
+import '../../data/sync/typed_journal.dart';
 import '../common/labeled_text_field.dart';
 
 /// 아직 저장하지 않은 체크리스트 글. 상세가 갖는다: 칸은 없어질 때 알려 주지 않고 해체 순서가 자식 먼저라, 치는 대로 여기에 둔다 (S18).
 class ChecklistDrafts {
-  ChecklistDrafts({this.add = ''});
+  ChecklistDrafts({this.add = '', this.journal});
+
+  /// 페이지가 닫혀도 남게 치는 대로 적는 곳 (Q176, 웹만).
+  final TaskJournal? journal;
 
   /// 「항목 추가」 줄에 치던 글.
   String add;
+
+  void typeAdd(String text) {
+    add = text;
+    journal?.typeAdd(text);
+  }
 
   /// 칸이 있으면 등록해 둔다: 상세가 치던 새 항목 글을 꺼내거나 되돌릴 때 칸의 글도 맞춘다.
   void Function(String text)? showAdd;
@@ -37,6 +46,7 @@ class ChecklistDrafts {
     } else {
       _titles[id] = (base: base, text: text);
     }
+    journal?.type(itemSlot(id), text, base: base);
   }
 
   /// 고친 제목을 꺼낸다 (앞뒤 공백을 뗀 값, 비었으면 지우는 것). 고치지 않았으면 null. 꺼낸 값이 새 기준이다.
@@ -47,8 +57,10 @@ class ChecklistDrafts {
     }
     final text = draft.text.trim();
     if (text == draft.base) {
+      journal?.drop(itemSlot(id));
       return null;
     }
+    journal?.submitted(itemSlot(id), text);
     return shown[id] = text;
   }
 
@@ -61,6 +73,7 @@ class ChecklistDrafts {
   void forget(String id) {
     _titles.remove(id);
     shown.remove(id);
+    journal?.drop(itemSlot(id));
   }
 }
 
@@ -312,7 +325,7 @@ class _ChecklistSectionState extends State<ChecklistSection> {
               hint: str.itemAddHint,
               controller: _add,
               focusNode: _addFocus,
-              onChanged: (text) => widget.drafts.add = text,
+              onChanged: widget.drafts.typeAdd,
               onSubmitted: (text) => unawaited(_submitAdd(text)),
               inputFormatters: [
                 FilteringTextInputFormatter.singleLineFormatter,

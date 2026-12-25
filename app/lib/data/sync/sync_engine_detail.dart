@@ -222,14 +222,24 @@ extension SyncEngineDetail on SyncEngine {
 
   /// 항목 하나 더하기 (로컬 먼저). 한도(무료 19·Pro 199, 읽은 `plan_limits`)에 닿았으면 넣지 않는다.
   /// 서버가 `LIMIT_EXCEEDED` 로 거절하면 보내기 단계가 로컬 항목을 지우고 안내한다 (유령 항목 없음). 새 항목의 ID.
+  /// [id] 를 주면 그 ID 로 더한다(치던 「항목 추가」 글, Q176). 그 ID 의 행이 이미 있으면(지웠어도) 더한 것으로 보고
+  /// 아무것도 쓰지 않는다: 같은 글이 두 번 들어가지 않는다.
   Future<(AddItemResult, String?)> addChecklistItem(
     String taskId,
-    String title,
-  ) async {
+    String title, {
+    String? id,
+  }) async {
     final text = title.trim();
     var result = AddItemResult.notAllowed;
-    String? id;
+    String? newId;
+    var existed = false;
     await _store.transaction(() async {
+      if (id != null && await _store.getRow('checklist_items', id) != null) {
+        newId = id;
+        existed = true;
+        result = AddItemResult.added;
+        return;
+      }
       final task = await _store.getRow('tasks', taskId);
       if (task == null ||
           task['deleted_at'] != null ||
@@ -261,13 +271,13 @@ extension SyncEngineDetail on SyncEngine {
           highest = order;
         }
       }
-      id = _newId();
+      newId = id ?? _newId();
       final now = _nowText();
-      final row = _itemRow(id!, taskId, text, highest + 1, now);
+      final row = _itemRow(newId!, taskId, text, highest + 1, now);
       await _store.putRow('checklist_items', row);
       await _store.enqueue(
         kind: queueInsertRow,
-        rowIds: [id!, taskId],
+        rowIds: [newId!, taskId],
         payload: {
           'table': 'checklist_items',
           'row': {
@@ -278,10 +288,10 @@ extension SyncEngineDetail on SyncEngine {
       );
       result = AddItemResult.added;
     });
-    if (result == AddItemResult.added) {
+    if (result == AddItemResult.added && !existed) {
       _afterWrite();
     }
-    return (result, id);
+    return (result, newId);
   }
 
   /// 항목 제목 고치기. 비우면 삭제 표시한다 (H-i). 같은 값이면 아무것도 하지 않는다.
@@ -292,6 +302,16 @@ extension SyncEngineDetail on SyncEngine {
       return;
     }
     await updateRow('checklist_items', itemId, {'title': text});
+  }
+
+  /// 다시 읽은 치던 글을 저장하지 않았다(다른 곳에서 바뀌었거나 지워졌다, Q176): 글은 보관하고(00 §8.3) 알린다.
+  Future<void> holdTypedText(
+    String table,
+    String id,
+    Map<String, Object?> text,
+  ) async {
+    await _store.transaction(() => _holdText(table, id, text));
+    _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
   }
 
   /// 상세를 닫으며 낸 새 항목이 한도에 걸렸다(보내지 않았다): 상세가 없어도 목록 화면의 안내 줄에 한도 안내를 보인다 (S18·P3).

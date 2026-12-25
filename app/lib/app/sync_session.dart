@@ -6,6 +6,8 @@ import '../core/rules/quick_add/draft.dart';
 import '../data/local/local_store.dart';
 import '../data/sync/sync_engine.dart';
 import '../data/sync/sync_lifecycle.dart';
+import '../data/sync/typed_journal.dart';
+import '../data/sync/typed_replay.dart';
 import '../platform/background_sync/background_sync_api.dart';
 import '../platform/files/file_picker_port.dart';
 import '../platform/links/link_opener_port.dart';
@@ -22,7 +24,18 @@ class SyncSession {
     this.linkOpener,
     this.clock = const SystemClock(),
     this.scheduler = const SystemScheduler(),
-  });
+    JournalStorage? journalStorage,
+  }) : journal = journalStorage == null
+           ? null
+           : TypedJournal(
+               storage: journalStorage,
+               userId: userId,
+               enabled: () => store.isPersistent,
+               clock: clock,
+             );
+
+  /// 치던 글의 임시 기록 (Q176, 웹만). 안드로이드·시험 기본값은 없다.
+  final TypedJournal? journal;
 
   final String userId;
   final LocalStore store;
@@ -52,8 +65,11 @@ class SyncSession {
 
   late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(
     engine,
-    // 백그라운드 작업이 같은 DB 파일에 쓴 행을 앞으로 올 때 다시 읽는다 (Q71 (2)).
-    onResumed: () => unawaited(store.notifyExternalChanges()),
+    // 백그라운드 작업이 같은 DB 파일에 쓴 행을 앞으로 올 때 다시 읽는다 (Q71 (2)). 그 사이 닫힌 다른 탭의 치던 글도 저장한다.
+    onResumed: () {
+      unawaited(store.notifyExternalChanges());
+      unawaited(_restoreTyped());
+    },
   );
   StreamSubscription<void>? _recovery;
   bool _started = false;
@@ -68,9 +84,49 @@ class SyncSession {
     _recovery = networkRecovery?.listen((_) => engine.networkRecovered());
     engine.start();
     unawaited(backgroundSync?.start());
+    journal?.eraseOtherUsers();
+    unawaited(_restoreTyped());
   }
 
+  Future<void>? _restoring;
+
+  /// 닫힌 페이지가 남긴 치던 글을 저장한다 (`typed_replay.dart`). 이번 실행의 당겨오기가 성공한 뒤에만 한다: 다른 기기가 바꾼
+  /// 값을 보고 정한다. 메모리 DB 모드는 기록하지 않으므로 아무것도 하지 않는다.
+  Future<void> _restoreTyped() {
+    final journal = this.journal;
+    if (journal == null) {
+      return Future<void>.value();
+    }
+    return _restoring ??= () async {
+      try {
+        await store.ensureOpen();
+        if (!await engine.firstPulled) {
+          return;
+        }
+        // 앞으로 돌아온 때: 그때 시작한 당겨오기를 기다린다. 실패했으면 다음에 한다.
+        await engine.runningPull;
+        if (!_closed && !engine.pullFailed && store.isPersistent) {
+          await replayTypedText(
+            journal: journal,
+            engine: engine,
+            store: store,
+            checklistAddDrafts: checklistAddDrafts,
+          );
+        }
+      } on Object {
+        // 기록은 남아 있다: 다음에 다시 한다.
+      } finally {
+        _restoring = null;
+      }
+    }();
+  }
+
+  bool _closed = false;
+
   Future<void> dispose() async {
+    // 로그아웃·계정 전환: 이 계정의 치던 글 기록을 지운다.
+    _closed = true;
+    journal?.close();
     if (_started) {
       _lifecycle.detach();
     }

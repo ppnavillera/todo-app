@@ -33,6 +33,7 @@ import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
+import '../../data/sync/typed_journal.dart';
 import '../../platform/files/file_picker_port.dart';
 import '../../platform/input_focus/input_focus.dart';
 import '../common/labeled_text_field.dart';
@@ -259,6 +260,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     _items = const [];
     _drafts = ChecklistDrafts(
       add: widget.session.checklistAddDrafts.remove(id) ?? '',
+      journal: widget.session.journal?.forTask(id),
     );
     _children = const [];
     _seen = false;
@@ -462,7 +464,9 @@ class TaskDetailViewState extends State<TaskDetailView>
     final live = {for (final item in _items) item['id']};
     renames.removeWhere((itemId, _) => !live.contains(itemId));
     final add = closingAddsTypedChecklistItem ? drafts.add : '';
+    String? addId;
     if (add.trim().isNotEmpty) {
+      addId = drafts.journal?.takeAdd();
       drafts.replaceAdd(''); // 바로 비운다: 가려짐과 닫기가 이어져도 한 번만 더한다
     }
     final session = widget.session;
@@ -472,14 +476,21 @@ class TaskDetailViewState extends State<TaskDetailView>
       try {
         for (final MapEntry(key: itemId, value: title) in renames.entries) {
           await session.engine.renameChecklistItem(itemId, title);
+          drafts.journal?.saved(itemSlot(itemId), title);
         }
         if (add.trim().isEmpty) {
           return true;
         }
-        final (result, _) = await session.engine.addChecklistItem(id, add);
+        final (result, _) = await session.engine.addChecklistItem(
+          id,
+          add,
+          id: addId,
+        );
         if (result == AddItemResult.added) {
+          drafts.journal?.added(addId);
           return true;
         }
+        drafts.journal?.addFailed(addId);
         // 글을 잃지 않는다: 지금 칸이면 칸에(그 사이 새로 친 글이 없을 때), 이미 떠났으면 다시 열 때 칸에.
         if (identical(drafts, _drafts) && mounted) {
           if (drafts.add.isEmpty) {
@@ -494,6 +505,7 @@ class TaskDetailViewState extends State<TaskDetailView>
         session.engine.noticeChecklistLimit();
         return false;
       } on Object {
+        drafts.journal?.addFailed(addId);
         session.checklistAddDrafts[id] = add; // 저장소 오류: 닫는 길을 막지 않는다
         return true;
       }
@@ -730,20 +742,51 @@ class TaskDetailViewState extends State<TaskDetailView>
 
   // ── 저장 (§5.2) ────────────────────────────────────────────────
 
-  void _onEdited(String _) => _autosave.onEdited(_title.text, _body.text);
+  void _onEdited(String _) {
+    _noteTyped();
+    _autosave.onEdited(_title.text, _body.text);
+  }
+
+  /// 아직 저장되지 않은 제목·본문을 적어 둔다 (Q176, 웹만). 고치지 않은 칸은 적지 않는다.
+  void _noteTyped() {
+    final journal = widget.session.journal?.forTask(_boundId);
+    if (journal == null) {
+      return;
+    }
+    if (!_savableTitle(_title.text)) {
+      journal.drop(titleSlot); // 저장하지 않을 제목은 다시 읽어서도 저장하지 않는다
+    } else if (_title.text != _original.title || journal.has(titleSlot)) {
+      journal.type(titleSlot, _title.text, base: _original.title);
+    }
+    if (_body.text != _original.content || journal.has(contentSlot)) {
+      journal.type(
+        contentSlot,
+        normalizeContent(_body.text),
+        base: _original.content,
+      );
+    }
+  }
+
+  static bool _savableTitle(String title) =>
+      !(validateTitleBeforeSave && title.trim().isEmpty);
 
   /// 자동 저장이 실행되는 순간의 최신 제목·본문을 저장한다 (예약 때의 값이 아니다). [id] 는 그 저장을 예약한 할 일이다.
   /// 저장 전 검증은 하지 않는다 (`validateTitleBeforeSave` = false: 빈 제목도, 1000자 제목도 그대로 나간다, §5.2 [추정]).
   Future<void> _save(String id, String title, String body) async {
-    if (validateTitleBeforeSave && title.trim().isEmpty) {
+    if (!_savableTitle(title)) {
       return;
     }
     final content = normalizeContent(body);
+    final journal = widget.session.journal?.forTask(id);
+    journal?.submitted(titleSlot, title);
+    journal?.submitted(contentSlot, content);
     try {
       await widget.session.engine.updateTask(id, {
         'title': title,
         'content': content,
       }, autosave: true);
+      journal?.saved(titleSlot, title);
+      journal?.saved(contentSlot, content);
       if (mounted && _boundId == id) {
         _original = DetailOriginal(title: title, content: content);
       }
@@ -1679,10 +1722,18 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (guardEdit()) {
       return false;
     }
+    final journal = _drafts.journal;
+    final addId = journal?.takeAdd();
     final (result, _) = await widget.session.engine.addChecklistItem(
       _boundId,
       title,
+      id: addId,
     );
+    if (result == AddItemResult.added) {
+      journal?.added(addId);
+    } else {
+      journal?.addFailed(addId);
+    }
     if (!mounted) {
       return false;
     }
@@ -1696,7 +1747,12 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (guardEdit()) {
       return;
     }
-    unawaited(widget.session.engine.renameChecklistItem(id, title));
+    final journal = _drafts.journal;
+    unawaited(
+      widget.session.engine
+          .renameChecklistItem(id, title)
+          .then((_) => journal?.saved(itemSlot(id), title)),
+    );
   }
 
   Widget _content(BuildContext context, JsonRow task) {
