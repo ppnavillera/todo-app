@@ -62,7 +62,7 @@
 /// [groupHeaderNoTagText]·[groupHeaderDatePattern]·[groupHeaderCreatedPattern].
 /// 스프린트 4B-1: Q112 [unpinAlsoUnpinsDescendants], Q107 [markdownMarkersForConfirm]·[markdownConfirmDontAskAgain], Q106 [checklistToTextAppendsItemsToBody],
 /// Q105 [movedTaskTakesDescendants], Q108 [closeFlushesPendingAutosave], Q110 [detailPanelOnlyWhenOpen]·[noticeToastDuration], 4A-2 권장 8 [inputHintColor].
-/// 스프린트 4B-2: Q115 [quickAddHintColor], Q116 [newTaskInsertsRowOnOpen], Q117 [emptyPurgeKeepsTaskWithDependents], Q124 [emptyPurgeOnlyNewlyCreated],
+/// 스프린트 4B-2: Q115 [quickAddHintColor], Q116 [newTaskInsertsRowOnOpen], Q117 [emptyPurgeKeepsTaskWithDependents], Q124 [emptyPurgeOnlyNewlyCreated], 5A [emptyPurgeKeepsTaskWithSchedule],
 /// Q125 [saveAndNewTakesPreviousTaskList], Q119 [quickAddInitialByView]·[quickAddHashTagsMatchExistingOnly]·[quickAddDraftScope], Q121 [parentLinkMovesToParentList]·[parentCandidatesIncludeCompleted], Q126 [quickAddTimeZoneName].
 /// 스프린트 4B-3: Q122·Q129~Q131·Q134 첨부 [attachmentSignedUrlSeconds]·[attachmentSignedUrlReuseMs]·[attachmentUploadTimeoutMs]·[attachmentDailyWindowHours]·[attachmentFreeRemainingCap]·
 /// [attachmentOnlineOnly]·[attachmentFailureHardDeletes]·[attachmentMimeByExtension]·[attachmentClientSizeCheck]·[attachmentAllowedOnNotes]·[attachmentEntryShowsKindCard]·[attachmentPickSingleFile].
@@ -668,6 +668,10 @@ const bool emptyPurgeKeepsTaskWithDependents = true;
 /// 기존 할 일은 글을 모두 지워도, 비어 있던 기존 행을 열었다 닫아도 지우지 않는다(데이터를 잃지 않는 쪽). 비교 기준은 자동 저장 사본이 아니라 열 때 사본이다.
 /// Q124, 사람 결정 H-r, 수정안 D-63. 표에 없는 새 갈래.
 const bool emptyPurgeOnlyNewlyCreated = true;
+
+/// §5.2 빈 할 일 정리: 제목·본문이 비어도 날짜나 반복이 있으면 지우지 않는다 — [추정]. §5.2 는 우선순위·태그만 바꾼 빈 새 할 일만 말하고 날짜·반복은 정하지 않았다.
+/// 날짜를 정한 것은 쓰려는 뜻으로 보고 잃지 않는 쪽을 고른다 (5A 연결 검토 중2의 추천, 사람 확인 전). 거짓이면 예전처럼 지운다. 표에 없는 새 갈래.
+const bool emptyPurgeKeepsTaskWithSchedule = true;
 
 /// §5.3 4 새 할 일의 목록은 이전 할 일의 목록이다 — [추정] (spec 은 「현재 목록과 이전 할 일의 목록이 늘 같은가」를 [미확인]으로 둔다). 값마다 표시는 하나이므로 spec 의 태그는 괄호로 남긴다.
 /// 한도 검사는 §5.3 1 [확인] 그대로 새 행이 들어갈 목록으로 하고, 상세를 연 보기가 전체 보기이면 무료도 Pro 한도로 본다. Q125, 사람 결정 H-t (가). 00 §10 에 줄 없음(표에 없는 새 갈래).

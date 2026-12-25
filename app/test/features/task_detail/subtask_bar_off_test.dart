@@ -153,4 +153,35 @@ void main() {
       await tester.pump(const Duration(milliseconds: 10));
     },
   );
+
+  testWidgets('§5.2 §5.5 화면 기록에 쌓인 새 부모는 날짜가 있으면 빈 하위가 정리된 뒤에도 남는다 [추정]', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final (bed, _) = await mount(tester);
+    await tapAt(tester, semantics('상세 더보기'));
+    await tapAt(tester, semantics('더 보기'));
+    await tapAt(tester, semantics('저장 후 추가'));
+    await tapAt(tester, semantics('날짜 및 주의사항'));
+    await tapAt(tester, semantics('11월 13일'));
+    await tapAt(tester, semantics('저장'));
+    final parent = (await rowsOf(
+      tester,
+      bed,
+    )).singleWhere((r) => r['title'] == '')['id'];
+    await tapAt(tester, semantics('하위 할일 추가'));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester, rounds: 10);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await settle(tester);
+
+    final blank = (await rowsOf(tester, bed)).where((r) => r['title'] == '');
+    expect(blank.map((r) => r['id']), [parent]);
+    expect(purgeCalls(bed), 1, reason: '하위만 정리한다');
+    await tester.runAsync(bed.harness.dispose);
+    await tester.pump(const Duration(milliseconds: 10));
+    handle.dispose();
+  });
 }

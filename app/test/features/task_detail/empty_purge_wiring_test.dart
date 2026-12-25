@@ -265,6 +265,40 @@ void main() {
     );
   });
 
+  group('§5.2 날짜·반복만 정한 새 할 일은 남는다 [추정] (검토 중2)', () {
+    Future<void> pickDate(WidgetTester tester) async {
+      await tapAt(tester, semantics('날짜 및 주의사항'));
+      await tapAt(tester, semantics('11월 13일'));
+      await tapAt(tester, semantics('저장'));
+    }
+
+    for (final (frame, size) in const [
+      ('아래 시트(500)', Size(500, 900)),
+      ('오른쪽 패널(1400)', Size(1400, 900)),
+    ]) {
+      testWidgets('§5.2 §5.6 날짜만 정하고 제목 없이 닫으면 영구 삭제하지 않는다 $frame', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        final bed = await openApp(tester, size: size);
+        await openRow(tester, '장보기');
+        await saveAndAdd(tester);
+        await pickDate(tester);
+        await escapeAndWait(tester);
+
+        final kept = blanks(await rowsOf(tester, bed)).single;
+        expect('${kept['start_local']}', startsWith('2026-11-13'));
+        expect(purgeCalls(bed), 0);
+        final server = bed.harness.remote.serverTasks.singleWhere(
+          (t) => t['title'] == '',
+        );
+        expect('${server['start_local']}', startsWith('2026-11-13'));
+        await closeApp(tester, bed);
+        handle.dispose();
+      });
+    }
+  });
+
   group('§5.2 A12 기존 할 일은 어떤 경우에도 정리로 지워지지 않는다 (H-r)', () {
     for (final frame in closers.keys) {
       for (final entry in closers[frame]!.entries) {

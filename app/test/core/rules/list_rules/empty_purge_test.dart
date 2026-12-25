@@ -188,6 +188,28 @@ void main() {
     });
   });
 
+  group('§5.2 날짜·반복이 있으면 정리하지 않는다 [추정]', () {
+    bool purge({required bool schedule, bool? keeps}) => shouldPurgeEmptyTask(
+      createdInThisDetail: true,
+      opened: const OpenedCopy(title: '', content: ''),
+      title: '',
+      content: '',
+      hasDependents: false,
+      hasSchedule: schedule,
+      keepsWithSchedule: keeps ?? emptyPurgeKeepsTaskWithSchedule,
+    );
+
+    test('§5.2 날짜·반복이 있는 빈 새 할 일은 남고, 없으면 정리한다', () {
+      expect(emptyPurgeKeepsTaskWithSchedule, isTrue);
+      expect(purge(schedule: true), isFalse);
+      expect(purge(schedule: false), isTrue);
+    });
+
+    test('§5.2 정책을 끄면 날짜가 있어도 정리한다', () {
+      expect(purge(schedule: true, keeps: false), isTrue);
+    });
+  });
+
   group('§5.2 4B-3 첨부가 있으면 정리하지 않는다 (A31, A20 ⑨, Q117)', () {
     bool purge({
       required int attachments,

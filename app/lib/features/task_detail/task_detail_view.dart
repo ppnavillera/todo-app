@@ -400,7 +400,15 @@ class TaskDetailViewState extends State<TaskDetailView>
             opened != null &&
             newTaskInsertsRowOnOpen &&
             _block == EditBlock.none
-        ? _purgeIfEmpty(engine, id, saving, opened, title, content)
+        ? _purgeIfEmpty(
+            engine,
+            widget.session.store,
+            id,
+            saving,
+            opened,
+            title,
+            content,
+          )
         : saving.then<void>((_) {}, onError: (Object _) {});
     // 화면에 남은 것(00 §8.3)은 상세에서 빠질 때 바뀐 것이 있으면 한 번 다시 보낸다 (C2). 저장과 빈 행 정리 뒤다.
     return purged.then((_) => engine.resendKept([id]));
@@ -451,6 +459,7 @@ class TaskDetailViewState extends State<TaskDetailView>
         content: '${row['content'] ?? ''}',
         hasDependents: dependents,
         attachmentCount: await engine.taskAttachmentCount(id),
+        hasSchedule: _hasSchedule(row),
       )) {
         await engine.purgeEmptyTask(id);
       }
@@ -463,6 +472,7 @@ class TaskDetailViewState extends State<TaskDetailView>
   /// 이 정리는 최선이다: 실패해도 빈 행이 남을 뿐이고 아무 글도 잃지 않는다.
   static Future<void> _purgeIfEmpty(
     SyncEngine engine,
+    LocalStore store,
     String id,
     Future<void> saving,
     OpenedCopy opened,
@@ -471,6 +481,7 @@ class TaskDetailViewState extends State<TaskDetailView>
   ) async {
     try {
       await saving;
+      final row = await store.getRow('tasks', id);
       final dependents = await engine.taskHasDependents(id);
       if (shouldPurgeEmptyTask(
         createdInThisDetail: true,
@@ -479,6 +490,7 @@ class TaskDetailViewState extends State<TaskDetailView>
         content: content,
         hasDependents: dependents,
         attachmentCount: await engine.taskAttachmentCount(id),
+        hasSchedule: _hasSchedule(row),
       )) {
         await engine.purgeEmptyTask(id);
       }
@@ -486,6 +498,13 @@ class TaskDetailViewState extends State<TaskDetailView>
       // 닫는 길을 막지 않는다.
     }
   }
+
+  /// 날짜나 반복이 있는가 (빈 할 일 정리의 판정에 쓴다).
+  static bool _hasSchedule(Map<String, Object?>? row) => [
+    row?['start_local'],
+    row?['due_local'],
+    row?['repeat_rule'],
+  ].any((value) => '${value ?? ''}'.isNotEmpty);
 
   /// 항목 쓰기의 순서: 뒤의 내보내기(닫기)는 앞의 것(앱이 가려질 때)이 끝난 뒤에 끝나야 빈 행 정리 판정이 그 항목을 본다.
   Future<void> _itemWrites = Future<void>.value();
