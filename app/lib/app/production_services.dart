@@ -16,6 +16,7 @@ import '../platform/files/files.dart';
 import '../platform/links/links.dart';
 import '../platform/run_presence/run_presence.dart';
 import '../platform/send_lock/send_lock.dart';
+import '../platform/time_zone/time_zone.dart';
 import '../platform/typed_journal/typed_journal_storage.dart';
 import 'app_services.dart';
 import 'sync_session.dart';
@@ -71,6 +72,7 @@ AppServices createProductionServices({
         journalStorage: createTypedJournalStorage(), // 웹: 치던 글의 임시 기록 (Q176)
         filePicker: createFilePicker(),
         linkOpener: createLinkOpener(),
+        readTimeZoneName: readDeviceTimeZoneName,
         backgroundSync:
             createBackgroundSync(), // 안드로이드: 주기 당겨오기 작업 등록 + 본체 세션 응답 (Q65·Q70), 웹: 아무것도 안 함
       );

@@ -170,11 +170,10 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   QuickAddInitial _initialFor(LocalList inbox) {
     final model = widget.model;
     final target = effectiveTarget(model.selected, model.inputs);
-    final now = ref.read(syncSessionProvider).clock.now();
     return quickAddInitialFor(
       view: quickAddViewFor(target) ?? QuickAddView.list,
       inboxListId: inbox.id,
-      today: DateTime.utc(now.year, now.month, now.day),
+      today: ref.read(syncSessionProvider).timeZones.today,
       currentListId: target.isList ? target.id : null,
       tagName: target.isTag ? target.id : null,
     );

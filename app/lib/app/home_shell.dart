@@ -46,6 +46,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       store: _session.store,
       clock: _session.clock,
       me: _session.userId,
+      timeZones: _session.timeZones,
     )..start();
   }
 

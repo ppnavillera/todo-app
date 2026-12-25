@@ -11,6 +11,7 @@ import '../data/sync/typed_replay.dart';
 import '../platform/background_sync/background_sync_api.dart';
 import '../platform/files/file_picker_port.dart';
 import '../platform/links/link_opener_port.dart';
+import 'app_time_zones.dart';
 
 /// 로그인한 사용자 한 명의 로컬 DB·동기화 엔진 묶음. 로그아웃되거나 다른 사용자로 바뀌면 닫는다 (Q32).
 class SyncSession {
@@ -22,6 +23,7 @@ class SyncSession {
     this.backgroundSync,
     this.filePicker,
     this.linkOpener,
+    this.readTimeZoneName,
     this.clock = const SystemClock(),
     this.scheduler = const SystemScheduler(),
     JournalStorage? journalStorage,
@@ -51,8 +53,17 @@ class SyncSession {
   final FilePickerPort? filePicker;
   final LinkOpenerPort? linkOpener;
 
+  /// 기기의 IANA 시간대 이름 읽기 (플랫폼, 00 §8.4). 없으면(일부 시험) 읽기 실패와 같다.
+  final Future<String?> Function()? readTimeZoneName;
+
   /// 화면이 「오늘」을 정할 때 쓰는 시계 (메뉴 개수). 테스트는 가짜 시계를 넣는다.
   final Clock clock;
+
+  /// 앱 시간대와 「오늘」 (00 §8.4). 날짜를 저장하는 곳과 「오늘」을 정하는 곳은 여기서 읽는다.
+  late final AppTimeZones timeZones = AppTimeZones(
+    clock: clock,
+    readName: readTimeZoneName,
+  );
 
   /// 화면이 지연 뒤 할 일(상세의 자동 저장 예약)을 맡기는 실행기. 테스트는 가짜 예약 실행기를 넣는다.
   final Scheduler scheduler;
@@ -67,6 +78,7 @@ class SyncSession {
     engine,
     // 백그라운드 작업이 같은 DB 파일에 쓴 행을 앞으로 올 때 다시 읽는다 (Q71 (2)). 그 사이 닫힌 다른 탭의 치던 글도 저장한다.
     onResumed: () {
+      unawaited(timeZones.refresh()); // 기기 시간대가 바뀌었을 수 있다 (00 §8.4)
       unawaited(store.notifyExternalChanges());
       unawaited(_restoreTyped());
     },
@@ -83,6 +95,7 @@ class SyncSession {
     _lifecycle.attach();
     _recovery = networkRecovery?.listen((_) => engine.networkRecovered());
     engine.start();
+    unawaited(timeZones.refresh()); // 기다리지 않는다: 읽기 전의 「오늘」은 기기 시계의 달력이다
     unawaited(backgroundSync?.start());
     journal?.eraseOtherUsers();
     unawaited(_restoreTyped());
@@ -131,6 +144,7 @@ class SyncSession {
       _lifecycle.detach();
     }
     await _recovery?.cancel();
+    timeZones.dispose();
     unawaited(backgroundSync?.stop());
     engine.dispose();
     await store.close();

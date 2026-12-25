@@ -452,8 +452,7 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
     if (day == null) {
       return null;
     }
-    final now = widget.session.clock.now();
-    final today = DateTime.utc(now.year, now.month, now.day);
+    final today = widget.session.timeZones.today;
     return (
       dayLabelOf(day, today: today, texts: rowDateTexts),
       isTodayOrTomorrow(day, today: today),

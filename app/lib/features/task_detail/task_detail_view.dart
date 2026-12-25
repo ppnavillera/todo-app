@@ -1013,8 +1013,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (day == null) {
       return null;
     }
-    final now = widget.session.clock.now();
-    final today = DateTime.utc(now.year, now.month, now.day);
+    final today = widget.session.timeZones.today;
     final label = dayLabelOf(day, today: today, texts: rowDateTexts);
     return isTodayOrTomorrow(day, today: today)
         ? str.detailDateWithDay(label, day.month, day.day)

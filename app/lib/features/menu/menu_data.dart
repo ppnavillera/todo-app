@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../app/app_time_zones.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/clock/clock.dart';
 import '../../core/rules/list_rules/list_rules.dart';
@@ -22,10 +23,18 @@ const Map<SpecialList, String> menuSmartNames = {
 /// 메뉴와 목록 화면이 같이 쓴다 (개수와 화면의 할 일이 같은 데이터에서 나오게). 화면이 보는 상태(고른 줄·펼친 줄)도 여기 둔다 —
 /// 서랍이 닫히며 위젯이 없어져도 남는다.
 class MenuModel extends ChangeNotifier {
-  MenuModel({required this.store, required this.clock, required this.me});
+  MenuModel({
+    required this.store,
+    required this.clock,
+    required this.me,
+    this.timeZones,
+  });
 
   final LocalStore store;
   final Clock clock;
+
+  /// 「오늘」을 정하는 앱 시간대 (00 §8.4). 없으면 시계의 날짜.
+  final AppTimeZones? timeZones;
 
   /// 로그인한 사용자 ID (§5.11.2 「사용자 본인 것」).
   final String me;
@@ -59,6 +68,7 @@ class MenuModel extends ChangeNotifier {
   final Set<String> collapsedGroups = {};
 
   void start() {
+    timeZones?.addListener(_changed);
     for (final table in _tables) {
       _subscriptions.add(
         store
@@ -151,10 +161,11 @@ class MenuModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 지금까지 읽은 값으로 만든 메뉴 규칙 입력. 「오늘 0시」는 시계의 날짜다 (벽시계 값).
+  /// 지금까지 읽은 값으로 만든 메뉴 규칙 입력. 「오늘 0시」는 앱 시간대의 날짜다 (벽시계 값).
   MenuInputs get inputs {
     final now = clock.now();
-    final today = DateTime.utc(now.year, now.month, now.day);
+    final today =
+        timeZones?.today ?? DateTime.utc(now.year, now.month, now.day);
     return MenuInputs(
       lists: [
         for (final row in _rows['lists'] ?? const <JsonRow>[]) _listOf(row),
@@ -193,6 +204,7 @@ class MenuModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    timeZones?.removeListener(_changed);
     for (final timer in _holdTimers.values) {
       timer.cancel();
     }

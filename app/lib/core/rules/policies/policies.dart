@@ -686,7 +686,7 @@ const bool quickAddHashTagsMatchExistingOnly = true;
 /// Q119 (4), 사람 결정 H-i, 수정안 D-64.
 const String quickAddDraftScope = 'app-session';
 
-/// §5.7 빠른 추가가 날짜(오늘·내일·다음 7일)를 채울 때 같이 넣는 `time_zone` — [추정]. 사용자 기본 시간대(00 §8.4)를 읽는 설정이 아직 없어(설정 화면은 스프린트 9) 임시로 이 이름을 쓴다.
+/// §5.7 빠른 추가가 날짜(오늘·내일·다음 7일)를 채울 때 같이 넣는 `time_zone` 의 임시값 — [추정]. 스프린트 5A 부터 기기 시간대 이름을 적고, 이 값은 **이름을 읽지 못했을 때만** 쓴다 (5A 계약 1장, Q92·Q126).
 /// 날짜는 종일(`is_all_day`)이라 시각은 쓰이지 않는다. 설정이 생기면 그 값을 읽는다. Q126, 4B-2 A17. 표에 없는 새 갈래.
 /// 2026-12-19 사람 결정: 임시값으로 두고, 스프린트 5(날짜·시간대)에서 Q92(오늘 계산)와 함께 기기·앱 시간대로 바꾼다.
 const String quickAddTimeZoneName = 'Asia/Seoul';
