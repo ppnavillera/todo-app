@@ -43,6 +43,9 @@ String a11yRestoreRow(String title) => '$title 복원';
 String a11yPurgeRow(String title) => '$title 영구 삭제';
 String a11ySectionHeader(String header, int count) => '$header $count개';
 
+/// 계획 취소한 줄의 상자 (새로 정함).
+String a11yUnabandon(String title) => '$title 계획 취소 해제';
+
 // ── 편집 불가 안내 (spec §5.1) [확인: 원본 문구] ──
 const String blockTrashTask = '휴지통의 작업은 편집할 수 없습니다.';
 const String blockTrashNote = '휴지통의 노트는 편집할 수 없습니다.';
