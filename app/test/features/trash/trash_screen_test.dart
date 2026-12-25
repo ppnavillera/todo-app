@@ -399,4 +399,14 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget);
     });
   });
+
+  testWidgets('§5.1 6B A54 노트 아이콘에 접근성 이름이 있고 누르면 노트 안내', (tester) async {
+    await _pump(tester, [_t('n', note: true)]);
+    final node = tester.getSemantics(find.bySemanticsLabel('n 노트'));
+    expect(node.flagsCollection.isButton, isTrue);
+    await tester.tap(find.bySemanticsLabel('n 노트'));
+    await tester.pump();
+    expect(find.text('휴지통의 노트는 편집할 수 없습니다.'), findsOneWidget);
+    await _expire(tester);
+  });
 }

@@ -97,18 +97,27 @@ class _TrashRowState extends State<TrashRow> {
       );
     }
     if (widget.isNote) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      return Semantics(
+        container: true,
+        button: true,
+        label: cs.a11yTrashNote(
+          widget.title.isEmpty ? str.emptyTitleText : widget.title,
+        ),
         onTap: widget.onCheck,
-        child: const SizedBox(
-          width: 30,
-          height: 44,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Icon(
-              Icons.sticky_note_2_outlined,
-              size: 20,
-              color: Color(0xFF9A9CA6),
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onCheck,
+          child: const SizedBox(
+            width: 30,
+            height: 44,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Icon(
+                Icons.sticky_note_2_outlined,
+                size: 20,
+                color: Color(0xFF9A9CA6),
+              ),
             ),
           ),
         ),

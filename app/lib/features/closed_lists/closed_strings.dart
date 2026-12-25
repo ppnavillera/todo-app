@@ -41,6 +41,9 @@ const String morePurge = '영원히 삭제';
 // ── 휴지통 행 (6B 계약 6장) ──
 String a11yRestoreRow(String title) => '$title 복원';
 String a11yPurgeRow(String title) => '$title 영구 삭제';
+
+/// 휴지통 노트의 아이콘 (6A 계약 6장에 이름이 없어 새로 정함). 누르면 노트 안내.
+String a11yTrashNote(String title) => '$title 노트';
 String a11ySectionHeader(String header, int count) => '$header $count개';
 
 /// 계획 취소한 줄의 상자 (새로 정함).
