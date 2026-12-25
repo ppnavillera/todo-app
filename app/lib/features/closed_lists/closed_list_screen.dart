@@ -450,7 +450,9 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
             if (selection.active)
               SelectionCircle(
                 label: cs.a11ySelectGroup(text),
-                selected: selection.allSelected(ids),
+                // 그 날을 다 읽지 않았으면 읽은 것을 다 골라도 채우지 않는다 (누르면 읽은 것을 고르거나 뺀다).
+                selected:
+                    ids.length == section.total && selection.allSelected(ids),
                 onTap: () => _controller.selection = selection.toggleGroup(ids),
               ),
             Expanded(

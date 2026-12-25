@@ -669,4 +669,29 @@ void main() {
       expect(find.text('b'), findsOneWidget);
     });
   });
+
+  testWidgets('§5.11.3 6A A30 다 읽지 않은 날의 머리 원은 읽은 것만 고르고 다 고른 모양이 아니다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final fake = await _pump(tester, [
+      for (var i = 0; i < 80; i++)
+        _t('t$i', at: _now.subtract(Duration(minutes: i))),
+    ]);
+    await _label(tester, '목록 옵션');
+    await _text(tester, '선택');
+    final circle = find.bySemanticsLabel('목, 오늘 모두 선택');
+    bool filled() =>
+        tester.getSemantics(circle).flagsCollection.isSelected.toBoolOrNull() ??
+        false;
+    await tester.tap(circle);
+    await tester.pumpAndSettle();
+    expect(fake.controller.selection.count, completedLoadMoreCount);
+    expect(filled(), isFalse);
+    // 다시 누르면 고른 것을 뺀다.
+    await tester.tap(circle);
+    await tester.pumpAndSettle();
+    expect(fake.controller.selection.count, 0);
+    handle.dispose();
+  });
 }
