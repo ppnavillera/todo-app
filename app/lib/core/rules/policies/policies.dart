@@ -893,3 +893,10 @@ const Duration restoreNoticeDuration = Duration(milliseconds: 3000);
 /// §5.11.8 휴지통에서 0개를 골라도 더보기의 「복원」·「영원히 삭제」 글자는 진하다 [확인: 원본 화면 `6-12d`].
 /// 눌러도 아무 일이 없다는 것은 [추정] — 앱에서 확인 필요. 사람 결정 (2026-12-25, 6B 결B7 을 바꿈).
 const bool trashEmptySelectionMoreLooksEnabled = true;
+
+/// §5.11.6 마우스 올림 단추를 누른 직후, 같은 자리로 올라온 **다른** 할 일의 단추를 받지 않는 시간 — [추정].
+/// 두 번 누르기로 다음 할 일까지 지워지지 않게 한다 (§5.11.7). Windows·macOS 의 두 번 누르기 기본 간격과 같게.
+const Duration swipeHoverRepressGuard = Duration(milliseconds: 500);
+
+/// §5.11.6 [swipeHoverRepressGuard] 동안이라도 앞에 누른 자리에서 이 거리(논리 픽셀)보다 멀리 누르면 일부러 누른 것으로 본다 — [추정].
+const double swipeHoverRepressSlop = 8;

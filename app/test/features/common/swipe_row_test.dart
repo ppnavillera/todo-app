@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/core/rules/swipe/swipe_judge.dart';
 import 'package:todo_app/features/common/swipe_row.dart';
 
@@ -389,6 +390,110 @@ void main() {
       expect(log, ['date:장보기', 'delete:여권']);
       gate.complete();
       await tester.pumpAndSettle();
+    });
+  });
+
+  group('§5.11.6 §5.11.7 6A A5 마우스 올림 단추를 잇달아 눌러도 올라온 다음 할 일은 건드리지 않는다', () {
+    late List<String> log;
+
+    /// 「삭제」를 누르면 줄이 바로 빠지고 아래 줄이 같은 자리로 올라온다.
+    Future<void> pumpList(WidgetTester tester, {bool keyed = true}) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      log = [];
+      final titles = ['장보기', '청소', '여권'];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => Column(
+                children: [
+                  for (final t in titles)
+                    SwipeRow(
+                      key: keyed ? ValueKey(t) : null,
+                      taskId: t,
+                      title: t,
+                      onAction: (b) {
+                        log.add('${b.name}:$t');
+                        setState(() => titles.remove(t));
+                      },
+                      child: SizedBox(height: 44, child: Text(t)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Future<TestGesture> hover(WidgetTester tester, String title) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text(title)));
+      await tester.pumpAndSettle();
+      return mouse;
+    }
+
+    /// 마우스를 [at] 에 둔 채 누른다.
+    Future<void> click(
+      WidgetTester tester,
+      TestGesture mouse,
+      Offset at,
+    ) async {
+      await mouse.moveTo(at);
+      await tester.pump();
+      await mouse.down(at);
+      await mouse.up();
+      // 시간을 흘리지 않고, 올라온 줄에 단추가 나타날 만큼만 그린다.
+      await tester.pump();
+      await tester.pump();
+    }
+
+    for (final keyed in [true, false]) {
+      testWidgets('§5.11.7 「삭제」를 200ms 간격으로 두 번 (key ${keyed ? '있음' : '없음'})', (
+        tester,
+      ) async {
+        await pumpList(tester, keyed: keyed);
+        final mouse = await hover(tester, '장보기');
+        final at = tester.getCenter(_named('장보기 바로 삭제'));
+        await click(tester, mouse, at);
+        expect(tester.getCenter(_named('청소 바로 삭제')), at);
+        await tester.pump(const Duration(milliseconds: 200));
+        await click(tester, mouse, at + const Offset(2, 1));
+        expect(log, ['delete:장보기']);
+      });
+    }
+
+    testWidgets('§5.11.7 빠르게 여러 번 눌러도 손을 멈출 때까지 지우지 않고, 멈춘 뒤에는 지운다', (
+      tester,
+    ) async {
+      await pumpList(tester);
+      final mouse = await hover(tester, '장보기');
+      final at = tester.getCenter(_named('장보기 바로 삭제'));
+      await click(tester, mouse, at);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+        await click(tester, mouse, at);
+      }
+      expect(log, ['delete:장보기']);
+      await tester.pump(swipeHoverRepressGuard);
+      await click(tester, mouse, at);
+      expect(log, ['delete:장보기', 'delete:청소']);
+      await tester.pump(swipeHoverRepressGuard);
+    });
+
+    testWidgets('§5.11.6 마우스를 옮겨 다른 줄의 「삭제」를 누르면 곧바로 지운다', (tester) async {
+      await pumpList(tester);
+      final mouse = await hover(tester, '장보기');
+      await click(tester, mouse, tester.getCenter(_named('장보기 바로 삭제')));
+      await mouse.moveTo(tester.getCenter(find.text('여권')));
+      await tester.pumpAndSettle();
+      await click(tester, mouse, tester.getCenter(_named('여권 바로 삭제')));
+      expect(log, ['delete:장보기', 'delete:여권']);
+      await tester.pump(swipeHoverRepressGuard);
     });
   });
 }

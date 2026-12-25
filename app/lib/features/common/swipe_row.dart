@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
+import '../../core/rules/policies/policies.dart';
 import '../../core/rules/selection/selection.dart';
 import '../../core/rules/swipe/swipe_judge.dart';
 import 'task_action_strings.dart' as ts;
@@ -34,6 +35,38 @@ const double _unpinPillWidth = 112;
 /// 한 번에 한 줄만 열려 있게 같은 목록의 [SwipeRow] 들이 나눠 갖는다.
 class SwipeRowGroup extends ValueNotifier<Object?> {
   SwipeRowGroup() : super(null);
+}
+
+/// 방금 누른 마우스 올림 단추. 누른 줄이 빠지면 아래 줄의 같은 단추가 그 자리로 올라오므로, 그 단추가 두 번째 누름을
+/// 받지 않게 한다 (§5.11.7). 줄은 사라질 수 있어 줄 밖에 둔다.
+abstract final class _HoverRepress {
+  static String? _taskId;
+  static Offset _at = Offset.zero;
+  static Timer? _timer;
+
+  /// 떠 있는 [SwipeRow] 의 수. 하나도 없으면 잊는다.
+  static int rows = 0;
+
+  /// 이 누름을 받으면 true. 받지 않은 누름도 시간을 다시 잰다 (여러 번 잇달아 누르는 경우).
+  static bool accept(String taskId, Offset at) {
+    final repeat =
+        _timer != null &&
+        taskId != _taskId &&
+        (at - _at).distance <= swipeHoverRepressSlop;
+    if (!repeat) {
+      _taskId = taskId;
+      _at = at;
+    }
+    _timer?.cancel();
+    _timer = Timer(swipeHoverRepressGuard, forget);
+    return !repeat;
+  }
+
+  static void forget() {
+    _timer?.cancel();
+    _timer = null;
+    _taskId = null;
+  }
 }
 
 class SwipeRow extends StatefulWidget {
@@ -98,11 +131,15 @@ class _SwipeRowState extends State<SwipeRow> {
   Timer? _redraw;
   double _pressMoved = 0;
 
+  /// 마우스 올림 단추에 손가락·마우스가 닿은 자리. 키보드·보조 기술로 누르면 null.
+  Offset? _buttonDownAt;
+
   String get _title => widget.title.isEmpty ? str.emptyTitleText : widget.title;
 
   @override
   void initState() {
     super.initState();
+    _HoverRepress.rows++;
     widget.group?.addListener(_onGroup);
   }
 
@@ -134,6 +171,9 @@ class _SwipeRowState extends State<SwipeRow> {
   void dispose() {
     widget.group?.removeListener(_onGroup);
     _redraw?.cancel();
+    if (--_HoverRepress.rows == 0) {
+      _HoverRepress.forget();
+    }
     super.dispose();
   }
 
@@ -418,17 +458,27 @@ class _SwipeRowState extends State<SwipeRow> {
   Widget _hoverButton(SwipeButton button) {
     final look = _look(button);
     // 마우스 단추는 진동 없이 같은 일을 한다.
-    void press() => _run(button);
+    void press() {
+      final at = _buttonDownAt;
+      _buttonDownAt = null;
+      if (at == null || _HoverRepress.accept(widget.taskId, at)) {
+        _run(button);
+      }
+    }
+
     return Semantics(
       container: true,
       button: true,
       label: look.label,
       onTap: press,
       excludeSemantics: true,
-      child: IconButton(
-        visualDensity: VisualDensity.compact,
-        icon: Icon(look.icon, size: 20, color: look.color),
-        onPressed: press,
+      child: Listener(
+        onPointerDown: (event) => _buttonDownAt = event.position,
+        child: IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: Icon(look.icon, size: 20, color: look.color),
+          onPressed: press,
+        ),
       ),
     );
   }
