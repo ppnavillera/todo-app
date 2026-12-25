@@ -233,6 +233,7 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
 
   PreferredSizeWidget _appBar(bool hasRows) => AppBar(
     automaticallyImplyLeading: false,
+    titleSpacing: widget.onOpenMenu == null ? null : 0,
     leading: widget.onOpenMenu == null
         ? null
         : Semantics(

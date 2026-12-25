@@ -142,6 +142,7 @@ class _TrashScreenState extends State<TrashScreen> {
 
   PreferredSizeWidget _appBar(bool hasRows) => AppBar(
     automaticallyImplyLeading: false,
+    titleSpacing: widget.onOpenMenu == null ? null : 0,
     leading: widget.onOpenMenu == null
         ? null
         : Semantics(
@@ -265,8 +266,10 @@ class _TrashScreenState extends State<TrashScreen> {
           child: ColoredBox(
             color: Colors.white,
             child: Padding(
-              padding: EdgeInsets.symmetric(
-                vertical: visible.length == 1 ? 6 : 0,
+              // 카드 위아래 1dp (`6-11` 의 한 줄 카드 높이 46).
+              padding: EdgeInsets.only(
+                top: index == 0 ? 1 : 0,
+                bottom: index == visible.length - 1 && !hasMore ? 1 : 0,
               ),
               child: TrashRow(
                 title: row.title,

@@ -23,6 +23,7 @@ class SelectionTopBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) => AppBar(
     automaticallyImplyLeading: false,
+    titleSpacing: 0,
     leading: Semantics(
       container: true,
       button: true,
