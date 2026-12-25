@@ -8,7 +8,6 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../policies/policies.dart';
 import '../quick_date/quick_date.dart';
-import '../recurrence/normalize.dart';
 import '../recurrence/repeat_rule.dart';
 import '../time/wall_clock.dart';
 import 'reminder_time.dart';
@@ -89,16 +88,18 @@ class PlannedReminder {
   String toString() => 'PlannedReminder($id, $taskId, ${formatWall(wall)})';
 }
 
-/// 할 일·회차·알림으로 정하는 ID. 실행·플랫폼이 달라도 같아야 해서 `hashCode` 를 쓰지 않고 FNV-1a(32비트)를 쓴다.
-/// 곱셈은 웹(53비트 정수)에서도 값이 같도록 나눠서 한다. 같은 알림의 다른 표기(`-PT1H`·`-PT60M`)는 같은 ID 다.
+/// 할 일·회차·알림 시각으로 정하는 ID. 실행·플랫폼이 달라도 같아야 해서 `hashCode` 를 쓰지 않고 FNV-1a(32비트)를 쓴다.
+/// 곱셈은 웹(53비트 정수)에서도 값이 같도록 나눠서 한다. 알림은 오프셋의 근사값이 아니라 계산한 벽시계 [wall] 로 구별한다:
+/// 같은 알림의 다른 표기(`-PT1H`·`-PT60M`)는 같은 ID 이고, 「1개월 전」과 「30일 전」은 다른 날이면 다른 ID 다.
 int reminderNotificationId({
   required String taskId,
   required DateTime occurrenceStart,
   required ReminderTrigger trigger,
+  required DateTime wall,
 }) {
   final key =
       'task:$taskId:${formatWall(occurrenceStart)}:'
-      '${trigger.relatedEnd ? 'E' : 'S'}:${trigger.approxMillis}';
+      '${trigger.relatedEnd ? 'E' : 'S'}:${formatWall(wall)}';
   var hash = 0x811c9dc5;
   for (final unit in key.codeUnits) {
     final mixed = hash ^ unit;
@@ -113,87 +114,26 @@ int reminderNotificationId({
 ///
 /// - 완료·포기·삭제된 것은 없다. 미완료 노트는 할 일과 같다.
 /// - 지금이거나 지난 시각은 넣지 않는다. 구간의 끝은 넣는다.
-/// - 반복(마감일·프리셋·날짜 기준)은 §5.10.5 대로 오늘부터 발생일 3개, 완료일 기준은 지금 회차(시작일)에만 건다.
-/// - 같은 할 일·회차의 같은 알림은 한 건이다.
+/// - 반복(마감일·프리셋·날짜 기준)은 §5.10.5 대로이되 알림마다 **아직 지나지 않은 것** 3개다 (Q180). 「오늘」은 할 일의 시간대로
+///   구한다 (Q183, 알림 계획에서만). 지금 회차의 시작일은 규칙에 맞지 않아도 울린다 (Q181). 완료일 기준은 지금 회차에만 건다.
+/// - 같은 할 일·회차의 같은 시각 알림은 한 건이다.
+/// - 한 건의 계산이 실패해도 나머지는 계획한다. 실패한 것은 [onSourceError] 로 알린다. 부르는 쪽은 「결과에 없는 예약은 지운다」를
+///   실패한 할 일에는 적용하지 않는다.
 List<PlannedReminder> planReminders({
   required Iterable<ReminderSource> sources,
   required DateTime now,
   required tz.Location deviceZone,
   Duration window = reminderScheduleWindow,
   int maxCount = reminderScheduleMaxCount,
+  void Function(String taskId, Object error)? onSourceError,
 }) {
   final until = now.add(window);
   final planned = <int, PlannedReminder>{};
   for (final source in sources) {
-    final start = source.date.start;
-    if (source.status != 0 ||
-        source.deleted ||
-        source.reminders.isEmpty ||
-        start == null) {
-      continue;
-    }
-    final zone = _zoneOf(source, deviceZone);
-    final rule = RepeatRule.tryParse(source.rule);
-    final repeating = rule != null && !rule.isNone;
-
-    void add(ReminderTrigger trigger, DateTime occurrence, DateTime wall) {
-      final at = instantOf(wall, zone).toUtc();
-      if (!at.isAfter(now) || at.isAfter(until)) {
-        return;
-      }
-      final id = reminderNotificationId(
-        taskId: source.taskId,
-        occurrenceStart: occurrence,
-        trigger: trigger,
-      );
-      planned[id] = PlannedReminder(
-        id: id,
-        taskId: source.taskId,
-        title: source.title,
-        trigger: trigger.format(),
-        occurrenceStart: occurrence,
-        wall: wall,
-        at: at,
-        repeating: repeating,
-        isNote: source.isNote,
-      );
-    }
-
-    if (repeating && source.basis != '1') {
-      final today = startOfDay(
-        recurrenceNow(
-          now,
-          basis: source.basis,
-          taskZone: zone,
-          deviceZone: deviceZone,
-        ),
-      );
-      final from = _advanced(source.date, rule, today);
-      for (final r in recurringReminders(
-        reminders: source.reminders,
-        ruleText: source.rule,
-        start: from.start,
-        due: from.due,
-        isAllDay: from.isAllDay,
-        basis: source.basis,
-        today: today,
-        exDates: source.exDates,
-      )) {
-        add(r.trigger, r.occurrenceStart, r.at);
-      }
-    } else {
-      for (final text in source.reminders) {
-        final trigger = ReminderTrigger.parse(text);
-        final wall = reminderAt(
-          trigger,
-          start: start,
-          due: source.date.due,
-          isAllDay: source.date.isAllDay,
-        );
-        if (wall != null) {
-          add(trigger, start, wall);
-        }
-      }
+    try {
+      _planSource(source, planned, now, until, deviceZone);
+    } catch (error) {
+      onSourceError?.call(source.taskId, error);
     }
   }
   final sorted = planned.values.toList()
@@ -202,6 +142,95 @@ List<PlannedReminder> planReminders({
       return byTime != 0 ? byTime : a.id.compareTo(b.id);
     });
   return sorted.length > maxCount ? sorted.sublist(0, maxCount) : sorted;
+}
+
+/// 할 일 한 건의 알림을 [planned] 에 더한다.
+void _planSource(
+  ReminderSource source,
+  Map<int, PlannedReminder> planned,
+  DateTime now,
+  DateTime until,
+  tz.Location deviceZone,
+) {
+  final start = source.date.start;
+  if (source.status != 0 ||
+      source.deleted ||
+      source.reminders.isEmpty ||
+      start == null) {
+    return;
+  }
+  final zone = _zoneOf(source, deviceZone);
+  final rule = RepeatRule.tryParse(source.rule);
+  final repeating = rule != null && !rule.isNone;
+  bool isPending(DateTime wall) => instantOf(wall, zone).isAfter(now);
+
+  void add(ReminderTrigger trigger, DateTime occurrence, DateTime wall) {
+    final at = instantOf(wall, zone).toUtc();
+    if (!at.isAfter(now) || at.isAfter(until)) {
+      return;
+    }
+    final id = reminderNotificationId(
+      taskId: source.taskId,
+      occurrenceStart: occurrence,
+      trigger: trigger,
+      wall: wall,
+    );
+    planned[id] = PlannedReminder(
+      id: id,
+      taskId: source.taskId,
+      title: source.title,
+      trigger: trigger.format(),
+      occurrenceStart: occurrence,
+      wall: wall,
+      at: at,
+      repeating: repeating,
+      isNote: source.isNote,
+    );
+  }
+
+  if (!repeating || source.basis == '1') {
+    for (final text in source.reminders) {
+      final trigger = ReminderTrigger.parse(text);
+      final wall = reminderAt(
+        trigger,
+        start: start,
+        due: source.date.due,
+        isAllDay: source.date.isAllDay,
+      );
+      if (wall != null) {
+        add(trigger, start, wall);
+      }
+    }
+    return;
+  }
+  final today = startOfDay(wallOf(now, zone));
+  // 구간 끝에 울리는 알림의 회차는 「구간 끝 + 가장 먼 앞선 알림」까지다. 월말·서머타임을 위해 며칠 더 둔다.
+  var lead = Duration.zero;
+  var lag = Duration.zero;
+  for (final text in source.reminders) {
+    final offset = Duration(
+      milliseconds: ReminderTrigger.parse(text).approxMillis,
+    );
+    if (-offset > lead) lead = -offset;
+    if (offset > lag) lag = offset;
+  }
+  final rangeEnd = wallOf(until, zone).add(lead + const Duration(days: 7));
+  final from = _advanced(source.date, rule, today.subtract(lag));
+  for (final r in recurringReminders(
+    reminders: source.reminders,
+    ruleText: source.rule,
+    start: from.start,
+    due: from.due,
+    isAllDay: from.isAllDay,
+    basis: source.basis,
+    today: today,
+    exDates: source.exDates,
+    isPending: isPending,
+    currentStart: start,
+    rangeEnd: rangeEnd,
+  )) {
+    add(r.trigger, r.occurrenceStart, r.at);
+  }
 }
 
 tz.Location _zoneOf(ReminderSource source, tz.Location deviceZone) {

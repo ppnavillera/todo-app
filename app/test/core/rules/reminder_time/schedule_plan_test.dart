@@ -132,7 +132,7 @@ void main() {
     group('§5.10.5 반복', () {
       const daily = 'RRULE:FREQ=DAILY;INTERVAL=1';
 
-      test('§5.10.5 매일 09:00 -PT5M → 오늘부터 3일의 08:55, 지난 날은 빠진다', () {
+      test('§5.10.5·Q180 매일 09:00 -PT5M → 아직 안 지난 08:55 세 개', () {
         final s = source('r', rule: daily, reminders: ['TRIGGER:-PT5M']);
         expect(walls(plan([s])), [
           '2027-06-10T08:55',
@@ -142,6 +142,7 @@ void main() {
         expect(walls(plan([s], now: '2027-06-10T12:00')), [
           '2027-06-11T08:55',
           '2027-06-12T08:55',
+          '2027-06-13T08:55',
         ]);
         expect(plan([s]).every((p) => p.repeating), isTrue);
       });
@@ -166,27 +167,35 @@ void main() {
         ]);
       });
 
-      test('§5.10.5 당겨도 발생일이 같다: 3일마다·격주 월금·주말 건너뛰기·6시간마다', () {
-        // 당기지 않고도 상한 안에 드는 시작으로, 당기는 계획과 §5.10.5 직접 계산을 견준다.
-        for (final (rule, start) in [
-          ('RRULE:FREQ=DAILY;INTERVAL=3', '2022-01-03T09:00'),
-          ('RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR', '2022-01-05T09:00'),
-          ('RRULE:FREQ=WEEKLY;INTERVAL=1', '2022-01-05T09:00'),
-          ('RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=WEEKEND', '2022-01-03T09:00'),
-          ('RRULE:FREQ=HOURLY;INTERVAL=6', '2027-03-01T05:00'),
+      test('§5.10.5 당겨도 발생일이 같다: 3일마다·격주 월금·매주·주말 건너뛰기·6시간마다', () {
+        // 기대값은 앱 코드 없이 따로 계산했다 (2027-06-10 은 목).
+        for (final (rule, start, expected) in [
+          (
+            'RRULE:FREQ=DAILY;INTERVAL=3',
+            '2022-01-03T09:00',
+            ['2027-06-12T09:00', '2027-06-15T09:00', '2027-06-18T09:00'],
+          ),
+          (
+            'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR',
+            '2022-01-05T09:00',
+            ['2027-06-14T09:00', '2027-06-18T09:00'],
+          ),
+          (
+            'RRULE:FREQ=WEEKLY;INTERVAL=1',
+            '2022-01-05T09:00',
+            ['2027-06-16T09:00', '2027-06-23T09:00'],
+          ),
+          (
+            'RRULE:FREQ=DAILY;INTERVAL=1;TT_SKIP=WEEKEND',
+            '2022-01-03T09:00',
+            ['2027-06-10T09:00', '2027-06-11T09:00', '2027-06-14T09:00'],
+          ),
+          (
+            'RRULE:FREQ=HOURLY;INTERVAL=6',
+            '2027-03-01T05:00',
+            ['2027-06-10T11:00', '2027-06-10T17:00', '2027-06-10T23:00'],
+          ),
         ]) {
-          final expected = [
-            for (final r in recurringReminders(
-              reminders: ['TRIGGER:PT0S'],
-              ruleText: rule,
-              start: w(start),
-              today: w('2027-06-10'),
-            ))
-              if (r.at.isAfter(w('2027-06-10T07:00')) &&
-                  !r.at.isAfter(w('2027-06-24T07:00')))
-                formatWall(r.at),
-          ];
-          expect(expected, isNotEmpty, reason: rule);
           expect(
             walls(plan([source('p', start: start, rule: rule)])),
             expected,
@@ -265,14 +274,18 @@ void main() {
       });
 
       test('§5.10.3 ID 는 실행·플랫폼과 무관한 값 (FNV-1a 32비트의 아래 31비트)', () {
-        int id(String trigger) => reminderNotificationId(
+        int id(String trigger, String wall) => reminderNotificationId(
           taskId: 't1',
           occurrenceStart: w('2027-06-10T09:00'),
           trigger: ReminderTrigger.parse(trigger),
+          wall: w(wall),
         );
-        expect(id('TRIGGER:-PT5M'), 490275431);
-        expect(id('TRIGGER;RELATED=END:PT0S'), 1149685773);
-        expect(id('TRIGGER:-PT60M'), id('TRIGGER:-PT1H'));
+        expect(id('TRIGGER:-PT5M', '2027-06-10T08:55'), 1110750969);
+        expect(id('TRIGGER;RELATED=END:PT0S', '2027-06-10T10:00'), 1258954926);
+        expect(
+          id('TRIGGER:-PT60M', '2027-06-10T08:00'),
+          id('TRIGGER:-PT1H', '2027-06-10T08:00'),
+        );
       });
 
       test('§5.10.3 같은 할 일의 같은 시각 알림은 한 건 (-PT1H·-PT60M)', () {
@@ -318,6 +331,161 @@ void main() {
         expect(p.at, instantOf(w('2027-06-10T09:00'), zone).toUtc());
         expect(p.at.isUtc, isTrue);
       });
+    });
+  });
+
+  group('§5.10.5 Q180~Q183 (5A 브랜치 검토 2·3·4번)', () {
+    setUpAll(initZones);
+
+    List<String> walls(
+      List<ReminderSource> sources, {
+      required String now,
+      String device = seoul,
+    }) => [
+      for (final p in planReminders(
+        sources: sources,
+        now: instantOf(w(now), zoneOf(seoul)).toUtc(),
+        deviceZone: zoneOf(device),
+      ))
+        formatWall(p.wall),
+    ];
+
+    const daily = 'RRULE:FREQ=DAILY;INTERVAL=1';
+
+    for (final basis in ['0', '2']) {
+      test('00 §8.4·Q183 할 일 서울·기기 오클랜드, 기준 $basis: 한 시간 뒤 회차가 남는다', () {
+        final list = walls(
+          [
+            source(
+              's',
+              start: '2027-06-01T23:00',
+              rule: daily,
+              basis: basis,
+              timeZone: seoul,
+            ),
+          ],
+          now: '2027-06-10T22:00',
+          device: 'Pacific/Auckland',
+        );
+        expect(list.first, '2027-06-10T23:00');
+      });
+    }
+
+    test('§5.10.5·Q180 매일 종일 「3일 전」: 아직 안 지난 알림 3개', () {
+      final s = source(
+        'a',
+        start: '2027-06-01T00:00',
+        allDay: true,
+        rule: daily,
+        reminders: ['TRIGGER:-P2DT15H'],
+      );
+      expect(walls([s], now: '2027-06-10T07:00'), [
+        '2027-06-10T09:00',
+        '2027-06-11T09:00',
+        '2027-06-12T09:00',
+      ]);
+    });
+
+    test('§5.10.5·Q180 「일주일 일찍」과 「당일」을 같이 쓰면 알림마다 3개', () {
+      final s = source(
+        'b',
+        start: '2027-06-01T00:00',
+        allDay: true,
+        rule: daily,
+        reminders: ['TRIGGER:PT9H', 'TRIGGER:-P6DT15H'],
+      );
+      expect(walls([s], now: '2027-06-10T10:00').length, 6);
+    });
+
+    test('§5.10.5·Q181 토요일 시작 「매주 평일」: 시작일에도 울린다', () {
+      final s = source(
+        'c',
+        start: '2026-12-26T09:00',
+        rule: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+      );
+      expect(walls([s], now: '2026-12-25T10:00'), [
+        '2026-12-26T09:00',
+        '2026-12-28T09:00',
+        '2026-12-29T09:00',
+      ]);
+    });
+
+    test('§5.10.5 매년 간격 100 하나가 있어도 다른 할 일의 알림은 계획된다', () {
+      final list = walls([
+        source(
+          'far',
+          start: '2027-06-10T09:00',
+          rule: 'RRULE:FREQ=YEARLY;INTERVAL=100',
+        ),
+        source('ok', start: '2027-06-11T09:00'),
+      ], now: '2027-06-10T07:00');
+      expect(list, ['2027-06-10T09:00', '2027-06-11T09:00']);
+    });
+
+    test('§5.10.5 할 일의 time_zone 이 옛 이름·합쳐진 이름이어도 그 시간대다', () {
+      for (final name in ['Asia/Calcutta', 'Europe/Amsterdam']) {
+        final p = planReminders(
+          sources: [source('z', timeZone: name)],
+          now: instantOf(w('2027-06-09T00:00'), zoneOf(seoul)).toUtc(),
+          deviceZone: zoneOf(seoul),
+        ).single;
+        expect(
+          p.at,
+          instantOf(w('2027-06-10T09:00'), zoneOf(name)).toUtc(),
+          reason: name,
+        );
+      }
+    });
+
+    test('§5.10.5·Q181 시작일이 제외 날짜면 울리지 않고, 횟수는 시작일까지 센다', () {
+      const weekdays = 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
+      expect(
+        walls([
+          source(
+            'x',
+            start: '2026-12-26T09:00',
+            rule: weekdays,
+            exDates: [w('2026-12-26')],
+          ),
+        ], now: '2026-12-25T10:00').first,
+        '2026-12-28T09:00',
+      );
+      expect(
+        walls([
+          source('n', start: '2026-12-26T09:00', rule: '$weekdays;COUNT=2'),
+        ], now: '2026-12-25T10:00'),
+        ['2026-12-26T09:00', '2026-12-28T09:00'],
+      );
+    });
+
+    test('§5.10.3 한 할 일의 계산이 실패해도 나머지는 계획된다', () {
+      final broken = ReminderSource(
+        taskId: 'broken',
+        title: 'broken',
+        reminders: const ['TRIGGER:P1D'],
+        date: DateSpec(start: DateTime.utc(275760, 9, 13)),
+      );
+      final failed = <String>[];
+      final list = planReminders(
+        sources: [broken, source('ok', start: '2027-06-11T09:00')],
+        now: instantOf(w('2027-06-10T07:00'), zoneOf(seoul)).toUtc(),
+        deviceZone: zoneOf(seoul),
+        onSourceError: (taskId, _) => failed.add(taskId),
+      );
+      expect([for (final p in list) p.taskId], ['ok']);
+      expect(failed, ['broken']);
+    });
+
+    test('§5.10.3 「1개월 전」과 「30일 전」은 다른 알림이다', () {
+      final s = source(
+        'm',
+        start: '2027-03-31T09:00',
+        reminders: ['TRIGGER:-P1M', 'TRIGGER:-P30D'],
+      );
+      expect(walls([s], now: '2027-02-27T00:00'), [
+        '2027-02-28T09:00',
+        '2027-03-01T09:00',
+      ]);
     });
   });
 
