@@ -998,6 +998,13 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
   }
 
+  /// 열린 반복 할 일의 체크 상자: 완료하지 않고 안내만 한다 (5A 계약 3장). 편집할 수 없는 할 일이면 그 거절 안내다.
+  void _blockedComplete() {
+    if (!guardEdit()) {
+      _showToast(str.repeatCompleteBlockedNotice);
+    }
+  }
+
   // ── 날짜 (§5.6 「직접 고르기」, 5A 계약 A42) ─────────────────────
 
   Widget _syncNoticeLine(ValueNotifier<SyncNotice?> notice) =>
@@ -1862,7 +1869,13 @@ class TaskDetailViewState extends State<TaskDetailView>
       _freezeDisplay();
     }
     try {
-      await widget.session.engine.setChecklistItemChecked(id, checked: checked);
+      final result = await widget.session.engine.setChecklistItemChecked(
+        id,
+        checked: checked,
+      );
+      if (result.completionBlocked && mounted) {
+        _showToast(str.repeatCompleteBlockedNotice);
+      }
     } on Object {
       if (mounted) {
         _showToast(str.saveFailedNotice);
@@ -2169,6 +2182,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     final date = _dateText(task);
     final repeat = date == null ? null : _repeatText(task);
     final done = task['status'] != 'open';
+    final blocked = !done && '${task['repeat_rule'] ?? ''}'.isNotEmpty;
     final percent = (task['progress'] as num?)?.toInt() ?? 0;
     final priority = (task['priority'] as num?)?.toInt() ?? 0;
     return Row(
@@ -2190,10 +2204,8 @@ class TaskDetailViewState extends State<TaskDetailView>
             color: priorityColorOf(priority),
             checked: done,
             label: done ? str.a11yDetailUncomplete : str.a11yDetailComplete,
-            enabled:
-                !(task['repeat_rule'] != null &&
-                    '${task['repeat_rule']}'.isNotEmpty),
-            onTap: () => unawaited(_toggleDone()),
+            faded: blocked,
+            onTap: blocked ? _blockedComplete : () => unawaited(_toggleDone()),
           ),
         Expanded(
           child: Semantics(

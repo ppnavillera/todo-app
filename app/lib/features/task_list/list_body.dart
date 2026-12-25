@@ -33,6 +33,7 @@ class TaskListBody extends StatefulWidget {
     required this.onToggleFold,
     this.onReorder,
     this.onComplete,
+    this.onBlockedComplete,
     this.onOpen,
     this.onDate,
     this.footer,
@@ -51,6 +52,9 @@ class TaskListBody extends StatefulWidget {
 
   /// 체크 상자를 눌렀다 (열린 할 일 줄).
   final void Function(ViewRow row)? onComplete;
+
+  /// 열린 반복 할 일의 체크 상자를 눌렀다.
+  final VoidCallback? onBlockedComplete;
 
   /// 행의 제목 영역을 눌러 상세를 연다 (할 일 행만, 체크리스트 항목 행은 열지 않는다).
   final void Function(ViewRow row)? onOpen;
@@ -160,6 +164,7 @@ class _TaskListBodyState extends State<TaskListBody> {
       trailing: widget.trailingOf(row),
       onToggleFold: () => widget.onToggleFold(row),
       onComplete: widget.onComplete == null ? null : () => widget.onComplete!(row),
+      onBlockedComplete: widget.onBlockedComplete,
       onOpen: widget.onOpen == null || row.task == null ? null : () => widget.onOpen!(row),
       onDate: widget.onDate == null || row.task == null ? null : () => widget.onDate!(row),
     ),

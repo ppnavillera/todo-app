@@ -19,11 +19,15 @@ Color? parseListColor(String? hex) {
 Color priorityColorOf(int priority) =>
     Color(priorityColors[priorityStep(priority)]!);
 
+/// 완료를 막은 체크 상자의 흐림 (5A 계약 3.2).
+const double blockedCheckOpacity = 0.4;
+
 /// 행 한 줄의 들여쓰기 한 단계 폭.
 const double rowIndentStep = 24;
 
 /// 행 하나의 모양 (`03-inbox`·`04-today`·`05-next7`): 체크 상자(우선순위 색)·제목·오른쪽 날짜 글자·본문 아이콘·접기 표시.
-/// 체크 상자(ITEM-185)를 누르면 [onComplete] 를 부른다. 반복 할 일(6단계)·체크리스트 항목 행(4B)의 체크 상자는 눌리지 않는다. 행의 임시 삭제 단추(원본에는 없음, 3B·1T 검사가 쓴다)는 호출하는 쪽이 [trailing] 으로 넣는다.
+/// 체크 상자(ITEM-185)를 누르면 [onComplete] 를 부른다. 열린 반복 할 일(6단계 전)의 상자는 흐리고 누르면 [onBlockedComplete] 를 부른다.
+/// 체크리스트 항목 행(4B)의 체크 상자는 눌리지 않는다. 행의 임시 삭제 단추(원본에는 없음, 3B·1T 검사가 쓴다)는 호출하는 쪽이 [trailing] 으로 넣는다.
 class TaskRowTile extends StatelessWidget {
   const TaskRowTile({
     super.key,
@@ -32,6 +36,7 @@ class TaskRowTile extends StatelessWidget {
     required this.trailing,
     required this.onToggleFold,
     this.onComplete,
+    this.onBlockedComplete,
     this.onOpen,
     this.onDate,
   });
@@ -49,6 +54,9 @@ class TaskRowTile extends StatelessWidget {
 
   /// 체크 상자를 눌렀다 (열린 할 일 행만). null 이면 눌러도 아무 일이 없다.
   final VoidCallback? onComplete;
+
+  /// 열린 반복 할 일의 체크 상자를 눌렀다 (완료하지 않고 안내만).
+  final VoidCallback? onBlockedComplete;
 
   /// 제목 영역을 눌러 상세를 연다 (접근성 이름 `{제목} 열기`). 할 일 행에만 있고 체크리스트 항목 행은 눌러도 열지 않는다 (4B-1 Q113). null 이면 열지 않는다.
   final VoidCallback? onOpen;
@@ -126,6 +134,7 @@ class TaskRowTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     // 방금 완료한 줄(150ms 동안 목록에 남는다)은 바로 완료 모양이다 (§5.11.6).
     final done = task != null && (task.status != 0 || task.completing);
+    final blocked = task != null && task.hasRepeat && !done;
     return Stack(
       children: [
         if (strip != null)
@@ -166,11 +175,11 @@ class TaskRowTile extends StatelessWidget {
                     title: title,
                     color: boxColor,
                     checked: done,
+                    faded: blocked,
                     enabled:
-                        !task.hasRepeat &&
                         !task.completing &&
-                        onComplete != null,
-                    onTap: onComplete,
+                        (blocked ? onBlockedComplete : onComplete) != null,
+                    onTap: blocked ? onBlockedComplete : onComplete,
                   ),
                 // 행 본문의 접근성 이름 = 제목 그대로 (제목만 든 노드). 제목이 비면 회색 「제목 없음」 [임시, Q84·Q109].
                 // 상세를 여는 행이면 그 노드를 `{제목} 열기` 버튼이 감싸지만 제목 노드는 따로 남는다 (합치지 않는다).
@@ -327,6 +336,7 @@ class TaskCheckBox extends StatelessWidget {
     this.onTap,
     this.completedRow = false,
     this.label,
+    this.faded = false,
   });
 
   final String title;
@@ -338,8 +348,14 @@ class TaskCheckBox extends StatelessWidget {
   /// 접근성 이름을 이 글자로 쓴다 (상세의 체크 상자처럼 목록 행의 `{제목} 완료` 와 겹치면 안 될 때). 없으면 `{제목} 완료`·`{제목} 완료 해제`.
   final String? label;
 
+  /// 흐리게 그린다 (눌리지만 완료하지 않는 상자).
+  final bool faded;
+
   /// 완료 칸의 줄인가 (이름이 「완료 해제」).
   final bool completedRow;
+
+  Widget _faded(Widget box) =>
+      faded ? Opacity(opacity: blockedCheckOpacity, child: box) : box;
 
   @override
   Widget build(BuildContext context) {
@@ -363,7 +379,8 @@ class TaskCheckBox extends StatelessWidget {
           height: 44,
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Container(
+            child: _faded(
+              Container(
               width: 18,
               height: 18,
               decoration: BoxDecoration(
@@ -374,6 +391,7 @@ class TaskCheckBox extends StatelessWidget {
               child: checked
                   ? const Icon(Icons.check, size: 13, color: Colors.white)
                   : null,
+            ),
             ),
           ),
         ),

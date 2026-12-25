@@ -543,3 +543,6 @@ const String attachOpenFailedNotice = '파일을 열 수 없습니다.';
 /// [임시, Q130] 파일 크기 한도를 넘었을 때 (한도는 요금제의 크기 한도를 MB 로 바꾼 값이다).
 String attachTooLargeNotice(int megabytes) =>
     '파일이 너무 큽니다. 최대 ${megabytes}MB 까지 첨부할 수 있습니다.';
+
+/// 반복 할 일의 체크 상자를 눌렀을 때 (5A 계약 3.2, 새로 정함). 반복 완료가 생기면(스프린트 6) 없어진다.
+const String repeatCompleteBlockedNotice = '반복 할 일은 아직 완료할 수 없습니다.';

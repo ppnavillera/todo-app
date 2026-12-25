@@ -28,6 +28,7 @@ class CheckResult {
     required this.changed,
     this.parentCompleted = false,
     this.parentReopened = false,
+    this.completionBlocked = false,
   });
 
   /// 항목 상태가 실제로 바뀌었다 (같은 값이면 false).
@@ -38,6 +39,9 @@ class CheckResult {
 
   /// 항목을 되돌려 완료였던 부모를 미완료로 되돌렸다.
   final bool parentReopened;
+
+  /// 열린 반복 할 일의 마지막 항목을 체크했다: 할 일은 완료하지 않는다 (5A 계약 3장, A41). 화면이 안내한다.
+  final bool completionBlocked;
 }
 
 extension SyncEngineDetail on SyncEngine {
@@ -471,6 +475,7 @@ extension SyncEngineDetail on SyncEngine {
         changed: true,
         parentCompleted: complete,
         parentReopened: reopen,
+        completionBlocked: checked && isRepeating && allAfter && taskOpen,
       );
     });
     if (result.changed) {

@@ -71,6 +71,18 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   /// 만들기·삭제 호출이 던진 오류가 있는지 (Q61 임시 오류 줄). 다음 호출이 성공하면 지운다.
   final _actionFailed = ValueNotifier<bool>(false);
 
+  /// 반복 할 일의 체크 상자를 눌렀다는 안내 줄 (5A 계약 3장). [noticeToastDuration] 뒤에 닫는다.
+  final _repeatBlocked = ValueNotifier<bool>(false);
+  Timer? _repeatBlockedTimer;
+
+  void _showRepeatBlocked() {
+    _repeatBlocked.value = true;
+    _repeatBlockedTimer?.cancel();
+    _repeatBlockedTimer = Timer(noticeToastDuration, () {
+      _repeatBlocked.value = false;
+    });
+  }
+
   /// 엔진이 알린 가장 최근 안내 (「다른 기기에서 바뀜」·「저장 못 함」, Q61 임시 줄). 다음 안내가 오면 바뀐다.
   final _notice = ValueNotifier<SyncNotice?>(null);
   StreamSubscription<SyncNotice>? _noticeSubscription;
@@ -117,6 +129,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
             parentId: t.parentId,
             status: t.status,
             isDeleted: t.deletedAt != null,
+            hasRepeat: t.hasRepeat,
           ),
       ]),
     ];
@@ -177,6 +190,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     widget.noticeHost
         ?.clearLater(); // 화면이 바뀌면(넓은↔좁은) 남은 안내 줄의 되돌리기가 죽은 화면을 가리키지 않게 한다
     _actionFailed.dispose();
+    _repeatBlockedTimer?.cancel();
+    _repeatBlocked.dispose();
     unawaited(_noticeSubscription?.cancel());
     _notice.dispose();
     super.dispose();
@@ -387,6 +402,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                           store: session.store,
                                         ),
                                 ),
+                                ValueListenableBuilder<bool>(
+                                  valueListenable: _repeatBlocked,
+                                  builder: (context, blocked, _) => blocked
+                                      ? const _RepeatBlockedLine()
+                                      : const SizedBox.shrink(),
+                                ),
                                 if (inboxSnapshot.hasError || model.hasError)
                                   const _StorageErrorLine(),
                                 ValueListenableBuilder<bool>(
@@ -409,6 +430,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                         _actionFailed.value = true,
                                     onComplete: (id) =>
                                         unawaited(_complete(id)),
+                                    onBlockedComplete: _showRepeatBlocked,
                                     onReopen: (id) => unawaited(_reopen(id)),
                                     onOpen: widget.onOpenTask,
                                     onDate: (id) => unawaited(_openRowDate(id)),
@@ -685,6 +707,21 @@ class _SendRoleMarker extends StatelessWidget {
 }
 
 /// 저장소 읽기·쓰기 오류 한 줄 (스프린트 3 단계 1, 1T 권장 수정 1). 문구는 Q61 임시.
+class _RepeatBlockedLine extends StatelessWidget {
+  const _RepeatBlockedLine();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      child: Text(
+        str.repeatCompleteBlockedNotice,
+        style: TextStyle(color: Theme.of(context).colorScheme.tertiary),
+      ),
+    );
+  }
+}
+
 class _StorageErrorLine extends StatelessWidget {
   const _StorageErrorLine();
 
@@ -767,6 +804,7 @@ class _TaskList extends ConsumerWidget {
     required this.input,
     required this.onActionError,
     required this.onComplete,
+    required this.onBlockedComplete,
     required this.onReopen,
     this.onOpen,
     this.onDate,
@@ -783,6 +821,9 @@ class _TaskList extends ConsumerWidget {
   /// 체크 상자를 눌렀다 / 완료 칸에서 체크를 풀었다 (할 일 ID).
   final void Function(String id) onComplete;
   final void Function(String id) onReopen;
+
+  /// 열린 반복 할 일의 체크 상자를 눌렀다.
+  final VoidCallback onBlockedComplete;
 
   /// 행의 제목 영역을 눌렀다 (할 일 ID).
   final void Function(String id)? onOpen;
@@ -838,6 +879,7 @@ class _TaskList extends ConsumerWidget {
                 onComplete(task.id);
               }
             },
+            onBlockedComplete: onBlockedComplete,
             onDate: onDate == null
                 ? null
                 : (row) => onDate!(row.task!.id),

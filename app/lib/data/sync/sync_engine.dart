@@ -709,6 +709,7 @@ class SyncEngine {
               _ => 0,
             },
             isDeleted: task['deleted_at'] != null,
+            hasRepeat: '${task['repeat_rule'] ?? ''}'.isNotEmpty,
           ),
       ]);
       final now = _nowText();
