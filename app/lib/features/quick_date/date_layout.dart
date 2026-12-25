@@ -37,3 +37,14 @@ const Color dateDeleteColor = Color(0xFFE03131);
 
 /// 잠긴 값의 투명도 (캡처 `34`).
 const double lockedOpacity = 0.45;
+
+/// 창의 좌우 여백과 모서리 (캡처 `33`·`41`: 57px·53px).
+const double dialogSideMargin = 21.5;
+const double dialogRadius = 20;
+
+/// 시트·사용자 설정의 줄 글자 (캡처 `30c`·`36`).
+const double dateRowFontSize = 16;
+
+/// 꺼진 스위치의 손잡이·트랙 (캡처 `37`·`69`).
+const Color switchThumbColor = Color(0xFFEDEFF6);
+const Color switchTrackColor = Color(0xFFDFDFDF);

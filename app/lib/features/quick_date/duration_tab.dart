@@ -8,6 +8,7 @@ import '../../core/rules/schedule/duration_fields.dart';
 import '../../core/rules/time/wall_clock.dart';
 import 'date_layout.dart';
 import 'date_strings.dart' as ds;
+import 'date_widgets.dart';
 import 'korean_time_picker.dart';
 import 'month_calendar.dart';
 
@@ -62,6 +63,17 @@ class _DurationTabState extends State<DurationTab> {
     );
   }
 
+  Widget _valueText(String text) => Text(
+    text,
+    style: TextStyle(
+      fontSize: 17,
+      fontWeight: FontWeight.w700,
+      color: appPrimaryColor.withValues(
+        alpha: widget.locked ? lockedOpacity : 1,
+      ),
+    ),
+  );
+
   /// 누를 수 있는 값 하나. 잠겼으면 흐리고 누를 수 없다.
   Widget _value(String name, String text, VoidCallback onTap) {
     final tap = widget.locked ? null : onTap;
@@ -75,16 +87,7 @@ class _DurationTabState extends State<DurationTab> {
         onTap: tap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: appPrimaryColor.withValues(
-                alpha: widget.locked ? lockedOpacity : 1,
-              ),
-            ),
-          ),
+          child: _valueText(text),
         ),
       ),
     );
@@ -141,19 +144,29 @@ class _DurationTabState extends State<DurationTab> {
       ),
       _faint(sameDay || !fields.isValid ? _relative(fields.start) : subtitle),
     ]);
+    // 시작과 끝은 한 줄이고 따로 누른다 (캡처 `34`). 칸이 좁으면 줄여서 보인다.
     final timeCard = fields.allDay
         ? null
         : _card([
             const ExcludeSemantics(child: Text(ds.timeCard)),
-            _value(
-              ds.startTimeName,
-              ds.timeText(fields.start),
-              () => _pickTime(false),
-            ),
-            _value(
-              ds.endTimeName,
-              ds.timeText(fields.end),
-              () => _pickTime(true),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                children: [
+                  _value(
+                    ds.startTimeName,
+                    ds.timeText(fields.start),
+                    () => _pickTime(false),
+                  ),
+                  ExcludeSemantics(child: _valueText(' - ')),
+                  _value(
+                    ds.endTimeName,
+                    ds.timeText(fields.end),
+                    () => _pickTime(true),
+                  ),
+                ],
+              ),
             ),
             if (fields.isValid) _faint(subtitle),
           ]);
@@ -164,9 +177,9 @@ class _DurationTabState extends State<DurationTab> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LayoutBuilder(
-          builder: (_, constraints) => Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(child: dateCard),
               if (timeCard != null) ...[
@@ -207,8 +220,8 @@ class _DurationTabState extends State<DurationTab> {
           ),
           child: Material(
             type: MaterialType.transparency,
-            child: SwitchListTile(
-              title: const Text(ds.allDaySwitch),
+            child: SwitchRow(
+              title: ds.allDaySwitch,
               value: fields.allDay,
               onChanged: widget.locked ? null : toggle,
             ),

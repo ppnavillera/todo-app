@@ -204,7 +204,7 @@ void main() {
       final results = await open(tester);
       await press(tester, '지속 시간');
       expect(
-        find.text('Pro 기능입니다. 설정의 「Pro 사용」을 켜면 쓸 수 있습니다.'),
+        find.text('Pro 기능입니다.\n설정의 「Pro 사용」을 켜면 쓸 수 있습니다.'),
         findsOneWidget,
       );
       expect(find.bySemanticsLabel('저장'), findsNothing);

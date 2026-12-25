@@ -73,8 +73,8 @@ const String endTimeName = '끝 시간';
 const String allDaySwitch = '하루 종일';
 const String endBeforeStart = '끝이 시작보다 빠릅니다.';
 
-/// 잠긴 탭의 안내 (새로 정함).
-const String proRequired = 'Pro 기능입니다. 설정의 「Pro 사용」을 켜면 쓸 수 있습니다.';
+/// 잠긴 탭의 안내 (새로 정함). 낱말 가운데서 줄이 바뀌지 않게 문장 사이에서 바꾼다.
+const String proRequired = 'Pro 기능입니다.\n설정의 「Pro 사용」을 켜면 쓸 수 있습니다.';
 const String openSettings = '설정 열기';
 
 /// 「12월 24일 (목)」, 올해가 아니면 앞에 해.

@@ -27,8 +27,10 @@ import '../repeat/repeat_preset_dialog.dart';
 import '../repeat/repeat_strings.dart' as rs;
 import 'date_layout.dart';
 import 'date_strings.dart' as ds;
+import 'date_widgets.dart';
 import 'duration_tab.dart';
 import 'korean_time_picker.dart';
+import 'line_icons.dart';
 import 'month_calendar.dart';
 
 /// 시트의 결과. 취소(✕·바깥 누르기·뒤로)면 null 이다.
@@ -296,47 +298,14 @@ class _DateSheetState extends State<DateSheet> {
     _apply(_draft.withEnd(end));
   }
 
-  Widget _tab(String name, bool duration) {
-    final selected = _durationShown == duration;
-    void select() => setState(() {
+  Widget _tab(String name, bool duration) => UnderlineTab(
+    name: name,
+    selected: _durationShown == duration,
+    onTap: () => setState(() {
       _durationShown = duration;
       _duration = null;
-    });
-    return Semantics(
-      label: name,
-      button: true,
-      selected: selected,
-      onTap: select,
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: select,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          child: Text(
-            name,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: selected ? appPrimaryColor : dateFaintColor,
-              decoration: selected ? TextDecoration.underline : null,
-              decorationColor: appPrimaryColor,
-              decorationThickness: 2,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _iconButton(IconData icon, String name, VoidCallback? onTap) =>
-      Semantics(
-        label: name,
-        button: true,
-        enabled: onTap != null,
-        onTap: onTap,
-        excludeSemantics: true,
-        child: IconButton(onPressed: onTap, icon: Icon(icon)),
-      );
+    }),
+  );
 
   Widget _header(bool pro) {
     // 잠긴 「지속 시간」 탭에는 ✓ 가 없다 (캡처 `34`).
@@ -346,7 +315,12 @@ class _DateSheetState extends State<DateSheet> {
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
       child: Row(
         children: [
-          _iconButton(Icons.close, str.a11yClose, _close),
+          LineIconButton(
+            LineGlyph.close,
+            name: str.a11yClose,
+            size: 24,
+            onTap: _close,
+          ),
           Expanded(
             child: Wrap(
               children: [_tab(ds.dateTab, false), _tab(ds.durationTab, true)],
@@ -355,7 +329,12 @@ class _DateSheetState extends State<DateSheet> {
           if (locked)
             const SizedBox(width: 48)
           else
-            _iconButton(Icons.check, str.a11ySave, valid ? _save : null),
+            LineIconButton(
+              LineGlyph.check,
+              name: str.a11ySave,
+              size: 24,
+              onTap: valid ? _save : null,
+            ),
         ],
       ),
     );
@@ -369,33 +348,67 @@ class _DateSheetState extends State<DateSheet> {
       zones: widget.zones,
       weekStart: widget.weekStart,
     );
-    Widget button(String name, VoidCallback onTap) => Semantics(
-      label: name,
-      button: true,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: ActionChip(label: Text(name), onPressed: onTap),
+    Widget button(
+      String name,
+      LineGlyph glyph,
+      VoidCallback onTap, [
+      String? text,
+    ]) => Expanded(
+      child: Semantics(
+        label: name,
+        button: true,
+        onTap: onTap,
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(dateCardRadius),
+          child: Column(
+            children: [
+              const SizedBox(height: 6),
+              LineIcon(
+                glyph,
+                size: 34,
+                color: appPrimaryColor,
+                stroke: 1.7,
+                text: text,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                name,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: popupIconColor),
+              ),
+              const SizedBox(height: 6),
+            ],
+          ),
+        ),
+      ),
     );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Wrap(
-        spacing: 8,
-        alignment: WrapAlignment.center,
+      padding: const EdgeInsets.only(top: 4, bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           button(
             ds.quickToday,
+            LineGlyph.calendarText,
             () => _apply(_draft.pickDay(day(QuickDateValue.today))),
+            '${_today.day}',
           ),
           button(
             ds.quickTomorrow,
+            LineGlyph.sunrise,
             () => _apply(_draft.pickDay(day(QuickDateValue.tomorrow))),
           ),
           button(
             ds.quickNextMonday,
+            LineGlyph.calendarText,
             () => _apply(_draft.pickDay(day(QuickDateValue.nextMonday))),
+            'Mo',
           ),
           button(
             ds.quickThisEvening,
+            LineGlyph.moon,
             () => _enterTime(
               _draft.pickDay(day(QuickDateValue.today)),
               timeCellMinute('evening', widget.smartTimes),
@@ -408,7 +421,7 @@ class _DateSheetState extends State<DateSheet> {
 
   /// 「시간」·「반복」·「반복 종료」 줄. 값이 있으면 파랗고 오른쪽에 ✕ 가 있다.
   Widget _row({
-    required IconData icon,
+    required LineGlyph glyph,
     required String title,
     required String? value,
     required VoidCallback onTap,
@@ -417,6 +430,8 @@ class _DateSheetState extends State<DateSheet> {
   }) {
     final set = value != null;
     final color = set ? appPrimaryColor : popupTextColor;
+    // 값이 있으면 ✕, 없으면 >. 둘 다 같은 너비라 글자의 오른쪽 끝이 맞는다 (캡처 `30c`).
+    const trailingWidth = 38.0;
     return SizedBox(
       height: dateRowHeight,
       child: Row(
@@ -434,9 +449,15 @@ class _DateSheetState extends State<DateSheet> {
                   child: Row(
                     children: [
                       const SizedBox(width: datePadding),
-                      Icon(icon, size: 20, color: color),
-                      const SizedBox(width: 12),
-                      Text(title, style: TextStyle(color: color)),
+                      LineIcon(glyph, size: 22, color: color),
+                      const SizedBox(width: 10),
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: dateRowFontSize,
+                          color: color,
+                        ),
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
@@ -444,16 +465,20 @@ class _DateSheetState extends State<DateSheet> {
                           textAlign: TextAlign.end,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
+                            fontSize: dateRowFontSize,
                             color: set ? appPrimaryColor : dateFaintColor,
                           ),
                         ),
                       ),
                       if (!set)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 8),
-                          child: Icon(
-                            Icons.chevron_right,
-                            color: dateFaintColor,
+                        const SizedBox(
+                          width: trailingWidth,
+                          child: Center(
+                            child: LineIcon(
+                              LineGlyph.chevronRight,
+                              size: 18,
+                              color: dateFaintColor,
+                            ),
                           ),
                         ),
                     ],
@@ -462,7 +487,15 @@ class _DateSheetState extends State<DateSheet> {
               ),
             ),
           ),
-          if (set) _iconButton(Icons.close, clearName, onClear),
+          if (set)
+            LineIconButton(
+              LineGlyph.close,
+              name: clearName,
+              onTap: onClear,
+              color: appPrimaryColor,
+              size: 20,
+              width: trailingWidth,
+            ),
         ],
       ),
     );
@@ -485,7 +518,7 @@ class _DateSheetState extends State<DateSheet> {
           children: [
             if (withTime)
               _row(
-                icon: Icons.schedule,
+                glyph: LineGlyph.clock,
                 title: ds.timeRow,
                 value: start == null || date.isAllDay
                     ? null
@@ -495,7 +528,7 @@ class _DateSheetState extends State<DateSheet> {
                 onClear: _clearTime,
               ),
             _row(
-              icon: Icons.repeat,
+              glyph: LineGlyph.repeat,
               title: ds.repeatRow,
               value: rule == null
                   ? null
@@ -512,7 +545,7 @@ class _DateSheetState extends State<DateSheet> {
             ),
             if (rule != null)
               _row(
-                icon: Icons.event_repeat,
+                glyph: LineGlyph.repeatEnd,
                 title: ds.repeatEndRow,
                 value: end == null ? null : rs.endText(end, today.year),
                 onTap: _pickEnd,
@@ -541,6 +574,7 @@ class _DateSheetState extends State<DateSheet> {
       to: DateTime.utc(_month.year, _month.month + 1, 0),
       exDates: unchanged ? widget.exDates : const [],
     );
+    const inset = EdgeInsets.symmetric(horizontal: datePadding - 8);
     return [
       if (widget.fromQuickAdd) _quickButtons(),
       MonthCalendar(
@@ -552,7 +586,7 @@ class _DateSheetState extends State<DateSheet> {
         onMonth: (month) => setState(() => _month = month),
       ),
       const SizedBox(height: 8),
-      _rows(withTime: true),
+      Padding(padding: inset, child: _rows(withTime: true)),
       // 처음에 날짜가 있던 할 일에만 (§5.6).
       if (widget.initial.date.start != null)
         Padding(
@@ -567,7 +601,7 @@ class _DateSheetState extends State<DateSheet> {
                 onPressed: () => _close(const DateSheetDeleted()),
                 child: const Text(
                   ds.deleteButton,
-                  style: TextStyle(color: dateDeleteColor),
+                  style: TextStyle(fontSize: 15, color: dateDeleteColor),
                 ),
               ),
             ),
@@ -597,10 +631,11 @@ class _DateSheetState extends State<DateSheet> {
                 _header(pro),
                 Flexible(
                   child: SingleChildScrollView(
+                    // 달력은 캡처처럼 바깥 여백이 좁고, 카드는 [datePadding] 만큼 들어간다.
                     padding: EdgeInsets.fromLTRB(
-                      datePadding,
+                      8,
                       4,
-                      datePadding,
+                      8,
                       datePadding + media.padding.bottom,
                     ),
                     child: Column(
@@ -608,22 +643,30 @@ class _DateSheetState extends State<DateSheet> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: _durationShown
                           ? [
-                              DurationTab(
-                                fields: _fields,
-                                today: _today,
-                                locked: !pro,
-                                onChanged: _durationChanged,
-                                onOpenSettings: widget.onOpenSettings,
-                              ),
-                              const SizedBox(height: 8),
-                              // 잠긴 탭의 줄은 흐리게 보이기만 한다.
-                              IgnorePointer(
-                                ignoring: !pro,
-                                child: Opacity(
-                                  opacity: pro ? 1 : lockedOpacity,
-                                  child: _rows(withTime: false),
+                              for (final child in [
+                                DurationTab(
+                                  fields: _fields,
+                                  today: _today,
+                                  locked: !pro,
+                                  onChanged: _durationChanged,
+                                  onOpenSettings: widget.onOpenSettings,
                                 ),
-                              ),
+                                const SizedBox(height: 8),
+                                // 잠긴 탭의 줄은 흐리게 보이기만 한다.
+                                IgnorePointer(
+                                  ignoring: !pro,
+                                  child: Opacity(
+                                    opacity: pro ? 1 : lockedOpacity,
+                                    child: _rows(withTime: false),
+                                  ),
+                                ),
+                              ])
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: datePadding - 8,
+                                  ),
+                                  child: child,
+                                ),
                             ]
                           : _dateBody(),
                     ),

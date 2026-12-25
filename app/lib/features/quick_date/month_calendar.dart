@@ -7,6 +7,8 @@ import '../../app/app_theme.dart';
 import '../../core/rules/time/wall_clock.dart';
 import 'date_layout.dart';
 import 'date_strings.dart' as ds;
+import 'date_widgets.dart';
+import 'line_icons.dart';
 
 /// 값은 모두 벽시계 날짜(그 날 0시)다. 고른 값은 가지지 않고 [onDay]·[onMonth] 로 알린다.
 class MonthCalendar extends StatelessWidget {
@@ -20,7 +22,15 @@ class MonthCalendar extends StatelessWidget {
     this.shaded = const {},
     this.accent,
     this.isDisabled,
+    this.titleInset = 13,
+    this.minWeeks = 0,
   });
+
+  /// 달 이름의 왼쪽 여백.
+  final double titleInset;
+
+  /// 달이 짧아도 이만큼의 줄 높이를 잡는다 (창의 높이가 달에 따라 바뀌지 않게).
+  final int minWeeks;
 
   /// 보이는 달의 1일.
   final DateTime month;
@@ -46,7 +56,7 @@ class MonthCalendar extends StatelessWidget {
       children: [
         Row(
           children: [
-            const SizedBox(width: datePadding),
+            SizedBox(width: titleInset),
             Expanded(
               child: Text(
                 ds.monthTitle(month, currentYear),
@@ -56,8 +66,8 @@ class MonthCalendar extends StatelessWidget {
                 ),
               ),
             ),
-            _arrow(Icons.chevron_left, ds.previousMonth, -1),
-            _arrow(Icons.chevron_right, ds.nextMonth, 1),
+            _arrow(LineGlyph.chevronLeft, ds.previousMonth, -1),
+            _arrow(LineGlyph.chevronRight, ds.nextMonth, 1),
           ],
         ),
         Row(
@@ -88,23 +98,20 @@ class MonthCalendar extends StatelessWidget {
               ],
             ),
           ),
+        if (weeks < minWeeks)
+          SizedBox(height: (minWeeks - weeks) * calendarRowHeight),
       ],
     );
   }
 
-  Widget _arrow(IconData icon, String name, int delta) {
-    void move() => onMonth(addMonths(month, delta));
-    return Semantics(
-      label: name,
-      button: true,
-      onTap: move,
-      excludeSemantics: true,
-      child: IconButton(
-        onPressed: move,
-        icon: Icon(icon, color: dateFaintColor),
-      ),
-    );
-  }
+  Widget _arrow(LineGlyph glyph, String name, int delta) => LineIconButton(
+    glyph,
+    name: name,
+    onTap: () => onMonth(addMonths(month, delta)),
+    color: dateFaintColor,
+    size: 24,
+    width: 44,
+  );
 
   Widget _cell(int number, int days) {
     if (number < 1 || number > days) {
