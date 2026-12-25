@@ -10,7 +10,7 @@
 
 | 묶음 | 내용 |
 |---|---|
-| 순수 규칙 (`app/lib/core/rules/`) | `undo/undo_queue.dart`·`delete_tree.dart`(삭제 대기·되돌리기·확정), `swipe/swipe_judge.dart`(밀기 거리), `selection/selection.dart`(선택 모드), `list_rules/completed_filter.dart`·`completed_groups.dart`(필터 기간·날짜 묶음), `list_rules/move_order.dart`(이동 창 순서), `trash/trash_list.dart`·`restore_plan.dart`(휴지통 정렬·복원 계획) |
+| 순수 규칙 (`app/lib/core/rules/`) | `text/korean_particle.dart`(복원 안내의 「로/으로」), `undo/undo_queue.dart`·`delete_tree.dart`(삭제 대기·되돌리기·확정), `swipe/swipe_judge.dart`(밀기 거리), `selection/selection.dart`(선택 모드), `list_rules/completed_filter.dart`·`completed_groups.dart`(필터 기간·날짜 묶음), `list_rules/move_order.dart`(이동 창 순서), `trash/trash_list.dart`·`restore_plan.dart`(휴지통 정렬·복원 계획) |
 | 6B 화면 | `features/trash/trash_screen.dart`·`trash_row.dart`(휴지통, 빈 상태, 복원 안내), `features/closed_lists/closed_list_screen.dart`(완료·계획 취소), `filter_sheet.dart`(필터 창), `bulk_edit_dialogs.dart`(태그 추가·중요도), `closed_strings.dart`, `features/common/confirm_dialogs.dart`(확인 창) |
 | 6A 화면 | `features/common/undo_button.dart`(↶), `swipe_row.dart`(행 밀기·마우스 올림·길게 누르기), `move_sheet.dart`(이동 창), `task_action_strings.dart`, `features/task_list/task_selection_screen.dart`(선택 모드), `list_option_entries.dart`(화면 ⋮ 의 「선택」), `features/task_detail/detail_status_entries.dart`(상세 ⋮ 의 「계획 취소」·「삭제」) |
 | 공통 위젯 | `features/common/selection_widgets.dart`, `overflow_menu.dart`, `screen_notices.dart`, `load_more_sentinel.dart` |
@@ -18,10 +18,11 @@
 | 정책 값 | `policies.dart` 끝에 더하기만: `listLeftSurfaces`, `deleteConfirmCountsSelectedOnly`, `swipeFullRatio`·`swipeFullBeyondPanel`·`swipeFullMaxRatio`·`swipeOpenPanelFraction`·`swipeFlingVelocity`, `fullRightSwipeCompletes`, `trashSwipeMinDistance`, `swipeDrawerEdgeWidth`, `longPressDragSlop`, `completedEmptyListFilterMeansAll`, `trashSortedByModifiedAt`, `restoreNoticeOpensList`, `restoreNoticeDuration` |
 
 - 커밋: `ff6eba8..474cc1c` (24개)와 이 문서의 커밋. push·합치기는 하지 않았다.
+- 그 뒤의 수정 커밋: 완료 목록 「이동」의 선택 유지, 복원 안내의 조사, 필터 빈 결과 확정 주석(4장).
 - 기준 커밋 `50e533f` 대비 **기존 파일 변경은 `policies.dart`(더하기만) 뿐**이다. 1·2단계에서 새로 만든 파일(`swipe_judge.dart`, `selection_widgets.dart`, `overflow_menu.dart`, `trash_row.dart` 와 그 시험)은 3단계에서 고쳤다.
 - 새 패키지 없음. `docs/`·`features.json`·`progress.md` 는 바꾸지 않았다.
 
-### 확인 결과 (`474cc1c`, 오케스트레이터가 직접 확인)
+### 확인 결과 (`474cc1c`, 오케스트레이터가 직접 확인. 그 뒤 수정의 결과는 이 표 아래)
 
 | 확인 | 결과 |
 |---|---|
@@ -30,6 +31,7 @@
 | `flutter test --platform chrome test/core` | 1682 통과 |
 | `TZ=America/New_York flutter test test/core` | 1682 통과 |
 
+- 위 수정 뒤 (generator 확인): `flutter analyze` 0건, `flutter test` 3595 통과·1 건너뜀, `flutter test --platform chrome test/core` 1691 통과, `TZ=America/New_York flutter test test/core` 1691 통과.
 - 커밋 `dc6172f` 하나만 시험 1개가 실패하는 상태였고 `0f01feb` 에서 고쳐졌다. 이력은 다시 쓰지 않았다.
 - 3단계에서 2단계 코드의 버그 2개를 고쳤다: 화면 왼쪽 가장자리에서 시작한 끌기를 거르지 못하던 것, 줄의 좌우 여백에서 시작한 밀기에 반응이 없던 것.
 - **에뮬레이터·실기기 확인은 하지 않았다.** 화면 비교는 위젯 시험에서 뽑은 그림으로 했고 **한글 글꼴 없이** 견줬다(글자 모양·글자 폭은 비교하지 못했다).
@@ -68,7 +70,7 @@
 6. 화면 ⋮: `inbox_screen.dart` 의 `_ListOptionsButton` 을 `OverflowMenuButton(entries: listOptionEntries(...))` 로 바꾼다.
 7. 상세 ⋮: 「상단 고정」 뒤에 `detailStatusEntries` 를 넣고 임시 삭제 단추(행·상세)를 없앤다. 저장 → 닫기 → 삭제 대기의 순서(D20)와 빈 새 할 일 처리(A105)는 연결할 때 만든다.
 8. 이동 창: `move_dialog.dart` 를 부르는 곳을 `showMoveSheet` 로 바꾸고 `onAddList` 에 목록 만들기를 넣는다. 순서를 보는 옛 시험은 메뉴 순서에 맞춘다.
-9. `ClosedListScreen.onMove` 는 결과를 돌려주지 않아 **부르는 즉시 선택 모드가 끝난다.** 일반 목록 선택 화면(`onMove` 가 `Future<bool>`, 창을 닫으면 선택 유지)에 맞춰 바꾼 뒤 `showMoveSheet` 를 잇는다.
+9. `ClosedListScreen.onMove` 는 일반 목록 선택 화면처럼 `Future<bool>` 다. `showMoveSheet` 를 열어 **옮겼으면 true, 닫기만 했으면 false** 를 돌려준다(true 일 때만 선택 모드가 끝난다). `onMove` 를 넘기지 않으면 아무 일도 없고 선택이 남는다.
 
 ### ↶ 와 삭제 대기
 10. `UndoQueue` 를 화면 State 밖(세션)에 하나 두고 `SystemClock`·`SystemScheduler` 를 넣는다. `inbox_screen.dart` 의 완료 안내 `Timer` 를 `applied` 로 바꾼다.
@@ -93,7 +95,7 @@
 ## 4. 새로 정한 것 (사람 확인 필요)
 
 ### 먼저 볼 것
-1. **필터에서 목록·폴더를 골랐는데 남는 목록이 없으면(빈 폴더, 지워진 목록) 결과가 비어 있다.** 아무것도 안 고르면 모든 목록이다. §5.11.3 의 「빈 집합은 모든 목록 [추정]」을 "폴더를 편 뒤의 빈 집합"까지로 읽으면 반대 결과가 된다.
+1. (**확정** 2026-12-25) 필터에서 목록·폴더를 골랐는데 남는 목록이 없으면(빈 폴더, 지워진 목록) 결과가 비어 있다. 아무것도 안 고르면 모든 목록이다. 지키는 시험: `completed_filter_test.dart` 의 「찾을 수 없는 목록은 건너뛴다. 고른 것이 하나도 안 남으면 비어 있다」.
 2. 밀기를 튕기면 단추를 열거나 닫기만 하고 「완료」·「날짜」를 바로 실행하지 않는다. 바로 실행은 거리로만. 반대로 튕기면 닫는다.
 3. 삭제 확정(저장)이 끝날 때까지 행은 숨긴 채이고, 저장이 실패하면 다시 보인다.
 4. 「모두 선택」은 지금 읽어 온 줄만 고른다(접은 묶음 제외). 「휴지통 비우기」는 안 읽은 것까지 전부다.
@@ -101,7 +103,7 @@
 ### 선택 모드
 - 일반 목록 더보기: 고른 것이 모두 닫힌 것이면 「취소 완료」, 섞였으면 「완료」(실행은 각각 뒤집기).
 - 0개면 「날짜」·「이동」·「삭제」도 흐리다. 더보기 단추는 열리고 안의 줄만 흐리다.
-- 일반 목록: 빠른 지정·이동 창을 닫기만 하면 선택이 남고, 실행하면 끝난다(완료 목록의 「이동」은 3장 9).
+- 일반 목록: 빠른 지정·이동 창을 닫기만 하면 선택이 남고, 실행하면 끝난다. 완료 목록의 「이동」도 같다.
 - 「계획 취소」 화면에는 선택 모드가 없다.
 - 50개 판정은 고른 할 일 수(자손 제외)다. 확인 창의 제목은 「삭제 확인」, 단추는 「취소」·「확인」.
 - 선택 모드의 완료 칸 머리는 「완료」다. 기존 칸은 「완료됨」이다(명세 전/후 승인 전이라 그대로).
@@ -114,7 +116,7 @@
 - 검색 중에는 접은 폴더도 펼치고, 옮길 목록이 없는 폴더는 이동 창에 없다.
 
 ### 휴지통·완료·계획 취소
-- 복원 안내는 목록이 하나일 때만 `>` 가 있고 누를 수 있으며 3000ms 뒤 사라진다. 「회사으로 복원되었습니다.」는 계약 A58 문장 그대로다.
+- 복원 안내는 목록이 하나일 때만 `>` 가 있고 누를 수 있으며 3000ms 뒤 사라진다. 조사는 받침에 맞춘다(아래).
 - 휴지통의 노트는 노트 아이콘을 누르면 노트 안내가 뜬다.
 - 휴지통이 비면 ⋮ 「선택」·「휴지통 비우기」가, 완료가 비면 「선택」이 흐리다.
 - 「계획 취소」 화면: 제목은 [추정], 완료와 같은 날짜 묶음, 줄은 ✕ 상자이고 접근성 이름은 `{제목} 계획 취소 해제`.
@@ -122,6 +124,32 @@
 - 폴더 안 목록 하나를 빼면 나머지를 하나씩 고른 것으로 바뀐다. 필터의 목록 순서는 기본함, 그다음 정렬 값 순이다.
 - 완료 시각이 없는 줄은 「날짜 없음」으로 맨 뒤이고, 기간 필터가 있으면 뺀다. 날짜 머리 개수는 한도에 잘려도 그 날 전체다.
 - 「완료 시각 수정」은 날짜 창 뒤 시각 창이다. 미래 날짜는 못 고르지만 오늘의 뒤 시각은 막지 않는다.
+
+### 복원 안내의 조사 (사람 결정 2026-12-25)
+
+6B 계약 A58 의 문장이 바뀐다.
+
+| | A58 |
+|---|---|
+| 전 | …「가족으로 복원되었습니다.」와 `>`, 누르면 「가족」. 받침 없는 「회사」는 「회사으로 복원되었습니다.」 (받은편지함은 「기본함으로 …」) |
+| 후 | …「가족으로 복원되었습니다.」와 `>`, 누르면 「가족」. 받침 없는 「회사」는 「회사로 복원되었습니다.」, ㄹ 받침 「서울」은 「서울로 복원되었습니다.」 (받은편지함은 「기본함으로 …」) |
+
+규칙 (`directionParticle`, 한글이 아닌 끝의 처리는 새로 정함).
+
+| 이름의 끝 | 조사 | 예 |
+|---|---|---|
+| 한글, 받침 없음 또는 ㄹ | 로 | 회사로, 서울로 |
+| 한글, 그 밖의 받침 | 으로 | 가족으로, 기본함으로 |
+| 숫자 (한자어로 읽음) | 0·3·6 은 으로, 그 밖은 로 | 2026으로, 팀 1로 |
+| `%` `％` `℃` `℉` `°` | 로 (「퍼센트」·「도」) | 100%로 |
+| 영어 약자(대문자 셋 이하)·한 글자 | M·N 은 으로, 그 밖은 로 | PM으로, TV로 |
+| 영어 낱말 | m·n·ng·me·ne 로 끝나면 으로, 그 밖은 로 | Team으로, home으로, Work로 |
+| 공백·문장부호·기호·이모지·낱자모(ㅋㅋ) | 건너뛰고 앞 글자를 따름 | 집 🏠으로, 회사 :)로 |
+| 괄호 묶음 `()` `[]` `{}` `（）` `［］` | 앞말을 따름. 앞말이 없으면 괄호 안 | 회사(본점)로, (집)으로 |
+| 그 밖의 문자(한자·가나·é 등), 읽을 것이 없음 | (으)로 | 🏠(으)로, 仕事(으)로 |
+
+- 영어는 철자만 보는 어림이라 실제 발음과 다를 수 있다. 예: 「app」은 「app로」, 「book」은 「book로」가 된다(앱으로·북으로가 자연스럽다). 「theme」은 「으로」가 된다.
+- **먼저 고쳐야 할 옛 기록 (사람)**: `docs/open-questions.md` Q7 ④ 와 `features.json` ITEM-207(설명·단계 3), `progress.md` 는 「받침과 관계없이 「으로」 고정(2026-11-08)」, 「회사으로」로 적혀 있다. 이번 결정과 반대라 그대로 두면 검수가 ITEM-207 단계에서 어긋난다. 이번 작업에서는 고치지 않았다.
 
 ## 5. 만들지 않은 것
 
