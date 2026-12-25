@@ -65,7 +65,13 @@ class _ListEditScreenState extends State<ListEditScreen> {
   int _smartMode = 1;
   bool _expanded = false;
   bool _loaded = false;
+
+  /// 화면이 맞춰 둔 저장된 값. 안 바꾼 칸은 다른 곳의 새 값을 따라가고, 저장은 이것과 다른 칸만 보낸다 (Q210).
   String _initialName = '';
+  String? _initialColor;
+  String? _initialGroupId;
+  int _initialSmartMode = 1;
+  StreamSubscription<Object?>? _rows;
 
   bool get _isEdit => widget.listId != null;
 
@@ -82,12 +88,14 @@ class _ListEditScreenState extends State<ListEditScreen> {
     final id = widget.listId;
     if (id != null) {
       final row = await widget.store.getRow('lists', id);
-      if (row != null) {
-        _initialName = (row['name'] as String?) ?? '';
-        _name.text = _initialName;
-        _color = row['color'] as String?;
-        _groupId = row['group_id'] as String?;
-        _smartMode = (row['smart_list_mode'] as num?)?.toInt() ?? 1;
+      if (row != null && mounted) {
+        _take(row);
+        _rows = widget.store.watchRows('lists').listen((rows) {
+          final next = rows.where((r) => r['id'] == id).firstOrNull;
+          if (next != null && mounted) {
+            setState(() => _take(next));
+          }
+        });
       }
     }
     if (mounted) {
@@ -95,8 +103,29 @@ class _ListEditScreenState extends State<ListEditScreen> {
     }
   }
 
+  /// [row] 의 값을 **바꾸지 않은 칸**에만 넣는다.
+  void _take(JsonRow row) {
+    if (_name.text == _initialName) {
+      _initialName = (row['name'] as String?) ?? '';
+      if (_name.text != _initialName) {
+        _name.text = _initialName;
+      }
+    }
+    if (_color == _initialColor) {
+      _color = _initialColor = row['color'] as String?;
+    }
+    if (_groupId == _initialGroupId) {
+      _groupId = _initialGroupId = row['group_id'] as String?;
+    }
+    if (_smartMode == _initialSmartMode) {
+      _smartMode = _initialSmartMode =
+          (row['smart_list_mode'] as num?)?.toInt() ?? 1;
+    }
+  }
+
   @override
   void dispose() {
+    unawaited(_rows?.cancel());
     _name.dispose();
     super.dispose();
   }
@@ -123,10 +152,10 @@ class _ListEditScreenState extends State<ListEditScreen> {
     } else {
       unawaited(
         widget.engine.updateRow('lists', id, {
-          'name': name,
-          'color': _color,
-          'group_id': _groupId,
-          'smart_list_mode': _smartMode,
+          if (_name.text != _initialName) 'name': name,
+          if (_color != _initialColor) 'color': _color,
+          if (_groupId != _initialGroupId) 'group_id': _groupId,
+          if (_smartMode != _initialSmartMode) 'smart_list_mode': _smartMode,
         }),
       );
     }

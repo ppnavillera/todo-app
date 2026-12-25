@@ -24,6 +24,7 @@ enum _Handled {
 typedef PermanentDelete = ({bool note, int count});
 
 const String _heldKey = 'held';
+const String _fromOtherKey = 'from_other';
 
 /// 자동 저장 항목에 적는 실행 ID (`run_presence.dart`).
 const String _runKey = 'run';
@@ -482,22 +483,30 @@ extension SyncEngineReject on SyncEngine {
         : null;
   }
 
-  /// 글만 담은 보관 항목을 더한다 (트랜잭션 안에서 부른다).
-  Future<void> _holdText(
+  /// 글만 담은 보관 항목을 더한다 (트랜잭션 안에서 부른다). 새로 더했으면 true (같은 글이 이미 있으면 false).
+  /// [fromOther] 는 내 글이 아니라 내 글에 덮인 남의 글이라는 표시다.
+  Future<bool> _holdText(
     String table,
     String id,
-    Map<String, Object?> text,
-  ) async {
+    Map<String, Object?> text, {
+    bool fromOther = false,
+  }) async {
     final held = await _notYetHeld({'table': table, 'id': id, ...text});
     if (held == null) {
-      return;
+      return false;
     }
     final seq = await _store.enqueue(
       kind: queueUpdateRow,
       rowIds: [id],
-      payload: {'table': table, 'id': id, _heldKey: held},
+      payload: {
+        'table': table,
+        'id': id,
+        _heldKey: held,
+        if (fromOther) _fromOtherKey: true,
+      },
     );
     await _store.markQueueEntry(seq, queueHeld);
+    return true;
   }
 
   /// 함께 지워지는 체크 항목의 글을 보관한다 (트랜잭션 안에서 부른다).

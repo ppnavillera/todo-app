@@ -600,7 +600,8 @@ class SyncEngine {
     String id,
     Map<String, Object?> changes, {
     bool autosave = false,
-  }) => updateRow('tasks', id, changes, autosave: autosave);
+    Map<String, Object?>? seen,
+  }) => updateRow('tasks', id, changes, autosave: autosave, seen: seen);
 
   /// 하위 할 일 접기·펼치기 (ITEM-138): `tasks.is_collapsed` 만 바꾼다. 서버 T1 이 이 열만 바뀐 쓰기에는 `updated_at` 을 그대로 둔다 (00 §3).
   Future<void> setTaskCollapsed(String id, {required bool collapsed}) =>
@@ -819,14 +820,22 @@ class SyncEngine {
   }
 
   /// [updateTask] 의 일반형 (모든 사용자 테이블).
+  ///
+  /// [seen] 은 화면에서 친 글일 때 그 칸이 치기 시작하며 보던 값이다. 로컬 값이 그 값도 새 값도 아니면 그 사이 남이 쓴
+  /// 글을 덮는 것이므로 보관하고 알린다 (00 §8.3, Q210).
   Future<void> updateRow(
     String table,
     String id,
     Map<String, Object?> changes, {
     bool autosave = false,
+    Map<String, Object?>? seen,
   }) async {
     var queued = false;
+    var keptTheirs = false;
     await _store.transaction(() async {
+      if (seen != null) {
+        keptTheirs = await _holdOverwritten(table, id, changes, seen);
+      }
       queued = await _updateRowInTransaction(
         table,
         id,
@@ -834,9 +843,35 @@ class SyncEngine {
         autosave: autosave,
       );
     });
+    if (keptTheirs) {
+      _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
+    }
     if (queued) {
       _afterWrite();
     }
+  }
+
+  /// [changes] 가 덮는 남의 글을 보관한다 (트랜잭션 안에서 부른다). 새로 보관했으면 true.
+  Future<bool> _holdOverwritten(
+    String table,
+    String id,
+    Map<String, Object?> changes,
+    Map<String, Object?> seen,
+  ) async {
+    final row = await _store.getRow(table, id);
+    if (row == null) {
+      return false;
+    }
+    final theirs = _textOf(table, id, {
+      for (final field in _textFieldsOf(table))
+        if (changes.containsKey(field) &&
+            seen.containsKey(field) &&
+            !sameText(row[field], seen[field]) &&
+            !sameText(row[field], changes[field]))
+          field: row[field],
+    });
+    return theirs != null &&
+        await _holdText(table, id, theirs, fromOther: true);
   }
 
   /// [updateRow] 의 본문 — 이미 열린 트랜잭션 안에서 로컬 행을 바꾸고 대기열에 `update_row` 를 넣는다. 넣었으면 true.
@@ -1719,6 +1754,7 @@ class SyncEngine {
         late ConflictResolution resolution;
         var deadRuns = <String>{};
         var lost = <String, Object?>{};
+        var keptTheirs = false; // 덮이는 남의 글을 새로 보관했다
         var myOwn = false;
         late JsonRow compared; // 견준 서버 행 (내 값을 입히기 전)
         final stored = await _storeServerRows(
@@ -1760,7 +1796,7 @@ class SyncEngine {
           },
           also: (rows, later) async {
             // 같은 행의 쌓인 수정을 한 번에 본다: 글은 뒤의 수정이 견주지 않고 덮지 않는다 (Q178).
-            lost = await _settleTextChain(
+            final settled = await _settleTextChain(
               seq: entry.seq,
               table: table,
               id: id,
@@ -1770,6 +1806,11 @@ class SyncEngine {
               deadRuns: deadRuns,
               resolution: resolution,
             );
+            lost = settled.lost;
+            final theirs = _textOf(table, id, settled.overwritten);
+            keptTheirs =
+                theirs != null &&
+                await _holdText(table, id, theirs, fromOther: true);
             rows[0] = (
               table: table,
               id: id,
@@ -1810,7 +1851,7 @@ class SyncEngine {
         if (!stored) {
           throw const RemoteException.network('stale server row');
         }
-        if (resolution.notice) {
+        if (resolution.notice || keptTheirs) {
           _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
         }
         if (resolution.resend.isEmpty) {
@@ -1855,8 +1896,10 @@ class SyncEngine {
       !deadRuns.contains(payload[_runKey]);
 
   /// 충돌한 수정([head])과 뒤에 선 같은 행의 수정([later])을 한 번에 판정해, 진 글 필드를 모두에게서 뺀다
-  /// ([resolution] 도 고친다). 트랜잭션 안에서 부른다. 돌려주는 값은 진 필드 → 내가 마지막에 쓴 값.
-  Future<Map<String, Object?>> _settleTextChain({
+  /// ([resolution] 도 고친다). 트랜잭션 안에서 부른다. 돌려주는 값은 `lost`(진 필드 → 내가 마지막에 쓴 값)와
+  /// `overwritten`(치는 글에 덮이는 필드 → 서버 값).
+  Future<({Map<String, Object?> lost, Map<String, Object?> overwritten})>
+  _settleTextChain({
     required int seq,
     required String table,
     required String id,
@@ -1868,7 +1911,7 @@ class SyncEngine {
   }) async {
     final fields = _textFieldsOf(table);
     if (fields.isEmpty) {
-      return {};
+      return (lost: <String, Object?>{}, overwritten: <String, Object?>{});
     }
     QueuedEdit edit(JsonRow payload, {required bool afterModeSwitch}) {
       final changes = Map<String, Object?>.from(payload['changes']! as Map);
@@ -1950,7 +1993,7 @@ class SyncEngine {
         );
       }
     }
-    return verdict.lost;
+    return (lost: verdict.lost, overwritten: verdict.overwritten);
   }
 
   /// 전환 RPC 가 알던 본문(전환 직전의 값, [chain] 의 내 값) 말고 다른 본문이 서버에 있는가.
