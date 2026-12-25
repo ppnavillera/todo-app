@@ -28,9 +28,11 @@ import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/quick_add/draft.dart';
 import '../../core/rules/quick_add/initial_values.dart';
+import '../../core/rules/recurrence/repeat_rule.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
+import '../../data/schedule/schedule_columns.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../../data/sync/typed_journal.dart';
@@ -39,7 +41,10 @@ import '../../platform/input_focus/input_focus.dart';
 import '../common/labeled_text_field.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
+import '../quick_date/date_strings.dart' show timeText;
+import '../quick_date/line_icons.dart';
 import '../quick_date/schedule_actions.dart';
+import '../repeat/repeat_strings.dart' show detailRepeatText;
 import '../task_list/list_body.dart' show rowDateTexts;
 import '../task_list/rejection_text.dart';
 import '../task_list/sync_notice_line.dart';
@@ -1035,7 +1040,8 @@ class TaskDetailViewState extends State<TaskDetailView>
     return list['is_inbox'] == true ? str.inboxTitle : '${list['name'] ?? ''}';
   }
 
-  /// 날짜 줄의 글자: 오늘·내일은 「오늘, 12월 9일」, 그 밖은 「12월 9일」, 날짜가 없으면 null.
+  /// 날짜 줄의 첫 줄: 오늘·내일은 「오늘, 12월 9일」, 다음 주는 「다음 일, 12월 27일」, 그 밖은 「12월 9일」. 시각이 있으면 뒤에
+  /// 「, 오후 4:00」 (§5.11.2, 캡처 `45`·`62b`). 날짜가 없으면 null.
   String? _dateText(JsonRow task) {
     DateTime? wall(Object? v) {
       if (v is! String) {
@@ -1048,19 +1054,22 @@ class TaskDetailViewState extends State<TaskDetailView>
       }
     }
 
-    final day = rowDateOf(
-      start: wall(task['start_local']),
-      due: wall(task['due_local']),
-      isAllDay: task['is_all_day'] == true,
-    );
+    final start = wall(task['start_local']);
+    final due = wall(task['due_local']);
+    final allDay = task['is_all_day'] == true;
+    final day = rowDateOf(start: start, due: due, isAllDay: allDay);
     if (day == null) {
       return null;
     }
     final today = widget.session.timeZones.today;
-    final label = dayLabelOf(day, today: today, texts: rowDateTexts);
-    return isTodayOrTomorrow(day, today: today)
-        ? str.detailDateWithDay(label, day.month, day.day)
-        : label;
+    var text = dayLabelOf(day, today: today, texts: rowDateTexts);
+    if (day == today || day == addDays(today, 1)) {
+      text = str.detailDateWithDay(text, day.month, day.day);
+    } else if (isNextWeek(day, today: today)) {
+      text = str.detailDateNextWeek(day.weekday, day.month, day.day);
+    }
+    final time = rowTimeOf(start: start, due: due, isAllDay: allDay);
+    return time == null ? text : '$text, ${timeText(time)}';
   }
 
   @override
@@ -2136,8 +2145,29 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
   }
 
+  /// 날짜 줄의 둘째 줄: 「매일,5회 후」. 반복이 아니거나 날짜를 읽지 못하면 null. 날짜로 끝나는 반복의 종료일은 원본에서 못 봐
+  /// 반복 글만 보인다.
+  String? _repeatText(JsonRow task) {
+    final columns = ScheduleColumns.fromRow(task);
+    final rule = columns.repeatRule;
+    final start = columns.date.start;
+    if (columns.unreadable || start == null || rule == null) {
+      return null;
+    }
+    if (RepeatRule.tryParse(rule)?.isNone ?? true) {
+      return null;
+    }
+    return detailRepeatText(
+      rule,
+      columns.storedBasis,
+      start: start,
+      today: widget.session.timeZones.today,
+    );
+  }
+
   Widget _dateRow(JsonRow task, bool isChecklist) {
     final date = _dateText(task);
+    final repeat = date == null ? null : _repeatText(task);
     final done = task['status'] != 'open';
     final percent = (task['progress'] as num?)?.toInt() ?? 0;
     final priority = (task['priority'] as num?)?.toInt() ?? 0;
@@ -2171,21 +2201,48 @@ class TaskDetailViewState extends State<TaskDetailView>
             button: true,
             label: date == null
                 ? str.detailDatePlaceholder
-                : str.a11yDetailDate(date),
+                : str.a11yDetailDate([date, ?repeat].join(' ')),
             onTap: () => unawaited(_openDate()),
             excludeSemantics: true,
             child: InkWell(
               onTap: () => unawaited(_openDate()),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  date ?? str.detailDatePlaceholder,
-                  style: TextStyle(
-                    fontSize: 17,
-                    color: date == null
-                        ? const Color(inputHintColor)
-                        : appPrimaryColor,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      date ?? str.detailDatePlaceholder,
+                      style: TextStyle(
+                        fontSize: 17,
+                        color: date == null
+                            ? const Color(inputHintColor)
+                            : appPrimaryColor,
+                      ),
+                    ),
+                    if (repeat != null)
+                      Row(
+                        key: const Key('detail-repeat-line'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              repeat,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF8B8D96),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const LineIcon(
+                            LineGlyph.repeat,
+                            size: 13,
+                            color: Color(0xFF8B8D96),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
               ),
             ),

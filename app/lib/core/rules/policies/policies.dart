@@ -57,7 +57,7 @@
 ///
 /// 표에 없는 새 갈래(새로 정함): Q39 [defaultWeekStartDay], Q41 정렬 방향 상수들, Q44 [chipBottomTrimAppliedOnce],
 /// Q45 [creationModifiedTimeChoicesEnabled], §5.11.2 [추정] 갈래 [smartListUnknownModeShown]·[smartListMode3HiddenForSoloUse].
-/// 스프린트 4A-2: Q87 [defaultShowCompleted]·[showChecklistItemsInSmartLists], Q95 (5) [weekOverdueGroupedTogether]·[weekSpanningGroupDay]·[weekRowDateFollowsHeader]·[rowDateOtherColor],
+/// 스프린트 4A-2: Q87 [defaultShowCompleted]·[showChecklistItemsInSmartLists], Q95 (5) [weekOverdueGroupedTogether]·[weekSpanningGroupDay]·[weekRowDateFollowsHeader]·[rowDateOverdueColor]·[detailNextWeekIsCalendarWeek],
 /// Q96 [priorityColors]·[listColorChoices], Q95 (4)·ITEM-185 의 [추정] 문구 [taskCompletedNoticeText]·[groupHeaderOverdueText]·[groupHeaderNoDateText]·
 /// [groupHeaderNoTagText]·[groupHeaderDatePattern]·[groupHeaderCreatedPattern].
 /// 스프린트 4B-1: Q112 [unpinAlsoUnpinsDescendants], Q107 [markdownMarkersForConfirm]·[markdownConfirmDontAskAgain], Q106 [checklistToTextAppendsItemsToBody],
@@ -537,11 +537,14 @@ const bool weekSpanningGroupDay = true;
 /// 그 밖은 그 머리글의 날짜. 「기한 초과」 줄만 자기 날짜를 보인다 — [추정] (H-a 와 같은 원리, 정렬·글자·머리글이 한 값을 쓴다). Q95 (7) ②, 사람 결정 2026-12-11 (N2).
 const bool weekRowDateFollowsHeader = true;
 
-/// §5.11.2 행 오른쪽 날짜 글자 색 (ARGB 정수, 순수 규칙이라 `Color` 가 아니다): 「오늘」·「내일」은 앱 파랑(`appPrimaryColor`, 캡처 `03-inbox`·`04-today`·`05-next7`
-/// 의 「오늘」·「내일」이 같은 파랑) [확인: 원본 화면]이고, **그 밖의 날짜(지난 날짜 포함)** 는 보조 글자 회색 — [추정]. 원본 캡처에 「오늘」·「내일」이 아닌 날짜 글자가
-/// 보이는 것이 없어 색을 확인하지 못했다(기한 초과 날짜가 다른 색인지도 모른다). 가장 가까운 값으로 캡처의 보조 글자 회색을 쓴다: `05-next7` 의 머리글 개수 「3」 글자 가장 진한 픽셀 (162,163,163) = #A2A3A3 (같은 캡처의 「오늘」 글자는 (69,115,250) 으로 `appPrimaryColor` (71,114,250) 와 같다).
-/// Q95 (7) ③, 사람 결정 2026-12-11. 값은 `[추정]` 이라 `app_theme.dart` 가 아니라 이 파일(CLAUDE.md §2)에 둔다.
-const int rowDateOtherColor = 0xFFA2A3A3;
+/// §5.11.2 행 오른쪽 날짜 글자 색 (ARGB 정수, 순수 규칙이라 `Color` 가 아니다): **지난 날짜**는 빨강 [확인: 원본 화면 `46`·`62`], 「오늘」·「내일」과
+/// 앞으로의 날짜는 앱 파랑(`appPrimaryColor`) [확인: 원본 화면]. 값은 캡처 `46` 의 「12월 10일」 글자 픽셀 (225,62,57). 부모 연결 후보의 날짜도 같다
+/// (`harness/original-diffs.md` N1, 2026-12-25 사람 결정 차1).
+const int rowDateOverdueColor = 0xFFE13E39;
+
+/// §5.11.2 상세의 날짜 줄에서 「다음 {요일}」을 붙이는 「다음 주」의 뜻: 참이면 [defaultWeekStartDay] 로 시작하는 달력의 다음 주 [추정].
+/// 거짓이면 오늘에서 7~13일 뒤. 원본에서 본 것은 목요일에 연 그다음 일요일 한 경우(`62b`)뿐이다.
+const bool detailNextWeekIsCalendarWeek = true;
 
 // ── 34. 완료 칸·오늘 목록 기본값 (spec.md §5.11.10, §5.11.2, Q87) ────
 

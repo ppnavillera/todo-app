@@ -4,6 +4,7 @@ import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
+import '../quick_date/line_icons.dart';
 import 'row_date_action.dart';
 
 /// `lists.color` 의 hex 글자(`#FF6161`)를 색으로. 읽지 못하면 null (색 띠를 그리지 않는다).
@@ -184,6 +185,7 @@ class TaskRowTile extends StatelessWidget {
                             ),
                           ),
                           if (row.dateLabel != null ||
+                              (task?.repeatMark ?? false) ||
                               (task?.hasContent ?? false) ||
                               row.childCount > 0)
                             Padding(
@@ -236,7 +238,7 @@ class TaskRowTile extends StatelessWidget {
   }
 }
 
-/// 날짜 글자(파랑)와 그 아래 본문 아이콘·하위 할 일 개수.
+/// 날짜 글자와 그 아래 반복 그림·본문 아이콘·하위 할 일 개수.
 class _RightColumn extends StatelessWidget {
   const _RightColumn({required this.row});
 
@@ -258,18 +260,30 @@ class _RightColumn extends StatelessWidget {
               row.dateLabel!,
               style: TextStyle(
                 fontSize: 12,
-                // 「오늘」·「내일」만 앱 파랑 [확인: 원본 화면], 그 밖의 날짜는 보조 글자색 [추정].
-                color: row.dateIsRelative
-                    ? appPrimaryColor
-                    : const Color(rowDateOtherColor),
+                // 지난 날짜는 빨강, 오늘·앞으로의 날짜는 앱 파랑 [확인: 원본 화면].
+                color: row.dateIsPast
+                    ? const Color(rowDateOverdueColor)
+                    : appPrimaryColor,
               ),
             ),
           ),
-        if ((task?.hasContent ?? false) || row.childCount > 0)
+        if ((task?.repeatMark ?? false) ||
+            (task?.hasContent ?? false) ||
+            row.childCount > 0)
           ExcludeSemantics(
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (task?.repeatMark ?? false)
+                  Padding(
+                    key: Key('row-repeat-${task!.id}'),
+                    padding: const EdgeInsets.only(right: 2),
+                    child: const LineIcon(
+                      LineGlyph.repeat,
+                      size: 14,
+                      color: Color(0xFF9A9CA6),
+                    ),
+                  ),
                 if (row.childCount > 0) ...[
                   const Icon(
                     Icons.subdirectory_arrow_right,

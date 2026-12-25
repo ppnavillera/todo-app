@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/list_rules.dart';
+import '../quick_date/date_strings.dart' show timeText;
 import 'task_row.dart';
 
 /// 행 오른쪽 날짜 글자에 쓰는 문구 (`screen_strings.dart` 한 곳).
@@ -9,6 +10,7 @@ const RowDateTexts rowDateTexts = RowDateTexts(
   today: str.rowDateToday,
   tomorrow: str.rowDateTomorrow,
   other: str.rowDateOther,
+  time: timeText,
 );
 
 /// 묶음 머리글 글자에 쓰는 문구 (`screen_strings.dart` 한 곳).

@@ -136,6 +136,7 @@ class MenuTaskRow {
     this.hasContent = false,
     this.isCollapsed = false,
     this.hasRepeat = false,
+    this.repeatMark = false,
     this.completedAtWall,
     this.completing = false,
   });
@@ -175,6 +176,9 @@ class MenuTaskRow {
   /// 반복 규칙이 있는가 (체크 상자는 6단계까지 비활성).
   final bool hasRepeat;
 
+  /// 줄에 반복 그림을 보이는가 (`showsRepeatMark`).
+  final bool repeatMark;
+
   /// 닫은(완료·포기) 시각(`tasks.completed_at`)을 앱 시간대의 벽시계 값으로 바꾼 것. 완료 칸의 정렬과 「오늘 닫힌 것」 판정에 쓴다. 없으면 null.
   final DateTime? completedAtWall;
 
@@ -203,6 +207,7 @@ class MenuTaskRow {
     hasContent: hasContent,
     isCollapsed: isCollapsed,
     hasRepeat: hasRepeat,
+    repeatMark: repeatMark,
     completedAtWall: completedAtWall,
     completing: true,
   );

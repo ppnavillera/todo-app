@@ -5,6 +5,7 @@
 library;
 
 import '../policies/policies.dart';
+import '../quick_date/quick_date.dart' show weekdayOfWeek;
 import '../time/wall_clock.dart';
 
 /// §5.11.2 내일 목록의 행 날짜 규칙에 쓰는 보기 종류.
@@ -25,6 +26,7 @@ class RowDateTexts {
     required this.today,
     required this.tomorrow,
     required this.other,
+    this.time,
   });
 
   /// 「오늘」·「내일」.
@@ -33,6 +35,9 @@ class RowDateTexts {
 
   /// 그 밖의 날: 「12월 12일」 꼴. 연도는 붙이지 않는다.
   final String Function(int month, int day) other;
+
+  /// 오늘의 시각 있는 할 일이 「오늘」 대신 보이는 시각(「오후 4:00」, §5.11.2). null 이면 시각을 보이지 않는다.
+  final String Function(DateTime wall)? time;
 }
 
 /// 할 일의 행 날짜(그 날 0시). 날짜가 없으면 null.
@@ -56,6 +61,31 @@ DateTime? rowDateOf({
     return startDay;
   }
   return lastDay;
+}
+
+/// [rowDateOf] 가 고른 날의 시각: 그 날을 정한 값(마감, 없으면 시작)의 시각이다. 하루 종일이거나 날짜가 없으면 null.
+/// 시작·마감이 모두 있는 할 일에서 어느 시각을 보일지는 명세에 없다 — 행 날짜를 정한 값을 따른다.
+DateTime? rowTimeOf({DateTime? start, DateTime? due, required bool isAllDay}) {
+  final day = rowDateOf(start: start, due: due, isAllDay: isAllDay);
+  if (day == null || isAllDay) {
+    return null;
+  }
+  return due != null && startOfDay(due) == day ? due : start;
+}
+
+/// [day] 가 [today] 의 다음 주인가 (상세 날짜 줄의 「다음 {요일}」, §5.11.2).
+bool isNextWeek(
+  DateTime day, {
+  required DateTime today,
+  WeekStartDay weekStart = defaultWeekStartDay,
+  bool calendarWeek = detailNextWeekIsCalendarWeek,
+}) {
+  final base = startOfDay(today);
+  final first = calendarWeek
+      ? weekdayOfWeek(addDays(base, 7), weekStart, weekStart.weekday)
+      : addDays(base, 7);
+  final target = startOfDay(day);
+  return !target.isBefore(first) && target.isBefore(addDays(first, 7));
 }
 
 /// 정렬·그룹 「날짜」가 쓰는 날(day) 단위 값. 내일 목록은 모든 행이 같은 값(내일)이다 (H-a). 날짜가 없으면 null (맨 뒤, 방향 무관).
@@ -142,10 +172,20 @@ String? taskDateLabel({
   if (day == null) {
     return null;
   }
+  final time = texts.time;
+  if (time != null && day == startOfDay(today)) {
+    final own = rowDateOf(start: start, due: due, isAllDay: isAllDay);
+    final wall = own == day
+        ? rowTimeOf(start: start, due: due, isAllDay: isAllDay)
+        : null;
+    if (wall != null) {
+      return time(wall);
+    }
+  }
   return dayLabelOf(day, today: today, texts: texts);
 }
 
-/// 그 날이 오늘 또는 내일인가 (행 날짜 글자를 앱 파랑으로 그릴지, [rowDateOtherColor] 로 그릴지 정한다).
+/// 그 날이 오늘 또는 내일인가.
 bool isTodayOrTomorrow(DateTime day, {required DateTime today}) {
   final base = startOfDay(today);
   return day == base || day == addDays(base, 1);

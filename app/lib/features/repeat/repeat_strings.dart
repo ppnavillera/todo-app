@@ -175,3 +175,15 @@ String repeatText(
     ),
   );
 }
+
+/// 상세 날짜 줄의 반복 글: 「매일,5회 후」(횟수), 그 밖은 반복 글만 (§5.9.3, 캡처 `45`·`62b`).
+String detailRepeatText(
+  String rule,
+  String? basis, {
+  required DateTime start,
+  required DateTime today,
+}) {
+  final text = repeatText(rule, basis, start: start, today: today);
+  final end = repeatEndOf(rule);
+  return end is RepeatEndCount ? '$text,${end.count}회 후' : text;
+}

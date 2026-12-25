@@ -162,7 +162,7 @@ class ViewRow {
     this.childCount = 0,
     this.collapsed = false,
     this.dateLabel,
-    this.dateIsRelative = false,
+    this.dateIsPast = false,
     this.listId = '',
     this.listColor,
     this.listName = '',
@@ -185,8 +185,8 @@ class ViewRow {
   /// 행 오른쪽 날짜 글자 (없으면 null).
   final String? dateLabel;
 
-  /// 날짜 글자가 「오늘」·「내일」인가 (앱 파랑). 그 밖의 날짜는 보조 글자색이다 (`rowDateOtherColor`).
-  final bool dateIsRelative;
+  /// 날짜 글자의 날이 오늘보다 앞인가 (빨강, `rowDateOverdueColor`). 아니면 앱 파랑.
+  final bool dateIsPast;
 
   final String listId;
 
@@ -356,7 +356,7 @@ ListViewModel buildListView({
         texts: dateTexts,
         view: rowView,
       ),
-      dateIsRelative: _dateIsRelative(
+      dateIsPast: _dateIsPast(
         start: t.start,
         due: t.due,
         isAllDay: t.isAllDay,
@@ -382,7 +382,7 @@ ListViewModel buildListView({
               texts: dateTexts,
               view: rowView,
             ),
-            dateIsRelative: _dateIsRelative(
+            dateIsPast: _dateIsPast(
               start: item.start,
               isAllDay: item.isAllDay,
               today: today,
@@ -486,7 +486,7 @@ ListViewModel buildListView({
 }
 
 /// 행 날짜 글자가 「오늘」·「내일」인가 (날짜가 없으면 아니다).
-bool _dateIsRelative({
+bool _dateIsPast({
   DateTime? start,
   DateTime? due,
   required bool isAllDay,
@@ -501,7 +501,7 @@ bool _dateIsRelative({
     view: view,
     followsRowDate: true,
   );
-  return day != null && isTodayOrTomorrow(day, today: today);
+  return day != null && day.isBefore(startOfDay(today));
 }
 
 bool _isRoot(
@@ -596,7 +596,7 @@ void _attachOrphanChecklistItems(
             texts: texts,
             view: rowView,
           ),
-          dateIsRelative: _dateIsRelative(
+          dateIsPast: _dateIsPast(
             start: item.start,
             isAllDay: item.isAllDay,
             today: today,

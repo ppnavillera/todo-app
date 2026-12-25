@@ -72,6 +72,11 @@ RepeatEnd? repeatEndOf(String? ruleText) {
   );
 }
 
+/// 목록 줄에 반복 그림을 보이는가. 남은 횟수가 1인 마지막 회차의 줄에는 없다 [확인: 원본 화면 `62`·`62b`].
+bool showsRepeatMark(String? ruleText) =>
+    (ruleText?.isNotEmpty ?? false) &&
+    repeatEndOf(ruleText) != const RepeatEndCount(1);
+
 /// [ruleText] 의 종료 조건을 [end] 로 바꾼 규칙. null 이면 `COUNT`·`UNTIL` 을 모두 지운다. 규칙을 읽을 수 없으면 그대로.
 String withRepeatEnd(String ruleText, RepeatEnd? end) {
   final rule = RepeatRule.tryParse(ruleText);

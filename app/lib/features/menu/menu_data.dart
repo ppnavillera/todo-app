@@ -7,6 +7,7 @@ import '../../app/screen_strings.dart' as str;
 import '../../core/clock/clock.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
+import '../../core/rules/recurrence/repeat_end.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
@@ -317,6 +318,7 @@ class MenuModel extends ChangeNotifier {
       hasContent: _text(row['content']).isNotEmpty,
       isCollapsed: row['is_collapsed'] == true,
       hasRepeat: _text(row['repeat_rule']).isNotEmpty,
+      repeatMark: showsRepeatMark(_text(row['repeat_rule'])),
       completedAtWall: _instantWall(row['completed_at']),
     );
   }

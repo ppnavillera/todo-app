@@ -431,7 +431,7 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
     );
   }
 
-  /// 날짜 줄 글자와 「오늘」·「내일」 여부 (없으면 null).
+  /// 날짜 줄 글자와 지난 날짜인지 (없으면 null).
   (String, bool)? _dateLine(JsonRow row) {
     DateTime? wall(Object? v) {
       if (v is! String) {
@@ -455,7 +455,7 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
     final today = widget.session.timeZones.today;
     return (
       dayLabelOf(day, today: today, texts: rowDateTexts),
-      isTodayOrTomorrow(day, today: today),
+      day.isBefore(today),
     );
   }
 
@@ -552,8 +552,8 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
                               style: TextStyle(
                                 fontSize: parentCandidateSubFontSize,
                                 color: date.$2
-                                    ? appPrimaryColor
-                                    : const Color(rowDateOtherColor),
+                                    ? const Color(rowDateOverdueColor)
+                                    : appPrimaryColor,
                               ),
                             ),
                           // Spacer 와 Flexible 을 같이 쓰면 남은 폭을 반씩 나눠 글자가 줄 가운데에서 시작한다. 남은 폭을 다 받고 오른쪽 끝에 붙인다 (캡처 `22`).

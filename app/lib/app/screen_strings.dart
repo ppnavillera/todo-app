@@ -363,6 +363,10 @@ const String detailTitleHint = '제목';
 String detailDateWithDay(String relative, int month, int day) =>
     '$relative, $month월 $day일';
 
+/// 상세 날짜 줄의 다음 주 날: 「다음 일, 12월 27일」 (캡처 `62b`). [weekday] 는 `DateTime.weekday`.
+String detailDateNextWeek(int weekday, int month, int day) =>
+    '다음 ${weekdayShortName(weekday)}, $month월 $day일';
+
 // ── 할 일 상세: 모드·체크리스트·변환 (4B-1 단계 4, 계약 3장·8장) ─────────────────
 
 /// 입력 막대 모드 전환 아이콘의 이름 (계약 3장 「모드 전환」).
