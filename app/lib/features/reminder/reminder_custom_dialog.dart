@@ -8,6 +8,7 @@ import '../../app/screen_strings.dart' as str;
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/reminder_time/reminder_time.dart';
 import '../quick_date/date_layout.dart';
+import '../quick_date/date_widgets.dart';
 import '../repeat/wheel.dart';
 import 'reminder_strings.dart' as rm;
 
@@ -29,6 +30,7 @@ Future<ReminderTrigger?> showReminderCustomDialog(
   required DateTime now,
 }) => showDialog<ReminderTrigger>(
   context: context,
+  barrierColor: popupScrimColor,
   builder: (_) => ReminderCustomDialog(
     isAllDay: isAllDay,
     start: start,
@@ -81,121 +83,129 @@ class _ReminderCustomDialogState extends State<ReminderCustomDialog> {
           relatedEnd: _relatedEnd,
         );
 
-  Widget _choice(String name, bool selected, VoidCallback onTap) => Semantics(
-    label: name,
-    button: true,
-    selected: selected,
-    onTap: onTap,
-    excludeSemantics: true,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-        child: Text(
-          name,
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: selected ? appPrimaryColor : dateFaintColor,
-            decoration: selected ? TextDecoration.underline : null,
-            decorationColor: appPrimaryColor,
-            decorationThickness: 2,
-          ),
-        ),
-      ),
-    ),
-  );
-
   static List<String> _numbers(int count, {int from = 0, int width = 1}) => [
     for (var i = 0; i < count; i++) '${from + i}'.padLeft(width, '0'),
   ];
 
-  /// 바퀴와 그 오른쪽의 단위 글.
+  /// 바퀴 하나와 그 오른쪽의 단위 글. 숫자가 칸 가운데에 오고 단위는 그 옆이다 (캡처 `43`).
   Widget _unitWheel(
     String name,
     int count,
     int value,
     ValueChanged<int> onChanged,
-  ) => Expanded(
+  ) => Flexible(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 92),
+      child: SizedBox(
+        width: double.infinity,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              width: 54,
+              child: Wheel(
+                name: name,
+                looping: true,
+                items: _numbers(count),
+                index: value,
+                onChanged: (i) => setState(() => onChanged(i)),
+              ),
+            ),
+            IgnorePointer(
+              child: ExcludeSemantics(
+                child: Transform.translate(
+                  offset: const Offset(27, 0),
+                  child: Text(
+                    name,
+                    style: const TextStyle(fontSize: 14, color: dateFaintColor),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  // 세 칸은 창 가운데보다 왼쪽이다 (캡처 `43`: 숫자 가운데가 창 왼쪽에서 72·163·255).
+  Widget _timedWheels() => Padding(
+    padding: const EdgeInsets.only(right: 40),
     child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Expanded(
-          child: Wheel(
-            name: name,
-            looping: true,
-            items: _numbers(count),
-            index: value,
-            onChanged: (i) => setState(() => onChanged(i)),
-          ),
-        ),
-        ExcludeSemantics(
-          child: Text(
-            name,
-            style: const TextStyle(fontSize: 14, color: dateFaintColor),
-          ),
-        ),
+        _unitWheel(rm.dayUnit, _timedMaxDays + 1, _days, (v) => _days = v),
+        _unitWheel(rm.hourUnit, 24, _hours, (v) => _hours = v),
+        _unitWheel(rm.minuteUnit, 60, _minutes, (v) => _minutes = v),
       ],
     ),
   );
 
-  Widget _timedWheels() => Row(
-    children: [
-      _unitWheel(rm.dayUnit, _timedMaxDays + 1, _days, (v) => _days = v),
-      _unitWheel(rm.hourUnit, 24, _hours, (v) => _hours = v),
-      _unitWheel(rm.minuteUnit, 60, _minutes, (v) => _minutes = v),
-    ],
-  );
-
-  Widget _allDayWheels() => Row(
-    children: [
-      Expanded(
-        flex: 2,
-        child: Wheel(
-          // 탭에 따라 항목이 달라 새로 만든다.
-          key: ValueKey(_byWeek),
-          name: rm.daysBeforeWheelName,
-          items: [
-            if (_byWeek)
-              for (var n = 0; n <= reminderAllDayCustomMaxWeeks; n++)
-                rm.weeksBeforeText(n)
-            else
-              for (var n = 0; n <= reminderAllDayCustomMaxDays; n++)
-                rm.daysBeforeText(n),
+  // 칸 너비 104·54·48·58 (캡처 `43b`).
+  Widget _allDayWheels() => Padding(
+    padding: const EdgeInsets.only(right: 6),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 264),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 104,
+              child: Wheel(
+                // 탭에 따라 항목이 달라 새로 만든다.
+                key: ValueKey(_byWeek),
+                name: rm.daysBeforeWheelName,
+                items: [
+                  if (_byWeek)
+                    for (var n = 0; n <= reminderAllDayCustomMaxWeeks; n++)
+                      rm.weeksBeforeText(n)
+                  else
+                    for (var n = 0; n <= reminderAllDayCustomMaxDays; n++)
+                      rm.daysBeforeText(n),
+                ],
+                index: _byWeek ? _weeksBefore : _daysBefore,
+                onChanged: (i) => setState(
+                  () => _byWeek ? _weeksBefore = i : _daysBefore = i,
+                ),
+              ),
+            ),
+            Expanded(
+              flex: 54,
+              child: Wheel(
+                name: rm.hourUnit,
+                looping: true,
+                // 12시간제 01~12. 0번이 01 이다.
+                items: _numbers(12, from: 1, width: 2),
+                index: (_hour24 + 11) % 12,
+                onChanged: (i) => setState(
+                  () => _hour24 = (i + 1) % 12 + (_hour24 >= 12 ? 12 : 0),
+                ),
+              ),
+            ),
+            Expanded(
+              flex: 48,
+              child: Wheel(
+                name: rm.minuteUnit,
+                looping: true,
+                items: _numbers(60, width: 2),
+                index: _minute,
+                onChanged: (i) => setState(() => _minute = i),
+              ),
+            ),
+            Expanded(
+              flex: 58,
+              child: Wheel(
+                name: rm.amPmWheelName,
+                items: const [rm.am, rm.pm],
+                index: _hour24 >= 12 ? 1 : 0,
+                onChanged: (i) =>
+                    setState(() => _hour24 = _hour24 % 12 + i * 12),
+              ),
+            ),
           ],
-          index: _byWeek ? _weeksBefore : _daysBefore,
-          onChanged: (i) =>
-              setState(() => _byWeek ? _weeksBefore = i : _daysBefore = i),
         ),
       ),
-      Expanded(
-        child: Wheel(
-          name: rm.hourUnit,
-          looping: true,
-          // 12시간제 01~12. 0번이 01 이다.
-          items: _numbers(12, from: 1, width: 2),
-          index: (_hour24 + 11) % 12,
-          onChanged: (i) =>
-              setState(() => _hour24 = (i + 1) % 12 + (_hour24 >= 12 ? 12 : 0)),
-        ),
-      ),
-      Expanded(
-        child: Wheel(
-          name: rm.minuteUnit,
-          looping: true,
-          items: _numbers(60, width: 2),
-          index: _minute,
-          onChanged: (i) => setState(() => _minute = i),
-        ),
-      ),
-      Expanded(
-        child: Wheel(
-          name: rm.amPmWheelName,
-          items: const [rm.am, rm.pm],
-          index: _hour24 >= 12 ? 1 : 0,
-          onChanged: (i) => setState(() => _hour24 = _hour24 % 12 + i * 12),
-        ),
-      ),
-    ],
+    ),
   );
 
   @override
@@ -213,85 +223,82 @@ class _ReminderCustomDialogState extends State<ReminderCustomDialog> {
       due: widget.due,
       isAllDay: widget.isAllDay,
     );
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.all(datePadding),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: dateDialogWidth),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.isAllDay)
-                Wrap(
-                  children: [
-                    _choice(
-                      rm.daysTab,
-                      !_byWeek,
-                      () => setState(() => _byWeek = false),
-                    ),
-                    _choice(
-                      rm.weeksTab,
-                      _byWeek,
-                      () => setState(() => _byWeek = true),
-                    ),
-                  ],
-                )
-              else
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(12, 14, 12, 8),
-                  child: Text(
-                    rm.customTitle,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
+    Widget tabs(List<(String, bool, VoidCallback)> items) => Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 0),
+      child: Wrap(
+        children: [
+          for (final (name, selected, onTap) in items)
+            UnderlineTab(
+              name: name,
+              selected: selected,
+              onTap: onTap,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            ),
+        ],
+      ),
+    );
+    return DateDialog(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(top: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.isAllDay) ...[
+              const SizedBox(height: 12),
+              tabs([
+                (
+                  rm.daysTab,
+                  !_byWeek,
+                  () => setState(() => _byWeek = false),
                 ),
-              if (endAllowed)
-                Wrap(
-                  children: [
-                    _choice(
-                      rm.startBasis,
-                      !_relatedEnd,
-                      () => setState(() => _relatedEnd = false),
-                    ),
-                    _choice(
-                      rm.endBasis,
-                      _relatedEnd,
-                      () => setState(() => _relatedEnd = true),
-                    ),
-                  ],
-                ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: widget.isAllDay ? _allDayWheels() : _timedWheels(),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                (rm.weeksTab, _byWeek, () => setState(() => _byWeek = true)),
+              ]),
+            ] else
+              const Padding(
+                padding: EdgeInsets.fromLTRB(24, 12, 24, 8),
                 child: Text(
-                  expired ? rm.expired : (at == null ? '' : rm.previewText(at)),
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: expired ? dateDeleteColor : popupIconColor,
-                  ),
+                  rm.customTitle,
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                 ),
               ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text(str.dialogCancel),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(trigger),
-                    child: const Text(rm.done),
-                  ),
-                ],
+            if (endAllowed)
+              tabs([
+                (
+                  rm.startBasis,
+                  !_relatedEnd,
+                  () => setState(() => _relatedEnd = false),
+                ),
+                (
+                  rm.endBasis,
+                  _relatedEnd,
+                  () => setState(() => _relatedEnd = true),
+                ),
+              ]),
+            Padding(
+              padding: widget.isAllDay
+                  ? const EdgeInsets.only(bottom: 5)
+                  : const EdgeInsets.only(top: 4),
+              child: widget.isAllDay ? _allDayWheels() : _timedWheels(),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 34, right: 24),
+              child: Text(
+                expired ? rm.expired : (at == null ? '' : rm.previewText(at)),
+                style: TextStyle(
+                  fontSize: 14,
+                  color: expired ? dateDeleteColor : popupIconColor,
+                ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 12),
+            DialogActions(
+              actions: [
+                (str.dialogCancel, () => Navigator.of(context).pop()),
+                (rm.done, () => Navigator.of(context).pop(trigger)),
+              ],
+            ),
+          ],
         ),
       ),
     );

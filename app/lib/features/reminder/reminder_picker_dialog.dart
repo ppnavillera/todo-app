@@ -8,6 +8,8 @@ import '../../app/screen_strings.dart' as str;
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/reminder_time/reminder_time.dart';
 import '../quick_date/date_layout.dart';
+import '../quick_date/date_widgets.dart';
+import '../quick_date/line_icons.dart';
 import 'reminder_custom_dialog.dart';
 import 'reminder_strings.dart' as rm;
 
@@ -29,6 +31,7 @@ Future<List<String>?> showReminderPicker(
   List<String> recent = const [],
 }) => showDialog<List<String>>(
   context: context,
+  barrierColor: popupScrimColor,
   builder: (_) => ReminderPickerDialog(
     isAllDay: isAllDay,
     start: start,
@@ -80,8 +83,17 @@ class _ReminderPickerDialogState extends State<ReminderPickerDialog> {
 
   Future<void> _showLimit() => showDialog<void>(
     context: context,
+    barrierColor: popupScrimColor,
     builder: (dialogContext) => AlertDialog(
       backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: dialogSideMargin,
+        vertical: 24,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(dialogRadius),
+      ),
       content: Text(
         rm.limitMessage(limit: widget.limit, proLimit: widget.proLimit),
       ),
@@ -156,7 +168,12 @@ class _ReminderPickerDialogState extends State<ReminderPickerDialog> {
           ),
         ),
         checked
-            ? const Icon(Icons.check, color: appPrimaryColor, size: 20)
+            ? const LineIcon(
+                LineGlyph.check,
+                color: appPrimaryColor,
+                size: 22,
+                stroke: 1.5,
+              )
             : null,
       ),
     ),
@@ -187,7 +204,12 @@ class _ReminderPickerDialogState extends State<ReminderPickerDialog> {
           rm.customRow,
           style: TextStyle(fontSize: 16, color: popupTextColor),
         ),
-        const Icon(Icons.chevron_right, color: dateFaintColor, size: 20),
+        const LineIcon(
+          LineGlyph.chevronRight,
+          color: dateFaintColor,
+          size: 20,
+          stroke: 1.5,
+        ),
       ),
     ),
   );
@@ -225,59 +247,44 @@ class _ReminderPickerDialogState extends State<ReminderPickerDialog> {
         for (final o in options.skip(recentAt + 1)) _optionRow(o),
       ],
     ];
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.all(datePadding),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: dateDialogWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(24, 22, 24, 8),
-              child: Text(
-                rm.pickerTitle,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
+    return DateDialog(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 22, 24, 8),
+            child: Text(
+              rm.pickerTitle,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _checkRow(
-                      rm.noneRow,
-                      null,
-                      checked: _selection.selected.isEmpty,
-                      onTap: () => _apply(_selection.cleared()),
-                    ),
-                    ...main,
-                    if (reminderRecentAboveCustomRow) ...recent,
-                    _customRow(),
-                    if (!reminderRecentAboveCustomRow) ...recent,
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text(str.dialogCancel),
+                  _checkRow(
+                    rm.noneRow,
+                    null,
+                    checked: _selection.selected.isEmpty,
+                    onTap: () => _apply(_selection.cleared()),
                   ),
-                  TextButton(
-                    onPressed: _confirm,
-                    child: const Text(str.confirmButton),
-                  ),
+                  ...main,
+                  if (reminderRecentAboveCustomRow) ...recent,
+                  _customRow(),
+                  if (!reminderRecentAboveCustomRow) ...recent,
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+          DialogActions(
+            actions: [
+              (str.dialogCancel, () => Navigator.of(context).pop()),
+              (str.confirmButton, _confirm),
+            ],
+          ),
+        ],
       ),
     );
   }
