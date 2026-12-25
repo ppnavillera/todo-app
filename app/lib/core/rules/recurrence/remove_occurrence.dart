@@ -29,12 +29,16 @@ class RemoveOccurrenceResult {
 ///
 /// [reduceCountOnRemove]: 횟수를 줄이는지. 기본은 한 회차 건너뛰기 갈래(`skipOneReducesCount`). 지난 회차 「모두 건너뛰기」는
 /// `skipAllReducesCount` 를 넘긴다.
+///
+/// [raiseCompletedCount]: 횟수 규칙이 아닐 때 완료 회차 수를 올리는지. 빠른 지정의 「반복 건너뛰기」는 올리지 않는다
+/// (`quickSkipRaisesCompletedCount`).
 RemoveOccurrenceResult removeOccurrence({
   required RepeatTask task,
   required DateTime occurrenceStart,
   required bool isFirstOccurrence,
   required DateTime today,
   bool reduceCountOnRemove = skipOneReducesCount,
+  bool raiseCompletedCount = true,
 }) {
   final text = task.rule;
   final countBased = (RepeatRule.tryParse(text)?.count ?? 0) > 0;
@@ -70,7 +74,7 @@ RemoveOccurrenceResult removeOccurrence({
             ? addDays(startOfDay(next), daysBetween(start, due))
             : next.add(due.difference(start)));
   var rule = RepeatRule.tryParse(reduced(text));
-  if (rule != null && !countBased) {
+  if (rule != null && !countBased && raiseCompletedCount) {
     // 횟수 규칙이 아니면 회차 카운터를 올린다 (완료 회차 수로 보인다 [추정]).
     rule = rule.copyWith(completedCount: (rule.completedCount ?? 0) + 1);
   }

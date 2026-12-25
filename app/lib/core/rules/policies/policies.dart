@@ -21,7 +21,7 @@
 /// 11. 사용자 지정 반복의 유료 여부 → [customRepeatIsPro]
 /// 12. 규칙 없이 돌아왔을 때 → [noRuleReturnedMeansNoRepeat]
 /// 13. 종료 조건 선택지 → [endConditionChoiceCount]
-/// 14. 건너뛰기와 COUNT → [skipOneReducesCount], [skipAllReducesCount]
+/// 14. 건너뛰기와 COUNT → [skipOneReducesCount], [skipAllReducesCount], [quickSkipReducesCount]
 /// 15. 지난 회차 정리 N+1 → [pastCyclesCleanUpThroughOpenedCycle]
 /// 16. 하한 0시, 완료일 기준 시작점 → [lowerBoundIsTodayMidnight], [completionBasisStartIsCompletedDayPlusOriginalTime]
 /// 17. 제외 날짜가 횟수를 쓰는지 → [exDatesConsumeCount]
@@ -253,6 +253,13 @@ const int endConditionChoiceCount = 2;
 
 /// §5.9.3 한 회차 건너뛰기가 `COUNT` 를 줄이는지 — [추정]. 00 §10: 줄임. 사용처: 2단계 `recurrence`.
 const bool skipOneReducesCount = true;
+
+/// §5.9.3 빠른 지정의 「반복 건너뛰기」가 `COUNT` 를 줄이는지 — [확인: 원본 화면] 줄이지 않는다 (2026-12-24 결25, 00 §10).
+const bool quickSkipReducesCount = false;
+
+/// §5.9.3 빠른 지정의 「반복 건너뛰기」가 완료 회차 수(`TK_COMPLETEDCOUNT`)를 올리는지 — (새로 정함) 올리지 않는다
+/// (2026-12-24 사람 결정 ⑬).
+const bool quickSkipRaisesCompletedCount = false;
 
 /// §5.9.3 「모두 건너뛰기」가 `COUNT` 를 줄이는지 — [추정]. 00 §10: 유지(false). 사용처: 2단계 `recurrence`.
 const bool skipAllReducesCount = false;

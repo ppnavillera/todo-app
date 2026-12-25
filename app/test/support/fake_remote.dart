@@ -378,6 +378,37 @@ class FakeRemote implements Remote {
   /// R9 = 항목 version 검사 → 휴지통(`IN_TRASH`)·닫힌 목록(`LIST_CLOSED`) → 체크·완료 시각 → 모든 항목이 완료였던 완료 할 일은 미완료로 → 진행률 → `p_task_status`.
   /// R10 = 첫 항목 ID 가 이미 있으면 저장된 결과(멱등) → 기대 version 검사 → 무료이면 `항목 수 − 1 ≥ [checklistLimit]` 이면 `LIMIT_EXCEEDED` → `kind=checklist` + 항목 넣기.
   /// [isPro] 는 R10 의 한도 검사를 건너뛴다.
+  /// 서버 R3 `apply_repeat_scope` 를 흉내 낸다: 기대 version 이 다르면 VERSION_CONFLICT(현재 행 포함), 맞으면
+  /// `repeatResult.task`·`checklistItems` 의 열을 그대로 쓰고 행마다 version 을 올린 뒤 `{task}` 를 돌려준다.
+  void installRepeatScope() {
+    rpcHandlers['apply_repeat_scope'] = (args) {
+      final task = serverTaskById(args['p_task_id']! as String);
+      if (task == null) {
+        throw const RemoteException(status: 404, message: 'NOT_FOUND');
+      }
+      if (task['version'] != args['p_expected_version']) {
+        throw RemoteException(
+          status: 409,
+          message: 'VERSION_CONFLICT',
+          details: jsonEncode(task),
+        );
+      }
+      void patch(JsonRow row, Map<String, Object?> changes) => row
+        ..addAll(changes)
+        ..['version'] = (row['version']! as int) + 1
+        ..['changed_at'] = nowText;
+
+      final result = Map<String, Object?>.from(args['p_repeat_result']! as Map);
+      patch(task, Map<String, Object?>.from(result['task']! as Map));
+      for (final item in (result['checklistItems'] as List?) ?? const []) {
+        final changes = Map<String, Object?>.from(item as Map);
+        final id = changes.remove('id')! as String;
+        patch(serverRow('checklist_items', id)!, changes);
+      }
+      return {'task': Map<String, Object?>.from(task)};
+    };
+  }
+
   void installChecklistRpcs({int checklistLimit = 19, bool isPro = false}) {
     rpcHandlers['set_checklist_item_checked'] = (args) {
       final item = serverRow('checklist_items', args['p_item_id']! as String);

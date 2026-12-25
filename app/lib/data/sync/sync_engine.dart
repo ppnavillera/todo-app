@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:timezone/timezone.dart' as tz;
+
 import '../../core/clock/clock.dart';
 import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_codes.dart';
@@ -21,6 +23,7 @@ import '../../core/rules/list_rules/parent_candidates.dart';
 import '../../core/rules/list_rules/pin_targets.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
+import '../../core/rules/schedule/schedule_draft.dart';
 import '../../platform/files/file_picker_port.dart';
 import '../../platform/links/link_opener_port.dart';
 import '../local/local_store.dart';
@@ -28,6 +31,8 @@ import '../local/table_keys.dart';
 import '../remote/error_mapping.dart';
 import '../remote/remote.dart';
 import '../remote/rpc_calls.dart';
+import '../schedule/schedule_columns.dart';
+import '../schedule/schedule_save.dart';
 import 'conflict.dart';
 import 'guarded_remote.dart';
 import 'id_generator.dart';
@@ -44,6 +49,7 @@ part 'sync_engine_cleanup.dart';
 part 'sync_engine_kept.dart';
 part 'sync_engine_reject.dart';
 part 'sync_engine_retarget.dart';
+part 'sync_engine_schedule.dart';
 part 'sync_engine_store.dart';
 
 /// 만료된 접근 토큰(401)을 받았을 때 세션을 갱신한다 (00 §6 「Supabase 세션, SDK 가 저장·자동 갱신」).
@@ -903,6 +909,11 @@ class SyncEngine {
         'expected_version': (row['version'] as num).toInt(),
         'changes': actual,
         'base': base,
+        // 일정 열을 바꾼 수정은 묶음 전체를 견준다 (00 §8.3).
+        if (table == 'tasks' && actual.keys.any(scheduleBundleColumns.contains))
+          _scheduleBaseKey: {
+            for (final column in scheduleBundleColumns) column: row[column],
+          },
         'autosave': autosave,
         if (autosave) _runKey: _runs.runId,
         // 항목을 지울 때 보던 제목: 충돌 때 남이 바꾼 제목인지 가린다.
@@ -1672,6 +1683,8 @@ class SyncEngine {
   static const _checkRpcName = 'set_checklist_item_checked';
   static const _modeSwitchRpcName = 'switch_task_to_checklist';
 
+  static const _repeatScopeRpcName = 'apply_repeat_scope';
+
   static const _renameTagRpcName = 'rename_tag';
   static const _deleteTagRpcName = 'delete_tag';
 
@@ -1686,8 +1699,7 @@ class SyncEngine {
     'list_id',
     'parent_id',
     'tags',
-    'start_local',
-    'due_local',
+    ...scheduleBundleColumns,
   ];
 
   /// 4B-2: 새 행 넣기를 되돌리는 거절 코드 (T5 목록 한도, T4 깊이).
@@ -1777,7 +1789,11 @@ class SyncEngine {
                 entry.attempts > 0 &&
                 server['version'] == sent + 1 &&
                 (payload['changes']! as Map).entries.every(
-                  (change) => deepEquals(server[change.key], change.value),
+                  (change) => _sameColumn(
+                    change.key as String,
+                    server[change.key],
+                    change.value,
+                  ),
                 );
             // 실행이 켜져 있는지는 트랜잭션 밖에서 본다.
             deadRuns = await _deadRuns([
@@ -1810,6 +1826,15 @@ class SyncEngine {
               resolution: resolution,
             );
             lost = settled.lost;
+            if (table == 'tasks') {
+              await _settleSchedule(
+                seq: entry.seq,
+                id: id,
+                head: payload,
+                server: compared,
+                resolution: resolution,
+              );
+            }
             final theirs = _textOf(table, id, settled.overwritten);
             keptTheirs =
                 theirs != null &&
@@ -1846,6 +1871,9 @@ class SyncEngine {
                     field: compared[field],
                 },
               };
+              if (!resolution.resend.keys.any(scheduleBundleColumns.contains)) {
+                payload.remove(_scheduleBaseKey);
+              }
               await _store.replaceQueueEntry(entry.seq, payload: payload);
             }
             // 진 글은 마지막 것만 보관한다. 비었거나 서버와 같으면 보관하지 않는다 (§8.3).
@@ -2214,6 +2242,10 @@ class SyncEngine {
     final id = target['id']! as String;
     final version = (task['version']! as num).toInt();
     await _store.transaction(() async {
+      // 다시 보낸 R10 은 지금 행을 돌려준다: 남이 일정을 바꿨으면 뒤의 일정 수정이 그것과 견주게 둔다.
+      if (table == 'tasks' && await _scheduleMoved(entry.seq, id, task)) {
+        return;
+      }
       for (final other in await _laterUpdates(entry.seq, table, id)) {
         await _store.replaceQueueEntry(
           other.seq,
@@ -2258,6 +2290,9 @@ class SyncEngine {
         final childVersion = row?['version'];
         if (childVersion is num) {
           await _store.transaction(() async {
+            if (await _scheduleMoved(entry.seq, child, row!)) {
+              return;
+            }
             for (final other in await _laterUpdates(entry.seq, table, child)) {
               await _store.replaceQueueEntry(
                 other.seq,
@@ -2307,7 +2342,13 @@ class SyncEngine {
         ),
       ],
       // 뒤 보류 쓰기의 기대 version 올리기와 행 넣기가 한 트랜잭션이다: 사이에 끼는 지우기·당겨오기가 반쪽만 보지 않는다.
-      also: (_, _) async {
+      also: (rows, _) async {
+        final stored = rows.single.row;
+        if (table == 'tasks' &&
+            stored != null &&
+            await _scheduleMoved(seq, id, stored)) {
+          return;
+        }
         for (final other in await _laterUpdates(seq, table, id)) {
           await _store.replaceQueueEntry(
             other.seq,
@@ -2401,14 +2442,34 @@ class SyncEngine {
         final targetRow = target == null
             ? null
             : byKey['${target['table']}/${target['id']}'];
-        reachedGoal =
-            inserted.isEmpty &&
-            goal != null &&
-            targetRow != null &&
-            [
-              for (final ref in refs('changed'))
-                byKey['${ref['table']}/${ref['id']}'],
-            ].every((row) => row != null && goal.matches(row));
+        final isSkip = payload['name'] == _repeatScopeRpcName;
+        reachedGoal = isSkip
+            ? _skipReached(payload, byKey)
+            : inserted.isEmpty &&
+                  goal != null &&
+                  targetRow != null &&
+                  [
+                    for (final ref in refs('changed'))
+                      byKey['${ref['table']}/${ref['id']}'],
+                  ].every((row) => row != null && goal.matches(row));
+        if (isSkip) {
+          final id = target!['id']! as String;
+          final expected = ((payload['args']! as Map)['p_expected_version']
+                  as num)
+              .toInt();
+          if (!reachedGoal) {
+            // 뒤의 일정 수정은 이 건너뛰기 위에 만든 것이라 함께 버린다.
+            await _dropScheduleEdits([
+              for (final other in later)
+                if (_isScheduleEdit(other, id)) other,
+            ]);
+          } else if (entry.attempts > 0 &&
+              targetRow?['version'] == expected + 1) {
+            // 앞선 보내기가 반영되고 응답만 잃었다: 뒤의 쓰기(두 번째 건너뛰기 등)가 그 version 을 잇는다.
+            await _bumpExpected(entry.seq, id, from: expected, to: expected + 1);
+            await _bumpSkipItems(entry);
+          }
+        }
         // 앞선 보내기가 반영되고 응답만 잃은 R1·R9 는 뒤 휴지통 보내기의 기대 version 을 맞춘다.
         if (entry.attempts > 0) {
           await _bumpTrashAfterLostRpc(entry, byKey, reachedGoal: reachedGoal);
@@ -2823,8 +2884,11 @@ class SyncEngine {
       if (entry.kind == queueUpdateRow &&
           entry.payload['table'] == table &&
           entry.payload['id'] == key) {
+        // 일정 수정은 내가 고른 묶음 전체를 보인다: 바꾼 열만 얹으면 남의 값과 섞인 일정(마감 < 시작 등)이 보인다.
         result = {
           ...result,
+          if (entry.payload[_scheduleBaseKey] case final Map<dynamic, dynamic> base)
+            ...Map<String, Object?>.from(base),
           ...Map<String, Object?>.from(entry.payload['changes']! as Map),
         };
       } else if (entry.kind == queueUpsertRows &&
@@ -2834,6 +2898,23 @@ class SyncEngine {
           final row = Map<String, Object?>.from(item as Map);
           if (naturalKeyOf(table, row) == natural) {
             result = {...result, ...row, 'id': result['id']};
+          }
+        }
+      } else if (entry.kind == queueRpc &&
+          entry.payload['name'] == _repeatScopeRpcName) {
+        final patch = _repeatResultOf(entry.payload);
+        if (table == 'tasks' &&
+            (entry.payload['target']! as Map)['id'] == key) {
+          result = {
+            ...result,
+            ...Map<String, Object?>.from(patch['task']! as Map),
+          };
+        } else if (table == 'checklist_items') {
+          for (final item in (patch['checklistItems'] as List?) ?? const []) {
+            final row = Map<String, Object?>.from(item as Map);
+            if (row['id'] == key) {
+              result = {...result, ...row};
+            }
           }
         }
       } else if (table == 'tasks' &&

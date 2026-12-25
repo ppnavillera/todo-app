@@ -670,6 +670,9 @@ extension SyncEngineDetail on SyncEngine {
       case SyncEngine._modeSwitchRpcName:
         await _applyRpcResult(entry, result);
         await _sendContentClear(entry, result, mark);
+      case SyncEngine._repeatScopeRpcName:
+        await _applyRpcResult(entry, result);
+        await _bumpSkipItems(entry);
       default:
         await _applyRpcResult(entry, result);
     }
@@ -720,6 +723,9 @@ extension SyncEngineDetail on SyncEngine {
       return;
     }
     await _store.transaction(() async {
+      if (table == 'tasks' && await _scheduleMoved(seq, id, row)) {
+        return;
+      }
       for (final other in await _laterUpdates(seq, table, id)) {
         await _store.replaceQueueEntry(
           other.seq,

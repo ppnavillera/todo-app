@@ -218,6 +218,8 @@ extension SyncEngineTrashVersions on SyncEngine {
             skip.addAll(['kind', 'content']);
           case SyncEngine._deleteListRpcName:
             skip.add('parent_id');
+          case SyncEngine._repeatScopeRpcName:
+            skip.addAll(_taskChangesOf(payload).keys);
           default:
             skip.addAll(['status', 'progress']);
         }
@@ -235,7 +237,7 @@ extension SyncEngineTrashVersions on SyncEngine {
         if (theirs.length != mine.length || !theirs.containsAll(mine)) {
           return false;
         }
-      } else if (!deepEquals(server[field], local[field])) {
+      } else if (!_sameColumn(field, server[field], local[field])) {
         return false;
       }
     }
