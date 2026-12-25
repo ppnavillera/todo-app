@@ -221,48 +221,65 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
     }
   }
 
+  /// 지금의 줄에서 고른 것. 창이나 메뉴가 떠 있는 동안 빠진 것이 있을 수 있으므로 **부르기 직전에** 다시 읽는다.
+  Set<String> _currentIds() => _controller.reconcile(_rows).ids;
+
   /// 선택 동작을 하고 선택 모드를 끝낸다. 창에서 취소하면 선택은 그대로다.
-  Future<void> _act(Set<String> ids, SelectionAction action) async {
+  Future<void> _act(SelectionAction action) async {
+    var ids = _currentIds();
     if (action == SelectionAction.move) {
       await _move(ids);
       return;
-    } else if (action == SelectionAction.delete) {
-      if (needsDeleteConfirm(ids.length) &&
-          !await confirmBulkDelete(context, count: ids.length)) {
-        return;
-      }
-      widget.onDelete?.call(ids);
-    } else {
+    } else if (action != SelectionAction.delete) {
       return;
     }
-    _endSelection();
+    if (needsDeleteConfirm(ids.length)) {
+      if (!await confirmBulkDelete(context, count: ids.length) || !mounted) {
+        return;
+      }
+      ids = _currentIds();
+    }
+    if (ids.isNotEmpty) {
+      widget.onDelete?.call(ids);
+      _endSelection();
+    }
   }
 
-  Future<void> _more(Set<String> ids, SelectionMoreItem item) async {
+  Future<void> _more(SelectionMoreItem item) async {
+    // 더보기 메뉴가 떠 있는 동안 화면이 바뀌었을 수 있다.
+    if (!mounted || _currentIds().isEmpty) {
+      return;
+    }
+    final void Function(Set<String> ids) run;
     if (item == SelectionMoreItem.reopen) {
-      widget.onReopen(ids);
+      run = (ids) => widget.onReopen(ids);
     } else if (item == SelectionMoreItem.completedAt) {
       final wall = await widget.pickCompletedAt(context, widget.now);
       if (wall == null) {
         return;
       }
-      widget.onSetCompletedAt?.call(ids, wall);
+      run = (ids) => widget.onSetCompletedAt?.call(ids, wall);
     } else if (item == SelectionMoreItem.priority) {
       final priority = await showBulkPriorityDialog(context);
       if (priority == null) {
         return;
       }
-      widget.onSetPriority?.call(ids, priority);
+      run = (ids) => widget.onSetPriority?.call(ids, priority);
     } else if (item == SelectionMoreItem.tags) {
       final tags = await showBulkTagDialog(context, existing: widget.tagNames);
       if (tags == null || tags.isEmpty) {
         return;
       }
-      widget.onAddTags?.call(ids, tags);
+      run = (ids) => widget.onAddTags?.call(ids, tags);
     } else {
       return;
     }
-    if (mounted) {
+    if (!mounted) {
+      return;
+    }
+    final ids = _currentIds();
+    if (ids.isNotEmpty) {
+      run(ids);
       _endSelection();
     }
   }
@@ -364,8 +381,8 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
                   moreItems: selectionMoreItems(SelectionContext.completed),
                   onToggleAll: () =>
                       _controller.selection = selection.toggleAll(visibleIds),
-                  onAction: (a) => _act(selection.ids, a),
-                  onMore: (item) => _more(selection.ids, item),
+                  onAction: _act,
+                  onMore: _more,
                 )
               : null,
           body: Semantics(

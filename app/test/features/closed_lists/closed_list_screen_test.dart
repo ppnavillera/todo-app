@@ -43,6 +43,9 @@ class _Fake {
   DateTime? pickedAt = DateTime.utc(2026, 12, 23, 18);
   (DateTime, DateTime)? pickedRange;
 
+  /// 「완료 시각 수정」 창이 떠 있는 것처럼 붙잡아 둔다.
+  Completer<void>? pickGate;
+
   /// 이동 창의 결과. 옮겼으면 true, 닫았으면 false.
   Future<bool> Function() moveResult = () async => true;
 
@@ -87,7 +90,10 @@ class _Fake {
               onSetPriority: (ids, p) => calls.add('priority ${_ids(ids)} $p'),
               onAddTags: (ids, tags) =>
                   calls.add('tags ${_ids(ids)} ${tags.join('+')}'),
-              pickCompletedAt: (_, _) async => pickedAt,
+              pickCompletedAt: (_, _) async {
+                await pickGate?.future;
+                return pickedAt;
+              },
               pickRange: (_, _, _, _) async => pickedRange,
             ),
     ),
@@ -455,5 +461,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 선택됨'), findsOneWidget);
     expect(fake.controller.selection.ids, {'b'});
+  });
+
+  group('§5.11.7 창이 떠 있는 동안 빠진 것은 보내지 않는다 (6A D9·D10, 6B D17)', () {
+    testWidgets('§5.11.7 50개 삭제 확인 창', (tester) async {
+      final fake = await _pump(tester, [
+        for (var i = 0; i < 50; i++) _t('t$i'),
+      ]);
+      await _label(tester, '목록 옵션');
+      await _text(tester, '선택');
+      await _text(tester, '모두 선택');
+      await _label(tester, '선택 삭제');
+      fake.tasks.value = [
+        _t('t0', status: 0),
+        for (var i = 1; i < 50; i++) _t('t$i'),
+      ];
+      await tester.pumpAndSettle();
+      await _text(tester, '확인');
+      final ids = fake.calls.single.substring('delete '.length).split(',');
+      expect(ids, hasLength(49));
+      expect(ids, isNot(contains('t0')));
+    });
+
+    testWidgets('§5.11.3 중요도 창', (tester) async {
+      final fake = await _pump(tester, [_t('a'), _t('b')]);
+      await _selectTwo(tester);
+      await _more(tester, '중요도 설정');
+      fake.tasks.value = [_t('b')];
+      await tester.pumpAndSettle();
+      await _label(tester, '우선순위 높음');
+      expect(fake.calls, ['priority b 5']);
+    });
+
+    testWidgets('§5.11.3 완료 시각 창', (tester) async {
+      final fake = await _pump(tester, [_t('a'), _t('b')]);
+      final gate = fake.pickGate = Completer<void>();
+      await _selectTwo(tester);
+      await _more(tester, '완료 시각 수정');
+      fake.tasks.value = [_t('b')];
+      await tester.pumpAndSettle();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(fake.calls, ['at b 2026-12-23T18:00:00.000Z']);
+    });
+
+    testWidgets('§5.11.3 6B A76 태그 창', (tester) async {
+      final fake = await _pump(tester, [_t('a'), _t('b')]);
+      await _selectTwo(tester);
+      await _more(tester, '태그');
+      fake.tasks.value = [_t('b')];
+      await tester.pumpAndSettle();
+      await _label(tester, '태그 선택 home');
+      await _text(tester, '확인');
+      expect(fake.calls, ['tags b home']);
+    });
+
+    testWidgets('§5.11.3 더보기 메뉴가 열려 있는 동안', (tester) async {
+      final fake = await _pump(tester, [_t('a'), _t('b')]);
+      await _selectTwo(tester);
+      await _label(tester, '선택 더보기');
+      fake.tasks.value = [_t('b')];
+      await tester.pumpAndSettle();
+      await _text(tester, '취소 완료');
+      expect(fake.calls, ['reopen b']);
+    });
+
+    testWidgets('§5.11.3 고른 것이 모두 빠지면 부르지 않는다', (tester) async {
+      final fake = await _pump(tester, [_t('a'), _t('b'), _t('c')]);
+      await _selectTwo(tester);
+      await _label(tester, '선택 더보기');
+      fake.tasks.value = [_t('c')];
+      await tester.pumpAndSettle();
+      await _text(tester, '취소 완료');
+      expect(fake.calls, isEmpty);
+      expect(find.text('0 선택됨'), findsOneWidget);
+    });
   });
 }
