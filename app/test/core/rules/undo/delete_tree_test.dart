@@ -43,6 +43,23 @@ void main() {
       );
     });
 
+    test('00 §5.2 R4 6A D3·D8 이미 휴지통인 행은 담지 않되 그 아래 살아 있는 것은 담는다 (서버 R4)', () {
+      final tree = deleteTreeOf(['p'], _rows, trashed: {'c1'});
+      expect(tree.rowIds.toSet(), {'p', 'c2', 'g1', 'k', 'kk'});
+      expect(tree.detach, isEmpty);
+    });
+
+    test('6A A97 3C X9 휴지통인 행 아래의 kept 는 지우지도, 연결을 비우지도 않는다', () {
+      final tree = deleteTreeOf(
+        ['p'],
+        _rows,
+        kept: {'k', 'kk'},
+        trashed: {'c2'},
+      );
+      expect(tree.rowIds.toSet(), {'p', 'c1', 'g1'});
+      expect(tree.detach, isEmpty);
+    });
+
     test('00 §5.2 R4 부모 연결이 순환해도 끝난다', () {
       final tree = deleteTreeOf(
         ['a'],
