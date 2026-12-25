@@ -23,7 +23,8 @@ const String detailMenuAbandon = '계획 취소';
 const String detailMenuDelete = '삭제';
 
 // ── 이동 창 (`18`) ──
-/// [확인: 원본 화면] 맨 아래 「+ 목록 추가」. 「+」 는 그림이라 이름에 넣지 않는다.
+/// [확인: 원본 화면] 맨 아래 「+ 목록 추가」. 화면의 「+」 는 그림이고, 접근성 이름은 6A 계약 6장대로 「+」 를 넣는다.
 const String moveAddList = '목록 추가';
+const String a11yMoveAddList = '+ $moveAddList';
 String a11yFolderCollapse(String name) => '$name 접기';
 String a11yFolderExpand(String name) => '$name 펼치기';

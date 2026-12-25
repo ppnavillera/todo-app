@@ -302,7 +302,7 @@ class _MoveSheetState extends State<_MoveSheet> {
   Widget _addRow() => Semantics(
     container: true,
     button: true,
-    label: ts.moveAddList,
+    label: ts.a11yMoveAddList,
     onTap: _add,
     excludeSemantics: true,
     child: InkWell(

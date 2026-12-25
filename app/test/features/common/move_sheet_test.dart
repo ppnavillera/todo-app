@@ -105,7 +105,7 @@ void main() {
 
   testWidgets('§5.11.11 A96 「목록 추가」로 만들면 그 목록으로 바로 옮긴다 [추정]', (tester) async {
     final fake = await _open(tester);
-    await tester.tap(_named('목록 추가'));
+    await tester.tap(_named('+ 목록 추가'));
     await tester.pumpAndSettle();
     expect(fake.adds, 1);
     expect(fake.picked, 'new');
@@ -114,10 +114,10 @@ void main() {
   testWidgets('§5.11.11 목록 만들기를 취소하면 창이 남는다', (tester) async {
     final fake = await _open(tester);
     fake.newListId = null;
-    await tester.tap(_named('목록 추가'));
+    await tester.tap(_named('+ 목록 추가'));
     await tester.pumpAndSettle();
     expect(fake.closed, isFalse);
-    expect(_named('목록 추가'), findsOneWidget);
+    expect(_named('+ 목록 추가'), findsOneWidget);
     await tester.tap(_named('이동 닫기'));
     await tester.pumpAndSettle();
     expect(fake.closed, isTrue);
