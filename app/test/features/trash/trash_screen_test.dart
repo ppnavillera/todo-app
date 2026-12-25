@@ -312,4 +312,25 @@ void main() {
     expect(find.text('a'), findsOneWidget);
     await _expire(tester);
   });
+
+  testWidgets('§5.11.6 6A D15 가장자리에서 시작한 끌기는 휴지통 밀기가 아니다', (tester) async {
+    final fake = await _pump(tester, [_t('a')]);
+    final y = tester.getCenter(find.text('a')).dy;
+    await tester.timedDragFrom(
+      Offset(23, y),
+      const Offset(200, 0),
+      const Duration(seconds: 1),
+    );
+    await tester.pumpAndSettle();
+    expect(fake.restored, isEmpty);
+
+    await tester.timedDragFrom(
+      Offset(26, y),
+      const Offset(200, 0),
+      const Duration(seconds: 1),
+    );
+    await tester.pumpAndSettle();
+    expect(fake.restored, hasLength(1));
+    await tester.pump(const Duration(seconds: 4));
+  });
 }

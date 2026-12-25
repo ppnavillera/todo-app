@@ -49,6 +49,9 @@ class _TrashRowState extends State<TrashRow> {
   bool _hovered = false;
   bool _asking = false;
 
+  /// 손가락이 닿은 화면 가로 위치. 끌기 시작 위치는 이미 여유만큼 움직인 뒤라 쓰지 않는다.
+  double _downX = 0;
+
   void _reset() => setState(() {
     _offset = 0;
     _dragging = false;
@@ -180,9 +183,10 @@ class _TrashRowState extends State<TrashRow> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
-        onHorizontalDragStart: (details) {
+        onHorizontalDragDown: (details) => _downX = details.globalPosition.dx,
+        onHorizontalDragStart: (_) {
           // 화면 왼쪽 가장자리의 끌기는 서랍·뒤로가기의 것 (6A D15).
-          _dragging = rowSwipeMayStart(details.globalPosition.dx);
+          _dragging = rowSwipeMayStart(_downX);
         },
         onHorizontalDragUpdate: (details) {
           if (_dragging) {
