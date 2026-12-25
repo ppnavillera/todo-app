@@ -169,6 +169,7 @@ extension SyncEngineDetail on SyncEngine {
           'notice_row_id': taskId,
           // R10 성공 뒤에 보낼 본문 비우기 (§5.4 순서).
           if (hadContent) 'then': {'content': ''},
+          _fromContentKey: '${row['content'] ?? ''}',
         },
       );
       result = ModeSwitchResult.switched;
@@ -294,14 +295,37 @@ extension SyncEngineDetail on SyncEngine {
     return (result, newId);
   }
 
-  /// 항목 제목 고치기. 비우면 삭제 표시한다 (H-i). 같은 값이면 아무것도 하지 않는다.
-  Future<void> renameChecklistItem(String itemId, String title) async {
+  /// 항목 제목 고치기. 비우면 삭제 표시한다 (H-i). 같은 값이면 아무것도 하지 않는다. [seen] 은 [updateRow] 의 것과 같다:
+  /// 치던 칸이 보던 제목.
+  Future<void> renameChecklistItem(
+    String itemId,
+    String title, {
+    String? seen,
+  }) async {
     final text = title.trim();
+    final seenTitle = seen == null ? null : {'title': seen};
     if (text.isEmpty) {
+      var keptTheirs = false;
+      if (seenTitle != null) {
+        await _store.transaction(() async {
+          keptTheirs = await _holdOverwritten('checklist_items', itemId, {
+            'title': text,
+          }, seenTitle);
+        });
+      }
+      if (keptTheirs) {
+        _notice(
+          SyncNoticeKind.changedElsewhere,
+          table: 'checklist_items',
+          rowId: itemId,
+        );
+      }
       await deleteChecklistItem(itemId);
       return;
     }
-    await updateRow('checklist_items', itemId, {'title': text});
+    await updateRow('checklist_items', itemId, {
+      'title': text,
+    }, seen: seenTitle);
   }
 
   /// 다시 읽은 치던 글을 저장하지 않았다(다른 곳에서 바뀌었거나 지워졌다, Q176): 글은 보관하고(00 §8.3) 알린다.
@@ -727,6 +751,44 @@ extension SyncEngineDetail on SyncEngine {
     }
     final id = target['id']! as String;
     var version = ((result['task'] as Map)['version']! as num).toInt();
+    final from = entry.payload[_fromContentKey];
+    // 전환 직전의 본문도 비운 값도 아니면 그 사이 남이 쓴 본문이다 (Q212).
+    bool moved(Object? content) =>
+        !sameText(content, then['content']) &&
+        (from == null || !sameText(content, from));
+    // 비우지 않는다: 서버 행을 받고, 뒤의 보류 쓰기는 **내 전환 바로 뒤의 version** 에 두어 남의 본문과 견주게 한다.
+    Future<void> keepTheirs(int seen) async {
+      final args = entry.payload['args']! as Map;
+      final mine = (args['p_expected_version']! as num).toInt() + 1;
+      final stored = await _storeServerRows(
+        seq: entry.seq,
+        mark: await _deletionsMark(),
+        rereadIfOlder: true,
+        read: (_) async => [
+          (table: 'tasks', id: id, row: await _remote.fetchRow('tasks', id)),
+        ],
+        also: (_, _) async {
+          for (final other in await _laterUpdates(entry.seq, 'tasks', id)) {
+            await _store.replaceQueueEntry(
+              other.seq,
+              payload: {...other.payload, 'expected_version': mine},
+            );
+          }
+          await _bumpLaterRpcs(entry.seq, 'tasks', id, mine);
+          await _bumpLaterTrash(entry.seq, id, from: seen, to: mine);
+        },
+      );
+      if (!stored) {
+        throw const RemoteException.network('stale server row');
+      }
+      _notice(SyncNoticeKind.changedElsewhere, table: 'tasks', rowId: id);
+    }
+
+    // 응답을 잃고 다시 보낸 전환은 **지금의** 할 일 행을 돌려준다: 첫 비우기 전에도 본다.
+    if (from != null && moved((result['task'] as Map)['content'])) {
+      await keepTheirs(version);
+      return;
+    }
     var since = mark;
     for (var attempt = 0; ; attempt++) {
       if (attempt > 0) {
@@ -752,9 +814,16 @@ extension SyncEngineDetail on SyncEngine {
         if (!_isVersionConflict(e) || attempt >= conflictRetryMax) {
           rethrow;
         }
-        final server = serverRowOf(e) ?? await _remote.fetchRow('tasks', id);
+        final details = serverRowOf(e); // 일부 열만 올 수 있다
+        final server = details != null && details.containsKey('content')
+            ? details
+            : await _remote.fetchRow('tasks', id);
         if (server == null) {
           throw const RemoteException(status: 404, message: 'NOT_FOUND');
+        }
+        if (moved(server['content'])) {
+          await keepTheirs(version);
+          return;
         }
         final current = (server['version']! as num).toInt();
         // 앞선 시도의 본문 비우기가 반영되고 응답만 잃었으면 그만큼 뒤 휴지통 보내기를 올린다 (H3).

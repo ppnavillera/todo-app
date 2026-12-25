@@ -122,4 +122,25 @@ void main() {
       expect(controller.hasPending, isTrue);
     });
   });
+
+  group('§5.2 Q210 다른 곳의 값을 받은 칸', () {
+    test('§5.2 rebase 는 예약하지 않고, 걸려 있던 저장은 새 값을 쓴다', () {
+      controller.rebase('a', '남의 본문');
+      expect(scheduler.pendingCount, 0);
+      controller.onEdited('ab', '남의 본문');
+      controller.rebase('ab', '또 다른 본문');
+      scheduler.advance(const Duration(seconds: 3));
+      expect(saved, [('ab', '또 다른 본문')]);
+    });
+
+    test('§5.2 rebase 뒤에 옛 값을 다시 치면 바뀐 것으로 보고 예약한다', () {
+      controller.onEdited('a', '우유');
+      scheduler.advance(const Duration(seconds: 3));
+      controller.rebase('a', '남의 본문');
+      controller.onEdited('a', '우유');
+      scheduler.advance(const Duration(seconds: 3));
+      expect(saved.last, ('a', '우유'));
+      expect(saved, hasLength(2));
+    });
+  });
 }

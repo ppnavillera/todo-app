@@ -19,12 +19,12 @@ class AutosaveController {
     String title = '',
     String body = '',
     bool savesValueAtRunTime = autosaveSavesValueAtRunTime,
-  })  : _clock = clock,
-        _scheduler = scheduler,
-        _save = save,
-        _savesValueAtRunTime = savesValueAtRunTime,
-        _title = title,
-        _body = body;
+  }) : _clock = clock,
+       _scheduler = scheduler,
+       _save = save,
+       _savesValueAtRunTime = savesValueAtRunTime,
+       _title = title,
+       _body = body;
 
   final Clock _clock;
   final Scheduler _scheduler;
@@ -61,6 +61,13 @@ class AutosaveController {
         _save(snapshotTitle, snapshotBody);
       }
     });
+  }
+
+  /// 칸의 글을 화면이 바꿨다(다른 곳의 값을 받았다): 저장을 예약하지 않고 기억하는 값만 맞춘다. 예약된 저장은 그대로이고
+  /// 실행될 때 이 값을 쓴다 (Q210).
+  void rebase(String title, String body) {
+    _title = title;
+    _body = body;
   }
 
   /// 닫을 때·다른 할 일로 바뀔 때 (spec §5.2 Q108 [추정], 정책 `closeFlushesPendingAutosave`): 예약된 저장이 있으면 기다리지 않고

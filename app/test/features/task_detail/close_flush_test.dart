@@ -290,7 +290,7 @@ void main() {
               drafts: ChecklistDrafts(),
               items: const [],
               onToggle: (_, _) {},
-              onRename: (_, _) {},
+              onRename: (_, _, _) {},
               onAdd: onAdd,
               formatter: FilteringTextInputFormatter.singleLineFormatter,
             ),

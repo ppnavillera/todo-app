@@ -120,6 +120,28 @@ class _BlockingFormatter extends TextInputFormatter {
   }
 }
 
+/// 글 칸 하나의 저장 상태 (Q210). 제목과 본문은 따로 본다.
+class _TextSlot {
+  /// 화면이 맞춰 둔 저장된 값: 처음 연 값, 받은 값, 내가 저장한 값.
+  String base = '';
+
+  /// 저장 중인 값과 그 수.
+  String? sent;
+  int saving = 0;
+
+  /// 포커스를 가진 채 친 적이 있다: 저장이 끝난 사이에도 치는 중이다.
+  bool typed = false;
+
+  /// 내 저장이 끝나면 행에 있을 값. 이것과 다른 글만 보낸다.
+  String get seen => sent ?? base;
+}
+
+/// 지금 묶인 할 일의 글 칸들.
+class _Texts {
+  final title = _TextSlot();
+  final content = _TextSlot();
+}
+
 class TaskDetailViewState extends State<TaskDetailView>
     with WidgetsBindingObserver {
   final _title = TextEditingController();
@@ -140,8 +162,8 @@ class TaskDetailViewState extends State<TaskDetailView>
   bool _seen = false;
   bool _closeRequested = false;
 
-  /// 원본 사본: 저장에 성공할 때마다 방금 값으로 바뀐다 (§5.2).
-  DetailOriginal _original = const DetailOriginal(title: '', content: '');
+  /// 칸마다의 원본 사본: 저장에 성공하거나 다른 곳의 값을 받을 때 그 칸만 바뀐다 (§5.2, Q210).
+  _Texts _texts = _Texts();
 
   /// **열 때 사본** (빈 할 일 정리의 비교 기준, H-r): 상세를 연(새 행이면 만든) 순간의 제목·본문. 자동 저장이 갱신하는 [_original] 과 따로 두고 닫힐 때까지 바뀌지 않는다.
   OpenedCopy? _opened;
@@ -192,6 +214,8 @@ class TaskDetailViewState extends State<TaskDetailView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.session.engine.addInputFlusher(_flushForJudgment);
+    _titleFocus.addListener(_onTitleFocus);
+    _bodyFocus.addListener(_onBodyFocus);
     _autosave = _makeAutosave(widget.taskId, '', '');
     _bind(widget.taskId);
   }
@@ -237,6 +261,8 @@ class TaskDetailViewState extends State<TaskDetailView>
     _tagFocusTimer?.cancel();
     _title.dispose();
     _body.dispose();
+    _titleFocus.removeListener(_onTitleFocus);
+    _bodyFocus.removeListener(_onBodyFocus);
     _titleFocus.dispose();
     _bodyFocus.dispose();
     _tagText.dispose();
@@ -274,7 +300,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     _title.clear();
     _body.clear();
     _tagText.clear();
-    _original = const DetailOriginal(title: '', content: '');
+    _texts = _Texts();
     // 이 상세에서 새로 만든 행이면 열 때 사본은 빈 값이다 (행을 만든 순간의 값). 아니면 처음 읽은 행의 값으로 정한다 (`_onTasks`).
     _opened = _newHere.contains(id)
         ? const OpenedCopy(title: '', content: '')
@@ -476,9 +502,13 @@ class TaskDetailViewState extends State<TaskDetailView>
     final done = () async {
       await previous;
       try {
-        for (final MapEntry(key: itemId, value: title) in renames.entries) {
-          await session.engine.renameChecklistItem(itemId, title);
-          drafts.journal?.saved(itemSlot(itemId), title);
+        for (final MapEntry(key: itemId, value: draft) in renames.entries) {
+          await session.engine.renameChecklistItem(
+            itemId,
+            draft.text,
+            seen: draft.seen,
+          );
+          drafts.journal?.saved(itemSlot(itemId), draft.text);
         }
         if (add.trim().isEmpty) {
           return true;
@@ -605,6 +635,10 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
     if (rowId == _boundId) {
       _rejectedHere = true; // 이 행의 쓰기가 거절됐다 (새 행 넣기 거절이면 곧 행이 사라진다, Q125)
+      // 로컬이 서버 값으로 되돌려졌다: 치는 중이던 칸도 저장한 글이면 따라간다.
+      _texts.title.typed = false;
+      _texts.content.typed = false;
+      unawaited(_refreshText(_boundId, _texts));
     }
     unawaited(
       rejectionTextFor(
@@ -689,7 +723,7 @@ class TaskDetailViewState extends State<TaskDetailView>
           title: '${row['title'] ?? ''}',
           content: '${row['content'] ?? ''}',
         );
-        _adoptText(row);
+        _adoptText(row, first: true);
         if (_focusTitleWhenSeen) {
           _focusTitleWhenSeen = false;
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -698,7 +732,7 @@ class TaskDetailViewState extends State<TaskDetailView>
             }
           });
         }
-      } else if (!_dirty) {
+      } else {
         _adoptText(row);
       }
     });
@@ -712,39 +746,84 @@ class TaskDetailViewState extends State<TaskDetailView>
     );
   }
 
-  /// 저장되지 않은 입력이 있는가 (예약된 저장이 있거나 원본 사본과 다르다).
-  bool get _dirty =>
-      _autosave.hasPending ||
-      detailChanged(
-        title: _title.text,
-        content: _body.text,
-        original: _original,
-      );
-
-  /// 칸의 글을 서버·로컬 행의 값으로 맞춘다 (입력 중인 글이 없을 때만 부른다).
-  void _adoptText(JsonRow row) {
+  /// 칸의 글을 서버·로컬 행의 값으로 맞춘다. **치는 중이 아닌 칸만** 맞추고 그 칸의 원본 사본도 함께 옮긴다. 치는 칸은
+  /// 글·커서·원본 사본이 그대로다 (Q210). [first] 면 둘 다 맞춘다.
+  void _adoptText(JsonRow row, {bool first = false}) {
     final title = '${row['title'] ?? ''}';
     final content = '${row['content'] ?? ''}';
-    _original = DetailOriginal(title: title, content: content);
-    if (_title.text != title) {
-      _title.value = TextEditingValue(
-        text: title,
-        selection: TextSelection.collapsed(offset: title.length),
-      );
+    final slots = _texts;
+    if (first ||
+        (slots.title.saving == 0 &&
+            !slots.title.typed &&
+            _title.text == slots.title.base)) {
+      slots.title.base = title;
+      _replaceText(_title, title, _titleFocus);
     }
-    if (_body.text != content) {
-      _body.value = TextEditingValue(
-        text: content,
-        selection: TextSelection.collapsed(offset: content.length),
-      );
+    if (first ||
+        (slots.content.saving == 0 &&
+            !slots.content.typed &&
+            normalizeContent(_body.text) ==
+                normalizeContent(slots.content.base))) {
+      slots.content.base = content;
+      _replaceText(_body, content, _bodyFocus);
     }
-    _autosave.dispose();
-    _autosave = _makeAutosave(_boundId, title, content);
+    _autosave.rebase(_title.text, _body.text);
+  }
+
+  static void _replaceText(
+    TextEditingController controller,
+    String text,
+    FocusNode focus,
+  ) {
+    if (controller.text == text) {
+      return;
+    }
+    final at = controller.selection.extentOffset;
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(
+        offset: focus.hasFocus && at >= 0 && at < text.length
+            ? at
+            : text.length,
+      ),
+    );
+  }
+
+  /// 저장이 끝났거나 칸을 벗어났다: 그 사이 받은 값이 있으면 지금 행으로 맞춘다.
+  Future<void> _refreshText(String id, _Texts texts) async {
+    try {
+      final row = await widget.session.store.getRow('tasks', id);
+      if (row != null && mounted && identical(texts, _texts)) {
+        _adoptText(row);
+      }
+    } on Object {
+      // 다음에 행이 바뀔 때 맞춘다.
+    }
+  }
+
+  void _onTitleFocus() => _onFieldFocus(_titleFocus, _texts.title);
+  void _onBodyFocus() => _onFieldFocus(_bodyFocus, _texts.content);
+
+  void _onFieldFocus(FocusNode focus, _TextSlot slot) {
+    if (!focus.hasFocus && slot.typed) {
+      slot.typed = false;
+      unawaited(_refreshText(_boundId, _texts));
+    }
   }
 
   // ── 저장 (§5.2) ────────────────────────────────────────────────
 
-  void _onEdited(String _) {
+  void _onTitleEdited(String _) {
+    _texts.title.typed = _titleFocus.hasFocus;
+    _onEdited();
+  }
+
+  void _onBodyEdited(String _) {
+    _texts.content.typed = _bodyFocus.hasFocus;
+    _onEdited();
+  }
+
+  void _onEdited() {
     _noteTyped();
     _autosave.onEdited(_title.text, _body.text);
   }
@@ -755,16 +834,18 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (journal == null) {
       return;
     }
+    final titleBase = _texts.title.base;
+    final contentBase = _texts.content.base;
     if (!_savableTitle(_title.text)) {
       journal.drop(titleSlot); // 저장하지 않을 제목은 다시 읽어서도 저장하지 않는다
-    } else if (_title.text != _original.title || journal.has(titleSlot)) {
-      journal.type(titleSlot, _title.text, base: _original.title);
+    } else if (_title.text != titleBase || journal.has(titleSlot)) {
+      journal.type(titleSlot, _title.text, base: titleBase);
     }
-    if (_body.text != _original.content || journal.has(contentSlot)) {
+    if (_body.text != contentBase || journal.has(contentSlot)) {
       journal.type(
         contentSlot,
         normalizeContent(_body.text),
-        base: _original.content,
+        base: contentBase,
       );
     }
   }
@@ -772,31 +853,62 @@ class TaskDetailViewState extends State<TaskDetailView>
   static bool _savableTitle(String title) =>
       !(validateTitleBeforeSave && title.trim().isEmpty);
 
-  /// 자동 저장이 실행되는 순간의 최신 제목·본문을 저장한다 (예약 때의 값이 아니다). [id] 는 그 저장을 예약한 할 일이다.
+  /// 자동 저장이 실행되는 순간의 최신 제목·본문 가운데 **바꾼 칸만** 저장한다 (Q210). [id] 는 그 저장을 예약한 할 일이다.
   /// 저장 전 검증은 하지 않는다 (`validateTitleBeforeSave` = false: 빈 제목도, 1000자 제목도 그대로 나간다, §5.2 [추정]).
-  Future<void> _save(String id, String title, String body) async {
+  /// 보낼 것이 없으면 앞의 저장이 끝날 때까지를 돌려준다.
+  Future<void> _save(String id, String title, String body) {
     if (!_savableTitle(title)) {
-      return;
+      return _lastSave;
     }
+    final texts = _texts;
     final content = normalizeContent(body);
-    final journal = widget.session.journal?.forTask(id);
-    journal?.submitted(titleSlot, title);
-    journal?.submitted(contentSlot, content);
-    try {
-      await widget.session.engine.updateTask(id, {
-        'title': title,
-        'content': content,
-      }, autosave: true);
-      journal?.saved(titleSlot, title);
-      journal?.saved(contentSlot, content);
-      if (mounted && _boundId == id) {
-        _original = DetailOriginal(title: title, content: content);
-      }
-    } on Object {
-      if (mounted && _boundId == id) {
-        _showToast(str.saveFailedNotice);
-      }
+    final changes = <String, String>{
+      if (title != texts.title.seen) 'title': title,
+      if (content != normalizeContent(texts.content.seen)) 'content': content,
+    };
+    if (changes.isEmpty) {
+      return _lastSave;
     }
+    _TextSlot slotOf(String field) =>
+        field == 'title' ? texts.title : texts.content;
+    final seen = {for (final field in changes.keys) field: slotOf(field).seen};
+    final journal = widget.session.journal?.forTask(id);
+    for (final MapEntry(key: field, :value) in changes.entries) {
+      slotOf(field)
+        ..sent = value
+        ..saving += 1;
+      journal?.submitted(field == 'title' ? titleSlot : contentSlot, value);
+    }
+    return () async {
+      var saved = false;
+      try {
+        await widget.session.engine.updateTask(
+          id,
+          changes,
+          autosave: true,
+          seen: seen,
+        );
+        saved = true;
+      } on Object {
+        if (mounted && _boundId == id) {
+          _showToast(str.saveFailedNotice);
+        }
+      }
+      for (final MapEntry(key: field, :value) in changes.entries) {
+        final slot = slotOf(field);
+        if (saved) {
+          journal?.saved(field == 'title' ? titleSlot : contentSlot, value);
+          slot.base = value;
+        }
+        slot.saving -= 1;
+        if (slot.saving == 0) {
+          slot.sent = null;
+        }
+      }
+      if (saved && mounted && identical(texts, _texts)) {
+        unawaited(_refreshText(id, texts));
+      }
+    }();
   }
 
   // ── 편집 막기 (§5.1, ITEM-140) ─────────────────────────────────
@@ -1632,7 +1744,12 @@ class TaskDetailViewState extends State<TaskDetailView>
       // 치던 항목이 본문에 들어가게 먼저 저장한다 (S18). 새 항목이 한도에 걸리면 글이 칸에 남게 바꾸지 않는다.
       final id = _boundId;
       if (await _flushItems() && mounted && _boundId == id) {
-        await engine.switchToText(id); // 확인 없이 바로
+        // 치던 본문이 먼저 저장돼야 항목이 그 뒤에 붙는다. 전환이 바꾼 본문은 화면이 받는다.
+        await _flushSave();
+        if (mounted && _boundId == id) {
+          _texts.content.typed = false;
+          await engine.switchToText(id); // 확인 없이 바로
+        }
       }
       return;
     }
@@ -1647,6 +1764,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       return;
     }
     await _flushSave(); // 본문 반영이 먼저
+    _texts.content.typed = false;
     final result = await engine.switchToChecklist(_boundId);
     if (mounted && result == ModeSwitchResult.limitReached) {
       _showToast(await _checklistLimitText());
@@ -1745,14 +1863,14 @@ class TaskDetailViewState extends State<TaskDetailView>
     return result == AddItemResult.added;
   }
 
-  void _renameItem(String id, String title) {
+  void _renameItem(String id, String title, String seen) {
     if (guardEdit()) {
       return;
     }
     final journal = _drafts.journal;
     unawaited(
       widget.session.engine
-          .renameChecklistItem(id, title)
+          .renameChecklistItem(id, title, seen: seen)
           .then((_) => journal?.saved(itemSlot(id), title)),
     );
   }
@@ -1776,7 +1894,7 @@ class TaskDetailViewState extends State<TaskDetailView>
             hint: str.detailTitleHint,
             controller: _title,
             focusNode: _titleFocus,
-            onChanged: _onEdited,
+            onChanged: _onTitleEdited,
             onSubmitted: (_) => _bodyFocus.requestFocus(),
             inputFormatters: [
               FilteringTextInputFormatter.singleLineFormatter,
@@ -1794,7 +1912,7 @@ class TaskDetailViewState extends State<TaskDetailView>
             hint: str.detailBodyHint,
             controller: _body,
             focusNode: _bodyFocus,
-            onChanged: _onEdited,
+            onChanged: _onBodyEdited,
             inputFormatters: [_blockingFormatter],
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
               fontSize: 16,

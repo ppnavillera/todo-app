@@ -139,10 +139,12 @@ extension SyncEngineStore on SyncEngine {
           }
         }
         await also?.call(rows, later);
+        // [also] 가 뒤 항목에서 값을 뺐을 수 있다: 덮어 입히기는 고친 대기열로 한다.
+        final pending = also == null ? later : await _pendingAfter(seq);
         for (final item in rows) {
           final row = item.row;
           if (row != null) {
-            await _putServerRow(item.table, row, later);
+            await _putServerRow(item.table, row, pending);
           }
         }
         return true;

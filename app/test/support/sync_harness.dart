@@ -7,6 +7,7 @@ import 'package:todo_app/data/local/drift_local_store.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/id_generator.dart';
+import 'package:todo_app/data/sync/run_presence.dart';
 import 'package:todo_app/data/sync/send_lock.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
 
@@ -20,7 +21,15 @@ class NetSwitch {
 
 /// 동기화 엔진 단위 테스트 묶음: 메모리 DB + 가짜 원격 + 가짜 시계 + 가짜 예약 실행기 (sync-contract §1.3).
 class SyncHarness {
-  SyncHarness._(this.clock, this.scheduler, this.remote, this.store, this.refresher, this.engine, this.net);
+  SyncHarness._(
+    this.clock,
+    this.scheduler,
+    this.remote,
+    this.store,
+    this.refresher,
+    this.engine,
+    this.net,
+  );
 
   final FakeClock clock;
   final FakeScheduler scheduler;
@@ -43,13 +52,15 @@ class SyncHarness {
     IdGenerator? newId,
     String userId = 'user-a',
     SendLock? sendLock,
+    RunPresence? runs,
     NetSwitch? net,
   }) {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     final theClock = clock ?? FakeClock(DateTime.utc(2026, 11, 10, 9));
     final theScheduler = scheduler ?? FakeScheduler(theClock);
     final theRemote = remote ?? FakeRemote(theClock, userId: userId);
-    final theStore = store ?? DriftLocalStore(AppDatabase(NativeDatabase.memory()));
+    final theStore =
+        store ?? DriftLocalStore(AppDatabase(NativeDatabase.memory()));
     final refresher = FakeSessionRefresher();
     final theNet = net ?? NetSwitch();
     var counter = 0;
@@ -62,14 +73,25 @@ class SyncHarness {
       sessions: refresher,
       newId: newId ?? () => 'task-${++counter}',
       sendLock: sendLock,
+      runs: runs,
       isOnline: () async => theNet.online,
     );
-    return SyncHarness._(theClock, theScheduler, theRemote, theStore, refresher, engine, theNet);
+    return SyncHarness._(
+      theClock,
+      theScheduler,
+      theRemote,
+      theStore,
+      refresher,
+      engine,
+      theNet,
+    );
   }
 
   /// 서버에 받은편지함 목록 행을 하나 두고 한 번 당겨와 로컬에 받은편지함이 있게 한다.
   Future<void> seedInbox() async {
-    remote.addList(serverList(id: inboxId, changedAt: '2026-11-10T08:00:00.000000+00:00'));
+    remote.addList(
+      serverList(id: inboxId, changedAt: '2026-11-10T08:00:00.000000+00:00'),
+    );
     await engine.pull();
     await engine.idle();
     remote.fetches.clear();

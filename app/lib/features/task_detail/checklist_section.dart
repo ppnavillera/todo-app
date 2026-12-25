@@ -49,8 +49,9 @@ class ChecklistDrafts {
     journal?.type(itemSlot(id), text, base: base);
   }
 
-  /// 고친 제목을 꺼낸다 (앞뒤 공백을 뗀 값, 비었으면 지우는 것). 고치지 않았으면 null. 꺼낸 값이 새 기준이다.
-  String? take(String id) {
+  /// 고친 제목을 꺼낸다: `text` 는 앞뒤 공백을 뗀 값(비었으면 지우는 것), `seen` 은 치기 시작할 때 칸이 보던 제목.
+  /// 고치지 않았으면 null. 꺼낸 값이 새 기준이다.
+  ({String text, String seen})? take(String id) {
     final draft = _titles.remove(id);
     if (draft == null) {
       return null;
@@ -61,11 +62,12 @@ class ChecklistDrafts {
       return null;
     }
     journal?.submitted(itemSlot(id), text);
-    return shown[id] = text;
+    shown[id] = text;
+    return (text: text, seen: draft.base);
   }
 
   /// 고친 제목 모두. [blanks] 가 거짓이면 비운 칸은 꺼내지 않고 둔다.
-  Map<String, String> takeAll({bool blanks = true}) => {
+  Map<String, ({String text, String seen})> takeAll({bool blanks = true}) => {
     for (final id in _titles.keys.toList())
       if (blanks || _titles[id]!.text.trim().isNotEmpty) id: ?take(id),
   };
@@ -100,7 +102,7 @@ class ChecklistSection extends StatefulWidget {
   /// 보일 순서대로의 항목 행.
   final List<JsonRow> items;
   final void Function(String id, bool checked) onToggle;
-  final void Function(String id, String title) onRename;
+  final void Function(String id, String title, String seen) onRename;
 
   /// 항목 추가: 넣었으면 true (입력 칸을 비운다), 막혔으면 false (글을 그대로 둔다).
   final Future<bool> Function(String title) onAdd;
@@ -203,9 +205,9 @@ class _ChecklistSectionState extends State<ChecklistSection> {
     if (!widget.items.any((i) => i['id'] == id)) {
       return;
     }
-    final text = widget.drafts.take(id);
-    if (text != null) {
-      widget.onRename(id, text);
+    final draft = widget.drafts.take(id);
+    if (draft != null) {
+      widget.onRename(id, draft.text, draft.seen);
     }
   }
 

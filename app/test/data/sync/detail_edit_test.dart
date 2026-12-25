@@ -111,7 +111,7 @@ void main() {
 
   group('§8.3 상세 저장 경로의 충돌 (U1·U2·U3)', () {
     test(
-      '§8.3 U2 제목·본문을 한꺼번에 자동 저장하는 사이 다른 기기가 둘 다 고쳤다 → 내 값을 다시 적용하고 안내 없음',
+      '§8.3 U2 제목·본문을 한꺼번에 자동 저장하는 사이 다른 기기가 둘 다 고쳤다 → 내 값을 다시 적용하고, 덮인 글은 보관·안내 1번',
       () async {
         serverEdits({'title': 'B', 'content': '서버 본문'});
         await h.engine.updateTask('x', {
@@ -129,7 +129,15 @@ void main() {
           ],
           ['C', '내 본문'],
         );
-        expect(notices, isEmpty);
+        expect(notices.map((n) => n.kind), [SyncNoticeKind.changedElsewhere]);
+        final held = [
+          for (final entry in await h.store.queueEntries())
+            if (entry.status == queueHeld) entry.payload['held']! as Map,
+        ];
+        expect(
+          [for (final text in held) (text['title'], text['content'])],
+          [('B', '서버 본문')],
+        );
       },
     );
 

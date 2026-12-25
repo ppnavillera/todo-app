@@ -34,13 +34,13 @@ class _SpyEngine extends SyncEngine {
   bool failNext = false;
 
   @override
-  Future<void> updateTask(String id, Map<String, Object?> changes, {bool autosave = false}) {
+  Future<void> updateTask(String id, Map<String, Object?> changes, {bool autosave = false, Map<String, Object?>? seen}) {
     calls.add((id, changes));
     if (failNext) {
       failNext = false;
       throw StateError('저장소 오류');
     }
-    return super.updateTask(id, changes, autosave: autosave);
+    return super.updateTask(id, changes, autosave: autosave, seen: seen);
   }
 }
 
