@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -361,6 +362,81 @@ void main() {
     await tapName(tester, '저장');
 
     expect(find.text(changedElsewhere).hitTestable(), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets(
+    '§4.5·§5.6 A43 「시간」에서 오후 4:00 을 고르면 그날 16:00 이고 알림은 그대로, 「시간 지우기」는 종일',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openApp(
+        tester,
+        fields: {
+          'start_local': '2026-11-12T00:00:00',
+          'is_all_day': true,
+          'time_zone': 'Asia/Seoul',
+          'reminders': ['TRIGGER:PT0S'],
+        },
+      );
+
+      /// 시계판에서 12시 방향부터 [turn] 바퀴 돌아간 숫자 자리.
+      Future<void> tapDial(double turn) async {
+        final center = tester.getCenter(
+          find.byKey(const ValueKey('time-dial')),
+        );
+        final angle = turn * 2 * math.pi;
+        await tester.tapAt(
+          center + Offset(math.sin(angle), -math.cos(angle)) * 104,
+        );
+        await settle(tester);
+      }
+
+      await tapName(tester, '날짜 11월 12일');
+      await tapName(tester, '시간 없음');
+      await tapDial(4 / 12);
+      await tapDial(0);
+      await tapName(tester, '오후');
+      await tester.tap(find.text('확인'));
+      await settle(tester);
+      await tapName(tester, '저장');
+
+      expect(server(bed)['start_local'], '2026-11-12T16:00');
+      expect(server(bed)['is_all_day'], false);
+      expect(server(bed)['reminders'], ['TRIGGER:PT0S']);
+      expect(bed.harness.remote.updateCalls, hasLength(1));
+      expect(
+        bed.harness.remote.updateCalls.single.changes.keys,
+        isNot(contains('reminders')),
+      );
+
+      await tapName(tester, '날짜 11월 12일, 오후 4:00');
+      await tapName(tester, '시간 지우기');
+      await tapName(tester, '저장');
+      expect(server(bed)['start_local'], '2026-11-12T00:00');
+      expect(server(bed)['is_all_day'], true);
+      await closeApp(tester, bed);
+      handle.dispose();
+    },
+  );
+
+  testWidgets('§5.6 A11 좁은 화면의 상세에서 연 시트는 폭이 넓어져도 열린 채이고 고르던 값이 저장된다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
+    await tapName(tester, '11월 13일');
+    for (final size in const [Size(800, 900), Size(1280, 900)]) {
+      tester.view.physicalSize = size;
+      await settle(tester);
+      expect(find.byType(DateSheet), findsOneWidget, reason: '$size');
+    }
+
+    await tapName(tester, '저장');
+
+    expect(server(bed)['start_local'], '2026-11-13T09:00');
+    expect(server(bed)['due_local'], '2026-11-13T11:00');
     await closeApp(tester, bed);
     handle.dispose();
   });

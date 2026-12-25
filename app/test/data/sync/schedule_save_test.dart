@@ -3,6 +3,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:todo_app/core/clock/clock.dart';
 import 'package:todo_app/core/clock/time_zone_database.dart';
 import 'package:todo_app/core/rules/quick_date/quick_date.dart';
+import 'package:todo_app/core/rules/recurrence/preset.dart';
 import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/schedule/schedule_save.dart';
@@ -475,6 +476,36 @@ void main() {
       expect(await skip(), ScheduleSaveResult.unavailable);
       await h.dispose();
     });
+
+    for (final (preset, days) in [
+      (Preset.officialWorkday, ['02-10']),
+      (Preset.officialHoliday, ['02-06', '02-07', '02-08', '02-09']),
+    ]) {
+      // 2027-02-05(금) 뒤는 주말과 설 연휴(내장 공휴일 표)다.
+      test(
+        '§5.9.1·§5.9.3 A14 ${preset.name}: 건너뛸 때마다 ${days.join('·')}',
+        () async {
+          await setUpTask(
+            daily({
+              'start_local': '2027-02-05T00:00:00',
+              'due_local': null,
+              'is_all_day': true,
+              'repeat_rule': presetRule(preset, start: wall(2027, 2, 5)),
+              'repeat_first_date': '2027-02-05T00:00:00',
+              'next_occurrence_at': null,
+            }),
+            now: DateTime.utc(2027, 2, 1, 3),
+          );
+
+          for (final day in days) {
+            expect(await skip(), ScheduleSaveResult.saved);
+            await h.engine.idle();
+            expect(server()['start_local'], '2027-${day}T00:00');
+          }
+          await h.dispose();
+        },
+      );
+    }
 
     List<Map<String, Object?>> twoItems() => [
       {'id': 'i1', 'is_checked': true, 'start_local': '2027-03-08T09:00:00'},

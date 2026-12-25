@@ -163,6 +163,25 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('§5.6 A42 달력은 일요일에서 시작한다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester);
+      double x(Finder finder) => tester.getCenter(finder).dx;
+      final sunday = x(find.text('일'));
+      expect(sunday, lessThan(x(find.text('월'))));
+      expect(x(find.text('월')), lessThan(x(find.text('토'))));
+      // 2026-12-06 은 일요일, 12-05 는 토요일.
+      expect(
+        x(find.bySemanticsLabel('12월 6일')),
+        moreOrLessEquals(sunday, epsilon: 1),
+      );
+      expect(
+        x(find.bySemanticsLabel('12월 5일')),
+        moreOrLessEquals(x(find.text('토')), epsilon: 1),
+      );
+      semantics.dispose();
+    });
+
     testWidgets('§5.6 ✕ 는 아무것도 돌려주지 않는다', (tester) async {
       final semantics = tester.ensureSemantics();
       final results = await open(tester);
