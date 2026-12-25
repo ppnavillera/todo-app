@@ -1,0 +1,498 @@
+/// 목록 행의 밀기·마우스 올림 단추·선택 모드 진입 (§5.11.6 F8 2, `6-01`·`6-01b`·`6-02b`·`61`, 6A 결A3·A4·A10·D15·D19).
+///
+/// 행의 모양은 [SwipeRow.child] 가 그리고, 여기는 그 위의 몸짓만 맡는다. 무엇을 저장하는지·빠른 지정과 이동 창을 여는 것은
+/// [SwipeRow.onAction] 을 받는 쪽의 일이다. 거리 판정은 `core/rules/swipe`, 길게 누르기 판정은 `core/rules/selection`.
+library;
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+
+import '../../app/app_theme.dart';
+import '../../app/screen_strings.dart' as str;
+import '../../core/rules/selection/selection.dart';
+import '../../core/rules/swipe/swipe_judge.dart';
+import 'task_action_strings.dart' as ts;
+
+/// 캡처에서 읽은 알약 색 (`6-01b`·`6-02b`).
+const Color swipeCompleteColor = Color(0xFF0BCD9A);
+const Color swipePinColor = Color(0xFFFFB000);
+const Color swipeMoveColor = Color(0xFF4773FA);
+const Color swipeDeleteColor = Color(0xFFE03131);
+const Color swipeDateColor = Color(0xFFFF9314);
+
+// `6-01b`·`6-02b` 에서 읽은 크기 (dp): 바깥 여백 8, 알약 사이 4, 높이 36.
+const double _panelPadding = 8;
+const double _pillGap = 4;
+const double _pillHeight = 36;
+const double _pillWidth = 67;
+const double _pinPillWidth = 90;
+const double _unpinPillWidth = 112;
+
+/// 한 번에 한 줄만 열려 있게 같은 목록의 [SwipeRow] 들이 나눠 갖는다.
+class SwipeRowGroup extends ValueNotifier<Object?> {
+  SwipeRowGroup() : super(null);
+}
+
+class SwipeRow extends StatefulWidget {
+  const SwipeRow({
+    super.key,
+    required this.title,
+    required this.child,
+    required this.onAction,
+    this.pinned = false,
+    this.enabled = true,
+    this.group,
+    this.onVibrate,
+    this.onEnterSelection,
+  });
+
+  /// 접근성 이름에 넣는 제목 (비면 「제목 없음」).
+  final String title;
+  final Widget child;
+
+  /// 단추를 눌렀거나 끝까지 밀었다. 「날짜」는 돌려준 Future 가 끝날 때까지 (끝까지 민 때) 알약이 줄을 덮은 채로 있다.
+  /// 「완료」는 부른 뒤 줄을 420ms 숨긴다. 받는 쪽도 목록을 그동안 다시 그리지 않아야 한다.
+  final FutureOr<void> Function(SwipeButton button) onAction;
+
+  final bool pinned;
+
+  /// false 면 밀기·마우스 올림 단추가 없다 (체크리스트 항목 줄 등).
+  final bool enabled;
+  final SwipeRowGroup? group;
+
+  /// §5.11.7: 밀기 「삭제」에서 삭제 대기보다 **먼저** 부른다 (ITEM-204).
+  final VoidCallback? onVibrate;
+
+  /// 길게 눌렀다 떼기·PC 오른쪽 클릭 (ITEM-193). null 이면 듣지 않는다.
+  final VoidCallback? onEnterSelection;
+
+  @override
+  State<SwipeRow> createState() => _SwipeRowState();
+}
+
+class _SwipeRowState extends State<SwipeRow> {
+  double _offset = 0;
+  double _width = 0;
+  bool _dragging = false;
+
+  /// 손가락이 닿은 화면 가로 위치. 끌기 시작 위치는 이미 여유만큼 움직인 뒤라 쓰지 않는다.
+  double _downX = 0;
+  bool _hovered = false;
+  bool _hidden = false;
+
+  /// 끝까지 밀어 「날짜」가 열려 있는 동안.
+  bool _asking = false;
+  Timer? _redraw;
+  double _pressMoved = 0;
+
+  String get _title => widget.title.isEmpty ? str.emptyTitleText : widget.title;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.group?.addListener(_onGroup);
+  }
+
+  @override
+  void didUpdateWidget(SwipeRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.group, widget.group)) {
+      oldWidget.group?.removeListener(_onGroup);
+      widget.group?.addListener(_onGroup);
+    }
+    if (!widget.enabled) {
+      _offset = 0;
+      _dragging = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.group?.removeListener(_onGroup);
+    _redraw?.cancel();
+    super.dispose();
+  }
+
+  void _onGroup() {
+    if (!identical(widget.group!.value, this) && _offset != 0 && !_dragging) {
+      setState(() => _offset = 0);
+    }
+  }
+
+  void _close() => setState(() {
+    _offset = 0;
+    _dragging = false;
+  });
+
+  List<SwipeButton> _buttons(SwipeSide side) =>
+      side == SwipeSide.right ? rightSwipeButtons : leftSwipeButtons;
+
+  double _widthOf(SwipeButton button) => switch (button) {
+    SwipeButton.pin => widget.pinned ? _unpinPillWidth : _pinPillWidth,
+    _ => _pillWidth,
+  };
+
+  double _panelWidth(SwipeSide side) {
+    final buttons = _buttons(side);
+    return buttons.fold(0.0, (sum, b) => sum + _widthOf(b)) +
+        _pillGap * (buttons.length - 1) +
+        _panelPadding * 2;
+  }
+
+  /// 끝까지 밀었을 때 실행되는 단추. 없으면 null.
+  SwipeButton? _runsAt(double offset) {
+    if (offset == 0 || _width <= 0) {
+      return null;
+    }
+    final side = offset > 0 ? SwipeSide.right : SwipeSide.left;
+    final outcome = judgeRowSwipe(
+      offset: offset,
+      rowWidth: _width,
+      panelWidth: _panelWidth(side),
+    );
+    return outcome is SwipeRuns ? outcome.button : null;
+  }
+
+  void _cancel() {
+    // 누르기만 해도 끌기 인식이 취소되므로, 끌던 중일 때만 되돌린다.
+    if (_dragging) {
+      _close();
+    }
+  }
+
+  void _start(DragStartDetails details) {
+    // 화면 왼쪽 가장자리의 끌기는 서랍·뒤로가기의 것 (6A D15).
+    _dragging = !_asking && rowSwipeMayStart(_downX);
+    if (_dragging) {
+      widget.group?.value = this;
+    }
+  }
+
+  void _update(DragUpdateDetails details) {
+    if (_dragging) {
+      setState(
+        () => _offset = (_offset + details.delta.dx).clamp(-_width, _width),
+      );
+    }
+  }
+
+  void _end(DragEndDetails details) {
+    if (!_dragging) {
+      return;
+    }
+    _dragging = false;
+    final side = _offset > 0 ? SwipeSide.right : SwipeSide.left;
+    final outcome = judgeRowSwipe(
+      offset: _offset,
+      rowWidth: _width,
+      panelWidth: _panelWidth(side),
+      velocity: details.velocity.pixelsPerSecond.dx,
+    );
+    switch (outcome) {
+      case SwipeClosed():
+        _close();
+      case SwipeStaysOpen(side: final open):
+        setState(
+          () => _offset = open == SwipeSide.right
+              ? _panelWidth(open)
+              : -_panelWidth(open),
+        );
+      case SwipeRuns(:final button):
+        _run(button, full: true);
+    }
+  }
+
+  Future<void> _run(SwipeButton button, {bool full = false}) async {
+    if (_asking || _hidden) {
+      return;
+    }
+    if (button == SwipeButton.date && full) {
+      setState(() {
+        _asking = true;
+        _offset = 0;
+      });
+      try {
+        await widget.onAction(button);
+      } finally {
+        if (mounted) {
+          setState(() => _asking = false);
+        }
+      }
+      return;
+    }
+    setState(() {
+      _offset = 0;
+      _hidden = button == SwipeButton.complete;
+    });
+    if (button == SwipeButton.complete) {
+      _redraw = Timer(swipeRedrawDelay, () {
+        if (mounted) {
+          setState(() => _hidden = false);
+        }
+      });
+    }
+    await widget.onAction(button);
+  }
+
+  void _pressPill(SwipeButton button) {
+    if (button == SwipeButton.delete) {
+      widget.onVibrate?.call();
+    }
+    _run(button);
+  }
+
+  ({String text, String label, IconData icon, Color color}) _look(
+    SwipeButton button,
+  ) => switch (button) {
+    SwipeButton.complete => (
+      text: ts.swipeComplete,
+      label: ts.a11ySwipeComplete(_title),
+      icon: Icons.check,
+      color: swipeCompleteColor,
+    ),
+    SwipeButton.pin => (
+      text: widget.pinned ? ts.swipeUnpin : ts.swipePin,
+      label: widget.pinned
+          ? ts.a11ySwipeUnpin(_title)
+          : ts.a11ySwipePin(_title),
+      icon: Icons.vertical_align_top,
+      color: swipePinColor,
+    ),
+    SwipeButton.move => (
+      text: ts.swipeMove,
+      label: ts.a11ySwipeMove(_title),
+      icon: Icons.drive_file_move_outlined,
+      color: swipeMoveColor,
+    ),
+    SwipeButton.delete => (
+      text: ts.swipeDelete,
+      label: ts.a11ySwipeDelete(_title),
+      icon: Icons.delete_outline,
+      color: swipeDeleteColor,
+    ),
+    SwipeButton.date => (
+      text: ts.swipeDate,
+      label: ts.a11ySwipeDate(_title),
+      icon: Icons.calendar_month_outlined,
+      color: swipeDateColor,
+    ),
+  };
+
+  Widget _pill(
+    SwipeButton button, {
+    required double width,
+    bool iconOnly = false,
+  }) {
+    final look = _look(button);
+    void press() => _pressPill(button);
+    return Semantics(
+      container: true,
+      button: true,
+      label: look.label,
+      onTap: _asking ? null : press,
+      excludeSemantics: true,
+      child: Material(
+        key: ValueKey('swipe-pill:${button.name}'),
+        color: look.color,
+        borderRadius: BorderRadius.circular(_pillHeight / 2),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(_pillHeight / 2),
+          onTap: _asking ? null : press,
+          child: SizedBox(
+            width: width,
+            height: _pillHeight,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(look.icon, size: 18, color: Colors.white),
+                    if (!iconOnly) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        look.text,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 드러난 자리: 화면 바탕색 띠에 알약. 바깥 가장자리에 붙고, 끝까지 밀면 실행될 알약 하나가 띠를 채운다.
+  Widget _panel(double offset) {
+    final right = offset > 0;
+    final side = right ? SwipeSide.right : SwipeSide.left;
+    final revealed = offset.abs();
+    final runs = _asking ? SwipeButton.date : _runsAt(offset);
+    final Widget content;
+    if (runs != null) {
+      content = Center(
+        child: _pill(
+          runs,
+          width: math.max(0, revealed - _panelPadding * 2),
+          iconOnly: _asking,
+        ),
+      );
+    } else {
+      final width = _panelWidth(side);
+      final buttons = _buttons(side);
+      content = OverflowBox(
+        alignment: right ? Alignment.centerLeft : Alignment.centerRight,
+        minWidth: width,
+        maxWidth: width,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: _panelPadding),
+          child: Row(
+            children: [
+              for (var i = 0; i < buttons.length; i++) ...[
+                if (i > 0) const SizedBox(width: _pillGap),
+                _pill(buttons[i], width: _widthOf(buttons[i])),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+    return Positioned(
+      top: 0,
+      bottom: 0,
+      left: right ? 0 : null,
+      right: right ? null : 0,
+      width: revealed,
+      child: ClipRect(
+        child: ColoredBox(color: appPageBackground, child: content),
+      ),
+    );
+  }
+
+  Widget _hoverButton(SwipeButton button) {
+    final look = _look(button);
+    // 마우스 단추는 진동 없이 같은 일을 한다.
+    void press() => _run(button);
+    return Semantics(
+      container: true,
+      button: true,
+      label: look.label,
+      onTap: press,
+      excludeSemantics: true,
+      child: IconButton(
+        visualDensity: VisualDensity.compact,
+        icon: Icon(look.icon, size: 20, color: look.color),
+        onPressed: press,
+      ),
+    );
+  }
+
+  Widget _content() {
+    final hover = _hovered && widget.enabled && _offset == 0;
+    return Row(
+      children: [
+        Expanded(child: widget.child),
+        if (hover)
+          for (final button in [...rightSwipeButtons, ...leftSwipeButtons])
+            _hoverButton(button),
+      ],
+    );
+  }
+
+  Widget _selectable(Widget child) {
+    final enter = widget.onEnterSelection;
+    if (enter == null) {
+      return child;
+    }
+    return RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      gestures: {
+        LongPressGestureRecognizer:
+            GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
+              LongPressGestureRecognizer.new,
+              (recognizer) => recognizer
+                ..onLongPressStart = (_) {
+                  _pressMoved = 0;
+                }
+                ..onLongPressMoveUpdate = (details) {
+                  _pressMoved = math.max(
+                    _pressMoved,
+                    details.offsetFromOrigin.distance,
+                  );
+                }
+                ..onLongPressEnd = (_) {
+                  if (judgeLongPress(_pressMoved) == LongPressRelease.select) {
+                    enter();
+                  }
+                },
+            ),
+      },
+      child: GestureDetector(onSecondaryTap: enter, child: child),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      _width = constraints.maxWidth;
+      final offset = _asking ? 0.0 : _offset;
+      final Widget body = Stack(
+        children: [
+          Visibility(
+            visible: !_asking,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: Transform.translate(
+              offset: Offset(offset, 0),
+              child: Stack(
+                children: [
+                  _content(),
+                  // 열려 있는 줄을 누르면 닫기만 한다.
+                  if (offset != 0 && !_dragging)
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        excludeFromSemantics: true,
+                        onTap: _close,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (_asking) _panel(-_width) else if (offset != 0) _panel(offset),
+        ],
+      );
+      return Visibility(
+        visible: !_hidden,
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            onHorizontalDragDown: widget.enabled
+                ? (details) => _downX = details.globalPosition.dx
+                : null,
+            onHorizontalDragStart: widget.enabled ? _start : null,
+            onHorizontalDragUpdate: widget.enabled ? _update : null,
+            onHorizontalDragEnd: widget.enabled ? _end : null,
+            onHorizontalDragCancel: widget.enabled ? _cancel : null,
+            child: ClipRect(child: _selectable(body)),
+          ),
+        ),
+      );
+    },
+  );
+}

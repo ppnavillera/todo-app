@@ -7,6 +7,9 @@ import '../policies/policies.dart';
 
 enum SwipeButton { complete, pin, move, delete, date }
 
+/// §5.11.6 2단계·F8 2 [확인]: 밀어서 완료하면 바로 처리하고, 그 항목을 잠시 숨겼다가 이 시간 뒤 다시 그린다.
+const Duration swipeRedrawDelay = Duration(milliseconds: 420);
+
 /// §5.11.6 [확인: 원본 화면] `6-01b`: 오른쪽으로 밀면 「완료」·「상단 고정」.
 const List<SwipeButton> rightSwipeButtons = [
   SwipeButton.complete,

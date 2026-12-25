@@ -1,0 +1,289 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/rules/swipe/swipe_judge.dart';
+import 'package:todo_app/features/common/swipe_row.dart';
+
+class _Fake {
+  final log = <String>[];
+  final group = SwipeRowGroup();
+
+  /// 「날짜」 팝업이 떠 있는 것처럼 끝내지 않는 Future.
+  Completer<void>? date;
+  int opened = 0;
+  int selections = 0;
+}
+
+Future<_Fake> _pump(
+  WidgetTester tester, {
+  bool pinned = false,
+  double width = 393,
+  List<String> titles = const ['장보기'],
+}) async {
+  tester.view.physicalSize = Size(width, 600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final fake = _Fake();
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            children: [
+              for (final title in titles)
+                SwipeRow(
+                  key: ValueKey(title),
+                  title: title,
+                  pinned: pinned,
+                  group: fake.group,
+                  onVibrate: () => fake.log.add('vibrate'),
+                  onEnterSelection: () => fake.selections++,
+                  onAction: (button) {
+                    fake.log.add('${button.name}:$title');
+                    return button == SwipeButton.date
+                        ? fake.date?.future
+                        : null;
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => fake.opened++,
+                    child: SizedBox(height: 44, child: Text(title)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  return fake;
+}
+
+/// 천천히 끈다 (튕김이 아니게). [dx] 는 손가락이 간 거리.
+Future<void> _drag(
+  WidgetTester tester,
+  double dx, {
+  String title = '장보기',
+}) async {
+  await tester.timedDrag(
+    find.text(title),
+    Offset(dx, 0),
+    const Duration(seconds: 1),
+  );
+  await tester.pumpAndSettle();
+}
+
+Finder _named(String label) => find.bySemanticsLabel(label);
+
+void main() {
+  testWidgets('§5.11.6 짧게 오른쪽으로 밀면 「완료」·「상단 고정」이 남고 누르기 전에는 아무것도 하지 않는다', (
+    tester,
+  ) async {
+    final fake = await _pump(tester);
+    expect(_named('장보기 바로 완료'), findsNothing);
+    await _drag(tester, 140);
+
+    expect(_named('장보기 바로 완료'), findsOneWidget);
+    expect(_named('장보기 상단 고정'), findsOneWidget);
+    expect(_named('장보기 이동'), findsNothing);
+    expect(find.text('완료'), findsOneWidget);
+    expect(find.text('상단 고정'), findsOneWidget);
+    expect(fake.log, isEmpty);
+    // 단추 묶음 폭 177dp (`6-01b`).
+    expect(tester.getTopLeft(find.text('장보기')).dx, 16 + 177);
+  });
+
+  testWidgets('§5.11.6 짧게 왼쪽으로 밀면 「이동」·「삭제」·「날짜」가 남고 누르면 실행한다', (tester) async {
+    final fake = await _pump(tester);
+    await _drag(tester, -160);
+
+    expect(_named('장보기 이동'), findsOneWidget);
+    expect(_named('장보기 바로 삭제'), findsOneWidget);
+    expect(_named('장보기 날짜'), findsOneWidget);
+    expect(_named('장보기 바로 완료'), findsNothing);
+    expect(find.textContaining('포기'), findsNothing);
+    expect(fake.log, isEmpty);
+
+    await tester.tap(_named('장보기 이동'));
+    await tester.pumpAndSettle();
+    expect(fake.log, ['move:장보기']);
+    expect(_named('장보기 이동'), findsNothing);
+  });
+
+  testWidgets('§5.11.7 ITEM-204 밀기 「삭제」는 진동을 삭제보다 먼저 부른다', (tester) async {
+    final fake = await _pump(tester);
+    await _drag(tester, -160);
+    await tester.tap(_named('장보기 바로 삭제'));
+    await tester.pumpAndSettle();
+    expect(fake.log, ['vibrate', 'delete:장보기']);
+  });
+
+  testWidgets('§5.11.6 고정된 할 일은 「상단 고정 해제」', (tester) async {
+    final fake = await _pump(tester, pinned: true);
+    await _drag(tester, 140);
+    await tester.tap(_named('장보기 상단 고정 해제'));
+    expect(fake.log, ['pin:장보기']);
+  });
+
+  testWidgets('§5.11.6 F8 2 「완료」를 누르면 바로 처리하고 420ms 동안 줄을 숨긴다', (tester) async {
+    final fake = await _pump(tester);
+    await _drag(tester, 140);
+    await tester.tap(_named('장보기 바로 완료'));
+    await tester.pump();
+
+    expect(fake.log, ['complete:장보기']);
+    expect(find.text('장보기').hitTestable(), findsNothing);
+    await tester.pump(const Duration(milliseconds: 419));
+    expect(find.text('장보기').hitTestable(), findsNothing);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.text('장보기').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('§5.11.6 F8 2 왼쪽 끝까지 밀면 「날짜」가 바로 실행되고, 닫힐 때까지 줄을 덮었다가 돌아온다', (
+    tester,
+  ) async {
+    final fake = await _pump(tester);
+    fake.date = Completer<void>();
+    await tester.timedDrag(
+      find.text('장보기'),
+      const Offset(-320, 0),
+      const Duration(seconds: 1),
+    );
+    await tester.pump();
+
+    expect(fake.log, ['date:장보기']);
+    final pill = find.byKey(const ValueKey('swipe-pill:date'));
+    expect(tester.getSize(pill).width, 393 - 32 - 16); // `61`
+    expect(find.text('날짜'), findsNothing); // 그림만
+    expect(find.text('장보기').hitTestable(), findsNothing);
+
+    fake.date!.complete();
+    await tester.pumpAndSettle();
+    expect(pill, findsNothing);
+    expect(tester.getTopLeft(find.text('장보기')).dx, 16);
+  });
+
+  testWidgets('§5.11.7 A90 왼쪽으로 끝까지·빠르게 튕겨도 「삭제」는 실행하지 않는다', (tester) async {
+    final fake = await _pump(tester);
+    await _drag(tester, -360);
+    await tester.fling(find.text('장보기'), const Offset(-360, 0), 4000);
+    await tester.pumpAndSettle();
+    await tester.fling(find.text('장보기'), const Offset(-120, 0), 4000);
+    await tester.pumpAndSettle();
+    expect(fake.log.where((l) => l.startsWith('delete')), isEmpty);
+    expect(fake.log, isNot(contains('vibrate')));
+  });
+
+  testWidgets('§5.11.6 F8 2 오른쪽 끝까지 밀면 단추를 누르지 않아도 완료한다 [추정]', (tester) async {
+    final fake = await _pump(tester);
+    await tester.timedDrag(
+      find.text('장보기'),
+      const Offset(320, 0),
+      const Duration(seconds: 1),
+    );
+    await tester.pump();
+    expect(fake.log, ['complete:장보기']);
+    await tester.pump(const Duration(milliseconds: 420));
+  });
+
+  testWidgets('§5.11.6 끝까지 미는 중에는 실행될 알약 하나가 넓어진다 (`6-01`)', (tester) async {
+    await _pump(tester);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('장보기')),
+    );
+    for (var i = 0; i < 16; i++) {
+      await gesture.moveBy(const Offset(20, 0));
+    }
+    await tester.pump();
+    expect(_named('장보기 바로 완료'), findsOneWidget);
+    expect(_named('장보기 상단 고정'), findsNothing);
+    // 되돌아오면 다시 둘.
+    await gesture.moveBy(const Offset(-160, 0));
+    await tester.pump();
+    expect(_named('장보기 상단 고정'), findsOneWidget);
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('§5.11.6 A4 화면 왼쪽 가장자리에서 시작한 끌기는 단추를 열지 않는다', (tester) async {
+    await _pump(tester);
+    final y = tester.getCenter(find.text('장보기')).dy;
+    await tester.timedDragFrom(
+      Offset(26, y),
+      const Offset(160, 0),
+      const Duration(seconds: 1),
+    );
+    await tester.pumpAndSettle();
+    expect(_named('장보기 바로 완료'), findsOneWidget);
+    // 가장자리(24dp) 안에서 시작하면 열리지 않는다.
+    await tester.tap(find.text('장보기'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    await tester.timedDragFrom(
+      Offset(23, y),
+      const Offset(160, 0),
+      const Duration(seconds: 1),
+    );
+    await tester.pumpAndSettle();
+    expect(_named('장보기 바로 완료'), findsNothing);
+  });
+
+  testWidgets('§5.11.6 열린 줄을 누르면 닫기만 하고, 다른 줄을 밀면 앞 줄이 닫힌다', (tester) async {
+    final fake = await _pump(tester, titles: ['장보기', '청소']);
+    await _drag(tester, 140);
+    await _drag(tester, -160, title: '청소');
+    expect(_named('장보기 바로 완료'), findsNothing);
+    expect(_named('청소 이동'), findsOneWidget);
+
+    // 왼쪽으로 열린 줄의 남은 부분을 누른다.
+    await tester.tapAt(Offset(60, tester.getCenter(find.text('청소')).dy));
+    await tester.pumpAndSettle();
+    expect(_named('청소 이동'), findsNothing);
+    expect(fake.opened, 0);
+  });
+
+  testWidgets('§5.11.6 ITEM-187 마우스를 올리면 다섯 단추가 보이고 「포기」는 없다', (tester) async {
+    final fake = await _pump(tester, width: 900);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('장보기')));
+    await tester.pumpAndSettle();
+
+    for (final name in ['바로 완료', '상단 고정', '이동', '바로 삭제', '날짜']) {
+      expect(_named('장보기 $name'), findsOneWidget);
+    }
+    expect(find.bySemanticsLabel(RegExp('포기|계획 취소')), findsNothing);
+    await tester.tap(_named('장보기 바로 삭제'));
+    expect(fake.log, ['delete:장보기']);
+
+    await mouse.moveTo(const Offset(5, 500));
+    await tester.pumpAndSettle();
+    expect(_named('장보기 바로 완료'), findsNothing);
+  });
+
+  testWidgets('§4.10 ITEM-193 길게 눌렀다 떼면 선택, 누른 채 움직이면 선택이 아니다', (tester) async {
+    final fake = await _pump(tester);
+    await tester.longPress(find.text('장보기'));
+    expect(fake.selections, 1);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('장보기')),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await gesture.moveBy(const Offset(0, 40));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(fake.selections, 1);
+  });
+
+  testWidgets('§4.10 ITEM-193 PC 오른쪽 클릭도 선택 모드로', (tester) async {
+    final fake = await _pump(tester);
+    await tester.tap(find.text('장보기'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(fake.selections, 1);
+    expect(fake.opened, 0);
+  });
+}
