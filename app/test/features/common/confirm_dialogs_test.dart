@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app_theme.dart';
 import 'package:todo_app/features/common/confirm_dialogs.dart';
@@ -52,10 +55,8 @@ void main() {
     final button = tester.widget<TextButton>(
       find.widgetWithText(TextButton, '삭제'),
     );
-    final error = Theme.of(
-      tester.element(find.byType(AlertDialog)),
-    ).colorScheme.error;
-    expect(button.style!.foregroundColor!.resolve({}), error);
+    // `6-14a` 에서 읽은 색.
+    expect(button.style!.foregroundColor!.resolve({}), const Color(0xFFF2262E));
     await _press(tester, '삭제');
     expect(results, [true]);
   });
@@ -82,5 +83,49 @@ void main() {
     expect(find.text('정말 해당 파일을 삭제하시겠습니까?'), findsOneWidget);
     await _press(tester, '삭제');
     expect(results, [true]);
+  });
+
+  testWidgets('§5.11.8 `6-14`·`6-14a` 확인 창의 높이는 원본과 같이 약 173dp', (
+    tester,
+  ) async {
+    final fonts = FontLoader(appFontFamily);
+    for (final weight in ['Regular', 'Medium', 'Bold']) {
+      fonts.addFont(
+        Future.value(
+          ByteData.sublistView(
+            File(
+              'assets/fonts/NotoSansKR/NotoSansKR-$weight.otf',
+            ).readAsBytesSync(),
+          ),
+        ),
+      );
+    }
+    await fonts.load();
+    // 캡처와 같은 화면 (1080×2205, 2.625).
+    tester.view.physicalSize = const Size(1080, 2205);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    Size dialog() => tester.getSize(
+      find
+          .descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    for (final open in <Future<bool> Function(BuildContext)>[
+      confirmEmptyTrash,
+      (c) => confirmPurge(c, count: 1, note: false),
+    ]) {
+      await _host(tester, open);
+      expect(dialog().height, closeTo(173.5, 3));
+      expect(dialog().width, closeTo(367.5, 1));
+      // 눌리는 높이는 48 을 지킨다.
+      expect(
+        tester.getSize(find.widgetWithText(TextButton, '취소')).height,
+        greaterThanOrEqualTo(48),
+      );
+      await _press(tester, '취소');
+    }
   });
 }

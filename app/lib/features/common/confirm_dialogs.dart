@@ -7,6 +7,9 @@ import 'package:flutter/material.dart';
 import '../../app/app_theme.dart';
 import '../closed_lists/closed_strings.dart' as cs;
 
+/// `6-14a` 에서 읽은 영구 삭제 「삭제」의 빨강.
+const Color _destructiveColor = Color(0xFFF2262E);
+
 /// §5.11.8 「휴지통 비우기」 (`6-14`).
 Future<bool> confirmEmptyTrash(BuildContext context) => _confirm(
   context,
@@ -65,6 +68,10 @@ Future<bool> _confirm(
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 40),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      // 여백은 `6-14`·`6-14a` 의 창 높이(약 173dp)에 맞춘 값. 단추의 눌리는 높이 48 은 그대로다.
+      titlePadding: const EdgeInsets.fromLTRB(24, 21, 24, 0),
+      contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 5),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 0, 15, 10),
       title: Text(
         title,
         style: const TextStyle(
@@ -77,7 +84,8 @@ Future<bool> _confirm(
         body,
         style: const TextStyle(
           fontSize: 16,
-          height: 1.6,
+          // `6-14` 의 줄 간격 73px(27.8dp).
+          height: 1.74,
           color: popupTextColor,
         ),
       ),
@@ -88,9 +96,7 @@ Future<bool> _confirm(
         ),
         TextButton(
           style: destructive
-              ? TextButton.styleFrom(
-                  foregroundColor: Theme.of(dialog).colorScheme.error,
-                )
+              ? TextButton.styleFrom(foregroundColor: _destructiveColor)
               : null,
           onPressed: () => Navigator.of(dialog).pop(true),
           child: Text(confirmText, style: buttonStyle),
