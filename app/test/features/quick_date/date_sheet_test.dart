@@ -208,6 +208,10 @@ void main() {
       await tester.tap(find.text('하루 종일'), warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      // 잠긴 탭의 「반복」 줄은 눌러도 창이 열리지 않는다.
+      await tester.tap(find.text('반복'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.text('사용자 설정'), findsNothing);
       await press(tester, '설정 열기');
       expect(settingsOpened, 1);
       pro.value = true;
