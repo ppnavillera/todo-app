@@ -27,7 +27,7 @@ typedef QuickAddFocusReturner =
       required int cursor,
     });
 
-/// 날짜 단추의 상태. 고른 일정을 들고 있다가 저장할 때 [onSubmit] 쪽이 읽고, 저장하면 비운다. 창을 닫으면 함께 버린다.
+/// 날짜 단추의 상태. 고른 일정을 들고 있다가 저장할 때 [onSubmit] 쪽이 읽고, 저장하면 비운다. 저장하지 않고 닫으면 글과 함께 [QuickAddDrafts] 가 보관한다.
 class QuickAddDate {
   QuickAddDate(this.pick);
 
@@ -54,7 +54,7 @@ class QuickAddDate {
 /// 저장하면 창은 열린 채 칸만 비워진다 ([quickAddKeepsOpenAfterSave]). 바깥을 누르거나 Esc 로 닫는다.
 /// [resultMode] 이면(하위 할 일 추가) 저장하는 순간 창이 닫히면서 만든 ID 를 호출한 쪽에 돌려준다.
 ///
-/// 입력 보관(ITEM-161, H-i): 아무것도 만들지 않고 닫으면 칸의 글을 [drafts] 의 [draftKey] 칸에 두었다가 다시 열 때 되살린다. 저장하면 비운다.
+/// 입력 보관(ITEM-161, H-i): 아무것도 만들지 않고 닫으면 칸의 글(과 고른 날짜·반복)을 [drafts] 의 [draftKey] 칸에 두었다가 다시 열 때 되살린다. 저장하면 비운다.
 /// 닫기 전까지 칸의 글을 만지는 곳은 이 창뿐이다. [focusReturner] 는 시험이 바꿔 끼우는 자리다(기본값 = 실제 구현).
 Future<String?> showQuickAdd(
   BuildContext context, {
@@ -522,6 +522,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
   void initState() {
     super.initState();
     final restored = widget.drafts.restore(widget.draftKey);
+    widget.date?.chosen = widget.drafts.restoreSchedule(widget.draftKey);
     _controller = TextEditingController.fromValue(
       TextEditingValue(
         text: restored,
@@ -560,7 +561,12 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
     unawaited(_tagSubscription?.cancel());
     _controller.removeListener(_recomputeCandidates);
     if (!_done) {
-      widget.drafts.keep(widget.draftKey, _controller.text); // 비어 있으면 보관을 지운다
+      // 글이 비어 있으면 보관을 지운다.
+      widget.drafts.keep(
+        widget.draftKey,
+        _controller.text,
+        schedule: widget.date?.chosen,
+      );
     }
     _controller.dispose();
     _focus.dispose();

@@ -173,4 +173,38 @@ void main() {
     await close(tester, bed);
     handle.dispose();
   });
+
+  testWidgets('§5.7 F2 4 닫았다 다시 열면 고른 날짜·반복이 글과 함께 돌아온다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester);
+    await quickAddText(tester, '회의');
+    await openSheet(tester);
+    await tapOn(tester, inSheet('내일'));
+    await tapOn(tester, find.bySemanticsLabel(RegExp('^반복 없음')));
+    await tapOn(tester, find.bySemanticsLabel(RegExp(r'^매주 \(')));
+    await tapOn(tester, inSheet('저장'));
+    await closeQuickAddWithEsc(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(quickAddField, findsNothing);
+    await openQuickAdd(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('회의'), findsOneWidget);
+    await sendQuickAdd(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    final row = bed.harness.remote.insertedPayloads.last;
+    expect(row['title'], '회의');
+    expect(row['start_local'], '2026-11-11T00:00');
+    expect(row['repeat_rule'], contains('FREQ=WEEKLY'));
+    // 저장하면 보관을 비운다: 다시 열어 만든 것은 날짜가 없다.
+    await closeQuickAddWithEsc(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    await openQuickAdd(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect((await add(tester, bed, '다음'))['start_local'], isNull);
+    await close(tester, bed);
+    handle.dispose();
+  });
 }

@@ -4,6 +4,8 @@
 /// 공백만 있는 글은 빈 칸으로 보고 보관하지 않는다 (Q61: 공백 제목은 저장이 막히므로 닫은 뒤 되살아나 뒤 입력에 붙지 않게 한다).
 library;
 
+import '../schedule/schedule_draft.dart';
+
 /// 입력을 보관하는 열쇠: 일반 빠른 추가와 하위 할 일 전용 팝업은 섞이지 않는다 (§5.7 「결과는 요청 키로 …」).
 enum QuickAddDraftKey { general, subtask }
 
@@ -12,21 +14,31 @@ class QuickAddDrafts {
   QuickAddDrafts();
 
   final Map<QuickAddDraftKey, String> _drafts = {};
+  final Map<QuickAddDraftKey, ScheduleDraft> _schedules = {};
 
-  /// 아무것도 만들지 않고 닫을 때 부른다: [text] 가 비어 있지 않으면 보관하고, 비면(공백만 포함) 그 키의 보관을 지운다.
-  void keep(QuickAddDraftKey key, String text) {
-    if (text.trim().isEmpty) {
-      _drafts.remove(key);
-    } else {
+  /// 아무것도 만들지 않고 닫을 때 부른다: [text] 가 비어 있지 않으면 고른 날짜·반복([schedule])과 함께 보관하고(사람 결정 2026-12-26),
+  /// 비면(공백만 포함) 그 키의 보관을 지운다.
+  void keep(QuickAddDraftKey key, String text, {ScheduleDraft? schedule}) {
+    clear(key);
+    if (text.trim().isNotEmpty) {
       _drafts[key] = text;
+      if (schedule != null) {
+        _schedules[key] = schedule;
+      }
     }
   }
 
   /// 다시 열 때 되살릴 글. 없으면 빈 글자.
   String restore(QuickAddDraftKey key) => _drafts[key] ?? '';
 
+  /// 글과 함께 보관한 날짜·반복. 고른 적이 없으면 null.
+  ScheduleDraft? restoreSchedule(QuickAddDraftKey key) => _schedules[key];
+
   /// 저장하면 비운다.
-  void clear(QuickAddDraftKey key) => _drafts.remove(key);
+  void clear(QuickAddDraftKey key) {
+    _drafts.remove(key);
+    _schedules.remove(key);
+  }
 
   bool has(QuickAddDraftKey key) => _drafts.containsKey(key);
 }
