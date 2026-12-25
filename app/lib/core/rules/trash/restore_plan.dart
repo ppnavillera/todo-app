@@ -32,21 +32,23 @@ class RestorePlan {
       destinationListIds.length == 1 ? destinationListIds.single : null;
 }
 
-/// [chosen] 을 복원할 때의 계획. [tasks] 는 할 일 전체(휴지통이 아닌 것은 무시), [lists] 는 목록 전체.
+/// [chosen] 을 복원할 때의 계획. [tasks] 는 할 일 전체(휴지통이 아닌 것도 부모·자식 연결에 쓴다), [lists] 는 목록 전체.
 ///
 /// - 서버 R5 처럼 **휴지통에 있는 자손도 함께** 복원한다 (D5). 하위만 고르면 그 아래만 (연결은 유지).
+///   살아 있는 자손도 거쳐 내려가되, 복원·보관 판정·목록 수는 휴지통인 것만 센다.
 /// - 한 트리에 원래 목록이 보관 목록인 것이 하나라도 있으면 그 트리를 통째로 뺀다 (D6).
 RestorePlan planRestore({
   required Set<String> chosen,
   required Iterable<MenuTaskRow> tasks,
   required Iterable<MenuListRow> lists,
 }) {
+  final byId = {for (final t in tasks) t.id: t};
   final trashed = {
-    for (final t in tasks)
+    for (final t in byId.values)
       if (t.deletedAt != null) t.id: t,
   };
   final children = <String, List<MenuTaskRow>>{};
-  for (final t in trashed.values) {
+  for (final t in byId.values) {
     final parent = t.parentId;
     if (parent != null) {
       children.putIfAbsent(parent, () => []).add(t);
@@ -64,11 +66,11 @@ RestorePlan planRestore({
   bool underChosen(MenuTaskRow t) {
     final seen = <String>{t.id};
     var parent = t.parentId;
-    while (parent != null && trashed.containsKey(parent) && seen.add(parent)) {
-      if (chosen.contains(parent)) {
+    while (parent != null && byId.containsKey(parent) && seen.add(parent)) {
+      if (chosen.contains(parent) && trashed.containsKey(parent)) {
         return true;
       }
-      parent = trashed[parent]!.parentId;
+      parent = byId[parent]!.parentId;
     }
     return false;
   }
@@ -82,13 +84,17 @@ RestorePlan planRestore({
     if (root == null || underChosen(root)) {
       continue;
     }
+    // [seen] 은 거쳐 간 것 모두, [tree] 는 그 가운데 휴지통인 것.
+    final seen = <String>{id};
     final tree = <String, MenuTaskRow>{id: root};
     final queue = [root];
     while (queue.isNotEmpty) {
       final current = queue.removeLast();
       for (final child in children[current.id] ?? const <MenuTaskRow>[]) {
-        if (!tree.containsKey(child.id)) {
-          tree[child.id] = child;
+        if (seen.add(child.id)) {
+          if (child.deletedAt != null) {
+            tree[child.id] = child;
+          }
           queue.add(child);
         }
       }

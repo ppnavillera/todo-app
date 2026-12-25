@@ -80,6 +80,48 @@ void main() {
       expect(plan.blockedIsNote, isTrue);
     });
 
+    test('§5.11.8 6B D5·D6 살아 있는 중간 할 일 아래의 휴지통 손자도 함께 복원한다 (서버 R5)', () {
+      final plan = _plan(
+        {'p'},
+        [
+          _t('p', list: 'family'),
+          _t('m', parent: 'p', deleted: false),
+          _t('g', list: 'work', parent: 'm'),
+        ],
+      );
+      expect(plan.restoreIds, {'p', 'g'});
+      expect(plan.destinationListIds, {'family', 'work'});
+    });
+
+    test('§5.11.8 결B13 살아 있는 중간 아래 손자가 보관 목록이면 트리를 통째로 뺀다', () {
+      final tasks = [
+        _t('p'),
+        _t('m', parent: 'p', deleted: false),
+        _t('g', list: 'closed', parent: 'm'),
+      ];
+      for (final chosen in [
+        {'p'},
+        {'p', 'g'},
+      ]) {
+        final plan = _plan(chosen, tasks);
+        expect(plan.restoreIds, isEmpty, reason: '$chosen');
+        expect(plan.blockedIds, {'p', 'g'}, reason: '$chosen');
+      }
+    });
+
+    test('§5.11.8 결B13 살아 있는 자손의 목록은 막기와 안내에 세지 않는다', () {
+      final plan = _plan(
+        {'p'},
+        [
+          _t('p', list: 'family'),
+          _t('m', list: 'closed', parent: 'p', deleted: false),
+        ],
+      );
+      expect(plan.restoreIds, {'p'});
+      expect(plan.singleListId, 'family');
+      expect(plan.hasBlocked, isFalse);
+    });
+
     test('§5.11.8 휴지통에 없는 ID 는 무시하고, 부모 연결이 돌아도 끝난다', () {
       final tasks = [_t('a', parent: 'b'), _t('b', parent: 'a')];
       expect(_plan({'zzz'}, tasks).restoreIds, isEmpty);
