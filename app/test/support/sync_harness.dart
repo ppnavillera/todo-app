@@ -7,6 +7,7 @@ import 'package:todo_app/data/local/drift_local_store.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/id_generator.dart';
+import 'package:todo_app/data/sync/run_presence.dart';
 import 'package:todo_app/data/sync/send_lock.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
 
@@ -51,6 +52,7 @@ class SyncHarness {
     IdGenerator? newId,
     String userId = 'user-a',
     SendLock? sendLock,
+    RunPresence? runs,
     NetSwitch? net,
   }) {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -71,6 +73,7 @@ class SyncHarness {
       sessions: refresher,
       newId: newId ?? () => 'task-${++counter}',
       sendLock: sendLock,
+      runs: runs,
       isOnline: () async => theNet.online,
     );
     return SyncHarness._(
