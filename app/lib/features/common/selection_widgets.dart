@@ -53,11 +53,15 @@ class SelectionCircle extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.ringColor,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+
+  /// 안 고른 원의 테두리 색. 없으면 회색. 중요도가 있는 줄은 그 색이다 (`6-05`).
+  final Color? ringColor;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -78,7 +82,7 @@ class SelectionCircle extends StatelessWidget {
           child: Icon(
             selected ? Icons.check_circle : Icons.circle_outlined,
             size: 20,
-            color: selected ? appPrimaryColor : _ringColor,
+            color: selected ? appPrimaryColor : ringColor ?? _ringColor,
           ),
         ),
       ),
