@@ -1,0 +1,76 @@
+/// 화면이 반복 규칙에 묻는 것 — 달력의 옅은 회차 표시(§5.9.3, 원본 캡처 `30b`·`30c`)와 「반복 건너뛰기」를 누를 수 있는지(§5.9.3).
+/// 읽기만 한다. 건너뛰기의 저장은 여기서 하지 않는다.
+library;
+
+import 'package:timezone/timezone.dart' as tz;
+
+import '../time/wall_clock.dart';
+import 'normalize.dart';
+import 'occurrences.dart';
+import 'remove_occurrence.dart';
+import 'repeat_rule.dart';
+import 'repeat_task.dart';
+
+/// [from]~[to](날짜, 양 끝 포함) 안의 남은 회차 날짜. 선택한 날(시작일) 자신과 오늘보다 이른 날은 뺀다 (원본 `63`: 옅은 표시는 오늘부터).
+///
+/// 회차는 시작일부터 펼친다(하한을 두면 밀린 횟수 반복의 횟수가 하나 줄어든다). 완료일 기준(`"1"`)은 다음 날짜를 미리 알 수 없어 비어 있다.
+Set<DateTime> upcomingRepeatDays({
+  required String? rule,
+  required String? basis,
+  required DateTime? start,
+  required DateTime today,
+  required DateTime from,
+  required DateTime to,
+  List<DateTime> exDates = const [],
+}) {
+  if (rule == null || start == null || basis == '1') {
+    return const {};
+  }
+  final startDay = startOfDay(start);
+  final list = occurrences(
+    ruleText: rule,
+    start: start,
+    // 빈 기준은 occurrences 에서 오늘이 하한이 되므로, 펼치기에는 하한 없는 프리셋 기준을 쓴다.
+    basis: (basis == null || basis.isEmpty) ? '2' : basis,
+    today: today,
+    exDates: exDates,
+    limit: maxOccurrenceIterations,
+    rangeEnd: addDays(startOfDay(to), 1).subtract(const Duration(seconds: 1)),
+  );
+  final first = startOfDay(from);
+  final now = startOfDay(today);
+  return {
+    for (final c in list)
+      if (startOfDay(c).isAfter(startDay) &&
+          !startOfDay(c).isBefore(now) &&
+          !startOfDay(c).isBefore(first))
+        startOfDay(c),
+  };
+}
+
+/// 「반복 건너뛰기」를 누를 수 있는가: 다음 발생일이 있어야 한다 (마지막 회차·종료일 도달·날짜 목록의 마지막 날이면 흐림, Q171).
+/// 건너뛰기와 같은 계산(`removeOccurrence` 첫 회차 갈래)을 쓴다. [now] 는 시점이다.
+bool canSkipOccurrence({
+  required RepeatTask task,
+  required DateTime now,
+  tz.Location? taskZone,
+  required tz.Location deviceZone,
+}) {
+  final rule = RepeatRule.tryParse(task.rule);
+  final start = task.start;
+  if (rule == null || rule.isNone || start == null) {
+    return false;
+  }
+  final today = recurrenceNow(
+    now,
+    basis: task.basis,
+    taskZone: taskZone,
+    deviceZone: deviceZone,
+  );
+  return !removeOccurrence(
+    task: task,
+    occurrenceStart: start,
+    isFirstOccurrence: true,
+    today: today,
+  ).noNextOccurrence;
+}
