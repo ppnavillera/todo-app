@@ -54,6 +54,7 @@ class ScheduleColumns {
     this.repeatFirstDate,
     this.exDates = const [],
     this.nextOccurrenceAt,
+    this.unreadable = false,
   });
 
   factory ScheduleColumns.fromRow(JsonRow row) => ScheduleColumns(
@@ -69,6 +70,7 @@ class ScheduleColumns {
     repeatFirstDate: wallFromColumn(row['repeat_first_date']),
     exDates: exDatesFromColumn(row['ex_dates']),
     nextOccurrenceAt: row['next_occurrence_at'] as String?,
+    unreadable: _hasUnreadableDate(row),
   );
 
   final DateSpec date;
@@ -84,11 +86,17 @@ class ScheduleColumns {
   /// `timestamptz` 문자열 그대로.
   final String? nextOccurrenceAt;
 
+  /// 값이 있는데 읽지 못한 날짜가 있다 (값 없음과 다르다). 이런 행은 [toRow] 로 다시 쓰지 않는다.
+  final bool unreadable;
+
   /// 규칙 모듈이 쓰는 저장 값.
   String? get storedBasis => storedBasisOf(repeatBasis);
 
   /// 열 이름 → 값. 일정 열 전부를 넣는다(빈 값은 null, 빈 제외 날짜는 빈 목록).
-  JsonRow toRow() => {
+  /// [unreadable] 이면 [StateError]: 읽지 못한 값이 null 로 나가 서버의 날짜를 지우지 않게 한다. 부르는 쪽이 먼저 본다.
+  JsonRow toRow() => unreadable
+      ? throw StateError('읽지 못한 날짜가 있는 행은 다시 쓰지 않는다')
+      : {
     'start_local': date.start == null ? null : formatWall(date.start!),
     'due_local': date.due == null ? null : formatWall(date.due!),
     'is_all_day': date.isAllDay,
@@ -119,7 +127,17 @@ class ScheduleColumns {
           repeatFirstDate: repeatFirstDate,
           exDates: exDates,
           nextOccurrenceAt: nextOccurrenceAt,
+          unreadable: unreadable,
         );
+}
+
+bool _hasUnreadableDate(JsonRow row) {
+  bool bad(Object? value) => value != null && wallFromColumn(value) == null;
+  final exDates = row['ex_dates'];
+  return bad(row['start_local']) ||
+      bad(row['due_local']) ||
+      bad(row['repeat_first_date']) ||
+      (exDates != null && (exDates is! List || exDates.any(bad)));
 }
 
 /// `checklist_items` 행 → 규칙 모듈의 항목.

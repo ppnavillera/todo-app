@@ -67,6 +67,25 @@ void main() {
     expect(row['is_all_day'], false);
   });
 
+  test('§4.5 읽지 못한 날짜가 있는 행은 다시 쓰지 않는다 (빈 값과 구별)', () {
+    for (final row in [
+      {'start_local': '2027-03-08T09:00:00.123456'},
+      {'start_local': '2027-03-08T09:00', 'due_local': 'tomorrow'},
+      {
+        'start_local': '2027-03-08T09:00',
+        'ex_dates': ['2027-03-15', 'x'],
+      },
+    ]) {
+      final columns = ScheduleColumns.fromRow(row);
+      expect(columns.toRow, throwsStateError, reason: '$row');
+      expect(
+        columns.withTimeZoneIfMissing('Asia/Seoul').toRow,
+        throwsStateError,
+        reason: '$row',
+      );
+    }
+  });
+
   test('00 §8.4 time_zone 은 없을 때만 앱 시간대를 채우고, 있으면 그대로 둔다', () {
     final dated = ScheduleColumns(date: DateSpec(start: d(2027, 3, 8, 9)));
     expect(
@@ -85,6 +104,8 @@ void main() {
       const ScheduleColumns().withTimeZoneIfMissing('Asia/Seoul').timeZone,
       isNull,
     );
+    // 기기 시간대의 이름을 모르면 적지 않는다.
+    expect(dated.withTimeZoneIfMissing(null).timeZone, isNull);
   });
 
   test('§5.9.8 할 일 행과 체크리스트 행을 반복 규칙의 값으로 바꾼다', () {
