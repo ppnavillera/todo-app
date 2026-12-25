@@ -285,4 +285,107 @@ void main() {
       semantics.dispose();
     });
   });
+
+  // 지금 계산(§5.6 +1일·−1일)은 기억이 없어도 「같은 시각 다시 넣기」의 길이가 돌아온다. 그래서 다른 시각을 넣고,
+  // 합칠 때의 계산(종일이면 마감 없음·마지막 날 다음 날 00:00)은 도우미에 직접 넣어 본다.
+  group('§5.6 지운 끝 시각 기억 (창이 열려 있는 동안만)', () {
+    Future<void> pickNextHour(WidgetTester tester) async {
+      await press(tester, '시간 없음');
+      await tester.tap(find.text('확인'));
+      await tester.pumpAndSettle();
+    }
+
+    test('§5.6 다시 넣은 시각에 지운 길이를 붙인다 — 저장 값에 끝이 남지 않아도', () {
+      final morning = timedLength(
+        DateSpec(start: d(2026, 12, 24, 9), due: d(2026, 12, 24, 11)),
+      );
+      final overnight = timedLength(
+        DateSpec(start: d(2026, 12, 24, 22), due: d(2026, 12, 25, 1)),
+      );
+      expect(
+        withRememberedLength(DateSpec(start: d(2026, 12, 24, 9)), morning),
+        DateSpec(start: d(2026, 12, 24, 9), due: d(2026, 12, 24, 11)),
+      );
+      expect(
+        withRememberedLength(DateSpec(start: d(2026, 12, 24, 22)), overnight),
+        DateSpec(start: d(2026, 12, 24, 22), due: d(2026, 12, 25, 1)),
+      );
+    });
+
+    testWidgets('§5.6 지우기 → 다른 시각 넣기 → 같은 길이', (tester) async {
+      final semantics = tester.ensureSemantics();
+      // 다음 정시는 13:00. 09:00~11:00 의 두 시간이 유지된다.
+      final results = await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 24, 9), due: d(2026, 12, 24, 11)),
+        ),
+      );
+      await press(tester, '시간 지우기');
+      await pickNextHour(tester);
+      await press(tester, '저장');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24, 13), due: d(2026, 12, 24, 15)),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('§5.6 지우고 날을 옮긴 뒤 「오늘 저녁」에도 같은 길이', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 24, 22), due: d(2026, 12, 25, 1)),
+        ),
+        fromQuickAdd: true,
+      );
+      await press(tester, '시간 지우기');
+      await press(tester, '12월 30일');
+      await press(tester, '오늘 저녁');
+      await press(tester, '저장');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24, 17), due: d(2026, 12, 24, 20)),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('§5.6 저장하고 닫으면 잊는다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      var results = await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 24, 9), due: d(2026, 12, 24, 11)),
+        ),
+      );
+      await press(tester, '시간 지우기');
+      await press(tester, '저장');
+      await tester.pumpWidget(const SizedBox());
+      // 하루짜리 종일(마감 없음)로 저장된 할 일을 다시 연 것. 지운 길이를 기억하지 않는다.
+      results = await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 24), isAllDay: true),
+        ),
+      );
+      await pickNextHour(tester);
+      await press(tester, '저장');
+      expect(saved(results).date, DateSpec(start: d(2026, 12, 24, 13)));
+      semantics.dispose();
+    });
+
+    testWidgets('§5.6 마감이 없던 시각은 지웠다 넣어도 마감이 생기지 않는다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(
+        tester,
+        initial: ScheduleDraft(date: DateSpec(start: d(2026, 12, 24, 9))),
+      );
+      await press(tester, '시간 지우기');
+      await pickNextHour(tester);
+      await press(tester, '저장');
+      expect(saved(results).date, DateSpec(start: d(2026, 12, 24, 13)));
+      semantics.dispose();
+    });
+  });
 }

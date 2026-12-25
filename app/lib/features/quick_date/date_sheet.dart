@@ -48,6 +48,25 @@ class DateSheetDeleted extends DateSheetResult {
   const DateSheetDeleted();
 }
 
+/// 「시간 지우기」로 지우기 직전의 길이(마감 − 시작). 시간 지정이 아니거나 마감이 없으면 null.
+@visibleForTesting
+Duration? timedLength(DateSpec date) {
+  final start = date.start;
+  final due = date.due;
+  return date.isAllDay || start == null || due == null
+      ? null
+      : due.difference(start);
+}
+
+/// 시각을 다시 넣은 [timed] 의 마감을 [length] 로 맞춘다. [length] 가 null 이면 그대로.
+@visibleForTesting
+DateSpec withRememberedLength(DateSpec timed, Duration? length) {
+  final start = timed.start;
+  return length == null || start == null || timed.isAllDay
+      ? timed
+      : DateSpec(start: start, due: start.add(length));
+}
+
 /// [pro] 는 시트가 열린 채 바뀔 수 있다. [onOpenSettings] 는 설정 화면을 시트 위에 연다.
 Future<DateSheetResult?> showDateSheet(
   BuildContext context, {
@@ -122,6 +141,9 @@ class _DateSheetState extends State<DateSheet> {
   /// 「지속 시간」 탭에서 고치는 중인 값 (끝이 시작보다 이른 값도 들고 있다).
   DurationFields? _duration;
 
+  /// 「시간 지우기」로 지운 길이. 이 창이 열려 있는 동안만 기억한다 (사람 결정 2026-12-25).
+  Duration? _clearedLength;
+
   DateTime get _wallNow => wallOf(widget.clock.now(), widget.zones.appZone);
   DateTime get _today => startOfDay(_wallNow);
   int get _nextHourMinute => (_wallNow.hour + 1) % 24 * 60;
@@ -145,7 +167,28 @@ class _DateSheetState extends State<DateSheet> {
     }
   });
 
+  /// [base] 에 시각을 넣는다. 지웠던 시각을 다시 넣는 것이면 길이를 되살린다.
+  void _enterTime(ScheduleDraft base, int minute) {
+    var next = base.withTime(
+      minute,
+      now: widget.clock.now(),
+      zones: widget.zones,
+    );
+    if (base.date.isAllDay) {
+      next = next.withDate(withRememberedLength(next.date, _clearedLength));
+    }
+    _clearedLength = null;
+    _apply(next);
+  }
+
+  void _clearTime() {
+    _clearedLength = timedLength(_draft.date);
+    _apply(_draft.withoutTime(now: widget.clock.now(), zones: widget.zones));
+  }
+
   void _durationChanged(DurationFields fields) => setState(() {
+    // 「지속 시간」 탭에서 끝을 새로 정하면 지운 길이는 버린다.
+    _clearedLength = null;
     _duration = fields;
     if (fields.isValid) {
       _draft = _draft.withDate(fields.toDateSpec());
@@ -178,9 +221,7 @@ class _DateSheetState extends State<DateSheet> {
     if (minute == null || !mounted) {
       return;
     }
-    _apply(
-      _draft.withTime(minute, now: widget.clock.now(), zones: widget.zones),
-    );
+    _enterTime(_draft, minute);
   }
 
   Future<void> _pickRepeat() async {
@@ -355,14 +396,9 @@ class _DateSheetState extends State<DateSheet> {
           ),
           button(
             ds.quickThisEvening,
-            () => _apply(
-              _draft
-                  .pickDay(day(QuickDateValue.today))
-                  .withTime(
-                    timeCellMinute('evening', widget.smartTimes),
-                    now: widget.clock.now(),
-                    zones: widget.zones,
-                  ),
+            () => _enterTime(
+              _draft.pickDay(day(QuickDateValue.today)),
+              timeCellMinute('evening', widget.smartTimes),
             ),
           ),
         ],
@@ -456,12 +492,7 @@ class _DateSheetState extends State<DateSheet> {
                     : ds.timeText(start),
                 onTap: _pickTime,
                 clearName: ds.clearTime,
-                onClear: () => _apply(
-                  _draft.withoutTime(
-                    now: widget.clock.now(),
-                    zones: widget.zones,
-                  ),
-                ),
+                onClear: _clearTime,
               ),
             _row(
               icon: Icons.repeat,
