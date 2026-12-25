@@ -647,6 +647,11 @@ class SyncEngine {
   Future<void> setShowCompleted({required bool show}) =>
       _changeUserSettingsData((data) => data['showCompleted'] = show);
 
+  /// 빠른 지정 팝업의 모드 (`user_settings.data.quickDate.mode`, §7.4). `quickDate` 의 다른 키는 그대로 둔다.
+  Future<void> setQuickDateMode(String mode) => _changeUserSettingsData(
+    (data) => data['quickDate'] = {..._asMap(data['quickDate']), 'mode': mode},
+  );
+
   /// 로컬 `user_settings` 행(사용자당 한 행)의 `data` 를 복사해 [change] 로 고친 뒤 한 번 쓴다. 행이 아직 없으면 새로 넣는다.
   Future<void> _changeUserSettingsData(
     void Function(Map<String, Object?> data) change,

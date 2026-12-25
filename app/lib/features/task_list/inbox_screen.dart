@@ -18,6 +18,7 @@ import '../common/permanent_delete_dialog.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
+import '../quick_date/schedule_actions.dart';
 import 'complete_notice.dart';
 import 'completed_card.dart';
 import 'list_body.dart';
@@ -151,6 +152,23 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       _actionFailed.value = true;
     }
   }
+
+  /// 행의 「날짜」 (5A 계약 A3~A9). 창을 연 채 폭이 바뀌면 이 화면은 사라지므로 Navigator 의 context 로 연다 (A11).
+  Future<void> _openRowDate(String id) => openQuickDate(
+    Navigator.of(context).context,
+    ref.read(syncSessionProvider),
+    id,
+    onRejected: (notice) {
+      if (mounted) {
+        _notice.value = notice;
+      }
+    },
+    onFailed: () {
+      if (mounted) {
+        _actionFailed.value = true;
+      }
+    },
+  );
 
   @override
   void dispose() {
@@ -393,6 +411,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                         unawaited(_complete(id)),
                                     onReopen: (id) => unawaited(_reopen(id)),
                                     onOpen: widget.onOpenTask,
+                                    onDate: (id) => unawaited(_openRowDate(id)),
                                   ),
                                 ),
                               ],
@@ -750,6 +769,7 @@ class _TaskList extends ConsumerWidget {
     required this.onComplete,
     required this.onReopen,
     this.onOpen,
+    this.onDate,
   });
 
   final LocalList? inbox;
@@ -766,6 +786,9 @@ class _TaskList extends ConsumerWidget {
 
   /// 행의 제목 영역을 눌렀다 (할 일 ID).
   final void Function(String id)? onOpen;
+
+  /// 행의 「날짜」를 눌렀다 (할 일 ID).
+  final void Function(String id)? onDate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -815,6 +838,9 @@ class _TaskList extends ConsumerWidget {
                 onComplete(task.id);
               }
             },
+            onDate: onDate == null
+                ? null
+                : (row) => onDate!(row.task!.id),
             onOpen: onOpen == null
                 ? null
                 : (row) {

@@ -55,6 +55,7 @@ Future<QuickDateChoice?> showQuickDatePopup(
   required ValueChanged<QuickDateMode> onModeChanged,
   WeekStartDay weekStart = defaultWeekStartDay,
   SmartTimeSettings smartTimes = const SmartTimeSettings(),
+  Widget? banner,
 }) => showDialog<QuickDateChoice>(
   context: context,
   barrierColor: popupScrimColor,
@@ -67,6 +68,7 @@ Future<QuickDateChoice?> showQuickDatePopup(
     onModeChanged: onModeChanged,
     weekStart: weekStart,
     smartTimes: smartTimes,
+    banner: banner,
   ),
 );
 
@@ -80,6 +82,7 @@ class _QuickDatePopup extends StatefulWidget {
     required this.onModeChanged,
     required this.weekStart,
     required this.smartTimes,
+    this.banner,
   });
 
   final DateSpec current;
@@ -90,6 +93,9 @@ class _QuickDatePopup extends StatefulWidget {
   final ValueChanged<QuickDateMode> onModeChanged;
   final WeekStartDay weekStart;
   final SmartTimeSettings smartTimes;
+
+  /// 팝업 맨 위에 보이는 것 (부르는 쪽의 동기화 안내: 팝업이 목록의 안내 줄을 가린다).
+  final Widget? banner;
 
   @override
   State<_QuickDatePopup> createState() => _QuickDatePopupState();
@@ -226,6 +232,7 @@ class _QuickDatePopupState extends State<_QuickDatePopup> {
         child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              ?widget.banner,
               for (var row = 0; row < cells.length; row += columns)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

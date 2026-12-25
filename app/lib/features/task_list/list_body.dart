@@ -32,6 +32,7 @@ class TaskListBody extends StatefulWidget {
     this.onReorder,
     this.onComplete,
     this.onOpen,
+    this.onDate,
     this.footer,
   });
 
@@ -51,6 +52,9 @@ class TaskListBody extends StatefulWidget {
 
   /// 행의 제목 영역을 눌러 상세를 연다 (할 일 행만, 체크리스트 항목 행은 열지 않는다).
   final void Function(ViewRow row)? onOpen;
+
+  /// 행의 「날짜」 단추를 눌렀다 (할 일 행만).
+  final void Function(ViewRow row)? onDate;
 
   /// 목록 맨 아래에 붙는 것 (완료 칸). 같은 스크롤 안에 있다.
   final Widget? footer;
@@ -155,6 +159,7 @@ class _TaskListBodyState extends State<TaskListBody> {
       onToggleFold: () => widget.onToggleFold(row),
       onComplete: widget.onComplete == null ? null : () => widget.onComplete!(row),
       onOpen: widget.onOpen == null || row.task == null ? null : () => widget.onOpen!(row),
+      onDate: widget.onDate == null || row.task == null ? null : () => widget.onDate!(row),
     ),
   );
 

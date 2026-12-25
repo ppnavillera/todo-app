@@ -4,6 +4,7 @@ import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
+import 'row_date_action.dart';
 
 /// `lists.color` 의 hex 글자(`#FF6161`)를 색으로. 읽지 못하면 null (색 띠를 그리지 않는다).
 Color? parseListColor(String? hex) {
@@ -31,6 +32,7 @@ class TaskRowTile extends StatelessWidget {
     required this.onToggleFold,
     this.onComplete,
     this.onOpen,
+    this.onDate,
   });
 
   final ViewRow row;
@@ -49,6 +51,9 @@ class TaskRowTile extends StatelessWidget {
 
   /// 제목 영역을 눌러 상세를 연다 (접근성 이름 `{제목} 열기`). 할 일 행에만 있고 체크리스트 항목 행은 눌러도 열지 않는다 (4B-1 Q113). null 이면 열지 않는다.
   final VoidCallback? onOpen;
+
+  /// 「날짜」 단추(`{제목} 날짜`)를 눌렀다: 왼쪽으로 밀거나 마우스를 올리면 보인다 (할 일 행만).
+  final VoidCallback? onDate;
 
   Widget _titleNode(TextTheme textTheme, String title, bool done) {
     final blank = title.isEmpty;
@@ -96,6 +101,20 @@ class TaskRowTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final date = onDate;
+    final task = row.task;
+    if (date == null || task == null) {
+      return _content(context, null);
+    }
+    return RowDateAction(
+      label: str.a11yTaskDate(task.title),
+      onDate: date,
+      builder: _content,
+    );
+  }
+
+  /// 줄의 내용. [hover] 는 제목·날짜 글자 위에 겹치는 단추다 (오른쪽 끝의 접기·[trailing] 은 가리거나 밀지 않는다).
+  Widget _content(BuildContext context, Widget? hover) {
     final task = row.task;
     final item = row.checklist;
     final title = task?.title ?? item?.title ?? '';
@@ -154,14 +173,35 @@ class TaskRowTile extends StatelessWidget {
                   ),
                 // 행 본문의 접근성 이름 = 제목 그대로 (제목만 든 노드). 제목이 비면 회색 「제목 없음」 [임시, Q84·Q109].
                 // 상세를 여는 행이면 그 노드를 `{제목} 열기` 버튼이 감싸지만 제목 노드는 따로 남는다 (합치지 않는다).
-                Expanded(child: _openable(_titleNode(textTheme, title, done))),
-                if (row.dateLabel != null ||
-                    (task?.hasContent ?? false) ||
-                    row.childCount > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: _RightColumn(row: row),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _openable(
+                              _titleNode(textTheme, title, done),
+                            ),
+                          ),
+                          if (row.dateLabel != null ||
+                              (task?.hasContent ?? false) ||
+                              row.childCount > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: _RightColumn(row: row),
+                            ),
+                        ],
+                      ),
+                      if (hover != null)
+                        Positioned(
+                          top: 0,
+                          bottom: 0,
+                          right: 0,
+                          child: Center(child: hover),
+                        ),
+                    ],
                   ),
+                ),
                 if (row.childCount > 0)
                   Semantics(
                     container: true,

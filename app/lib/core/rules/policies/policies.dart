@@ -830,3 +830,7 @@ const int reminderScheduleMaxCount = 400;
 
 /// §5.10.3 (B-flutter §4.1) 웹이 예약하는 구간: 다음 24시간.
 const Duration reminderWebWindow = Duration(hours: 24);
+
+/// §2 S9 목록 행의 왼쪽 밀기 — [추정] 원본에서 거리를 재지 않았다. 「날짜」 단추 폭의 이 비율 이상 밀고 놓으면 단추가 남는다
+/// (빠르게 튕겨도 남는다). 끝까지 밀어 바로 실행하는 것은 스프린트 6. 사용처: `task_list/row_date_action.dart`.
+const double rowSwipeOpenFraction = 0.5;

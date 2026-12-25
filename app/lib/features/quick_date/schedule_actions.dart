@@ -1,0 +1,261 @@
+/// 일정(날짜·반복) 창을 열고 고른 것을 저장하는 순서. 상세 날짜 줄과 목록 행의 「날짜」가 같이 쓴다 (5A 계약 A9·A20b·A42).
+///
+/// 저장은 창을 **연 순간의 행**(`seen`)에 견줘 바꾼 열만 쓴다 (Q210). 그 사이 일정이 달라졌으면 엔진이 덮지 않고
+/// 「다른 기기에서 바뀜」을 낸다.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../app/settings_route.dart';
+import '../../app/sync_session.dart';
+import '../../core/rules/list_rules/list_rules.dart';
+import '../../core/rules/quick_date/quick_date.dart';
+import '../../core/rules/quick_date/quick_date_popup.dart';
+import '../../core/rules/schedule/schedule_draft.dart';
+import '../../data/remote/remote.dart';
+import '../../data/schedule/schedule_columns.dart';
+import '../../data/schedule/schedule_save.dart';
+import '../../data/sync/sync_engine.dart';
+import '../../data/sync/sync_notice.dart';
+import '../task_list/sync_notice_line.dart';
+import 'date_sheet.dart';
+import 'quick_date_popup.dart';
+
+/// 빠른 지정이 쓰는 설정 (`user_settings.data`, spec §7.4).
+class _DateSettings {
+  const _DateSettings(this.mode, this.smartTimes);
+
+  final QuickDateMode mode;
+  final SmartTimeSettings smartTimes;
+}
+
+Future<_DateSettings> _dateSettings(SyncSession session) async {
+  final rows = await session.store.allRows('user_settings');
+  final data = rows.isEmpty ? null : rows.first['data'];
+  final map = data is Map ? data : const <Object?, Object?>{};
+  final quick = map['quickDate'];
+  final times = map['smartTimes'];
+  int? minute(String key) {
+    final match = RegExp(
+      r'^(\d{1,2}):(\d{2})$',
+    ).firstMatch('${times is Map ? times[key] : null}');
+    if (match == null) {
+      return null;
+    }
+    final value = int.parse(match[1]!) * 60 + int.parse(match[2]!);
+    return value < 24 * 60 ? value : null;
+  }
+
+  return _DateSettings(
+    QuickDateMode.fromSetting(quick is Map ? quick['mode'] : null),
+    SmartTimeSettings(
+      morning: minute('morning'),
+      afternoon: minute('afternoon'),
+      evening: minute('evening'),
+      night: minute('night'),
+    ),
+  );
+}
+
+/// [draft] 를 저장한다. 저장할 수 없으면 [onFailed].
+Future<void> _saveDraft(
+  SyncSession session,
+  String taskId, {
+  required JsonRow seen,
+  required ScheduleDraft draft,
+  required VoidCallback onFailed,
+}) async {
+  try {
+    final saved = await session.engine.saveSchedule(
+      taskId,
+      seen: seen,
+      draft: draft,
+      appZoneName: await session.timeZones.timeZoneForNewSchedule(),
+      deviceZone: session.timeZones.zones.deviceZone,
+    );
+    if (saved == ScheduleSaveResult.unavailable) {
+      onFailed();
+    }
+  } on Object {
+    onFailed();
+  }
+}
+
+/// 달력 시트를 열고 고른 일정을 저장한다.
+///
+/// [stillOpen] 이 false 면 행을 읽는 사이 부른 화면이 사라진 것이라 열지 않는다. [blocked] 는 창이 닫힌 뒤 편집할 수
+/// 없게 됐는지 보고, 그렇다면 안내하고 true 를 돌려준다.
+Future<void> editScheduleWithSheet(
+  BuildContext context,
+  SyncSession session,
+  String taskId, {
+  required Widget banner,
+  required bool Function() stillOpen,
+  required Future<bool> Function() blocked,
+  required VoidCallback onFailed,
+}) async {
+  final navigator = Navigator.of(context);
+  final seen = await session.store.getRow('tasks', taskId);
+  if (seen == null || !context.mounted || !stillOpen()) {
+    return;
+  }
+  final columns = ScheduleColumns.fromRow(seen);
+  if (columns.unreadable) {
+    onFailed(); // 읽지 못한 날짜를 빈 값으로 보이고 덮지 않는다
+    return;
+  }
+  final settings = await _dateSettings(session);
+  if (!context.mounted || !stillOpen()) {
+    return;
+  }
+  final result = await showDateSheet(
+    context,
+    initial: scheduleDraftFromRow(seen),
+    clock: session.clock,
+    zones: session.timeZones.zones,
+    pro: session.pro,
+    onOpenSettings: () => unawaited(navigator.push(settingsRoute(session))),
+    smartTimes: settings.smartTimes,
+    exDates: columns.exDates,
+    banner: banner,
+  );
+  final draft = switch (result) {
+    DateSheetSaved(:final draft) => draft,
+    DateSheetDeleted() => ScheduleDraft(),
+    null => null,
+  };
+  if (draft == null || await blocked()) {
+    return;
+  }
+  await _saveDraft(
+    session,
+    taskId,
+    seen: seen,
+    draft: draft,
+    onFailed: onFailed,
+  );
+}
+
+/// 지금 편집할 수 없는 할 일이면 그 거절 안내를, 아니면 null (휴지통·보관된 목록, §5.1).
+Future<SyncNotice?> _rejectionOf(SyncSession session, String taskId) async {
+  final task = await session.store.getRow('tasks', taskId);
+  if (task == null) {
+    return null;
+  }
+  final listId = task['list_id'];
+  final list = listId is String
+      ? await session.store.getRow('lists', listId)
+      : null;
+  final block = editBlock(
+    inTrash: task['deleted_at'] != null,
+    listClosed: list?['is_closed'] == true,
+  );
+  final code = switch (block) {
+    EditBlock.none => null,
+    EditBlock.trash => 'IN_TRASH',
+    EditBlock.closedList => 'LIST_CLOSED',
+  };
+  return code == null
+      ? null
+      : SyncNotice(
+          SyncNoticeKind.saveFailed,
+          table: 'tasks',
+          rowId: taskId,
+          code: code,
+        );
+}
+
+/// 목록 행의 「날짜」: 빠른 지정 팝업을 열고 누른 것을 한다. [context] 는 화면 폭이 바뀌어도 남는 것(Navigator)이어야
+/// 팝업이 열린 채 목록이 다시 만들어져도 고른 값이 저장된다 (A11).
+Future<void> openQuickDate(
+  BuildContext context,
+  SyncSession session,
+  String taskId, {
+  required ValueChanged<SyncNotice> onRejected,
+  required VoidCallback onFailed,
+}) async {
+  Future<bool> blocked() async {
+    final notice = await _rejectionOf(session, taskId);
+    if (notice != null) {
+      onRejected(notice);
+    }
+    return notice != null;
+  }
+
+  if (await blocked()) {
+    return;
+  }
+  final seen = await session.store.getRow('tasks', taskId);
+  if (seen == null) {
+    return;
+  }
+  if (ScheduleColumns.fromRow(seen).unreadable) {
+    onFailed();
+    return;
+  }
+  final settings = await _dateSettings(session);
+  if (!context.mounted) {
+    return;
+  }
+  // 팝업·시트가 목록의 안내 줄을 가리므로 열려 있는 동안 온 안내를 그 위에 보인다.
+  final notice = ValueNotifier<SyncNotice?>(null);
+  final subscription = session.engine.notices.listen(
+    (value) => notice.value = value,
+  );
+  final banner = ValueListenableBuilder<SyncNotice?>(
+    valueListenable: notice,
+    builder: (context, value, _) => value == null
+        ? const SizedBox.shrink()
+        : SyncNoticeLine(notice: value, store: session.store),
+  );
+  try {
+    final draft = scheduleDraftFromRow(seen);
+    final choice = await showQuickDatePopup(
+      context,
+      current: draft.date,
+      mode: settings.mode,
+      // 「반복 건너뛰기」의 동작은 계약 9장 순서 6 이다. 그때까지 흐리게 둔다.
+      canSkip: false,
+      clock: session.clock,
+      zones: session.timeZones.zones,
+      onModeChanged: (mode) => unawaited(
+        session.engine.setQuickDateMode(mode.name).catchError((Object _) {
+          onFailed();
+        }),
+      ),
+      smartTimes: settings.smartTimes,
+      banner: banner,
+    );
+    final next = switch (choice) {
+      QuickDateApply(:final date) => draft.withDate(date),
+      QuickDateClear() => ScheduleDraft(),
+      QuickDateOpenCalendar() || QuickDateSkipRepeat() || null => null,
+    };
+    if (choice is QuickDateOpenCalendar && context.mounted) {
+      await editScheduleWithSheet(
+        context,
+        session,
+        taskId,
+        banner: banner,
+        stillOpen: () => true,
+        blocked: blocked,
+        onFailed: onFailed,
+      );
+      return;
+    }
+    if (next == null || await blocked()) {
+      return;
+    }
+    await _saveDraft(
+      session,
+      taskId,
+      seen: seen,
+      draft: next,
+      onFailed: onFailed,
+    );
+  } finally {
+    unawaited(subscription.cancel());
+  }
+}

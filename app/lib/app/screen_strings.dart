@@ -201,6 +201,10 @@ String a11ySortChip(String name) => '정렬 $name';
 
 /// 행의 체크 상자 `{제목} 완료`, 완료 칸의 체크 상자 `{제목} 완료 해제`, 접기 표시 `{제목} 접기`·`{제목} 펼치기`.
 String a11yTaskComplete(String title) => '$title 완료';
+
+/// 행의 「날짜」 단추 (5A 계약 4장).
+String a11yTaskDate(String title) => '$title 날짜';
+const String rowDateActionText = '날짜';
 String a11yTaskUncomplete(String title) => '$title 완료 해제';
 String a11yTaskCollapse(String title) => '$title 접기';
 String a11yTaskExpand(String title) => '$title 펼치기';

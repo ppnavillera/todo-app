@@ -20,7 +20,6 @@ import '../../app/layout.dart'
         detailBarLeftPadding,
         isWideLayout;
 import '../../app/screen_strings.dart' as str;
-import '../../app/settings_route.dart';
 import '../../app/sync_session.dart';
 import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_messages.dart';
@@ -29,12 +28,9 @@ import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/quick_add/draft.dart';
 import '../../core/rules/quick_add/initial_values.dart';
-import '../../core/rules/schedule/schedule_draft.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
-import '../../data/schedule/schedule_columns.dart';
-import '../../data/schedule/schedule_save.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../../data/sync/typed_journal.dart';
@@ -43,7 +39,7 @@ import '../../platform/input_focus/input_focus.dart';
 import '../common/labeled_text_field.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
-import '../quick_date/date_sheet.dart';
+import '../quick_date/schedule_actions.dart';
 import '../task_list/list_body.dart' show rowDateTexts;
 import '../task_list/rejection_text.dart';
 import '../task_list/sync_notice_line.dart';
@@ -1007,59 +1003,26 @@ class TaskDetailViewState extends State<TaskDetailView>
             : SyncNoticeLine(notice: value, store: widget.session.store),
       );
 
-  /// 달력 시트를 열고 고른 일정을 저장한다. 연 순간의 행(`seen`)에 견줘 **바꾼 열만** 쓴다 (Q210). 그 사이 일정이 달라졌으면
-  /// 엔진이 덮지 않고 「다른 기기에서 바뀜」을 낸다.
+  /// 달력 시트를 열고 고른 일정을 저장한다 (순서는 `quick_date/schedule_actions.dart`).
   Future<void> _openDate() async {
     if (_task == null || guardEdit()) {
       return;
     }
-    final session = widget.session;
     final id = _boundId;
-    final navigator = Navigator.of(context);
-    final seen = await session.store.getRow('tasks', id);
-    if (seen == null || !mounted || _boundId != id) {
-      return;
-    }
-    final columns = ScheduleColumns.fromRow(seen);
-    if (columns.unreadable) {
-      _showToast(str.saveFailedNotice); // 읽지 못한 날짜를 빈 값으로 보이고 덮지 않는다
-      return;
-    }
-    final result = await showDateSheet(
+    await editScheduleWithSheet(
       context,
-      initial: scheduleDraftFromRow(seen),
-      clock: session.clock,
-      zones: session.timeZones.zones,
-      pro: session.pro,
-      onOpenSettings: () => unawaited(navigator.push(settingsRoute(session))),
-      exDates: columns.exDates,
+      widget.session,
+      id,
       banner: _syncNoticeLine(_syncNotice),
+      stillOpen: () => mounted && _boundId == id,
+      // 창이 열린 동안 폭이 바뀌어 이 상세(패널)가 사라져도 고른 값은 저장한다 (A11). 그 사이 편집할 수 없게 됐으면 저장하지 않는다.
+      blocked: () async => mounted && _boundId == id && guardEdit(),
+      onFailed: () {
+        if (mounted) {
+          _showToast(str.saveFailedNotice);
+        }
+      },
     );
-    final draft = switch (result) {
-      DateSheetSaved(:final draft) => draft,
-      DateSheetDeleted() => ScheduleDraft(),
-      null => null,
-    };
-    // 창이 열린 동안 폭이 바뀌어 이 상세(패널)가 사라져도 고른 값은 저장한다 (A11). 그 사이 편집할 수 없게 됐으면 저장하지 않는다.
-    if (draft == null || (mounted && _boundId == id && guardEdit())) {
-      return;
-    }
-    try {
-      final saved = await session.engine.saveSchedule(
-        id,
-        seen: seen,
-        draft: draft,
-        appZoneName: await session.timeZones.timeZoneForNewSchedule(),
-        deviceZone: session.timeZones.zones.deviceZone,
-      );
-      if (saved == ScheduleSaveResult.unavailable && mounted) {
-        _showToast(str.saveFailedNotice);
-      }
-    } on Object {
-      if (mounted) {
-        _showToast(str.saveFailedNotice);
-      }
-    }
   }
 
   // ── 그리기 ─────────────────────────────────────────────────────
