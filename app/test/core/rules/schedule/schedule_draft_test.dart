@@ -146,4 +146,52 @@ void main() {
       expect(v.dated(d(2026, 12, 24)), v);
     });
   });
+
+  group('§5.9.2·Q182 특정 날짜: 이미 있던 규칙의 지난 회차로 돌아가지 않는다', () {
+    // 12-24 회차를 완료해 시작이 12-30 이 된 할 일. 완료한 날은 목록에 남아 있다.
+    final today = d(2026, 12, 24);
+    ScheduleDraft done(String dates) => ScheduleDraft(
+      date: DateSpec(start: d(2026, 12, 30, 9)),
+      rule: 'ERULE:NAME=CUSTOM;BYDATE=$dates',
+      basis: '0',
+    );
+    DateTime? startAfter(ScheduleDraft v, String dates) => v
+        .withRepeat('ERULE:NAME=CUSTOM;BYDATE=$dates', '0', today: today)
+        .date
+        .start;
+
+    test('§5.9.2 완료한 오늘: 날을 하나 더해도 시작은 그대로', () {
+      expect(
+        startAfter(done('20261224,20261230'), '20261224,20261230,20261231'),
+        d(2026, 12, 30, 9),
+      );
+    });
+
+    test('§5.9.2 미리 건너뛴 앞날: 날을 하나 더해도 시작은 그대로', () {
+      expect(
+        startAfter(
+          done('20261224,20261226,20261230'),
+          '20261224,20261226,20261230,20270110',
+        ),
+        d(2026, 12, 30, 9),
+      );
+    });
+
+    test('§5.9.2 같은 창에서 껐다가 다시 켠 지난 회차도 새로 고른 날이 아니다', () {
+      final removed = done(
+        '20261224,20261230',
+      ).withRepeat('ERULE:NAME=CUSTOM;BYDATE=20261230', '0', today: today);
+      expect(startAfter(removed, '20261224,20261230'), d(2026, 12, 30, 9));
+    });
+
+    test('§5.9.2 이번에 새로 고른 이른 날로는 옮기고, 끄면 돌아온다', () {
+      final added = done('20261224,20261230').withRepeat(
+        'ERULE:NAME=CUSTOM;BYDATE=20261224,20261228,20261230',
+        '0',
+        today: today,
+      );
+      expect(added.date.start, d(2026, 12, 28, 9));
+      expect(startAfter(added, '20261224,20261230'), d(2026, 12, 30, 9));
+    });
+  });
 }

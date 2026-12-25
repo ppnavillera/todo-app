@@ -55,16 +55,17 @@ void main() {
         ScheduleDraft(date: DateSpec(start: d(2026, 12, 24), isAllDay: true)),
       ),
     ]) {
-      testWidgets('§5.6 $name: 「시간」을 그대로 확인해도 지난 시각이 되지 않는다', (
-        tester,
-      ) async {
+      testWidgets('§5.6 $name: 「시간」을 그대로 확인해도 지난 시각이 되지 않는다', (tester) async {
         final semantics = tester.ensureSemantics();
         final results = await open(tester, initial: initial, clock: late());
         await press(tester, '시간 없음');
         await tester.tap(find.text('확인'));
         await tester.pumpAndSettle();
         await press(tester, '저장');
-        expect(saved(results).date.start!.isAfter(d(2026, 12, 24, 23, 30)), isTrue);
+        expect(
+          saved(results).date.start!.isAfter(d(2026, 12, 24, 23, 30)),
+          isTrue,
+        );
         semantics.dispose();
       });
     }
@@ -89,6 +90,35 @@ void main() {
       await tester.pumpAndSettle();
       await press(tester, '저장');
       expect(saved(results), initial);
+      semantics.dispose();
+    });
+  });
+
+  group('§5.9.2 완료한 회차가 있는 「특정 날짜」', () {
+    testWidgets('§5.9.2·Q182 날을 하나 더해도 시작일이 완료한 오늘로 돌아가지 않는다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 30, 9)),
+          rule: 'ERULE:NAME=CUSTOM;BYDATE=20261224,20261230',
+          basis: '0',
+        ),
+      );
+      final repeatRow = find.bySemanticsLabel(RegExp('^반복 (?!종료|지우기)'));
+      await tester.ensureVisible(repeatRow);
+      await tester.tap(repeatRow);
+      await tester.pumpAndSettle();
+      await press(tester, '사용자 설정');
+      await press(tester, '12월 31일');
+      await tester.tap(find.bySemanticsLabel('저장').last);
+      await tester.pumpAndSettle();
+      await press(tester, '저장');
+      expect(
+        saved(results).rule,
+        'ERULE:NAME=CUSTOM;BYDATE=20261224,20261230,20261231',
+      );
+      expect(saved(results).date.start, d(2026, 12, 30, 9));
       semantics.dispose();
     });
   });

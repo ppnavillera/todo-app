@@ -11,7 +11,7 @@ import '../time/wall_clock.dart';
 class ScheduleDraft {
   /// [rule]·[basis] 는 저장 값(`"0"`·`"1"`·`"2"`) 모양이다.
   ScheduleDraft({DateSpec date = const DateSpec(), String? rule, String? basis})
-    : this._(date, rule, basis, rule, date.start);
+    : this._(date, rule, basis, rule, date.start, rule, date.start);
 
   const ScheduleDraft._(
     this.date,
@@ -19,6 +19,8 @@ class ScheduleDraft {
     this.basis,
     this._anchorRule,
     this._anchorStart,
+    this._savedRule,
+    this._savedStart,
   );
 
   final DateSpec date;
@@ -28,6 +30,10 @@ class ScheduleDraft {
   /// 규칙을 정했을 때의 규칙과 시작. 날짜를 옮기면 여기서 다시 만들어, 원래 날로 돌아오면 원래 규칙이 된다.
   final String? _anchorRule;
   final DateTime? _anchorStart;
+
+  /// 창을 열 때 저장돼 있던 규칙과 시작. 창에서 몇 번을 고쳐도 바뀌지 않는다.
+  final String? _savedRule;
+  final DateTime? _savedStart;
 
   /// 날짜를 [next] 로 바꾼다. 시작한 날이 달라지면 규칙을 새 날짜에 맞춘다 (§5.9.4 날짜를 바꿀 때). 새 날이 종료일보다
   /// 늦으면 종료일을 새 날로 옮긴다 (그대로면 회차가 하나도 없다, §5.9.3). 원래 날로 돌아오면 원래 종료일이다.
@@ -46,6 +52,8 @@ class ScheduleDraft {
       basis,
       _anchorRule,
       _anchorStart,
+      _savedRule,
+      _savedStart,
     );
   }
 
@@ -79,7 +87,15 @@ class ScheduleDraft {
     required DateTime today,
   }) {
     if (rule == null) {
-      return ScheduleDraft._(date, null, null, null, date.start);
+      return ScheduleDraft._(
+        date,
+        null,
+        null,
+        null,
+        date.start,
+        _savedRule,
+        _savedStart,
+      );
     }
     var dated_ = date.start == null
         ? DateSpec(start: startOfDay(today), isAllDay: true)
@@ -88,7 +104,15 @@ class ScheduleDraft {
     if (first != null && first != startOfDay(dated_.start!)) {
       dated_ = applyDate(dated_, first);
     }
-    return ScheduleDraft._(dated_, rule, basis, rule, dated_.start);
+    return ScheduleDraft._(
+      dated_,
+      rule,
+      basis,
+      rule,
+      dated_.start,
+      _savedRule,
+      _savedStart,
+    );
   }
 
   /// 종료 조건을 바꾼다. 반복이 없으면 그대로.
@@ -104,37 +128,50 @@ class ScheduleDraft {
       basis,
       withRepeatEnd(anchor, end),
       _anchorStart,
+      _savedRule,
+      _savedStart,
     );
   }
 
-  /// 「특정 날짜」 규칙에서 시작일이 될 날: 고른 날 가운데 가장 이른 날 (Q182). 목록에 남은 지난 회차로 돌아가지 않게,
-  /// 오늘과 지금 시작일 중 이른 쪽부터 본다. 다른 규칙이면 null.
-  static DateTime? _firstListedDay(
-    String rule,
-    DateTime start,
-    DateTime today,
-  ) {
-    final parsed = RepeatRule.tryParse(rule);
-    if (parsed == null || !parsed.isDatesMode) {
+  /// 「특정 날짜」 규칙에서 시작일이 될 날: 고른 날 가운데 가장 이른 날 (Q182). 지난 회차로 돌아가지 않게, 오늘과
+  /// 지금 시작일 중 이른 쪽부터 본다. 저장된 규칙도 「특정 날짜」였으면 그 목록에 있던 날은 저장된 시작일과 지금 시작일
+  /// 이후만 본다 — 앞선 것은 완료했거나 건너뛴 회차다. 그보다 이른 날은 이번에 새로 고른 날만 된다. 다른 규칙이면 null.
+  DateTime? _firstListedDay(String rule, DateTime start, DateTime today) {
+    final chosen = _listedDays(rule);
+    if (chosen.isEmpty) {
       return null;
     }
     final from = startOfDay(start.isBefore(today) ? start : today);
+    final saved = _listedDays(_savedRule).toSet();
+    final savedStart = _savedStart;
+    final kept = savedStart != null && savedStart.isAfter(start)
+        ? startOfDay(savedStart)
+        : startOfDay(start);
     DateTime? first;
-    for (final text in parsed.byDate) {
-      final m = RegExp(r'^(\d{4})(\d{2})(\d{2})$').firstMatch(text);
-      if (m == null) {
-        continue;
-      }
-      final day = DateTime.utc(
-        int.parse(m.group(1)!),
-        int.parse(m.group(2)!),
-        int.parse(m.group(3)!),
-      );
-      if (!day.isBefore(from) && (first == null || day.isBefore(first))) {
+    for (final day in chosen) {
+      if (!day.isBefore(saved.contains(day) ? kept : from) &&
+          (first == null || day.isBefore(first))) {
         first = day;
       }
     }
     return first;
+  }
+
+  /// 「특정 날짜」 규칙의 날들. 다른 규칙이면 비어 있다.
+  static List<DateTime> _listedDays(String? rule) {
+    final parsed = RepeatRule.tryParse(rule);
+    if (parsed == null || !parsed.isDatesMode) {
+      return const [];
+    }
+    return [
+      for (final text in parsed.byDate)
+        if (RegExp(r'^\d{8}$').hasMatch(text))
+          DateTime.utc(
+            int.parse(text.substring(0, 4)),
+            int.parse(text.substring(4, 6)),
+            int.parse(text.substring(6, 8)),
+          ),
+    ];
   }
 
   static String? _keepingFirst(String? rule, DateTime? start) {
