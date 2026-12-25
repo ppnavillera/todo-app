@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app_services.dart';
 import 'package:todo_app/app/sync_session.dart';
+import 'package:todo_app/data/sync/typed_journal.dart';
 import 'package:todo_app/features/auth/auth_service.dart';
 import 'package:todo_app/platform/background_sync/background_sync_api.dart';
 
@@ -133,10 +134,13 @@ class AppTestBed {
       auth: auth,
       openSession: (userId) {
         openSessionCalls++;
-        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler);
+        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: journalStorage);
       },
     );
   }
+
+  /// 웹의 치던 글 기록 (Q176). 기본은 없다(안드로이드와 같다). 앱을 열기 전에 넣는다.
+  JournalStorage? journalStorage;
 
   /// 첨부 플랫폼 포트의 가짜 (4B-3): 고르기 호출·열린 주소를 시험이 본다.
   final FakeFilePicker filePicker = FakeFilePicker();
