@@ -381,17 +381,17 @@ class TaskCheckBox extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: _faded(
               Container(
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(
-                color: checked ? color : null,
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: color, width: 1.6),
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: checked ? color : null,
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: color, width: 1.6),
+                ),
+                child: checked
+                    ? const Icon(Icons.check, size: 13, color: Colors.white)
+                    : null,
               ),
-              child: checked
-                  ? const Icon(Icons.check, size: 13, color: Colors.white)
-                  : null,
-            ),
             ),
           ),
         ),
