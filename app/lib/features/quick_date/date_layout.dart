@@ -41,6 +41,9 @@ const Color dateFaintColor = Color(0xFFABABAB);
 /// 시트 아래 「삭제」의 색.
 const Color dateDeleteColor = Color(0xFFE03131);
 
+/// 빠른 지정 팝업의 못 누르는 그림 (캡처 `31`).
+const Color quickDisabledColor = Color(0xFFBABABA);
+
 /// 지난 날을 골랐을 때의 동그라미 (캡처 `63`).
 const Color calendarPastSelectedColor = Color(0xFFE13E39);
 

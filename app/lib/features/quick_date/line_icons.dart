@@ -160,7 +160,7 @@ class _LinePainter extends CustomPainter {
             text: text ?? '',
             style: TextStyle(
               fontFamily: appFontFamily,
-              fontSize: 8,
+              fontSize: 9.5,
               height: 1,
               fontWeight: FontWeight.w700,
               color: color,
@@ -175,10 +175,15 @@ class _LinePainter extends CustomPainter {
         label.dispose();
       case LineGlyph.calendarPick:
         box();
-        for (final y in const [12.8, 17.0]) {
-          for (final x in const [7.5, 12.0, 16.5]) {
-            canvas.drawCircle(Offset(x, y), 1.2, fill);
-          }
+        // 윗줄 셋, 아랫줄 둘 (캡처 `31`).
+        for (final (x, y) in const [
+          (7.5, 12.8),
+          (12.0, 12.8),
+          (16.5, 12.8),
+          (7.5, 17.0),
+          (12.0, 17.0),
+        ]) {
+          canvas.drawCircle(Offset(x, y), 1.2, fill);
         }
       case LineGlyph.calendarSkip:
         box();

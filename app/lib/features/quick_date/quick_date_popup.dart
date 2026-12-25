@@ -11,8 +11,11 @@ import '../../core/clock/time_zones.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/quick_date/quick_date.dart';
 import '../../core/rules/quick_date/quick_date_popup.dart';
+import '../../core/rules/time/wall_clock.dart';
 import 'date_layout.dart';
 import 'date_strings.dart' as ds;
+import 'date_widgets.dart';
+import 'line_icons.dart';
 
 /// 팝업의 결과. 바깥 누르기·뒤로, 그리고 값이 지금과 같으면 null.
 sealed class QuickDateChoice {
@@ -54,6 +57,7 @@ Future<QuickDateChoice?> showQuickDatePopup(
   SmartTimeSettings smartTimes = const SmartTimeSettings(),
 }) => showDialog<QuickDateChoice>(
   context: context,
+  barrierColor: popupScrimColor,
   builder: (_) => _QuickDatePopup(
     current: current,
     mode: mode,
@@ -111,22 +115,28 @@ class _QuickDatePopupState extends State<_QuickDatePopup> {
     QuickCellKind.none || QuickCellKind.smartTime => '',
   };
 
-  IconData _icon(QuickCell cell) => switch (cell.kind) {
+  LineGlyph _glyph(QuickCell cell) => switch (cell.kind) {
     QuickCellKind.date => switch (cell.value) {
-      'today' => Icons.today,
-      'tomorrow' => Icons.wb_twilight,
-      'nextMonday' => Icons.next_week_outlined,
-      'pick' => Icons.calendar_month_outlined,
-      _ => Icons.event_busy_outlined,
+      'today' || 'nextMonday' => LineGlyph.calendarText,
+      'tomorrow' => LineGlyph.sunrise,
+      'pick' => LineGlyph.calendarPick,
+      _ => LineGlyph.calendarClear,
     },
-    QuickCellKind.repeat => Icons.redo,
+    QuickCellKind.repeat => LineGlyph.calendarSkip,
     QuickCellKind.time =>
-      cell.value == 'none' ? Icons.timer_off_outlined : Icons.schedule,
+      cell.value == 'none' ? LineGlyph.noTime : LineGlyph.clock,
     QuickCellKind.relative =>
       relativeCellMinutes(cell.value) > 0
-          ? Icons.add_circle_outline
-          : Icons.remove_circle_outline,
-    QuickCellKind.none || QuickCellKind.smartTime => Icons.circle_outlined,
+          ? LineGlyph.plusTime
+          : LineGlyph.minusTime,
+    QuickCellKind.none || QuickCellKind.smartTime => LineGlyph.blank,
+  };
+
+  /// 달력 칸 그림 안의 글: 「오늘」은 오늘의 날짜, 「다음 월요일」은 「Mo」 (캡처 `31`).
+  String? _glyphText(QuickCell cell) => switch (cell.value) {
+    'today' => '${wallOf(widget.clock.now(), widget.zones.appZone).day}',
+    'nextMonday' => 'Mo',
+    _ => null,
   };
 
   void _press(QuickCell cell) {
@@ -178,20 +188,22 @@ class _QuickDatePopupState extends State<_QuickDatePopup> {
         onTap: tap,
         borderRadius: BorderRadius.circular(dateCardRadius),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: 9),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                _icon(cell),
-                size: 30,
-                color: enabled ? appPrimaryColor : dateFaintColor,
+              LineIcon(
+                _glyph(cell),
+                size: 34,
+                stroke: 1.7,
+                color: enabled ? appPrimaryColor : quickDisabledColor,
+                text: _glyphText(cell),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 10),
               Text(
                 text,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12, color: popupIconColor),
+                style: const TextStyle(fontSize: 12, color: dateFaintColor),
               ),
             ],
           ),
@@ -207,14 +219,10 @@ class _QuickDatePopupState extends State<_QuickDatePopup> {
     final switchName = _mode == QuickDateMode.basic
         ? ds.toAdvancedMode
         : ds.toBasicMode;
-    return Dialog(
-      backgroundColor: Colors.white,
-      insetPadding: const EdgeInsets.all(datePadding),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: dateDialogWidth),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(8),
-          child: Column(
+    return DateDialog(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(8, 17, 8, 4),
+        child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               for (var row = 0; row < cells.length; row += columns)
@@ -236,12 +244,15 @@ class _QuickDatePopupState extends State<_QuickDatePopup> {
                 excludeSemantics: true,
                 child: TextButton(
                   onPressed: _switchMode,
-                  child: Text(switchName),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(switchName, style: const TextStyle(fontSize: 13)),
                 ),
               ),
             ],
           ),
-        ),
       ),
     );
   }
