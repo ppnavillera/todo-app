@@ -25,6 +25,7 @@ typedef PermanentDelete = ({bool note, int count});
 
 const String _heldKey = 'held';
 const String _fromOtherKey = 'from_other';
+const String _fromTitleKey = 'from_title';
 
 /// 자동 저장 항목에 적는 실행 ID (`run_presence.dart`).
 const String _runKey = 'run';

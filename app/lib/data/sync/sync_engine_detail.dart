@@ -756,11 +756,37 @@ extension SyncEngineDetail on SyncEngine {
     bool moved(Object? content) =>
         !sameText(content, then['content']) &&
         (from == null || !sameText(content, from));
-    void keepTheirs() =>
-        _notice(SyncNoticeKind.changedElsewhere, table: 'tasks', rowId: id);
+    // 비우지 않는다: 서버 행을 받고, 뒤의 보류 쓰기는 **내 전환 바로 뒤의 version** 에 두어 남의 본문과 견주게 한다.
+    Future<void> keepTheirs(int seen) async {
+      final args = entry.payload['args']! as Map;
+      final mine = (args['p_expected_version']! as num).toInt() + 1;
+      final stored = await _storeServerRows(
+        seq: entry.seq,
+        mark: await _deletionsMark(),
+        rereadIfOlder: true,
+        read: (_) async => [
+          (table: 'tasks', id: id, row: await _remote.fetchRow('tasks', id)),
+        ],
+        also: (_, _) async {
+          for (final other in await _laterUpdates(entry.seq, 'tasks', id)) {
+            await _store.replaceQueueEntry(
+              other.seq,
+              payload: {...other.payload, 'expected_version': mine},
+            );
+          }
+          await _bumpLaterRpcs(entry.seq, 'tasks', id, mine);
+          await _bumpLaterTrash(entry.seq, id, from: seen, to: mine);
+        },
+      );
+      if (!stored) {
+        throw const RemoteException.network('stale server row');
+      }
+      _notice(SyncNoticeKind.changedElsewhere, table: 'tasks', rowId: id);
+    }
+
     // 응답을 잃고 다시 보낸 전환은 **지금의** 할 일 행을 돌려준다: 첫 비우기 전에도 본다.
     if (from != null && moved((result['task'] as Map)['content'])) {
-      keepTheirs();
+      await keepTheirs(version);
       return;
     }
     var since = mark;
@@ -788,29 +814,15 @@ extension SyncEngineDetail on SyncEngine {
         if (!_isVersionConflict(e) || attempt >= conflictRetryMax) {
           rethrow;
         }
-        final server = serverRowOf(e) ?? await _remote.fetchRow('tasks', id);
+        final details = serverRowOf(e); // 일부 열만 올 수 있다
+        final server = details != null && details.containsKey('content')
+            ? details
+            : await _remote.fetchRow('tasks', id);
         if (server == null) {
           throw const RemoteException(status: 404, message: 'NOT_FOUND');
         }
         if (moved(server['content'])) {
-          // 비우지 않고 서버 행을 받는다. 뒤의 보류 쓰기는 version 을 올리지 않아 제 충돌 처리를 탄다.
-          final stored = await _storeServerRows(
-            seq: entry.seq,
-            mark: since,
-            rereadIfOlder: true,
-            read: (_) async => [
-              (
-                table: 'tasks',
-                id: id,
-                row: await _remote.fetchRow('tasks', id),
-              ),
-            ],
-            also: (_, _) async {},
-          );
-          if (!stored) {
-            throw const RemoteException.network('stale server row');
-          }
-          keepTheirs();
+          await keepTheirs(version);
           return;
         }
         final current = (server['version']! as num).toInt();

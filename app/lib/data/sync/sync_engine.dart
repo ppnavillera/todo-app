@@ -905,6 +905,9 @@ class SyncEngine {
         'base': base,
         'autosave': autosave,
         if (autosave) _runKey: _runs.runId,
+        // 항목을 지울 때 보던 제목: 충돌 때 남이 바꾼 제목인지 가린다.
+        if (table == 'checklist_items' && actual['deleted_at'] != null)
+          _fromTitleKey: '${row['title'] ?? ''}',
       },
     );
     return true;
@@ -1811,6 +1814,10 @@ class SyncEngine {
             keptTheirs =
                 theirs != null &&
                 await _holdText(table, id, theirs, fromOther: true);
+            if (table == 'checklist_items' &&
+                await _holdDeletedTitle(id, payload, later, compared)) {
+              keptTheirs = true;
+            }
             rows[0] = (
               table: table,
               id: id,
@@ -1859,6 +1866,41 @@ class SyncEngine {
         }
       }
     }
+  }
+
+  /// 이 항목을 지우는 저장이 남이 바꾼 제목까지 지우면 그 제목을 보관한다 (00 §8.3). 새로 보관했으면 true.
+  Future<bool> _holdDeletedTitle(
+    String id,
+    JsonRow head,
+    List<QueueEntry> later,
+    JsonRow server,
+  ) async {
+    final edits = [
+      head,
+      for (final other in later)
+        if (other.kind == queueUpdateRow &&
+            other.payload['table'] == 'checklist_items' &&
+            other.payload['id'] == id)
+          other.payload,
+    ];
+    if (!edits.any((edit) => (edit['changes']! as Map)['deleted_at'] != null)) {
+      return false;
+    }
+    final mine = [
+      for (final edit in edits) ...[
+        edit[_fromTitleKey],
+        (edit['base']! as Map)['title'],
+        (edit['changes']! as Map)['title'],
+      ],
+    ];
+    if (mine.any(
+      (title) => title != null && sameText(title, server['title']),
+    )) {
+      return false;
+    }
+    final theirs = _textOf('checklist_items', id, {'title': server['title']});
+    return theirs != null &&
+        await _holdText('checklist_items', id, theirs, fromOther: true);
   }
 
   /// 글 필드: 지면 내 글을 보관하는 것 (00 §8.3). 목록·태그 이름은 글이 아니다.
