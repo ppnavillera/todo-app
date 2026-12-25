@@ -286,4 +286,41 @@ void main() {
     expect(fake.selections, 1);
     expect(fake.opened, 0);
   });
+
+  testWidgets('§5.11.7 6A A1 「삭제」를 잇달아 눌러도 동작이 끝나기 전에는 한 번만 부른다', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final log = <SwipeButton>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SwipeRow(
+            title: '장보기',
+            onAction: (button) {
+              log.add(button);
+              return gate.future;
+            },
+            child: const SizedBox(height: 44, child: Text('장보기')),
+          ),
+        ),
+      ),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('장보기')));
+    await tester.pumpAndSettle();
+    await tester.tap(_named('장보기 바로 삭제'));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(_named('장보기 바로 삭제'));
+    await tester.pump();
+    expect(log, [SwipeButton.delete]);
+    // 끝나면 다시 받는다.
+    gate.complete();
+    await tester.pump();
+    await tester.tap(_named('장보기 바로 삭제'));
+    await tester.pump();
+    expect(log, [SwipeButton.delete, SwipeButton.delete]);
+  });
 }

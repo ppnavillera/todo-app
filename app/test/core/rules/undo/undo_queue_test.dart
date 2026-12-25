@@ -239,6 +239,47 @@ void main() {
     });
   });
 
+  group('§5.11.7 같은 할 일을 두 번 지우기', () {
+    test('§5.11.7 [확인] 이미 대기 중인 것을 다시 지워도 ↶ 한 번에 되돌아오고 남는 흔적이 없다', () {
+      final h = _Harness();
+      h.delete('a');
+      h.wait(200);
+      h.delete('a');
+      h.queue.undo();
+      expect(h.queue.hiddenIds, isEmpty);
+      h.wait(10000);
+      expect(h.confirmed, isEmpty);
+    });
+
+    test('§5.11.7 6A A11 확정하는 중인 것을 다시 지워도 두 번 확정하지 않는다', () async {
+      final gate = Completer<void>();
+      var calls = 0;
+      final h = _Harness(
+        confirm: (_) {
+          calls++;
+          return gate.future;
+        },
+      );
+      h.delete('a');
+      h.wait(3000);
+      h.delete('a');
+      h.wait(3000);
+      expect(calls, 1);
+      expect(h.queue.undoTarget, isNull);
+      gate.complete();
+      await pumpEventQueue();
+    });
+
+    test('§5.11.7 결A2 자식을 지운 뒤 부모(자손 포함)를 지우는 것은 받는다', () {
+      final h = _Harness();
+      h.delete('c');
+      h.queue.delete(PendingDelete(rowIds: ['p', 'c']));
+      expect(h.queue.pending, hasLength(2));
+      h.queue.undo();
+      expect(h.queue.hiddenIds, {'c'});
+    });
+  });
+
   group('§5.11.7 50개 확인·화면 이탈 범위', () {
     test('§5.11.7 [확인] 49개는 바로, 50개부터 확인 창', () {
       expect(needsDeleteConfirm(49), isFalse);

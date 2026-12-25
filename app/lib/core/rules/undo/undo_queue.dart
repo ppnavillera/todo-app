@@ -69,9 +69,14 @@ final class PendingDelete extends UndoAction {
     required super.rowIds,
     Map<String, int> expectedVersions = const {},
     int? selectedCount,
+    Iterable<String>? rootIds,
     super.payload,
   }) : _expectedVersions = Map.of(expectedVersions),
+       rootIds = List.unmodifiable(rootIds ?? rowIds),
        selectedCount = selectedCount ?? rowIds.length;
+
+  /// 사람이 지우려고 고른 행 (자손 제외). 안 주면 [rowIds] 전부. 같은 것을 두 번 넣었는지 보는 데 쓴다.
+  final List<String> rootIds;
 
   final Map<String, int> _expectedVersions;
 
@@ -152,8 +157,16 @@ class UndoQueue {
   };
 
   /// 삭제를 대기열에 넣고 ↶ 가 가리키게 한다. 저장은 하지 않는다.
-  void delete(PendingDelete batch) {
+  ///
+  /// 고른 행([PendingDelete.rootIds])이 **모두** 이미 대기·확정 중이면 받지 않고 false. 받으면 ↶ 가 뒤 묶음만 빼서
+  /// 앞 묶음이 그대로 지운다 (§5.11.7 [확인] 「되돌리면 저장소에 남는 흔적이 없다」).
+  /// 자식을 먼저 지우고 부모를 지우는 것은 받는다 (결A2).
+  bool delete(PendingDelete batch) {
     _expire();
+    final hidden = hiddenIds;
+    if (batch.rootIds.every(hidden.contains)) {
+      return false;
+    }
     final entry = _Waiting(batch, _clock.now().add(_duration));
     _waiting.add(entry);
     entry.task = _scheduler.after(_duration, () {
@@ -164,6 +177,7 @@ class UndoQueue {
     });
     _point(batch);
     _changed();
+    return true;
   }
 
   /// 이미 저장한 완료·포기 등을 ↶ 가 가리키게 한다 (결A1·A2). 앞의 삭제 묶음은 자기 시간에 확정한다.

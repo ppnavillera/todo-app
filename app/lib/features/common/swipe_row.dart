@@ -85,6 +85,9 @@ class _SwipeRowState extends State<SwipeRow> {
 
   /// 끝까지 밀어 「날짜」가 열려 있는 동안.
   bool _asking = false;
+
+  /// 앞에 부른 [SwipeRow.onAction] 이 아직 끝나지 않았다. 그동안은 다시 부르지 않는다.
+  bool _busy = false;
   Timer? _redraw;
   double _pressMoved = 0;
 
@@ -206,9 +209,18 @@ class _SwipeRowState extends State<SwipeRow> {
   }
 
   Future<void> _run(SwipeButton button, {bool full = false}) async {
-    if (_asking || _hidden) {
+    if (_asking || _hidden || _busy) {
       return;
     }
+    _busy = true;
+    try {
+      await _act(button, full: full);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _act(SwipeButton button, {required bool full}) async {
     if (button == SwipeButton.date && full) {
       setState(() {
         _asking = true;
@@ -238,6 +250,9 @@ class _SwipeRowState extends State<SwipeRow> {
   }
 
   void _pressPill(SwipeButton button) {
+    if (_busy) {
+      return;
+    }
     if (button == SwipeButton.delete) {
       widget.onVibrate?.call();
     }
