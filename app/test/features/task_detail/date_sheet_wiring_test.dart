@@ -21,6 +21,7 @@ void main() {
     WidgetTester tester, {
     Map<String, Object?> fields = const {},
     Size size = const Size(500, 900),
+    String plan = 'free',
   }) async {
     final bed = await openDetailApp(
       tester,
@@ -33,7 +34,7 @@ void main() {
             'entitlements',
             'e1',
             changedAt: '2026-11-10T08:00:07.000000+00:00',
-            extra: {'plan': 'free'},
+            extra: {'plan': plan},
           ),
         );
       },
@@ -322,6 +323,38 @@ void main() {
     await tapName(tester, '저장');
     expect(server(bed)['is_all_day'], true);
     expect(server(bed)['due_local'], isNull);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§4.5 A44 3월 8일~10일 종일은 마감 3월 11일 00:00 으로 저장되고 다시 열면 8일~10일이다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(
+      tester,
+      plan: 'pro',
+      fields: {
+        'start_local': '2027-03-08T00:00:00',
+        'is_all_day': true,
+        'time_zone': 'Asia/Seoul',
+      },
+    );
+    await tapName(tester, '날짜 3월 8일');
+    await tapName(tester, '지속 시간');
+    await tapName(tester, '끝 날짜 2027년 3월 8일 (월)');
+    await tapName(tester, '3월 10일');
+    await tapName(tester, '저장');
+    expect(server(bed)['start_local'], '2027-03-08T00:00:00');
+    expect(server(bed)['due_local'], '2027-03-11T00:00');
+    expect(server(bed)['is_all_day'], true);
+
+    // 날짜 줄은 기간이 아니라 하루(지금은 끝 날)만 보인다.
+    await tapName(tester, '날짜 3월 10일');
+    await tapName(tester, '지속 시간');
+    expect(semantics('시작 날짜 2027년 3월 8일 (월)'), findsOneWidget);
+    expect(semantics('끝 날짜 2027년 3월 10일 (수)'), findsOneWidget);
+    expect(find.text('지속 시간: 3일'), findsOneWidget);
     await closeApp(tester, bed);
     handle.dispose();
   });
