@@ -1,0 +1,261 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/rules/quick_date/quick_date.dart';
+import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
+import 'package:todo_app/features/quick_date/date_sheet.dart';
+
+import 'date_test_harness.dart';
+
+void main() {
+  late ValueNotifier<bool> pro;
+  late int settingsOpened;
+
+  setUp(() {
+    pro = ValueNotifier(true);
+    settingsOpened = 0;
+  });
+
+  Future<List<DateSheetResult?>> open(
+    WidgetTester tester, {
+    ScheduleDraft? initial,
+    bool fromQuickAdd = false,
+    Size size = const Size(420, 900),
+  }) {
+    final zones = testZones();
+    return openFrom<DateSheetResult>(
+      tester,
+      (context) => showDateSheet(
+        context,
+        initial: initial ?? ScheduleDraft(),
+        clock: testClock(),
+        zones: zones,
+        pro: pro,
+        onOpenSettings: () => settingsOpened++,
+        fromQuickAdd: fromQuickAdd,
+      ),
+      size: size,
+    );
+  }
+
+  ScheduleDraft saved(List<DateSheetResult?> results) =>
+      (results.single! as DateSheetSaved).draft;
+
+  group('§5.6 달력 시트', () {
+    testWidgets('§5.6 날짜 없이 ✓ 면 오늘 종일, 삭제 단추와 알림 줄은 없다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(tester);
+      expect(find.text('12월'), findsOneWidget);
+      expect(find.bySemanticsLabel('날짜 삭제'), findsNothing);
+      expect(find.text('알림'), findsNothing);
+      await press(tester, '저장');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24), isAllDay: true),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('§5.6 ✕ 는 아무것도 돌려주지 않는다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(tester);
+      await press(tester, '12월 30일');
+      await press(tester, '닫기');
+      expect(results, [null]);
+      semantics.dispose();
+    });
+
+    testWidgets('§5.6 날을 고르고 다음 달로 넘긴다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(tester);
+      await press(tester, '다음 달');
+      expect(find.text('2027년 1월'), findsOneWidget);
+      await press(tester, '1월 5일');
+      await press(tester, '저장');
+      expect(saved(results).date.start, d(2027, 1, 5));
+      semantics.dispose();
+    });
+
+    testWidgets('§4.5 「시간」은 다음 정시에서 여는 12시간 한국어 창, 「시간 지우기」는 종일', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(tester);
+      await press(tester, '시간 없음');
+      expect(find.text('오전'), findsOneWidget);
+      expect(find.text('오후'), findsOneWidget);
+      await tester.tap(find.text('확인'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('시간 오후 1:00'), findsOneWidget);
+      await press(tester, '시간 지우기');
+      expect(find.bySemanticsLabel('시간 없음'), findsOneWidget);
+      await press(tester, '저장');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24), isAllDay: true),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('§5.9.3 「매일」과 「5회」 대신 「2회」: 줄 값·옅은 회차·지우기', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(tester);
+      expect(find.bySemanticsLabel(RegExp('^반복 종료')), findsNothing);
+      await press(tester, '반복 없음');
+      await press(tester, '매일');
+      expect(find.bySemanticsLabel('반복 매일'), findsOneWidget);
+      expect(find.bySemanticsLabel('12월 25일, 반복 예정'), findsOneWidget);
+
+      await press(tester, '반복 종료 없음');
+      await press(tester, '카운트로 종료');
+      await tester.tap(find.text('확인'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('반복 종료 2회 후 종료'), findsOneWidget);
+      expect(find.bySemanticsLabel('반복 매일'), findsOneWidget);
+      expect(find.bySemanticsLabel('12월 25일, 반복 예정'), findsOneWidget);
+      expect(find.bySemanticsLabel('12월 26일, 반복 예정'), findsNothing);
+
+      await press(tester, '반복 종료 지우기');
+      expect(find.bySemanticsLabel('12월 26일, 반복 예정'), findsOneWidget);
+      await press(tester, '저장');
+      expect(saved(results).rule, 'RRULE:FREQ=DAILY');
+      expect(saved(results).basis, '2');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24), isAllDay: true),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('§5.9.3 A14b 「공식 휴일」의 2027년 2월 표시', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2027, 2, 5), isAllDay: true),
+        ),
+      );
+      await press(tester, '반복 없음');
+      await press(tester, '공식 휴일');
+      for (final day in [6, 7, 8, 9, 13, 14]) {
+        expect(
+          find.bySemanticsLabel('2월 $day일, 반복 예정'),
+          findsOneWidget,
+          reason: '$day',
+        );
+      }
+      for (final day in [10, 11, 12]) {
+        expect(find.bySemanticsLabel('2월 $day일'), findsOneWidget);
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('§5.6 날짜가 있으면 「날짜 삭제」', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 30), isAllDay: true),
+        ),
+      );
+      await press(tester, '날짜 삭제');
+      expect(results.single, isA<DateSheetDeleted>());
+      semantics.dispose();
+    });
+
+    testWidgets('§5.7 빠른 추가의 「오늘 저녁」은 17:00, 누르면 닫히지 않는다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(tester, fromQuickAdd: true);
+      await press(tester, '내일');
+      expect(results, isEmpty);
+      await press(tester, '오늘 저녁');
+      await press(tester, '저장');
+      expect(saved(results).date, DateSpec(start: d(2026, 12, 24, 17)));
+      semantics.dispose();
+    });
+
+    testWidgets('좁은 화면(360×640)에서 넘치지 않는다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 24, 16)),
+          rule: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+          basis: '2',
+        ),
+        fromQuickAdd: true,
+        size: const Size(360, 640),
+      );
+      expect(tester.takeException(), isNull);
+      await press(tester, '지속 시간');
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+  });
+
+  group('§4.5 지속 시간 탭', () {
+    testWidgets('§4.1 무료: 잠김 안내와 「설정 열기」, ✓ 없음, Pro 를 켜면 바로 풀린다', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      pro.value = false;
+      final results = await open(tester);
+      await press(tester, '지속 시간');
+      expect(
+        find.text('Pro 기능입니다. 설정의 「Pro 사용」을 켜면 쓸 수 있습니다.'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('저장'), findsNothing);
+      await tester.tap(find.text('하루 종일'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      await press(tester, '설정 열기');
+      expect(settingsOpened, 1);
+      pro.value = true;
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('설정 열기'), findsNothing);
+      expect(find.bySemanticsLabel('저장'), findsOneWidget);
+      expect(results, isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('§4.5 여러 날 종일은 다음 날 00:00 까지', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(tester);
+      await press(tester, '지속 시간');
+      await press(tester, '끝 날짜 12월 24일 (목)');
+      await press(tester, '12월 26일');
+      expect(find.text('지속 시간: 3일'), findsOneWidget);
+      await press(tester, '저장');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24), due: d(2026, 12, 27), isAllDay: true),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('§4.5 끝이 시작보다 이르면 안내가 보이고 ✓ 를 누를 수 없다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 24, 9), due: d(2026, 12, 24, 11)),
+        ),
+      );
+      await press(tester, '지속 시간');
+      expect(find.text('지속 시간: 2시간'), findsOneWidget);
+      await press(tester, '끝 날짜 12월 24일 (목)');
+      await press(tester, '12월 23일');
+      expect(find.text('끝이 시작보다 빠릅니다.'), findsOneWidget);
+      await press(tester, '저장');
+      expect(results, isEmpty);
+      // 탭을 옮기면 고치다 만 값은 버리고 마지막으로 맞던 값이 남는다.
+      await press(tester, '날짜');
+      await press(tester, '저장');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24, 9), due: d(2026, 12, 24, 11)),
+      );
+      semantics.dispose();
+    });
+  });
+}
