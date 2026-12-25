@@ -92,6 +92,9 @@ class TypedJournal {
 
   /// 할 일 → 지금 「항목 추가」 줄의 글이 쓰는 항목 ID.
   final Map<String, String> _adding = {};
+
+  /// 할 일 → 다시 읽어 옮겨 두었고 아직 칸에 들어가지 않은 글의 항목 ID.
+  final Map<String, String> _parked = {};
   bool _closed = false;
 
   bool get _writable => !_closed && _enabled();
@@ -242,6 +245,7 @@ class TypedJournal {
     _closed = true;
     _own.clear();
     _adding.clear();
+    _parked.clear();
     for (final key in _allKeys()) {
       if (_parts(key)?[1] == userId) {
         _guard(() => _storage.remove(key));
@@ -293,15 +297,22 @@ class TypedJournal {
     }
   }
 
-  /// 다시 읽은 「항목 추가」 글을 이 페이지의 것으로 옮긴다 (한도에 걸려 칸에 남길 때). 칸이 이미 다른 글을 치고 있으면
-  /// 줄만 옮기고 false.
+  /// 다시 읽은 「항목 추가」 글을 이 페이지의 것으로 옮긴다 (한도에 걸려 칸에 남길 때). 그 할 일에 옮겨 둔 글이 이미 있으면
+  /// 줄만 옮기고 false. ID 는 상세가 그 글을 칸에 넣을 때 잇는다 ([_resumeAdd]): 먼저 이으면 이미 열린 빈 칸에 친 글이 덮는다.
   bool adoptAdd(TypedEntry entry) {
     final id = entry.addId;
     if (id == null || !_writable) {
       return false;
     }
     _put(entry.taskId, entry.slot, entry.text, const [], entry.at);
-    return _adding.putIfAbsent(entry.taskId, () => id) == id;
+    return _parked.putIfAbsent(entry.taskId, () => id) == id;
+  }
+
+  void _resumeAdd(String taskId) {
+    final id = _parked.remove(taskId);
+    if (id != null) {
+      _adding.putIfAbsent(taskId, () => id);
+    }
   }
 
   List<String> _allKeys() {
@@ -371,4 +382,7 @@ class TaskJournal {
   String? takeAdd() => _journal._takeAdd(taskId);
   void added(String? id) => _journal._added(taskId, id);
   void addFailed(String? id) => _journal._addFailed(taskId, id);
+
+  /// 옮겨 둔 글을 칸에 넣었다: 이 뒤에 친 글은 그 글의 ID 를 잇는다.
+  void resumeAdd() => _journal._resumeAdd(taskId);
 }

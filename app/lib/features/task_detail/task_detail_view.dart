@@ -258,10 +258,12 @@ class TaskDetailViewState extends State<TaskDetailView>
     _task = null;
     _list = null;
     _items = const [];
-    _drafts = ChecklistDrafts(
-      add: widget.session.checklistAddDrafts.remove(id) ?? '',
-      journal: widget.session.journal?.forTask(id),
-    );
+    final keptAdd = widget.session.checklistAddDrafts.remove(id);
+    final journal = widget.session.journal?.forTask(id);
+    if (keptAdd != null) {
+      journal?.resumeAdd();
+    }
+    _drafts = ChecklistDrafts(add: keptAdd ?? '', journal: journal);
     _children = const [];
     _seen = false;
     _closeRequested = false;

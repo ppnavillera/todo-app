@@ -19,6 +19,10 @@ Future<void> replayTypedText({
   required LocalStore store,
   required Map<String, String> checklistAddDrafts,
 }) => journal.replayGone((entries, done) async {
+  // 대기열에 남은 이 기기의 수정을 먼저 보낸다: 같은 행에 수정이 둘 쌓이면 앞의 것이 version 충돌로 지고 뒤의 것은 견주지
+  // 않고 나간다. 충돌이면 여기서 서버의 값이 로컬에 남아 아래에서 알아본다.
+  await engine.flush(force: true);
+
   // 할 일 하나의 제목·본문은 한 번의 수정으로 보낸다: 둘로 나누면 앞의 version 충돌 뒤에 뒤의 것이 견주지 않고 나간다.
   final texts = <String, Map<String, TypedEntry>>{};
   for (final entry in entries) {
@@ -85,6 +89,15 @@ Future<void> replayTypedText({
         done(entry); // 비운 칸으로 항목을 지우지 않는다
         continue;
       }
+      // 그 항목의 수정이 아직 남아 있으면(보내지 못함) 덧쌓지 않고 다음에 다시 한다.
+      if ((await store.queueEntries()).any(
+        (e) =>
+            e.isPending &&
+            e.kind == queueUpdateRow &&
+            e.payload['id'] == itemId,
+      )) {
+        continue;
+      }
       final state = await stateOf(entry.taskId);
       final item = await store.getRow('checklist_items', itemId);
       final gone = item == null || item['deleted_at'] != null;
@@ -129,7 +142,7 @@ Future<void> replayTypedText({
       }
       // 칸에 남긴다: 상세를 열면 보이고, 고치거나 지우면 기록도 따라간다. 옛 열쇠의 줄은 옮겼으므로 지운다.
       if (journal.adoptAdd(entry)) {
-        checklistAddDrafts[entry.taskId] = entry.text;
+        checklistAddDrafts.putIfAbsent(entry.taskId, () => entry.text);
       }
       done(entry);
     }
