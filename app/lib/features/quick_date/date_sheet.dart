@@ -1,0 +1,595 @@
+/// 달력 시트(S9-1) — spec.md §5.6 「직접 고르기」, 원본 캡처 `29`·`30c`·`59b`.
+///
+/// 값을 인자로 받아 고른 값을 돌려주기만 한다. 저장·알림·서버는 부르는 쪽이 한다. 알림 줄은 없다(5B).
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../../app/app_theme.dart';
+import '../../app/layout.dart';
+import '../../app/screen_strings.dart' as str;
+import '../../core/clock/clock.dart';
+import '../../core/clock/time_zones.dart';
+import '../../core/rules/policies/policies.dart';
+import '../../core/rules/quick_date/quick_date.dart';
+import '../../core/rules/quick_date/quick_date_popup.dart';
+import '../../core/rules/recurrence/custom_draft.dart';
+import '../../core/rules/recurrence/preset.dart';
+import '../../core/rules/recurrence/repeat_end.dart';
+import '../../core/rules/recurrence/repeat_preview.dart';
+import '../../core/rules/schedule/duration_fields.dart';
+import '../../core/rules/schedule/schedule_draft.dart';
+import '../../core/rules/time/wall_clock.dart';
+import '../repeat/repeat_custom_screen.dart';
+import '../repeat/repeat_end_dialog.dart';
+import '../repeat/repeat_preset_dialog.dart';
+import '../repeat/repeat_strings.dart' as rs;
+import 'date_layout.dart';
+import 'date_strings.dart' as ds;
+import 'duration_tab.dart';
+import 'korean_time_picker.dart';
+import 'month_calendar.dart';
+
+/// 시트의 결과. 취소(✕·바깥 누르기·뒤로)면 null 이다.
+sealed class DateSheetResult {
+  const DateSheetResult();
+}
+
+/// ✓. 처음 값과 같을 수 있으므로 저장할지는 부르는 쪽이 비교한다.
+class DateSheetSaved extends DateSheetResult {
+  const DateSheetSaved(this.draft);
+
+  final ScheduleDraft draft;
+}
+
+/// 「날짜 삭제」.
+class DateSheetDeleted extends DateSheetResult {
+  const DateSheetDeleted();
+}
+
+/// [pro] 는 시트가 열린 채 바뀔 수 있다. [onOpenSettings] 는 설정 화면을 시트 위에 연다.
+Future<DateSheetResult?> showDateSheet(
+  BuildContext context, {
+  required ScheduleDraft initial,
+  required Clock clock,
+  required TimeZones zones,
+  required ValueListenable<bool> pro,
+  required VoidCallback onOpenSettings,
+  SmartTimeSettings smartTimes = const SmartTimeSettings(),
+  WeekStartDay weekStart = defaultWeekStartDay,
+  List<DateTime> exDates = const [],
+  bool simpleList = false,
+  bool fromQuickAdd = false,
+}) => showModalBottomSheet<DateSheetResult>(
+  context: context,
+  isScrollControlled: true,
+  enableDrag: false,
+  backgroundColor: Colors.transparent,
+  barrierColor: detailScrimColor,
+  constraints: const BoxConstraints(maxWidth: popupSheetMaxWidth),
+  builder: (_) => DateSheet(
+    initial: initial,
+    clock: clock,
+    zones: zones,
+    pro: pro,
+    onOpenSettings: onOpenSettings,
+    smartTimes: smartTimes,
+    weekStart: weekStart,
+    exDates: exDates,
+    simpleList: simpleList,
+    fromQuickAdd: fromQuickAdd,
+  ),
+);
+
+class DateSheet extends StatefulWidget {
+  const DateSheet({
+    super.key,
+    required this.initial,
+    required this.clock,
+    required this.zones,
+    required this.pro,
+    required this.onOpenSettings,
+    this.smartTimes = const SmartTimeSettings(),
+    this.weekStart = defaultWeekStartDay,
+    this.exDates = const [],
+    this.simpleList = false,
+    this.fromQuickAdd = false,
+  });
+
+  final ScheduleDraft initial;
+  final Clock clock;
+  final TimeZones zones;
+  final ValueListenable<bool> pro;
+  final VoidCallback onOpenSettings;
+  final SmartTimeSettings smartTimes;
+  final WeekStartDay weekStart;
+
+  /// 저장돼 있는 제외 날짜. 날짜와 규칙이 그대로일 때만 회차 표시에서 뺀다 (바꾸면 비워진다 §5.9.4).
+  final List<DateTime> exDates;
+  final bool simpleList;
+  final bool fromQuickAdd;
+
+  @override
+  State<DateSheet> createState() => _DateSheetState();
+}
+
+class _DateSheetState extends State<DateSheet> {
+  late ScheduleDraft _draft = widget.initial;
+  late DateTime _month = _monthOf(widget.initial.date.start ?? _today);
+  bool _durationShown = false;
+
+  /// 「지속 시간」 탭에서 고치는 중인 값 (끝이 시작보다 이른 값도 들고 있다).
+  DurationFields? _duration;
+
+  DateTime get _wallNow => wallOf(widget.clock.now(), widget.zones.appZone);
+  DateTime get _today => startOfDay(_wallNow);
+  int get _nextHourMinute => (_wallNow.hour + 1) % 24 * 60;
+
+  static DateTime _monthOf(DateTime day) => DateTime.utc(day.year, day.month);
+
+  DurationFields get _fields =>
+      _duration ??
+      DurationFields.from(
+        _draft.date,
+        defaultDay: _today,
+        defaultStartMinute: _nextHourMinute,
+      );
+
+  void _apply(ScheduleDraft next) => setState(() {
+    _draft = next;
+    _duration = null;
+    final start = next.date.start;
+    if (start != null) {
+      _month = _monthOf(start);
+    }
+  });
+
+  void _durationChanged(DurationFields fields) => setState(() {
+    _duration = fields;
+    if (fields.isValid) {
+      _draft = _draft.withDate(fields.toDateSpec());
+    }
+  });
+
+  void _close([DateSheetResult? result]) => Navigator.of(context).pop(result);
+
+  // 반복이나 시각 없이 ✓ 를 눌러도 날짜가 없으면 오늘 종일이다 [추정].
+  void _save() => _close(DateSheetSaved(_draft.dated(_today)));
+
+  Future<void> _pickTime() async {
+    final start = _draft.date.start;
+    final timed = start != null && !_draft.date.isAllDay;
+    final minute = await pickTimeOfDay(
+      context,
+      initialMinute: timed ? start.hour * 60 + start.minute : _nextHourMinute,
+    );
+    if (minute == null || !mounted) {
+      return;
+    }
+    _apply(
+      _draft.withTime(minute, now: widget.clock.now(), zones: widget.zones),
+    );
+  }
+
+  Future<void> _pickRepeat() async {
+    final today = _today;
+    final start = _draft.date.start ?? today;
+    final rule = _draft.rule;
+    final checked = rule == null
+        ? Preset.none
+        : rs.presetOf(rule, _draft.basis);
+    final picked = await showRepeatPresetDialog(
+      context,
+      start: start,
+      checked: checked,
+      simpleList: widget.simpleList,
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    if (picked == Preset.custom) {
+      await _pickCustom(start, today);
+      return;
+    }
+    // 같은 것을 다시 고르면 종료 조건까지 그대로 둔다. 다른 것을 고르면 종료 조건은 없어진다 [추정].
+    if (picked == checked) {
+      return;
+    }
+    _apply(
+      _draft.withRepeat(
+        presetRule(picked, start: start),
+        picked == Preset.none ? null : presetBasis,
+        today: today,
+      ),
+    );
+  }
+
+  Future<void> _pickCustom(DateTime start, DateTime today) async {
+    final result = await showCustomRepeatScreen(
+      context,
+      initial: CustomDraft.from(
+        rule: _draft.rule,
+        basis: _draft.basis,
+        start: start,
+        today: today,
+      ),
+      today: today,
+    );
+    if (result == null || !mounted) {
+      return;
+    }
+    final custom = result.rule;
+    var next = _draft.withRepeat(custom?.rule, custom?.basis, today: today);
+    if (custom != null) {
+      next = next.withEnd(result.end);
+    }
+    _apply(next);
+  }
+
+  Future<void> _pickEnd() async {
+    final rule = _draft.rule!;
+    final end = await showRepeatEndDialog(
+      context,
+      rule: rule,
+      taskDate: _draft.date.start ?? _today,
+      currentYear: _today.year,
+      current: repeatEndOf(rule),
+    );
+    if (end == null || !mounted) {
+      return;
+    }
+    _apply(_draft.withEnd(end));
+  }
+
+  Widget _tab(String name, bool duration) {
+    final selected = _durationShown == duration;
+    void select() => setState(() {
+      _durationShown = duration;
+      _duration = null;
+    });
+    return Semantics(
+      label: name,
+      button: true,
+      selected: selected,
+      onTap: select,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: select,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          child: Text(
+            name,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: selected ? appPrimaryColor : dateFaintColor,
+              decoration: selected ? TextDecoration.underline : null,
+              decorationColor: appPrimaryColor,
+              decorationThickness: 2,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _iconButton(IconData icon, String name, VoidCallback? onTap) =>
+      Semantics(
+        label: name,
+        button: true,
+        enabled: onTap != null,
+        onTap: onTap,
+        excludeSemantics: true,
+        child: IconButton(onPressed: onTap, icon: Icon(icon)),
+      );
+
+  Widget _header(bool pro) {
+    // 잠긴 「지속 시간」 탭에는 ✓ 가 없다 (캡처 `34`).
+    final locked = _durationShown && !pro;
+    final valid = !_durationShown || (_duration?.isValid ?? true);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+      child: Row(
+        children: [
+          _iconButton(Icons.close, str.a11yClose, _close),
+          Expanded(
+            child: Wrap(
+              children: [_tab(ds.dateTab, false), _tab(ds.durationTab, true)],
+            ),
+          ),
+          if (locked)
+            const SizedBox(width: 48)
+          else
+            _iconButton(Icons.check, str.a11ySave, valid ? _save : null),
+        ],
+      ),
+    );
+  }
+
+  /// 빠른 추가에서 연 시트의 단추 (§5.7). 고르기만 하고 닫지 않는다.
+  Widget _quickButtons() {
+    DateTime day(QuickDateValue value) => quickDate(
+      value,
+      now: widget.clock.now(),
+      zones: widget.zones,
+      weekStart: widget.weekStart,
+    );
+    Widget button(String name, VoidCallback onTap) => Semantics(
+      label: name,
+      button: true,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: ActionChip(label: Text(name), onPressed: onTap),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Wrap(
+        spacing: 8,
+        alignment: WrapAlignment.center,
+        children: [
+          button(
+            ds.quickToday,
+            () => _apply(_draft.pickDay(day(QuickDateValue.today))),
+          ),
+          button(
+            ds.quickTomorrow,
+            () => _apply(_draft.pickDay(day(QuickDateValue.tomorrow))),
+          ),
+          button(
+            ds.quickNextMonday,
+            () => _apply(_draft.pickDay(day(QuickDateValue.nextMonday))),
+          ),
+          button(
+            ds.quickThisEvening,
+            () => _apply(
+              _draft
+                  .pickDay(day(QuickDateValue.today))
+                  .withTime(
+                    timeCellMinute('evening', widget.smartTimes),
+                    now: widget.clock.now(),
+                    zones: widget.zones,
+                  ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 「시간」·「반복」·「반복 종료」 줄. 값이 있으면 파랗고 오른쪽에 ✕ 가 있다.
+  Widget _row({
+    required IconData icon,
+    required String title,
+    required String? value,
+    required VoidCallback onTap,
+    required String clearName,
+    required VoidCallback onClear,
+  }) {
+    final set = value != null;
+    final color = set ? appPrimaryColor : popupTextColor;
+    return SizedBox(
+      height: dateRowHeight,
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              label: '$title ${value ?? ds.noneValue}',
+              button: true,
+              onTap: onTap,
+              excludeSemantics: true,
+              child: InkWell(
+                onTap: onTap,
+                child: SizedBox(
+                  height: dateRowHeight,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: datePadding),
+                      Icon(icon, size: 20, color: color),
+                      const SizedBox(width: 12),
+                      Text(title, style: TextStyle(color: color)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          value ?? ds.noneValue,
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: set ? appPrimaryColor : dateFaintColor,
+                          ),
+                        ),
+                      ),
+                      if (!set)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8),
+                          child: Icon(
+                            Icons.chevron_right,
+                            color: dateFaintColor,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (set) _iconButton(Icons.close, clearName, onClear),
+        ],
+      ),
+    );
+  }
+
+  Widget _rows({required bool withTime}) {
+    final date = _draft.date;
+    final start = date.start;
+    final rule = _draft.rule;
+    final today = _today;
+    final end = rule == null ? null : repeatEndOf(rule);
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(dateCardRadius),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            if (withTime)
+              _row(
+                icon: Icons.schedule,
+                title: ds.timeRow,
+                value: start == null || date.isAllDay
+                    ? null
+                    : ds.timeText(start),
+                onTap: _pickTime,
+                clearName: ds.clearTime,
+                onClear: () => _apply(
+                  _draft.withoutTime(
+                    now: widget.clock.now(),
+                    zones: widget.zones,
+                  ),
+                ),
+              ),
+            _row(
+              icon: Icons.repeat,
+              title: ds.repeatRow,
+              value: rule == null
+                  ? null
+                  : rs.repeatText(
+                      rule,
+                      _draft.basis,
+                      start: start ?? today,
+                      today: today,
+                    ),
+              onTap: _pickRepeat,
+              clearName: ds.clearRepeat,
+              onClear: () =>
+                  _apply(_draft.withRepeat(null, null, today: today)),
+            ),
+            if (rule != null)
+              _row(
+                icon: Icons.event_repeat,
+                title: ds.repeatEndRow,
+                value: end == null ? null : rs.endText(end, today.year),
+                onTap: _pickEnd,
+                clearName: ds.clearRepeatEnd,
+                onClear: () => _apply(_draft.withEnd(null)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _dateBody() {
+    final today = _today;
+    final date = _draft.date;
+    final start = date.start;
+    final unchanged =
+        start == widget.initial.date.start &&
+        _draft.rule == widget.initial.rule;
+    final shaded = upcomingRepeatDays(
+      rule: _draft.rule,
+      basis: _draft.basis,
+      start: start,
+      today: today,
+      from: _month,
+      to: DateTime.utc(_month.year, _month.month + 1, 0),
+      exDates: unchanged ? widget.exDates : const [],
+    );
+    return [
+      if (widget.fromQuickAdd) _quickButtons(),
+      MonthCalendar(
+        month: _month,
+        currentYear: today.year,
+        selected: {startOfDay(start ?? today)},
+        shaded: shaded,
+        onDay: (day) => _apply(_draft.pickDay(day)),
+        onMonth: (month) => setState(() => _month = month),
+      ),
+      const SizedBox(height: 8),
+      _rows(withTime: true),
+      // 처음에 날짜가 있던 할 일에만 (§5.6).
+      if (widget.initial.date.start != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Center(
+            child: Semantics(
+              label: ds.deleteDateName,
+              button: true,
+              onTap: () => _close(const DateSheetDeleted()),
+              excludeSemantics: true,
+              child: TextButton(
+                onPressed: () => _close(const DateSheetDeleted()),
+                child: const Text(
+                  ds.deleteButton,
+                  style: TextStyle(color: dateDeleteColor),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.pro,
+      builder: (context, pro, _) => ClipRRect(
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(popupSheetTopRadius),
+        ),
+        child: Material(
+          color: popupSheetBackground,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: media.size.height * dateSheetMaxHeightFraction,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _header(pro),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      datePadding,
+                      4,
+                      datePadding,
+                      datePadding + media.padding.bottom,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _durationShown
+                          ? [
+                              DurationTab(
+                                fields: _fields,
+                                today: _today,
+                                locked: !pro,
+                                onChanged: _durationChanged,
+                                onOpenSettings: widget.onOpenSettings,
+                              ),
+                              const SizedBox(height: 8),
+                              // 잠긴 탭의 줄은 흐리게 보이기만 한다.
+                              IgnorePointer(
+                                ignoring: !pro,
+                                child: Opacity(
+                                  opacity: pro ? 1 : lockedOpacity,
+                                  child: _rows(withTime: false),
+                                ),
+                              ),
+                            ]
+                          : _dateBody(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

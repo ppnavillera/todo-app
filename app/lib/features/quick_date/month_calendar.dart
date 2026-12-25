@@ -1,0 +1,156 @@
+/// 한 달 달력 (날짜 시트·지속 시간·특정 날짜·종료일에 함께 쓴다). 일요일 시작 [확인: 원본 화면 `29`].
+library;
+
+import 'package:flutter/material.dart';
+
+import '../../app/app_theme.dart';
+import '../../core/rules/time/wall_clock.dart';
+import 'date_layout.dart';
+import 'date_strings.dart' as ds;
+
+/// 값은 모두 벽시계 날짜(그 날 0시)다. 고른 값은 가지지 않고 [onDay]·[onMonth] 로 알린다.
+class MonthCalendar extends StatelessWidget {
+  const MonthCalendar({
+    super.key,
+    required this.month,
+    required this.currentYear,
+    required this.selected,
+    required this.onDay,
+    required this.onMonth,
+    this.shaded = const {},
+    this.accent,
+    this.isDisabled,
+  });
+
+  /// 보이는 달의 1일.
+  final DateTime month;
+  final int currentYear;
+  final Set<DateTime> selected;
+
+  /// 옅은 회차 표시를 할 날.
+  final Set<DateTime> shaded;
+
+  /// 파란 글자로 보일 날 (종료일 창의 할 일 날짜, 캡처 `40`).
+  final DateTime? accent;
+  final bool Function(DateTime day)? isDisabled;
+  final ValueChanged<DateTime> onDay;
+  final ValueChanged<DateTime> onMonth;
+
+  @override
+  Widget build(BuildContext context) {
+    final days = DateTime.utc(month.year, month.month + 1, 0).day;
+    final lead = DateTime.utc(month.year, month.month).weekday % 7;
+    final weeks = (lead + days + 6) ~/ 7;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            const SizedBox(width: datePadding),
+            Expanded(
+              child: Text(
+                ds.monthTitle(month, currentYear),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            _arrow(Icons.chevron_left, ds.previousMonth, -1),
+            _arrow(Icons.chevron_right, ds.nextMonth, 1),
+          ],
+        ),
+        Row(
+          children: [
+            for (final name in ds.calendarWeekdays)
+              Expanded(
+                child: ExcludeSemantics(
+                  child: Center(
+                    child: Text(
+                      name,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: dateFaintColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        for (var week = 0; week < weeks; week++)
+          SizedBox(
+            height: calendarRowHeight,
+            child: Row(
+              children: [
+                for (var column = 0; column < 7; column++)
+                  Expanded(child: _cell(week * 7 + column - lead + 1, days)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _arrow(IconData icon, String name, int delta) {
+    void move() => onMonth(addMonths(month, delta));
+    return Semantics(
+      label: name,
+      button: true,
+      onTap: move,
+      excludeSemantics: true,
+      child: IconButton(
+        onPressed: move,
+        icon: Icon(icon, color: dateFaintColor),
+      ),
+    );
+  }
+
+  Widget _cell(int number, int days) {
+    if (number < 1 || number > days) {
+      return const SizedBox.shrink();
+    }
+    final day = DateTime.utc(month.year, month.month, number);
+    final isSelected = selected.contains(day);
+    final isShaded = !isSelected && shaded.contains(day);
+    final enabled = !(isDisabled?.call(day) ?? false);
+    final color = isSelected
+        ? Colors.white
+        : isShaded || day == accent
+        ? appPrimaryColor
+        : enabled
+        ? popupTextColor
+        : dateFaintColor;
+    final tap = enabled ? () => onDay(day) : null;
+    return Semantics(
+      label: isShaded ? ds.repeatDayName(day) : ds.dayName(day),
+      button: true,
+      selected: isSelected,
+      enabled: enabled,
+      onTap: tap,
+      excludeSemantics: true,
+      child: InkResponse(
+        onTap: tap,
+        child: Center(
+          child: Container(
+            width: calendarDaySize,
+            height: calendarDaySize,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isSelected
+                  ? appPrimaryColor
+                  : isShaded
+                  ? repeatDayBackground
+                  : null,
+            ),
+            child: Text(
+              '$number',
+              style: TextStyle(fontSize: 14, color: color),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
