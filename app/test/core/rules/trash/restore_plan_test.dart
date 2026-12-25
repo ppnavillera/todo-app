@@ -109,6 +109,20 @@ void main() {
       }
     });
 
+    test('§5.11.8 6B D6 살아 있는 중간 아래 손자를 함께 골라도 막힌 트리는 손자까지 남는다', () {
+      final plan = _plan(
+        {'p', 'g'},
+        [
+          _t('p'),
+          _t('m', parent: 'p', deleted: false),
+          _t('g', list: 'work', parent: 'm'),
+          _t('x', list: 'closed', parent: 'p'),
+        ],
+      );
+      expect(plan.restoreIds, isEmpty);
+      expect(plan.blockedIds, {'p', 'g', 'x'});
+    });
+
     test('§5.11.8 결B13 살아 있는 자손의 목록은 막기와 안내에 세지 않는다', () {
       final plan = _plan(
         {'p'},

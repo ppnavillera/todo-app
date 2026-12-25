@@ -293,6 +293,19 @@ void main() {
       await pumpEventQueue();
     });
 
+    test('§5.11.7 [확인] 고른 행이 대기 중이면 그사이 자손이 늘어도 다시 받지 않는다', () {
+      final h = _Harness();
+      h.delete('p');
+      expect(
+        h.queue.delete(PendingDelete(rowIds: ['p', 'c'], rootIds: ['p'])),
+        isFalse,
+      );
+      h.queue.undo();
+      expect(h.queue.hiddenIds, isEmpty);
+      h.wait(10000);
+      expect(h.confirmed, isEmpty);
+    });
+
     test('§5.11.7 결A2 자식을 지운 뒤 부모(자손 포함)를 지우는 것은 받는다', () {
       final h = _Harness();
       h.delete('c');

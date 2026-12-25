@@ -371,20 +371,26 @@ void main() {
       List<String> titles,
       List<String> log, {
       Future<void> Function()? date,
+      Future<void> Function()? move,
       VoidCallback? onSelect,
+      VoidCallback? onVibrate,
+      double top = 0,
     }) => MaterialApp(
       home: Scaffold(
         body: ListView(
+          padding: EdgeInsets.only(top: top),
           children: [
             for (final t in titles)
               SwipeRow(
                 taskId: t,
                 title: t,
                 onEnterSelection: onSelect,
+                onVibrate: onVibrate,
                 onAction: (b) {
                   log.add('${b.name}:$t');
                   return switch (b) {
                     SwipeButton.date => date?.call(),
+                    SwipeButton.move => move?.call(),
                     _ => null,
                   };
                 },
@@ -463,7 +469,7 @@ void main() {
       await tester.pump(swipeHoverRepressGuard);
     });
 
-    testWidgets('§5.11.6 마우스가 벗어난 뒤에는 바뀐 줄에 단추가 남지 않는다', (tester) async {
+    testWidgets('§5.11.6 할 일이 바뀌며 줄이 마우스 밑에서 벗어나면 단추가 남지 않는다', (tester) async {
       final log = <String>[];
       await tester.pumpWidget(app(['장보기'], log));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -471,10 +477,8 @@ void main() {
       addTearDown(mouse.removePointer);
       await mouse.moveTo(tester.getCenter(find.text('장보기')));
       await tester.pumpAndSettle();
-      await tester.pumpWidget(app(['여권'], log));
-      await tester.pumpAndSettle();
-      expect(_named('여권 바로 삭제'), findsOneWidget);
-      await mouse.moveTo(const Offset(400, 500));
+      expect(_named('장보기 바로 삭제'), findsOneWidget);
+      await tester.pumpWidget(app(['여권'], log, top: 200));
       await tester.pumpAndSettle();
       expect(_named('여권 바로 삭제'), findsNothing);
     });
@@ -504,6 +508,78 @@ void main() {
         expect(selections, 1);
       });
     }
+
+    testWidgets('§5.11.7 앞 할 일의 동작이 늦게 끝나도 새 할 일의 동작은 끝날 때까지 한 번만 부른다', (
+      tester,
+    ) async {
+      final log = <String>[];
+      final gates = [Completer<void>(), Completer<void>()];
+      var calls = 0;
+      Future<void> move() => gates[calls++].future;
+      await tester.pumpWidget(app(['장보기'], log, move: move));
+      await _drag(tester, -200);
+      await tester.tap(_named('장보기 이동'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(['여권'], log, move: move));
+      await _drag(tester, -200, title: '여권');
+      await tester.tap(_named('여권 이동'));
+      await tester.pumpAndSettle();
+      gates[0].complete();
+      await tester.pumpAndSettle();
+      await _drag(tester, -200, title: '여권');
+      await tester.tap(_named('여권 바로 삭제'));
+      await tester.pumpAndSettle();
+      expect(log, ['move:장보기', 'move:여권']);
+      gates[1].complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('§5.11.6 앞 할 일의 날짜 창이 늦게 닫혀도 새 할 일의 날짜 알약은 남는다', (
+      tester,
+    ) async {
+      final log = <String>[];
+      final gates = [Completer<void>(), Completer<void>()];
+      var calls = 0;
+      Future<void> date() => gates[calls++].future;
+      await tester.pumpWidget(app(['장보기'], log, date: date));
+      await _drag(tester, -700);
+      await tester.pumpWidget(app(['여권'], log, date: date));
+      await tester.pump();
+      await _drag(tester, -700, title: '여권');
+      expect(_named('여권 날짜'), findsOneWidget);
+      gates[0].complete();
+      await tester.pumpAndSettle();
+      expect(_named('여권 날짜'), findsOneWidget);
+      gates[1].complete();
+      await tester.pumpAndSettle();
+      expect(_named('여권 날짜'), findsNothing);
+    });
+
+    testWidgets('§5.11.7 ITEM-204 앞 동작 중에 받지 않는 「삭제」 알약은 진동도 없다', (
+      tester,
+    ) async {
+      final log = <String>[];
+      var vibrations = 0;
+      final gate = Completer<void>();
+      await tester.pumpWidget(
+        app(
+          ['장보기'],
+          log,
+          move: () => gate.future,
+          onVibrate: () => vibrations++,
+        ),
+      );
+      await _drag(tester, -200);
+      await tester.tap(_named('장보기 이동'));
+      await tester.pumpAndSettle();
+      await _drag(tester, -200);
+      await tester.tap(_named('장보기 바로 삭제'));
+      await tester.pumpAndSettle();
+      expect(vibrations, 0);
+      expect(log, ['move:장보기']);
+      gate.complete();
+      await tester.pumpAndSettle();
+    });
   });
 
   group('§5.11.6 §5.11.7 6A A5 마우스 올림 단추를 잇달아 눌러도 올라온 다음 할 일은 건드리지 않는다', () {
