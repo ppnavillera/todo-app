@@ -109,6 +109,9 @@ class SyncEngine {
   /// 첨부 올리는 중 표지·서명 주소 보관 (메모리, 4B-3).
   final _AttachmentState _attachmentState = _AttachmentState();
 
+  /// 이 실행에서 내가 지운 할 일. 그 치던 글은 다른 기기 때문에 사라진 것이 아니라 보관·안내하지 않는다 (00 §8.3).
+  final Set<String> _deletedHere = {};
+
   final StreamController<SyncNotice> _notices =
       StreamController<SyncNotice>.broadcast();
   final StreamController<bool> _permissionChanges =
@@ -544,6 +547,10 @@ class SyncEngine {
         }
       }
       final version = (row['version'] as num).toInt();
+      final all = await _store.allRows('tasks');
+      _deletedHere.addAll(
+        _subtree(id, all, {for (final task in all) task['id']! as String}),
+      );
       row['deleted_at'] = _nowText();
       await _store.putRow('tasks', row);
       await _store.enqueue(
@@ -822,7 +829,7 @@ class SyncEngine {
   /// [updateTask] 의 일반형 (모든 사용자 테이블).
   ///
   /// [seen] 은 화면에서 친 글일 때 그 칸이 치기 시작하며 보던 값이다. 로컬 값이 그 값도 새 값도 아니면 그 사이 남이 쓴
-  /// 글을 덮는 것이므로 보관하고 알린다 (00 §8.3, Q210).
+  /// 글을 덮는 것이므로 보관하고 알린다 (00 §8.3, Q210). 저장할 행이 이미 없으면 쓰지 않고 친 글을 보관하고 알린다.
   Future<void> updateRow(
     String table,
     String id,
@@ -831,10 +838,15 @@ class SyncEngine {
     Map<String, Object?>? seen,
   }) async {
     var queued = false;
-    var keptTheirs = false;
+    var held = false;
     await _store.transaction(() async {
       if (seen != null) {
-        keptTheirs = await _holdOverwritten(table, id, changes, seen);
+        final row = await _store.getRow(table, id);
+        if (_isGone(table, row, changes)) {
+          held = await _holdTypedOnGone(table, id, row, changes, seen);
+          return;
+        }
+        held = await _holdOverwritten(table, id, changes, seen);
       }
       queued = await _updateRowInTransaction(
         table,
@@ -843,12 +855,46 @@ class SyncEngine {
         autosave: autosave,
       );
     });
-    if (keptTheirs) {
+    if (held) {
       _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
     }
     if (queued) {
       _afterWrite();
     }
+  }
+
+  /// 화면에서 친 글을 쓸 행이 없는가: 다른 곳에서 영구 삭제됐거나, 지워진 체크 항목이다 (지워진 행의 글은 보이지 않는다).
+  static bool _isGone(
+    String table,
+    JsonRow? row,
+    Map<String, Object?> changes,
+  ) =>
+      _textFieldsOf(table).isNotEmpty &&
+      (row == null ||
+          (table == 'checklist_items' &&
+              row['deleted_at'] != null &&
+              !changes.containsKey('deleted_at')));
+
+  /// [_isGone] 인 행에 친 글을 보관한다 (트랜잭션 안에서 부른다). 새로 보관했으면 true.
+  Future<bool> _holdTypedOnGone(
+    String table,
+    String id,
+    JsonRow? row,
+    Map<String, Object?> changes,
+    Map<String, Object?> seen,
+  ) async {
+    final taskId = table == 'tasks' ? id : row?['task_id'];
+    if (_deletedHere.contains(taskId)) {
+      return false;
+    }
+    final mine = _textOf(table, id, {
+      for (final field in _textFieldsOf(table))
+        if (changes.containsKey(field) &&
+            !sameText(changes[field], seen[field]) &&
+            !sameText(changes[field], row?[field]))
+          field: changes[field],
+    });
+    return mine != null && await _holdText(table, id, mine);
   }
 
   /// [changes] 가 덮는 남의 글을 보관한다 (트랜잭션 안에서 부른다). 새로 보관했으면 true.
@@ -1088,6 +1134,7 @@ class SyncEngine {
           changed['deleted_at'] = now;
         }
         updates.add((table: 'tasks', row: changed));
+        _deletedHere.add(task['id']! as String);
       }
       await _applyRpcInTransaction(
         Rpc.deleteList(

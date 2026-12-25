@@ -307,6 +307,7 @@ extension SyncEngineReject on SyncEngine {
               ids.contains(entry.payload['id']))
             entry.payload['id']! as String,
       ];
+      _deletedHere.addAll(ids);
       await _removeLocalTasks(ids);
       if (sent.isNotEmpty) {
         await _applyRpcInTransaction(
