@@ -25,7 +25,10 @@ class ConflictResolution {
   bool get notice => serverWins.isNotEmpty;
 
   /// 로컬 행: 서버 행 위에 내가 다시 적용할 값을 얹는다.
-  Map<String, Object?> localRow(Map<String, Object?> server) => {...server, ...resend};
+  Map<String, Object?> localRow(Map<String, Object?> server) => {
+    ...server,
+    ...resend,
+  };
 }
 
 /// [mine] = 내가 바꾼 필드와 내 값, [base] = 그 필드의 고치기 전 값, [server] = 충돌 때 받은 서버 행.
