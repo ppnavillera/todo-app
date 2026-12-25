@@ -79,48 +79,119 @@ void main() {
     });
 
     group('§5.10.2 구성 순서 [확인]', () {
-      test('§5.10.2 머리 → 프리셋 5 → 끝 기준 정시(시간 지정, 설정 켜짐) → 기존 알림 → 최근 사용 2개', () {
+      test('§5.10.2 머리 → 프리셋 5(사용자 알림은 시간 순 자리) → 끝 기준 → 머리 → 최근 사용 2개', () {
         expect(
           build(
-            existing: ['TRIGGER:-PT10M'],
-            recent: ['TRIGGER:-PT15M', 'TRIGGER:-PT20M', 'TRIGGER:-PT25M'],
+            existing: ['TRIGGER:-PT15M'],
+            recent: ['TRIGGER:-PT10M', 'TRIGGER:-PT20M', 'TRIGGER:-PT25M'],
           ),
           [
             '[preset]',
             'preset:T:PT0S',
             'preset:T:-PT5M',
+            'existing:T:-PT15M*',
             'preset:T:-PT30M',
             'preset:T:-PT1H',
             'preset:T:-P1D',
             'endAnchorOnTime:T;RELATED=END:PT0S',
-            '[existing]',
-            'existing:T:-PT10M*',
             '[recent]',
-            'recent:T:-PT15M',
+            'recent:T:-PT10M',
             'recent:T:-PT20M',
           ],
         );
       });
 
+      test('§5.10.2 사용자 알림 자리: 정시 뒤의 것은 맨 위, 가장 이른 것은 맨 아래, 여럿은 시간 순', () {
+        expect(
+          build(
+            due: null,
+            existing: [
+              'TRIGGER:-P14D',
+              'TRIGGER:-PT1H30M',
+              'TRIGGER:PT30M',
+              'TRIGGER:-PT2M',
+              'TRIGGER:-PT3M',
+            ],
+          ),
+          [
+            '[preset]',
+            'existing:T:PT30M*',
+            'preset:T:PT0S',
+            'existing:T:-PT2M*',
+            'existing:T:-PT3M*',
+            'preset:T:-PT5M',
+            'preset:T:-PT30M',
+            'preset:T:-PT1H',
+            'existing:T:-PT1H30M*',
+            'preset:T:-P1D',
+            'existing:T:-P14D*',
+          ],
+        );
+      });
+
+      test('§5.10.2 종일의 사용자 알림도 시간 순 자리: 당일 10:30 · 1일 전 09:30 · 2주 전', () {
+        expect(
+          build(
+            allDay: true,
+            start: '2026-10-21T00:00',
+            due: null,
+            existing: [
+              'TRIGGER:-P13DT15H',
+              'TRIGGER:-PT14H30M',
+              'TRIGGER:PT10H30M',
+            ],
+          ),
+          [
+            '[preset]',
+            'existing:T:PT10H30M*',
+            'preset:T:PT9H',
+            'existing:T:-PT14H30M*',
+            'preset:T:-PT15H',
+            'preset:T:-P1DT15H',
+            'preset:T:-P2DT15H',
+            'preset:T:-P6DT15H',
+            'existing:T:-P13DT15H*',
+          ],
+        );
+      });
+
+      test('§5.10.2 같은 사용자 알림이 두 번 있으면 한 줄', () {
+        expect(
+          build(
+            due: null,
+            existing: ['TRIGGER:-PT15M', 'TRIGGER:-PT900S'],
+          ).where((e) => e.startsWith('existing')).length,
+          1,
+        );
+      });
+
       test(
-        '§5.10.2 기존 알림이 프리셋과 같으면(근사 밀리초) 그 자리에 체크하고 사용자 알림 칸에 다시 내지 않는다 (-PT5M, -PT24H = -P1D)',
+        '§5.10.2 기존 알림이 프리셋과 같으면(근사 밀리초) 그 자리에 체크하고 사용자 알림 줄을 내지 않는다 (-PT5M, -PT24H = -P1D)',
         () {
           final list = build(existing: ['TRIGGER:-PT5M', 'TRIGGER:-PT24H']);
           expect(list.contains('preset:T:-PT5M*'), isTrue);
           expect(list.contains('preset:T:-P1D*'), isTrue);
-          expect(list.contains('[existing]'), isFalse);
+          expect(list.any((e) => e.startsWith('existing')), isFalse);
         },
       );
 
-      test('§5.10.2 최근 사용에서 이미 목록에 있는 것은 뺀다', () {
-        final list = build(recent: ['TRIGGER:-PT5M', 'TRIGGER:-PT15M']);
+      test('§5.10.2 최근 사용에서 이미 목록에 있는 것(프리셋·사용자 알림)과 겹친 것은 뺀다', () {
+        final list = build(
+          existing: ['TRIGGER:-PT10M'],
+          recent: [
+            'TRIGGER:-PT5M',
+            'TRIGGER:-PT10M',
+            'TRIGGER:-PT15M',
+            'TRIGGER:-PT900S',
+          ],
+        );
         expect(list.where((e) => e.startsWith('recent')).toList(), [
           'recent:T:-PT15M',
         ]);
       });
 
       test(
-        '§5.10.2 2번 설정(시간 지정이고 켜지면 끝 기준 정시 항목): 꺼짐이면 3번 조건으로 끝 기준 항목 1개가 대신 들어간다',
+        '§5.10.2 2번 설정(켜지면 끝 기준 정시 항목): 꺼짐이면 3번 조건으로 끝 기준 항목 1개가 대신 들어간다',
         () {
           expect(build().where((e) => e.startsWith('endAnchor')).toList(), [
             'endAnchorOnTime:T;RELATED=END:PT0S',
@@ -134,30 +205,6 @@ void main() {
         },
       );
 
-      test('§5.10.2 3번: 아직 끝 기준 항목이 있으면 더 넣지 않는다 (설정 2 가 이미 넣음)', () {
-        expect(
-          build().where((e) => e.startsWith('endAnchor:')).toList(),
-          isEmpty,
-        );
-      });
-
-      test('§5.10.2 3번: 마감이 없거나 마감 = 시작이면 끝 기준 항목을 넣지 않는다', () {
-        expect(
-          build(
-            endOnTime: false,
-            due: null,
-          ).any((e) => e.startsWith('endAnchor')),
-          isFalse,
-        );
-        expect(
-          build(
-            endOnTime: false,
-            due: '2026-10-21T09:00',
-          ).any((e) => e.startsWith('endAnchor')),
-          isFalse,
-        );
-      });
-
       test('§5.10.2 3번: 별도 금지 설정이 켜지면 끝 기준 항목을 넣지 않는다', () {
         expect(
           build(
@@ -168,29 +215,50 @@ void main() {
         );
       });
 
-      test('§5.10.2 3번: 종일이면 「끝 기준 +9시간」이고 (종일은 2번 항목이 없다)', () {
-        final list = build(
-          allDay: true,
-          start: '2026-10-21T00:00',
-          due: '2026-10-23T00:00',
-        );
-        expect(list.where((e) => e.startsWith('endAnchor')).toList(), [
-          'endAnchor:T;RELATED=END:PT9H',
-        ]);
-        expect(list.contains('preset:T:PT9H'), isTrue);
+      test('§5.10.4 마감이 없거나 마감 = 시작이거나 종일이면 끝 기준 항목이 없다 (설정과 무관)', () {
+        for (final onTime in [true, false]) {
+          bool hasEnd(List<String> list) =>
+              list.any((e) => e.startsWith('endAnchor'));
+          expect(hasEnd(build(endOnTime: onTime, due: null)), isFalse);
+          expect(
+            hasEnd(build(endOnTime: onTime, due: '2026-10-21T09:00')),
+            isFalse,
+          );
+          expect(
+            hasEnd(
+              build(
+                endOnTime: onTime,
+                allDay: true,
+                start: '2026-10-21T00:00',
+                due: '2026-10-23T00:00',
+              ),
+            ),
+            isFalse,
+          );
+        }
       });
 
-      test('§5.10.2 3번: 종일 길이가 정확히 하루면 넣지 않는다', () {
-        final list = build(
-          allDay: true,
-          start: '2026-10-21T00:00',
-          due: '2026-10-22T00:00',
-        );
-        expect(list.any((e) => e.startsWith('endAnchor')), isFalse);
-      });
+      test(
+        '§5.10.4 끝 기준 조건이 아니면 끝 기준 최근 알림도 뺀다. 저장돼 있는 끝 기준 알림은 사용자 줄로 남긴다',
+        () {
+          final list = build(
+            due: null,
+            existing: ['TRIGGER;RELATED=END:-PT30M'],
+            recent: ['TRIGGER;RELATED=END:-PT10M', 'TRIGGER:-PT15M'],
+          );
+          expect(list.last, 'recent:T:-PT15M');
+          expect(list.where((e) => e.contains('RELATED')).toList(), [
+            'existing:T;RELATED=END:-PT30M*',
+          ]);
+        },
+      );
 
-      test('§5.10.2 [미확인] 설정 두 개의 정책 갈래는 기본값(켜짐·꺼짐)에서 위와 같다', () {
-        expect(build().any((e) => e.startsWith('endAnchorOnTime')), isTrue);
+      test('§5.10.2 끝 기준 사용자 알림은 끝 기준 항목 뒤', () {
+        final list = build(existing: ['TRIGGER;RELATED=END:-PT30M']);
+        expect(
+          list.indexOf('existing:T;RELATED=END:-PT30M*'),
+          list.indexOf('endAnchorOnTime:T;RELATED=END:PT0S') + 1,
+        );
       });
     });
 
@@ -205,10 +273,10 @@ void main() {
             existing: ['TRIGGER:-P1D', 'TRIGGER:PT0S', 'TRIGGER:-PT15M'],
           );
           final picked = selectedReminders(options);
-          // 구성 순서: 프리셋(정각에, 하루 일찍) → 사용자 알림(-PT15M). 입력 순서(-P1D 먼저)가 아니다.
+          // 구성 순서: 정각에 → 사용자 알림(-PT15M, 시간 순 자리) → 하루 일찍. 입력 순서(-P1D 먼저)가 아니다.
           expect(
             [for (final t in picked) t.format()],
-            ['TRIGGER:PT0S', 'TRIGGER:-P1D', 'TRIGGER:-PT15M'],
+            ['TRIGGER:PT0S', 'TRIGGER:-PT15M', 'TRIGGER:-P1D'],
           );
           final withPick = [
             for (final o in options)
