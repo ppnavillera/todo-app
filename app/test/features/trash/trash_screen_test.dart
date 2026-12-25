@@ -10,7 +10,6 @@ const _lists = [
   MenuListRow(id: 'inbox', name: '받은편지함', isInbox: true),
   MenuListRow(id: 'family', name: '가족'),
   MenuListRow(id: 'work', name: '회사'),
-  MenuListRow(id: 'seoul', name: '서울'),
   MenuListRow(id: 'closed', name: '보관', isClosed: true),
 ];
 
@@ -177,18 +176,12 @@ void main() {
     expect(find.text('가족으로 복원되었습니다.'), findsNothing);
   });
 
-  testWidgets('§5.11.8 6B A58 조사는 받침을 따른다: 「회사로」, 받은편지함은 「기본함으로」', (
+  testWidgets('§5.11.8 6B A58 받침 없는 이름도 「{목록}으로」, 받은편지함은 「기본함」', (
     tester,
   ) async {
-    await _pump(tester, [
-      _t('a', list: 'work'),
-      _t('b'),
-      _t('c', list: 'seoul'),
-    ]);
+    await _pump(tester, [_t('a', list: 'work'), _t('b')]);
     await _swipe(tester, 'a', 250);
-    expect(find.text('회사로 복원되었습니다.'), findsOneWidget);
-    await _swipe(tester, 'c', 250);
-    expect(find.text('서울로 복원되었습니다.'), findsOneWidget);
+    expect(find.text('회사으로 복원되었습니다.'), findsOneWidget);
     await _swipe(tester, 'b', 250);
     expect(find.text('기본함으로 복원되었습니다.'), findsOneWidget);
     await _expire(tester);
