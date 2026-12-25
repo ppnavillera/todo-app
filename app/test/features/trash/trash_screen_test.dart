@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app_theme.dart';
 import 'package:todo_app/core/rules/list_rules/menu_model.dart';
 import 'package:todo_app/core/rules/trash/restore_plan.dart';
+import 'package:todo_app/core/rules/trash/trash_list.dart';
 import 'package:todo_app/features/trash/trash_screen.dart';
 
 const _lists = [
@@ -332,5 +333,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.restored, hasLength(1));
     await tester.pump(const Duration(seconds: 4));
+  });
+
+  group('§5.11.8 되돌릴 수 없는 삭제는 확인한 순간의 휴지통만 (6B D2·결B6)', () {
+    testWidgets('§5.11.8 D2 영구 삭제 확인 창이 떠 있는 동안 빠진 것은 보내지 않는다', (tester) async {
+      final fake = await _pump(tester, [_t('a'), _t('b'), _t('c')]);
+      await _menu(tester, '선택');
+      await tester.tap(find.text('모두 선택'));
+      await tester.pump();
+      await _more(tester, '영원히 삭제');
+      fake.remove({'a'});
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, '삭제'));
+      await tester.pumpAndSettle();
+      expect(fake.purged.single, {'b', 'c'});
+    });
+
+    testWidgets('§5.11.8 결B6 비우기는 「확인」을 누른 순간의 휴지통이다', (tester) async {
+      final fake = await _pump(tester, [_t('a'), _t('b')]);
+      await _menu(tester, '휴지통 비우기');
+      fake.tasks.value = [_t('b'), _t('new')];
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, '확인'));
+      await tester.pumpAndSettle();
+      expect(fake.purged.single, {'b', 'new'});
+    });
+
+    testWidgets('§5.11.8 6B A52 「모두 선택」은 읽어 온 줄만 고른다', (tester) async {
+      final fake = await _pump(tester, [
+        for (var i = 0; i < 60; i++) _t('t$i', minute: i),
+      ]);
+      await _menu(tester, '선택');
+      await tester.tap(find.text('모두 선택'));
+      await tester.pump();
+      expect(find.text('$trashPageSize 선택됨'), findsOneWidget);
+      await _more(tester, '영원히 삭제');
+      await tester.tap(find.widgetWithText(TextButton, '삭제'));
+      await tester.pumpAndSettle();
+      expect(fake.purged.single, hasLength(trashPageSize));
+      expect(fake.purged.single, isNot(contains('t0')));
+    });
+
+    testWidgets('§5.11.8 6B A134 휴지통에서 빠진 것은 선택과 개수에서도 빠진다', (tester) async {
+      final fake = await _pump(tester, [_t('a'), _t('b')]);
+      await _menu(tester, '선택');
+      await tester.tap(find.text('모두 선택'));
+      await tester.pump();
+      expect(find.text('2 선택됨'), findsOneWidget);
+      fake.remove({'a'});
+      await tester.pumpAndSettle();
+      expect(find.text('1 선택됨'), findsOneWidget);
+    });
+
+    testWidgets('§5.11.8 6B A62 「삭제」 단추를 잇달아 눌러도 확인 창은 하나다', (tester) async {
+      await _pump(tester, [_t('a')]);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('a')));
+      await tester.pumpAndSettle();
+      final button = tester.getCenter(find.bySemanticsLabel('a 영구 삭제'));
+      await tester.tapAt(button);
+      await tester.tapAt(button);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+    });
   });
 }

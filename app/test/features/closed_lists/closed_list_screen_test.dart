@@ -8,6 +8,7 @@ import 'package:todo_app/app/app_theme.dart';
 import 'package:todo_app/core/rules/list_rules/completed_filter.dart';
 import 'package:todo_app/core/rules/list_rules/list_kind.dart';
 import 'package:todo_app/core/rules/list_rules/menu_model.dart';
+import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/features/closed_lists/closed_list_screen.dart';
 
 const _lists = [
@@ -49,6 +50,9 @@ class _Fake {
   /// 이동 창의 결과. 옮겼으면 true, 닫았으면 false.
   Future<bool> Function() moveResult = () async => true;
 
+  /// 삭제 대기 중인 ID.
+  Set<String> hidden = const {};
+
   /// 0 = 화면, 1 = 다른 화면.
   final page = ValueNotifier(0);
 
@@ -58,6 +62,8 @@ class _Fake {
     calls.add('move ${_ids(ids)}');
     return moveResult();
   }
+
+  List<MenuListRow> lists = _lists;
 
   Widget screen(ListScreen screen) => MaterialApp(
     theme: buildAppTheme(),
@@ -71,8 +77,9 @@ class _Fake {
           : ClosedListScreen(
               screen: screen,
               tasks: tasks.value,
-              lists: _lists,
+              lists: lists,
               groups: _groups,
+              hiddenIds: hidden,
               tagNames: const ['home', 'important'],
               now: _now,
               controller: controller,
@@ -104,11 +111,15 @@ Future<_Fake> _pump(
   WidgetTester tester,
   List<MenuTaskRow> tasks, {
   ListScreen screen = ListScreen.completed,
+  Set<String> hidden = const {},
+  List<MenuListRow>? lists,
 }) async {
   tester.view.physicalSize = const Size(393, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final fake = _Fake(tasks);
+  final fake = _Fake(tasks)
+    ..hidden = hidden
+    ..lists = lists ?? _lists;
   await tester.pumpWidget(fake.screen(screen));
   await tester.pumpAndSettle();
   return fake;
@@ -575,6 +586,87 @@ void main() {
       await _label(tester, '필터 적용');
       expect(fake.controller.filter.listIds, {'work'});
       expect(fake.controller.filter.groupIds, {'g'});
+    });
+  });
+
+  group('§5.11.3 안 보이는 것은 고르지 않는다', () {
+    testWidgets('§5.11.7 6B A53 삭제 대기 중인 것은 보이지도 골라지지도 않는다', (tester) async {
+      final fake = await _pump(tester, [_t('a'), _t('b')], hidden: {'b'});
+      expect(find.text('b'), findsNothing);
+      await _label(tester, '목록 옵션');
+      await _text(tester, '선택');
+      await _text(tester, '모두 선택');
+      expect(fake.controller.selection.ids, {'a'});
+    });
+
+    testWidgets('§5.11.6 A30 접은 묶음은 「모두 선택」에 들어가지 않는다', (tester) async {
+      final fake = await _pump(tester, [
+        _t('a'),
+        _t('b', at: DateTime.utc(2026, 12, 23)),
+      ]);
+      await _label(tester, '수, 12월 23일 1개');
+      await _label(tester, '목록 옵션');
+      await _text(tester, '선택');
+      await _text(tester, '모두 선택');
+      await _label(tester, '선택 삭제');
+      expect(fake.calls, ['delete a']);
+    });
+
+    testWidgets('§5.11.6 A30 고른 뒤 접은 것은 선택에 남고, 「모두 선택 취소」는 모두 뺀다', (
+      tester,
+    ) async {
+      final fake = await _pump(tester, [
+        _t('a'),
+        _t('b', at: DateTime.utc(2026, 12, 23)),
+      ]);
+      await tester.longPress(find.text('b'));
+      await tester.pumpAndSettle();
+      await _label(tester, '수, 12월 23일 1개');
+      await _text(tester, '모두 선택');
+      expect(fake.controller.selection.ids, {'a', 'b'});
+      await _text(tester, '모두 선택 취소');
+      expect(fake.controller.selection.ids, isEmpty);
+    });
+
+    testWidgets('§5.11.3 6B A72 필터를 바꾸면 처음 50개부터 다시 읽는다', (tester) async {
+      final fake = await _pump(tester, [
+        for (var i = 0; i < 80; i++)
+          _t('t$i', at: _now.subtract(Duration(minutes: i))),
+      ]);
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('t55'), 400, scrollable: list);
+      await tester.pumpAndSettle();
+      await tester.drag(list, const Offset(0, 8000));
+      await tester.pumpAndSettle();
+      await _label(tester, '목록 옵션');
+      await _text(tester, '필터');
+      await _label(tester, '필터 적용');
+      await _label(tester, '목록 옵션');
+      await _text(tester, '선택');
+      await _text(tester, '모두 선택');
+      expect(fake.controller.selection.count, completedLoadMoreCount);
+    });
+
+    testWidgets('§5.11.3 6B A71 폴더에서 목록 하나를 빼면 나머지는 골라진 채다', (tester) async {
+      final fake = await _pump(
+        tester,
+        [_t('a', list: 'family'), _t('b', list: 'trip')],
+        lists: [
+          ..._lists,
+          const MenuListRow(id: 'trip', name: '여행', groupId: 'g', sortOrder: 3),
+        ],
+      );
+      fake.controller.filter = const CompletedFilter(groupIds: {'g'});
+      await tester.pumpAndSettle();
+      await _label(tester, '목록 옵션');
+      await _text(tester, '필터');
+      await _label(tester, '목록 필터');
+      await _text(tester, '가족');
+      await _label(tester, '필터 적용');
+      expect(fake.controller.filter.groupIds, isEmpty);
+      expect(fake.controller.filter.listIds, {'trip'});
+      expect(find.text('a'), findsNothing);
+      expect(find.text('b'), findsOneWidget);
     });
   });
 }

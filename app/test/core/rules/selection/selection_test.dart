@@ -120,4 +120,18 @@ void main() {
       expect(plan.before.last.completedAt, at);
     });
   });
+
+  group('§5.11.6 「모두 선택」과 접은 것의 선택 (A30)', () {
+    test('§5.11.6 A30 「모두 선택」은 보이지 않는 선택을 버리지 않는다', () {
+      final s = const Selection.off().enter('hidden').toggleAll(['a']);
+      expect(s.ids, {'hidden', 'a'});
+    });
+
+    test('§5.11.6 A30 「모두 선택 취소」는 보이지 않는 것까지 뺀다', () {
+      final s = const Selection.off().enter('hidden').toggle('a').toggleAll([
+        'a',
+      ]);
+      expect(s.ids, isEmpty);
+    });
+  });
 }

@@ -216,4 +216,83 @@ void main() {
     expect(find.byIcon(Icons.subdirectory_arrow_right), findsOneWidget);
     expect(find.text('2'), findsNothing);
   });
+
+  testWidgets('§5.11.7 6A D9 50개 확인 창이 떠 있는 동안 빠진 것은 지우지 않는다', (tester) async {
+    final rows = ValueNotifier([for (var i = 0; i < 50; i++) _r('t$i')]);
+    final log = <List<String>>[];
+    tester.view.physicalSize = const Size(393, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: ValueListenableBuilder(
+          valueListenable: rows,
+          builder: (context, main, _) => TaskSelectionScreen(
+            sections: [
+              ViewSection(header: null, rows: main, count: main.length),
+            ],
+            today: DateTime.utc(2026, 12, 25),
+            onExit: () {},
+            onDate: (_) async => false,
+            onMove: (_) async => false,
+            onDelete: (r) => log.add([for (final t in r) t.id]),
+            onToggleStatus: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('모두 선택'));
+    await tester.pumpAndSettle();
+    await _tap(tester, '선택 삭제');
+    rows.value = [for (var i = 1; i < 50; i++) _r('t$i')];
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('확인'));
+    await tester.pumpAndSettle();
+    expect(log.single, hasLength(49));
+    expect(log.single, isNot(contains('t0')));
+  });
+
+  testWidgets('§5.11.6 A30 접은 구간은 「모두 선택」에 들어가지 않는다', (tester) async {
+    final log = <String>[];
+    tester.view.physicalSize = const Size(393, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: TaskSelectionScreen(
+          sections: [
+            const ViewSection(
+              header: SectionHeader.overdue(),
+              rows: [],
+              count: 0,
+            ),
+            ViewSection(
+              header: const SectionHeader.noDate(),
+              rows: [_r('a')],
+              count: 1,
+            ),
+            ViewSection(
+              header: SectionHeader.day(DateTime.utc(2026, 12, 26)),
+              rows: [_r('b')],
+              count: 1,
+            ),
+          ],
+          today: DateTime.utc(2026, 12, 25),
+          onExit: () {},
+          onDate: (_) async => false,
+          onMove: (_) async => false,
+          onDelete: (r) => log.addAll([for (final t in r) t.id]),
+          onToggleStatus: (_) {},
+        ),
+      ),
+    );
+    await tester.tap(find.bySemanticsLabel(RegExp(r' 접기$')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('모두 선택'));
+    await tester.pumpAndSettle();
+    await _tap(tester, '선택 삭제');
+    expect(log, ['b']);
+  });
 }
