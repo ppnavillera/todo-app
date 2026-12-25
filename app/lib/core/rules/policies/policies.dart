@@ -863,3 +863,8 @@ const double trashSwipeMinDistance = 56;
 
 /// §5.11.6 화면 왼쪽 가장자리에서 시작한 끌기는 행 밀기가 아니다 — [추정]. 6A D15.
 const double swipeDrawerEdgeWidth = 24;
+
+// ── 선택 모드 (spec.md §4.10, 6A 결A10) ───────────────────────────────
+
+/// §4.10 길게 누른 뒤 이 거리(논리 픽셀)보다 움직이면 선택이 아니라 끌어 순서 바꾸기 — [추정] (Flutter 의 터치 여유 18 과 같게). 결A10.
+const double longPressDragSlop = 18;
