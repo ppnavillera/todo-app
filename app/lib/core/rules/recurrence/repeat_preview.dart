@@ -4,6 +4,7 @@ library;
 
 import 'package:timezone/timezone.dart' as tz;
 
+import '../policies/policies.dart';
 import '../time/wall_clock.dart';
 import 'normalize.dart';
 import 'occurrences.dart';
@@ -69,7 +70,10 @@ Set<DateTime> upcomingRepeatDays({
 }
 
 /// 「반복 건너뛰기」를 누를 수 있는가: 다음 발생일이 있어야 한다 (마지막 회차·종료일 도달·날짜 목록의 마지막 날이면 흐림, Q171).
-/// 건너뛰기와 같은 계산(`removeOccurrence` 첫 회차 갈래)을 쓴다. [now] 는 시점이다.
+/// 저장과 같은 계산(`removeOccurrence` 첫 회차 갈래, 횟수 갈래는 빠른 지정의 값)을 쓴다. [now] 는 시점이다.
+///
+/// `COUNT=1` 은 지금 회차가 마지막이다. 시작일이 규칙에 없으면 발생일 계산은 다음 날을 내지만, 시작일도 1회로 세므로(Q214)
+/// 흐림이다 (5A 계약 A18). 완료 계산은 이 함수를 거치지 않는다.
 bool canSkipOccurrence({
   required RepeatTask task,
   required DateTime now,
@@ -78,7 +82,7 @@ bool canSkipOccurrence({
 }) {
   final rule = RepeatRule.tryParse(task.rule);
   final start = task.start;
-  if (rule == null || rule.isNone || start == null) {
+  if (rule == null || rule.isNone || start == null || rule.count == 1) {
     return false;
   }
   final today = recurrenceNow(
@@ -92,5 +96,7 @@ bool canSkipOccurrence({
     occurrenceStart: start,
     isFirstOccurrence: true,
     today: today,
+    reduceCountOnRemove: quickSkipReducesCount,
+    raiseCompletedCount: quickSkipRaisesCompletedCount,
   ).noNextOccurrence;
 }

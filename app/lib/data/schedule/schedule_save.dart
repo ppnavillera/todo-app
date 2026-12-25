@@ -11,6 +11,7 @@ import '../../core/rules/policies/policies.dart';
 import '../../core/rules/recurrence/normalize.dart';
 import '../../core/rules/recurrence/occurrences.dart';
 import '../../core/rules/recurrence/remove_occurrence.dart';
+import '../../core/rules/recurrence/repeat_preview.dart';
 import '../../core/rules/recurrence/repeat_rule.dart';
 import '../../core/rules/recurrence/repeat_task.dart';
 import '../../core/rules/schedule/schedule_draft.dart';
@@ -231,6 +232,14 @@ SkipPlan? skipPlan(
   final zone = schedule.isFloating
       ? deviceZone
       : _taskZone(schedule.timeZone, deviceZone);
+  if (!canSkipOccurrence(
+    task: repeating,
+    now: now,
+    taskZone: zone,
+    deviceZone: deviceZone,
+  )) {
+    return null;
+  }
   final result = removeOccurrence(
     task: repeating,
     occurrenceStart: start,
@@ -244,9 +253,6 @@ SkipPlan? skipPlan(
     reduceCountOnRemove: quickSkipReducesCount,
     raiseCompletedCount: quickSkipRaisesCompletedCount,
   );
-  if (result.noNextOccurrence) {
-    return null;
-  }
   final next = result.task;
   final after = <String, Object?>{
     'start_local': formatWall(next.start!),
