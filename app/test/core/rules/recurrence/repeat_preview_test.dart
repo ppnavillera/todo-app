@@ -1,0 +1,163 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:todo_app/core/clock/time_zone_database.dart';
+import 'package:todo_app/core/rules/recurrence/preset.dart';
+import 'package:todo_app/core/rules/recurrence/repeat_preview.dart';
+import 'package:todo_app/core/rules/recurrence/repeat_task.dart';
+
+DateTime d(int y, int m, int day) => DateTime.utc(y, m, day);
+
+void main() {
+  setUpAll(ensureTimeZoneDatabase);
+
+  group('§5.9.3 달력의 옅은 회차 표시', () {
+    Set<DateTime> preview({
+      required String rule,
+      required DateTime start,
+      required DateTime today,
+      required int year,
+      required int month,
+      String? basis = '2',
+    }) => upcomingRepeatDays(
+      rule: rule,
+      basis: basis,
+      start: start,
+      today: today,
+      from: d(year, month, 1),
+      to: d(year, month + 1, 0),
+    );
+
+    test('§5.9.3 캡처 30c: 24일부터 매일 5회 → 25~28일', () {
+      expect(
+        preview(
+          rule: 'RRULE:FREQ=DAILY;COUNT=5',
+          start: d(2026, 12, 24),
+          today: d(2026, 12, 24),
+          year: 2026,
+          month: 12,
+        ),
+        {for (var day = 25; day <= 28; day++) d(2026, 12, day)},
+      );
+    });
+
+    test('§5.9.3 캡처 A14b: 공식 휴일은 설 연휴와 주말 (평일 10~12일 제외)', () {
+      final days = preview(
+        rule: presetRule(Preset.officialHoliday, start: d(2027, 2, 5))!,
+        start: d(2027, 2, 5),
+        today: d(2026, 12, 25),
+        year: 2027,
+        month: 2,
+      );
+      expect(
+        days,
+        containsAll([
+          for (final n in const [6, 7, 8, 9, 13, 14]) d(2027, 2, n),
+        ]),
+      );
+      for (final n in const [10, 11, 12]) {
+        expect(days, isNot(contains(d(2027, 2, n))));
+      }
+    });
+
+    test('§5.9.3 오늘보다 이른 날은 표시하지 않고, 횟수는 시작부터 센다', () {
+      expect(
+        preview(
+          rule: 'RRULE:FREQ=DAILY;COUNT=5',
+          start: d(2026, 12, 1),
+          today: d(2026, 12, 4),
+          year: 2026,
+          month: 12,
+        ),
+        {d(2026, 12, 4), d(2026, 12, 5)},
+      );
+    });
+
+    test('§5.9.3 빈 기준도 시작부터 센다', () {
+      expect(
+        preview(
+          rule: 'RRULE:FREQ=DAILY;COUNT=3',
+          start: d(2026, 12, 1),
+          today: d(2026, 12, 3),
+          year: 2026,
+          month: 12,
+          basis: null,
+        ),
+        {d(2026, 12, 3)},
+      );
+    });
+
+    test('§5.9.1 완료일 기준은 다음 날짜를 모르므로 비어 있다', () {
+      expect(
+        preview(
+          rule: 'RRULE:FREQ=DAILY',
+          start: d(2026, 12, 24),
+          today: d(2026, 12, 24),
+          year: 2026,
+          month: 12,
+          basis: '1',
+        ),
+        isEmpty,
+      );
+    });
+  });
+
+  group('§5.9.3 반복 건너뛰기를 누를 수 있는가', () {
+    bool can(
+      String? rule, {
+      required DateTime start,
+      required DateTime now,
+      String basis = '2',
+    }) {
+      final seoul = tz.getLocation('Asia/Seoul');
+      return canSkipOccurrence(
+        task: RepeatTask(
+          id: 't',
+          start: start,
+          isAllDay: true,
+          rule: rule,
+          basis: basis,
+        ),
+        now: now,
+        taskZone: seoul,
+        deviceZone: seoul,
+      );
+    }
+
+    // 2027-03-10 정오(서울).
+    final later = DateTime.utc(2027, 3, 10, 3);
+
+    test('§5.9.3 다음 회차가 있으면 누를 수 있다', () {
+      expect(can('RRULE:FREQ=DAILY', start: d(2027, 3, 1), now: later), isTrue);
+    });
+
+    test('§5.9.3 반복이 없거나 날짜가 없으면 누를 수 없다', () {
+      expect(can(null, start: d(2027, 3, 1), now: later), isFalse);
+    });
+
+    test('§5.9.3 Q171 밀린 횟수 반복에 남은 회차가 없으면 흐림', () {
+      expect(
+        can('RRULE:FREQ=DAILY;COUNT=3', start: d(2027, 3, 1), now: later),
+        isFalse,
+      );
+    });
+
+    test('§5.9.3 Q171 마지막 회차(COUNT=1)·종료일에 닿으면 흐림', () {
+      final now = DateTime.utc(2027, 3, 1, 3);
+      expect(
+        can('RRULE:FREQ=DAILY;COUNT=1', start: d(2027, 3, 1), now: now),
+        isFalse,
+      );
+      expect(
+        can('RRULE:FREQ=DAILY;UNTIL=20270301', start: d(2027, 3, 1), now: now),
+        isFalse,
+      );
+    });
+
+    test('§5.9.3 완료일 기준은 흐리지 않다', () {
+      expect(
+        can('RRULE:FREQ=DAILY', start: d(2027, 3, 1), now: later, basis: '1'),
+        isTrue,
+      );
+    });
+  });
+}
