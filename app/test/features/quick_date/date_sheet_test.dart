@@ -483,6 +483,52 @@ void main() {
       semantics.dispose();
     });
 
+    // Q214 (2026-12-25 사람 결정): 「지속 시간」 탭의 「하루 종일」을 끄는 것도 시각을 다시 넣는 길이다.
+    for (final (name, start, due, savedDue) in [
+      ('09:00~11:00', d(2026, 12, 24, 9), d(2026, 12, 24, 11), 15),
+      ('22:00~다음 날 01:00', d(2026, 12, 24, 22), d(2026, 12, 25, 1), 16),
+    ]) {
+      testWidgets('§5.6·Q214 $name: 지운 뒤 「하루 종일」을 끄면 지운 길이가 돌아온다', (tester) async {
+        final semantics = tester.ensureSemantics();
+        final results = await open(
+          tester,
+          initial: ScheduleDraft(date: DateSpec(start: start, due: due)),
+        );
+        await press(tester, '시간 지우기');
+        await press(tester, '지속 시간');
+        await tester.tap(find.byType(Switch));
+        await tester.pumpAndSettle();
+        await press(tester, '저장');
+        expect(
+          saved(results).date,
+          DateSpec(start: d(2026, 12, 24, 13), due: d(2026, 12, 24, savedDue)),
+        );
+        semantics.dispose();
+      });
+    }
+
+    testWidgets('§5.6·Q214 지운 뒤 「지속 시간」에서 날을 고치면 지운 길이는 버린다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 24, 9), due: d(2026, 12, 24, 11)),
+        ),
+      );
+      await press(tester, '시간 지우기');
+      await press(tester, '지속 시간');
+      await press(tester, '끝 날짜 12월 25일 (금)');
+      await press(tester, '12월 24일');
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await press(tester, '저장');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24, 13), due: d(2026, 12, 24, 14)),
+      );
+      semantics.dispose();
+    });
+
     testWidgets('§5.6 저장하고 닫으면 잊는다', (tester) async {
       final semantics = tester.ensureSemantics();
       var results = await open(
