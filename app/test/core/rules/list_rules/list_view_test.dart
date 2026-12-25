@@ -320,17 +320,17 @@ void main() {
     );
 
     test(
-      '§5.11.2 N2 날짜 글자 색 구분: 「오늘」·「내일」인 줄만 dateIsRelative (d2·d5·d6·d7·d3·d4), 그 밖(d1·d8·d9·d11)은 아니다',
+      '§5.11.2 차1 날짜 글자 색 구분: 지난 날짜 줄만 dateIsPast (d1·d8), 그 밖은 아니다',
       () {
-        final rel = {
+        final past = {
           for (final r in view.sections.expand((s) => s.rows))
-            r.task!.title: r.dateIsRelative,
+            r.task!.title: r.dateIsPast,
         };
-        for (final n in ['d2', 'd3', 'd4', 'd5', 'd6', 'd7']) {
-          expect(rel[n], isTrue, reason: n);
+        for (final n in ['d1', 'd8']) {
+          expect(past[n], isTrue, reason: n);
         }
-        for (final n in ['d1', 'd8', 'd9', 'd11']) {
-          expect(rel[n], isFalse, reason: n);
+        for (final n in ['d2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd9', 'd11']) {
+          expect(past[n], isFalse, reason: n);
         }
       },
     );

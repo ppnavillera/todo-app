@@ -581,12 +581,15 @@ void main() {
         await tester.tapAt(const Offset(200, 60));
         await settle(tester);
         expect(titles(tester), ['마', '다', '가', '나', '라']);
-        expect([
-          for (final t in tester.widgetList<TaskRowTile>(
-            find.byType(TaskRowTile),
-          ))
-            t.row.dateLabel,
-        ], containsAll(['오늘', '내일', '11월 12일']));
+        expect(
+          [
+            for (final t in tester.widgetList<TaskRowTile>(
+              find.byType(TaskRowTile),
+            ))
+              t.row.dateLabel,
+          ],
+          containsAll(['오후 4:00', '오전 11:00', '내일', '11월 12일']),
+        ); // 차2: 오늘의 시각 있는 할 일은 시각
 
         await openPanel(tester);
         await tapChip(tester, '정렬 날짜');

@@ -145,11 +145,11 @@ void main() {
   ) async {
     final handle = tester.ensureSemantics();
     final bed = await openApp(tester, fields: timed());
-    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
     await tapName(tester, '저장');
     expect(bed.harness.remote.updateCalls, isEmpty);
 
-    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
     await tapName(tester, '11월 13일');
     await tapName(tester, '저장');
     expect(bed.harness.remote.updateCalls.single.changes, {
@@ -163,7 +163,7 @@ void main() {
   testWidgets('§5.6 A9 「날짜 삭제」는 시작·마감을 지운다', (tester) async {
     final handle = tester.ensureSemantics();
     final bed = await openApp(tester, fields: timed());
-    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
     await tapName(tester, '날짜 삭제');
     expect(server(bed)['start_local'], isNull);
     expect(server(bed)['due_local'], isNull);
@@ -231,7 +231,7 @@ void main() {
       (tester) async {
         final handle = tester.ensureSemantics();
         final bed = await openApp(tester, fields: timed(), size: size);
-        await tapName(tester, '날짜 11월 12일');
+        await tapName(tester, '날짜 11월 12일, 오전 11:00');
         await otherDevice(tester, bed, {'due_local': '2026-11-12T12:00:00'});
         await tapName(tester, '11월 13일');
         await tapName(tester, '저장');
@@ -252,10 +252,10 @@ void main() {
         final bed = await openApp(tester, fields: timed(), size: size);
         bed.harness.remote.rejectUpdateFor['t1'] =
             const RemoteException.network();
-        await tapName(tester, '날짜 11월 12일');
+        await tapName(tester, '날짜 11월 12일, 오전 11:00');
         await tapName(tester, '11월 13일');
         await tapName(tester, '저장');
-        expect(semantics('날짜 11월 13일'), findsOneWidget);
+        expect(semantics('날짜 11월 13일, 오전 11:00'), findsOneWidget);
         await otherDevice(tester, bed, {
           'repeat_rule': 'RRULE:FREQ=DAILY;INTERVAL=1',
           'repeat_basis': 'preset',
@@ -266,7 +266,7 @@ void main() {
         await reconnect(tester, bed);
 
         expect(server(bed)['start_local'], '2026-11-12T09:00:00');
-        expect(semantics('날짜 11월 12일'), findsOneWidget);
+        expect(semantics('날짜 11월 12일, 오전 11:00 매일'), findsOneWidget);
         expectNoticeVisible(TaskDetailView);
         await closeApp(tester, bed);
         handle.dispose();
@@ -280,10 +280,10 @@ void main() {
       final bed = await openApp(tester, fields: timed(), size: size);
       bed.harness.remote.rejectUpdateFor['t1'] =
           const RemoteException.network();
-      await tapName(tester, '날짜 11월 12일');
+      await tapName(tester, '날짜 11월 12일, 오전 11:00');
       await tapName(tester, '11월 13일');
       await tapName(tester, '저장');
-      await tapName(tester, '날짜 11월 13일');
+      await tapName(tester, '날짜 11월 13일, 오전 11:00');
       await otherDevice(tester, bed, {
         'due_local': '2026-11-12T12:00:00',
       }, pull: false);
@@ -305,7 +305,7 @@ void main() {
     final handle = tester.ensureSemantics();
     final bed = await openApp(tester, fields: timed());
     bed.harness.remote.installSetPlan();
-    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
     await tapName(tester, '지속 시간');
     expect(semantics('저장'), findsNothing);
 
@@ -334,7 +334,7 @@ void main() {
       fields: timed(),
       size: const Size(1280, 900),
     );
-    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
     await tapName(tester, '11월 13일');
     tester.view.physicalSize = const Size(500, 900);
     await settle(tester);
@@ -355,7 +355,7 @@ void main() {
       fields: timed(),
       size: const Size(1280, 900),
     );
-    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
     await otherDevice(tester, bed, {'due_local': '2026-11-12T12:00:00'});
     await tapName(tester, '11월 13일');
     await tapName(tester, '저장');

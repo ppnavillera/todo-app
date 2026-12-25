@@ -214,14 +214,14 @@ void main() {
         // 「기한 초과」 줄만 자기 날짜: d1 11월 9일, d8 11월 8일.
         expect(inBody(find.text('11월 9일')), findsOneWidget);
         expect(inBody(find.text('11월 8일')), findsOneWidget);
-        // 4A-2 검수 1회차: 「오늘」·「내일」만 앱 파랑, 그 밖의 날짜(지난 날짜 포함)는 보조 글자색.
+        // 차1 (사람 결정 2026-12-25, spec §5.11.2): 지난 날짜는 빨강, 오늘·내일·앞으로의 날짜는 앱 파랑.
         Color? colorOf(String text) =>
             tester.widget<Text>(inBody(find.text(text)).first).style?.color;
         expect(colorOf('오늘'), appPrimaryColor);
         expect(colorOf('내일'), appPrimaryColor);
-        expect(colorOf('11월 15일'), const Color(rowDateOtherColor));
-        expect(colorOf('11월 9일'), const Color(rowDateOtherColor));
-        expect(colorOf('11월 16일'), const Color(rowDateOtherColor));
+        expect(colorOf('11월 15일'), appPrimaryColor);
+        expect(colorOf('11월 9일'), const Color(rowDateOverdueColor));
+        expect(colorOf('11월 16일'), appPrimaryColor);
         await closeApp(tester, bed);
       },
     );
