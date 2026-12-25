@@ -231,6 +231,30 @@ void main() {
       await h.dispose();
     });
 
+    for (final (name, change) in <(String, ScheduleDraft Function(ScheduleDraft))>[
+      (
+        '규칙만',
+        (d) => d.withRepeat(
+          'RRULE:FREQ=WEEKLY;INTERVAL=1',
+          d.basis,
+          today: DateTime.utc(2027, 3, 1),
+        ),
+      ),
+      (
+        '기준만',
+        (d) => d.withRepeat(d.rule, '0', today: DateTime.utc(2027, 3, 1)),
+      ),
+    ]) {
+      test('§5.9.8 $name 바꿔도 제외 날짜를 비운다', () async {
+        await setUpTask(daily({'ex_dates': ['2027-03-15']}));
+
+        expect(await save(change), ScheduleSaveResult.saved);
+
+        expect(server()['ex_dates'], isEmpty);
+        await h.dispose();
+      });
+    }
+
     test('§5.6 고른 값이 그대로면 쓰지 않는다', () async {
       await setUpTask(daily({'time_zone': null}));
 

@@ -148,7 +148,7 @@ JsonRow newScheduleColumns(
 /// [seen](날짜 화면을 열 때의 행)에서 [draft] 로 바꿀 때 쓸 열과 값. 바뀐 것이 없으면 빈 맵.
 ///
 /// [appZoneName] 은 `time_zone` 이 없는 할 일에 날짜를 줄 때 적는 이름 (이미 있으면 그대로, 00 §8.4).
-/// 날짜를 지우면 반복·제외 날짜·다음 발생일·알림도 지운다. 날짜를 바꾸면 제외 날짜를 비운다 (§5.9.4·§5.9.8).
+/// 날짜를 지우면 반복·제외 날짜·다음 발생일·알림도 지운다. 날짜·반복 규칙·기준을 바꾸면 제외 날짜를 비운다 (§5.9.4·§5.9.8).
 JsonRow scheduleChanges(
   JsonRow seen,
   ScheduleDraft draft, {
@@ -168,7 +168,8 @@ JsonRow scheduleChanges(
   final rule = start == null ? null : draft.rule;
   final startChanged = start != before.date.start;
 
-  final exDates = dateChanged || rule == null
+  // 알림만 바꾼 것이 아니면 제외 날짜를 비운다 (§5.9.8): 날짜·규칙·기준 가운데 하나라도.
+  final exDates = dateChanged || ruleChanged || basisChanged || rule == null
       ? const <DateTime>[]
       : before.exDates;
   final repeatBasis = rule == null

@@ -129,7 +129,7 @@ class DateSheet extends StatefulWidget {
   final SmartTimeSettings smartTimes;
   final WeekStartDay weekStart;
 
-  /// 저장돼 있는 제외 날짜. 날짜와 규칙이 그대로일 때만 회차 표시에서 뺀다 (바꾸면 비워진다 §5.9.4).
+  /// 저장돼 있는 제외 날짜. 날짜·규칙·기준이 그대로일 때만 회차 표시에서 뺀다 (바꾸면 비워진다 §5.9.8).
   final List<DateTime> exDates;
   final bool simpleList;
   final bool fromQuickAdd;
@@ -598,7 +598,8 @@ class _DateSheetState extends State<DateSheet> {
     final start = date.start;
     final unchanged =
         start == widget.initial.date.start &&
-        _draft.rule == widget.initial.rule;
+        _draft.rule == widget.initial.rule &&
+        _draft.basis == widget.initial.basis;
     final shaded = upcomingRepeatDays(
       rule: _draft.rule,
       basis: _draft.basis,
