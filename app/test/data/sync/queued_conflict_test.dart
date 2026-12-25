@@ -247,6 +247,8 @@ void main() {
                   (field == _Field.title || field == _Field.content) &&
                   !restart;
               final lost = same && !typing && !_knownGap(field, edits, same);
+              // 치는 글이 이길 때 덮이는 남의 글은 보관하고 알린다 (사람 결정 2026-12-25, Q210).
+              final theirsKept = same && typing;
               final expected = lost ? spec.theirs : mine;
               final row = w.serverRow(spec.table, spec.row);
               final local = (await w.h.store.getRow(spec.table, spec.row))!;
@@ -262,12 +264,16 @@ void main() {
               }
               expect(
                 w.changed,
-                lost || _knownGap(field, edits, same) ? 1 : 0,
+                lost || theirsKept || _knownGap(field, edits, same) ? 1 : 0,
                 reason: '「다른 기기에서 바뀜」 수',
               );
               expect(
                 await w.held(spec.column),
-                lost && _textFields.contains(field) ? [mine] : isEmpty,
+                theirsKept
+                    ? [spec.theirs]
+                    : lost && _textFields.contains(field)
+                    ? [mine]
+                    : isEmpty,
                 reason: '보관한 글',
               );
               expect(await w.pending(), isEmpty);
@@ -459,7 +465,7 @@ void main() {
     }
 
     test(
-      '§8.3 지난 실행의 수정 뒤에 이번 실행에서 같은 칸을 더 쳤다: 지금 치는 글이 남고 안내·보관 없음 (예외)',
+      '§8.3 지난 실행의 수정 뒤에 이번 실행에서 같은 칸을 더 쳤다: 지금 치는 글이 남고 남의 글은 보관·안내 (예외)',
       () async {
         final w = await _World.create();
         w.offline('x');
@@ -479,8 +485,8 @@ void main() {
         await w.reconnect(restart: false);
         expect(w.serverRow('tasks', 'x')['title'], 'C');
         expect((await w.h.localTask('x'))!['title'], 'C');
-        expect(w.changed, 0);
-        expect(await w.held('title'), isEmpty);
+        expect(w.changed, 1);
+        expect(await w.held('title'), ['T']);
         expect(await w.pending(), isEmpty);
         await w.dispose();
       },

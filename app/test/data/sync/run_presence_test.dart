@@ -91,15 +91,18 @@ void main() {
       if (entry.status == queueHeld) (entry.payload['held']! as Map)['title'],
   ];
 
-  test('§8.3 U2 두 탭: 켜져 있는 A 탭에서 치는 글은 B 탭이 보내도 A 의 값이 남는다', () async {
-    serverTitle('T');
-    await a.engine.updateTask('x', {'title': 'A 가 치는 글'}, autosave: true);
-    await settle();
-    expect(b.remote.serverTaskById('x')!['title'], 'A 가 치는 글');
-    expect((await b.localTask('x'))!['title'], 'A 가 치는 글');
-    expect(notices, isEmpty);
-    expect(await held(), isEmpty);
-  });
+  test(
+    '§8.3 U2 두 탭: 켜져 있는 A 탭에서 치는 글은 B 탭이 보내도 A 의 값이 남고, 덮인 글은 보관·안내',
+    () async {
+      serverTitle('T');
+      await a.engine.updateTask('x', {'title': 'A 가 치는 글'}, autosave: true);
+      await settle();
+      expect(b.remote.serverTaskById('x')!['title'], 'A 가 치는 글');
+      expect((await b.localTask('x'))!['title'], 'A 가 치는 글');
+      expect(notices.map((n) => n.kind), [SyncNoticeKind.changedElsewhere]);
+      expect(await held(), ['T']);
+    },
+  );
 
   test('§8.3 Q179 두 탭: 닫힌 A 탭의 수정을 B 탭이 보낼 때는 견준다 — 서버 값 + 안내 + 보관', () async {
     b.remote.rejectUpdateFor['x'] = const RemoteException.network();

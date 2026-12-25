@@ -103,14 +103,22 @@ void main() {
   });
 
   test(
-    '§8.3 U2 다른 기기가 title 을 B 로 바꾼 사이 내가 autosave 로 C 를 쳤다: 로컬·서버 모두 C, 안내 없음',
+    '§8.3 U2 다른 기기가 title 을 B 로 바꾼 사이 내가 autosave 로 C 를 쳤다: 로컬·서버 모두 C, 덮인 B 는 보관·안내 1번',
     () async {
       serverEdits({'title': 'B'});
       await h.engine.updateTask('x', {'title': 'C'}, autosave: true);
       await h.engine.idle();
       expect(h.remote.serverTaskById('x')!['title'], 'C');
       expect((await h.localTask('x'))!['title'], 'C');
-      expect(notices, isEmpty);
+      expect(notices.map((n) => n.kind), [SyncNoticeKind.changedElsewhere]);
+      expect(
+        [
+          for (final entry in await entries())
+            if (entry.status == queueHeld)
+              (entry.payload['held']! as Map)['title'],
+        ],
+        ['B'],
+      );
     },
   );
 

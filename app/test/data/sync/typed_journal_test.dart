@@ -137,6 +137,22 @@ void main() {
       expect(disk.data, isEmpty);
     });
 
+    test('§8.3 Q210 제목만 치던 글을 저장할 때 그 사이 바뀐 본문은 남는다', () async {
+      final journal = await start();
+      journal.forTask('x').type(titleSlot, '새 제목', base: '제목');
+      h.remote.serverTaskById('x')!
+        ..['content'] = '남의 본문'
+        ..['version'] = 2
+        ..['changed_at'] = h.remote.nowText;
+      await h.engine.pull();
+      await h.engine.idle();
+      await reopen();
+      expect(serverText('tasks', 'x', 'title'), '새 제목');
+      expect(serverText('tasks', 'x', 'content'), '남의 본문');
+      expect(await held(), isEmpty);
+      expect(notices, isEmpty);
+    });
+
     test('§5.2 이 페이지가 저장하려던 값이 먼저 들어갔어도 마지막 글을 저장한다', () async {
       final journal = await start();
       final task = journal.forTask('x')..type(titleSlot, '제목ab', base: '제목');
@@ -265,7 +281,10 @@ void main() {
       final writes = h.remote.insertedRows.length + h.remote.updateCalls.length;
       await reopen();
       expect(await h.store.getRow('tasks', 'x'), isNull);
-      expect(h.remote.insertedRows.length + h.remote.updateCalls.length, writes);
+      expect(
+        h.remote.insertedRows.length + h.remote.updateCalls.length,
+        writes,
+      );
       expect(disk.data, isEmpty);
     });
 
@@ -360,7 +379,6 @@ void main() {
       expect(serverItems(), ['내 항목 12']);
       expect(disk.data, isEmpty);
     });
-
   });
 
   group('§4.1 Q176 항목 한도', () {
