@@ -188,6 +188,31 @@ void main() {
     });
   }
 
+  for (final web in [false, true]) {
+    for (final enter in [true, false]) {
+      final p = web ? '웹' : '안드로이드';
+      final how = enter ? 'Enter' : '본문 칸 누르기';
+      testWidgets('§5.1 §8.3 휴지통이 된 뒤 치던 항목에서 $how · $p: 보관·안내', (
+        tester,
+      ) async {
+        final bed = await open(tester, web: web);
+        await type(tester, itemFields.first, '두유 세 팩');
+        otherTrashes(bed);
+        await pull(tester, bed);
+        if (enter) {
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+        } else {
+          await tester.tap(detailBodyField);
+        }
+        await settle(tester);
+        await expectKept(tester, bed, '두유 세 팩');
+        await close(tester, bed);
+        await expectKept(tester, bed, '두유 세 팩');
+        await closeApp(tester, bed);
+      });
+    }
+  }
+
   testWidgets('§8.3 S18 글 모드가 된 뒤 앱이 가려지면 「항목 추가」 글을 바로 보관한다', (tester) async {
     final bed = await open(tester);
     await type(tester, itemFields.last, '달걀 한 판');
