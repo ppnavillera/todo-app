@@ -421,4 +421,39 @@ void main() {
     expect(find.text('a'), findsNothing);
     expect(find.text('계획 취소'), findsOneWidget);
   });
+
+  testWidgets('§5.11.3 6B A134 빠졌던 것이 다시 완료되어 돌아와도 저절로 골라지지 않는다', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    await _selectTwo(tester);
+    fake.tasks.value = [_t('b')];
+    await tester.pumpAndSettle();
+    expect(find.text('1 선택됨'), findsOneWidget);
+    fake.tasks.value = [_t('a'), _t('b')];
+    await tester.pumpAndSettle();
+    expect(find.text('1 선택됨'), findsOneWidget);
+    await _label(tester, '선택 삭제');
+    expect(fake.calls, ['delete b']);
+  });
+
+  testWidgets('§5.11.3 6B A134 다른 화면에 있는 동안 취소 완료했다 다시 완료한 것은 선택에서 뺀다', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    await _selectTwo(tester);
+    fake.page.value = 1;
+    await tester.pumpAndSettle();
+    fake.tasks.value = [_t('a', status: 0), _t('b')];
+    await tester.pumpAndSettle();
+    fake.tasks.value = [
+      _t('a', at: _now.add(const Duration(minutes: 1))),
+      _t('b'),
+    ];
+    await tester.pumpAndSettle();
+    fake.page.value = 0;
+    await tester.pumpAndSettle();
+    expect(find.text('1 선택됨'), findsOneWidget);
+    expect(fake.controller.selection.ids, {'b'});
+  });
 }

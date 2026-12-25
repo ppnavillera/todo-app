@@ -44,6 +44,25 @@ class ClosedListController extends ChangeNotifier {
     _selection = value;
     notifyListeners();
   }
+
+  /// 고른 것마다 처음 본 완료 시각. 화면이 없는 동안 빠졌다가 다시 들어온 것을 알아본다.
+  final _closedAt = <String, DateTime?>{};
+
+  /// [rows] (지금 화면의 줄)에 없는 것과, 완료 시각이 달라진 것(다시 열었다가 완료한 것)을 선택에서 **빼고 남긴다**
+  /// (6B A134). 화면을 그리는 중에도 부르므로 알리지 않는다.
+  Selection reconcile(List<MenuTaskRow> rows) {
+    final at = {for (final r in rows) r.id: r.completedAtWall};
+    _selection = _selection.retain({
+      for (final id in _selection.ids)
+        if (at.containsKey(id) &&
+            (!_closedAt.containsKey(id) || _closedAt[id] == at[id]))
+          id,
+    });
+    _closedAt
+      ..clear()
+      ..addAll({for (final id in _selection.ids) id: at[id]});
+    return _selection;
+  }
 }
 
 /// 「완료 시각 수정」의 날짜·시각 고르기. 취소면 null. 값은 앱 시간대의 벽시계.
@@ -165,10 +184,6 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
     weekStart: widget.weekStart,
     hiddenIds: widget.hiddenIds,
   );
-
-  /// 목록에서 빠진 것을 뺀 선택.
-  Selection _selectionOf(List<MenuTaskRow> rows) =>
-      _controller.selection.retain({for (final r in rows) r.id});
 
   void _endSelection() => _controller.selection = const Selection.off();
 
@@ -303,7 +318,9 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
     listenable: _controller,
     builder: (context, _) {
       final rows = _rows;
-      final selection = _completed ? _selectionOf(rows) : const Selection.off();
+      final selection = _completed
+          ? _controller.reconcile(rows)
+          : const Selection.off();
       final selecting = selection.active;
       final grouped = groupCompleted(rows, limit: _limit);
       final today = startOfDay(widget.now);
