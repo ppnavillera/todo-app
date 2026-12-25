@@ -132,7 +132,9 @@ extension SyncEngineSchedule on SyncEngine {
       if (row == null) {
         return;
       }
-      if (!sameSchedule(row, seen)) {
+      // 화면을 연 뒤 다른 기기가 닫은 것도 그 사이의 변경이다.
+      if (!sameSchedule(row, seen) ||
+          (row['status'] != seen['status'] && row['status'] != 'open')) {
         result = ScheduleSaveResult.conflict;
         return;
       }

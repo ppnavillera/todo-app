@@ -330,6 +330,27 @@ void main() {
     handle.dispose();
   });
 
+  for (final status in ['completed', 'abandoned']) {
+    testWidgets('§5.9.7 팝업이 열린 사이 다른 기기가 닫으면($status) 건너뛰지 않고 안내한다', (tester) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openApp(tester, fields: schedule());
+      await openPopup(tester);
+      otherWrites(bed, {
+        'status': status,
+        'completed_at': '2026-11-10T09:30:00.000000+00:00',
+      });
+      await tester.runAsync(bed.harness.engine.pull);
+      await settle(tester);
+      await tapName(tester, skipCell);
+
+      expect(bed.harness.remote.rpcCalls, isEmpty);
+      expect(server(bed)['start_local'], '2027-03-08T09:00:00');
+      expect(find.text(changedElsewhere).hitTestable(), findsOneWidget);
+      await closeApp(tester, bed);
+      handle.dispose();
+    });
+  }
+
   testWidgets('§5.1 팝업이 열린 사이 휴지통이 되면 건너뛰지 않고 거절 안내를 보인다', (tester) async {
     final handle = tester.ensureSemantics();
     final bed = await openApp(tester, fields: schedule());

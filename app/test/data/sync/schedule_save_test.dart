@@ -651,6 +651,49 @@ void main() {
       await h.dispose();
     });
 
+    for (final status in ['completed', 'abandoned']) {
+      test('§5.9.7 닫힌($status) 반복 할 일은 건너뛰지 않는다', () async {
+        await setUpTask(daily({'status': status}));
+        expect(
+          skipPlan(
+            await local(),
+            const [],
+            now: h.clock.now(),
+            deviceZone: seoul,
+          ),
+          isNull,
+        );
+        expect(await skip(), ScheduleSaveResult.unavailable);
+        expect(await h.store.queueEntries(), isEmpty);
+        expect(server()['start_local'], '2027-03-08T09:00:00');
+        await h.dispose();
+      });
+    }
+
+    test('§5.9.7 §8.3 앞의 내 쓰기 뒤에 선 건너뛰기도 다른 기기가 완료했으면 버리고 안내한다', () async {
+      await setUpTask(daily());
+      offline = true;
+      h.remote.rejectUpdateFor['x'] = const RemoteException.network();
+      await h.engine.updateTask('x', {'priority': 5});
+      await h.engine.idle();
+      await skip();
+      await h.engine.idle();
+      otherWrites({
+        'status': 'completed',
+        'completed_at': '2026-11-10T09:30:00.000000+00:00',
+      });
+
+      await reconnect();
+
+      expect(server()['status'], 'completed');
+      expect(server()['start_local'], '2027-03-08T09:00:00');
+      expect((await local())['start_local'], '2027-03-08T09:00:00');
+      expect((await local())['status'], 'completed');
+      expect(notices, hasLength(1));
+      expect(await h.store.queueEntries(), isEmpty);
+      await h.dispose();
+    });
+
     test('§8.3 화면을 연 뒤 일정이 바뀌었으면 건너뛰지 않고 안내한다', () async {
       await setUpTask(daily());
       final opened = await local();

@@ -217,6 +217,8 @@ JsonRow scheduleChanges(
   return changes;
 }
 
+bool _isClosed(JsonRow task) => (task['status'] ?? 'open') != 'open';
+
 /// 「반복 건너뛰기」 한 번이 쓰는 것 (R3 `this`/`delete`).
 class SkipPlan {
   const SkipPlan({required this.task, required this.items});
@@ -228,7 +230,7 @@ class SkipPlan {
   final Map<String, JsonRow> items;
 }
 
-/// [task] 를 다음 회차로 옮긴다. 건너뛸 수 없으면(반복 아님, 다음 발생일 없음, 읽지 못한 날짜) null.
+/// [task] 를 다음 회차로 옮긴다. 건너뛸 수 없으면(닫힌 할 일, 반복 아님, 다음 발생일 없음, 읽지 못한 날짜) null.
 /// [items] 는 그 할 일의 살아 있는 체크 항목 행.
 SkipPlan? skipPlan(
   JsonRow task,
@@ -239,7 +241,9 @@ SkipPlan? skipPlan(
   final schedule = ScheduleColumns.fromRow(task);
   final rule = RepeatRule.tryParse(schedule.repeatRule);
   final start = schedule.date.start;
-  if (schedule.unreadable || rule == null || rule.isNone || start == null) {
+  // 완료·포기한 할 일은 회차를 넘기지 않는다 (§5.9.7).
+  if (_isClosed(task) ||
+      schedule.unreadable || rule == null || rule.isNone || start == null) {
     return null;
   }
   final RepeatTask repeating;

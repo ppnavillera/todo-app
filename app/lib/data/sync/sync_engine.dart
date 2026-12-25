@@ -2152,6 +2152,8 @@ class SyncEngine {
     required Map<Object?, Object?> server,
   }) async {
     final repeating = table == 'tasks' && _isRepeating(server);
+    // 닫힌 할 일에 건너뛰기를 올려 주면 완료된 채 날짜가 옮겨진다: 올리지 않아 충돌로 돌아오게 한다.
+    final closed = table == 'tasks' && (server['status'] ?? 'open') != 'open';
     if (repeating) {
       await _keepLaterRepeatingOpen(afterSeq, id, server);
     }
@@ -2169,7 +2171,8 @@ class SyncEngine {
           target['id'] == id &&
           args is Map &&
           args.containsKey('p_expected_version')) {
-        if (repeating && _closesWholeTask(other.payload)) {
+        if ((repeating && _closesWholeTask(other.payload)) ||
+            (closed && other.payload['name'] == _repeatScopeRpcName)) {
           continue;
         }
         await _store.replaceQueueEntry(
