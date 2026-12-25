@@ -600,6 +600,39 @@ void main() {
       await h.dispose();
     });
 
+    test('§8.3 버리는 건너뛰기가 바꾼 체크 항목은 되돌린다 (당겨오기가 덮어 주지 않아도)', () async {
+      // 더 늦게 바뀐 다른 할 일의 항목: 당겨오기의 겹침 구간에 x 의 항목이 들어오지 않게 한다.
+      await setUpTask(
+        daily(),
+        items: [
+          ...twoItems(),
+          {
+            'id': 'z1',
+            'task_id': 'other',
+            'changed_at': '2026-11-10T09:00:00.000000+00:00',
+          },
+        ],
+      );
+      offline = true;
+      h.remote.rejectUpdateFor['x'] = const RemoteException.network();
+      await save(
+        (d) => d.pickDay(DateTime.utc(2027, 3, 20)),
+      );
+      await skip();
+      otherWrites({'repeat_rule': 'RRULE:FREQ=WEEKLY;INTERVAL=1'});
+
+      await reconnect();
+
+      for (final id in ['i1', 'i2']) {
+        final item = (await h.store.getRow('checklist_items', id))!;
+        expect(item['is_checked'], serverItem(id)['is_checked'], reason: id);
+        expect(item['start_local'], serverItem(id)['start_local'], reason: id);
+      }
+      expect((await h.store.getRow('checklist_items', 'i1'))!['is_checked'], true);
+      expect(await h.store.queueEntries(), isEmpty);
+      await h.dispose();
+    });
+
     test('§8.3 앞의 날짜 저장이 지면 뒤의 건너뛰기도 버린다', () async {
       await setUpTask(daily(), items: twoItems());
       offline = true;
