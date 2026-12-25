@@ -489,6 +489,73 @@ void main() {
     });
   });
 
+  group('§5.10.5 월말·윤년 반복', () {
+    setUpAll(initZones);
+
+    List<String> walls(ReminderSource s, String now, Duration window) => [
+      for (final p in planReminders(
+        sources: [s],
+        now: instantOf(w(now), zoneOf(seoul)).toUtc(),
+        deviceZone: zoneOf(seoul),
+        window: window,
+      ))
+        formatWall(p.wall),
+    ];
+
+    test('§5.9.6 B 1월 31일 매월: 31일이 없는 달은 말일', () {
+      expect(
+        walls(
+          source('m', start: '2027-01-31T09:00', rule: 'RRULE:FREQ=MONTHLY'),
+          '2027-01-30T00:00',
+          const Duration(days: 150),
+        ),
+        ['2027-01-31T09:00', '2027-02-28T09:00', '2027-03-31T09:00'],
+      );
+    });
+
+    test('§5.9.6 B 2월 29일 매년: 평년은 2월 28일', () {
+      expect(
+        walls(
+          source(
+            'y',
+            start: '2028-02-29T09:00',
+            rule: 'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29',
+          ),
+          '2028-02-28T00:00',
+          const Duration(days: 800),
+        ),
+        ['2028-02-29T09:00', '2029-02-28T09:00', '2030-02-28T09:00'],
+      );
+    });
+  });
+
+  // Q38 이 열려 있다. 아래 값은 지금 동작을 고정한 것이고 정답으로 확정한 것이 아니다.
+  group('§5.10.3 서머타임이 바뀌는 날 (Q38 현재 동작 고정)', () {
+    setUpAll(initZones);
+
+    DateTime only(String start, String trigger, String now) => planReminders(
+      sources: [
+        source('d', start: start, reminders: [trigger], timeZone: newYork),
+      ],
+      now: instantOf(w(now), zoneOf(newYork)).toUtc(),
+      deviceZone: zoneOf(newYork),
+    ).single.at;
+
+    test('봄: 03:00 일정의 「30분 일찍」은 없는 시각 02:30 이라 03:30(일정 뒤)에 울린다', () {
+      expect(
+        only('2027-03-14T03:00', 'TRIGGER:-PT30M', '2027-03-13T00:00'),
+        DateTime.utc(2027, 3, 14, 7, 30),
+      );
+    });
+
+    test('가을: 02:00 일정의 「1시간 일찍」은 첫 번째 01:00 이라 2시간 전에 울린다', () {
+      expect(
+        only('2026-11-01T02:00', 'TRIGGER:-PT1H', '2026-10-31T00:00'),
+        DateTime.utc(2026, 11, 1, 5),
+      );
+    });
+  });
+
   test('B-flutter §4.1 14일·400건·웹 24시간', () {
     expect(reminderScheduleWindow, const Duration(days: 14));
     expect(reminderScheduleMaxCount, 400);
