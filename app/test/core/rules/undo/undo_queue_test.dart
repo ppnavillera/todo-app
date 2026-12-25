@@ -1,0 +1,262 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/clock/clock.dart';
+import 'package:todo_app/core/clock/scheduler.dart';
+import 'package:todo_app/core/rules/policies/policies.dart';
+import 'package:todo_app/core/rules/undo/undo_queue.dart';
+
+class _Harness {
+  _Harness({FutureOr<void> Function(PendingDelete)? confirm}) {
+    clock = FakeClock(DateTime.utc(2026, 12, 24, 9));
+    scheduler = FakeScheduler(clock);
+    queue = UndoQueue(
+      clock: clock,
+      scheduler: scheduler,
+      confirm: confirm ?? (batch) => confirmed.add(batch.rowIds.join(',')),
+      onConfirmError: (error, stack, batch) =>
+          failed.add(batch.rowIds.join(',')),
+      onChanged: () => changes++,
+    );
+  }
+
+  late final FakeClock clock;
+  late final FakeScheduler scheduler;
+  late final UndoQueue queue;
+  final confirmed = <String>[];
+  final failed = <String>[];
+  var changes = 0;
+
+  PendingDelete delete(String id) {
+    final batch = PendingDelete(rowIds: [id]);
+    queue.delete(batch);
+    return batch;
+  }
+
+  void wait(int ms) => scheduler.advance(Duration(milliseconds: ms));
+}
+
+AppliedChange _complete(String id) => AppliedChange(
+  kind: AppliedKind.complete,
+  rowIds: [id],
+  before: [StatusBefore(id: id, status: 0)],
+);
+
+void main() {
+  group('§5.11.7 삭제 대기와 확정', () {
+    test(
+      '§5.11.7 안내가 떠 있는 동안은 확정하지 않고, ${undoNoticeDuration.inMilliseconds}ms 뒤 한 번 확정한다',
+      () {
+        final h = _Harness();
+        final batch = h.delete('a');
+        expect(h.queue.hiddenIds, {'a'});
+        expect(h.queue.undoTarget, same(batch));
+        h.wait(undoNoticeDuration.inMilliseconds - 1);
+        expect(h.confirmed, isEmpty);
+        h.wait(1);
+        expect(h.confirmed, ['a']);
+        expect(h.queue.undoTarget, isNull);
+        expect(h.queue.pending, isEmpty);
+        h.wait(10000);
+        expect(h.confirmed, ['a']);
+      },
+    );
+
+    test('§5.11.7 시간 안에 되돌리면 대기열에서 빠질 뿐 확정이 없다', () {
+      final h = _Harness();
+      final batch = h.delete('a');
+      h.wait(1000);
+      expect(h.queue.undo(), same(batch));
+      expect(h.queue.hiddenIds, isEmpty);
+      expect(h.queue.undoTarget, isNull);
+      h.wait(10000);
+      expect(h.confirmed, isEmpty);
+      expect(h.queue.undo(), isNull);
+    });
+
+    test('§5.11.7 6A A14 ↶ 는 가장 최근 묶음만 되돌리고 사라진다. 앞 묶음은 제 시간에 확정된다 (결A2)', () {
+      final h = _Harness();
+      h.delete('a');
+      h.wait(1000);
+      h.delete('b');
+      expect(h.queue.hiddenIds, {'a', 'b'});
+      h.queue.undo();
+      expect(h.queue.undoTarget, isNull);
+      expect(h.queue.hiddenIds, {'a'});
+      h.wait(1999);
+      expect(h.confirmed, isEmpty);
+      h.wait(1);
+      expect(h.confirmed, ['a']);
+    });
+
+    test('§5.11.6 §5.11.7 6A A14 삭제 대기 중에 완료하면 ↶ 는 완료를 가리키고 삭제는 제때 확정된다', () {
+      final h = _Harness();
+      h.delete('a');
+      h.wait(2000);
+      final done = _complete('b');
+      h.queue.applied(done);
+      expect(h.queue.undoTarget, same(done));
+      h.wait(1000);
+      expect(h.confirmed, ['a']);
+      expect(h.queue.undoTarget, same(done), reason: '완료의 ↶ 는 자기 시간까지 남는다');
+      expect(h.queue.undo(), same(done));
+      expect(done.before.single.status, 0);
+      expect(h.queue.undo(), isNull);
+    });
+
+    test(
+      '§5.11.6 완료의 ↶ 는 ${undoNoticeDuration.inMilliseconds}ms 뒤 사라진다. 앞 완료의 예약이 뒤 것을 지우지 않는다',
+      () {
+        final h = _Harness();
+        h.queue.applied(_complete('a'));
+        h.wait(2000);
+        final second = _complete('b');
+        h.queue.applied(second);
+        h.wait(2999);
+        expect(h.queue.undoTarget, same(second));
+        h.wait(1);
+        expect(h.queue.undoTarget, isNull);
+      },
+    );
+
+    test('§5.11.7 6A D2 완료 뒤에 지우면 ↶ 는 삭제를 가리키고, 되돌린 뒤 앞의 완료는 다시 가리키지 않는다', () {
+      final h = _Harness();
+      h.queue.applied(_complete('a'));
+      final batch = h.delete('b');
+      expect(h.queue.undo(), same(batch));
+      expect(h.queue.undoTarget, isNull);
+    });
+
+    test('§5.11.7 6A A13 목록 화면이 안 보이면 가장 최근 묶음만 확정하고 앞 묶음은 자기 시간에', () {
+      final h = _Harness();
+      h.delete('a');
+      h.wait(500);
+      h.delete('b');
+      h.queue.listLeft();
+      expect(h.confirmed, ['b']);
+      expect(h.queue.undoTarget, isNull);
+      h.wait(2499);
+      expect(h.confirmed, ['b']);
+      h.wait(1);
+      expect(h.confirmed, ['b', 'a']);
+    });
+
+    test('§5.11.7 목록 화면이 안 보여도 완료의 ↶ 는 남고, 대기 묶음이 없으면 아무 일 없다', () {
+      final h = _Harness();
+      final done = _complete('a');
+      h.queue.applied(done);
+      h.queue.listLeft();
+      expect(h.confirmed, isEmpty);
+      expect(h.queue.undoTarget, same(done));
+    });
+
+    test('§5.11.7 6A A107 타이머가 돌지 못했으면 다시 보일 때 시간이 지난 묶음을 바로 확정한다', () {
+      final h = _Harness();
+      h.delete('a');
+      h.delete('b');
+      h.clock.advance(const Duration(seconds: 10)); // 예약은 돌리지 않는다
+      expect(h.confirmed, isEmpty);
+      h.queue.listShown();
+      expect(h.confirmed, ['a', 'b']);
+      expect(h.queue.undoTarget, isNull);
+      h.wait(10000);
+      expect(h.confirmed, ['a', 'b'], reason: '밀린 예약이 다시 확정하지 않는다');
+    });
+
+    test('§5.11.7 시간이 지났으면 ↶ 를 눌러도 되돌리지 않고 확정한다', () {
+      final h = _Harness();
+      h.delete('a');
+      h.clock.advance(undoNoticeDuration);
+      expect(h.queue.undo(), isNull);
+      expect(h.confirmed, ['a']);
+    });
+
+    test('00 §8.5 6A A20 로그아웃은 모든 묶음을 확정하고 확정 중인 것까지 기다린다 (결A12)', () async {
+      final gates = <String, Completer<void>>{};
+      final h = _Harness(
+        confirm: (batch) =>
+            (gates[batch.rowIds.single] = Completer<void>()).future,
+      );
+      h.delete('a');
+      h.wait(3000); // a 는 확정 중
+      h.delete('b');
+      h.queue.applied(_complete('c'));
+      h.delete('d');
+      var finished = false;
+      final all = h.queue.confirmAll().then((_) => finished = true);
+      expect(gates.keys, ['a', 'b', 'd']);
+      expect(h.queue.undoTarget, isNull);
+      gates['b']!.complete();
+      gates['d']!.complete();
+      await pumpEventQueue();
+      expect(finished, isFalse, reason: '먼저 시작한 a 도 기다린다');
+      expect(h.queue.hiddenIds, {'a'});
+      gates['a']!.complete();
+      await all;
+      expect(finished, isTrue);
+      expect(h.queue.hiddenIds, isEmpty);
+    });
+
+    test('00 §8.5 확정이 끝날 때까지 그 행은 다시 보이지 않고, 실패하면 다시 보이며 알린다', () async {
+      final gate = Completer<void>();
+      final h = _Harness(confirm: (_) => gate.future);
+      h.delete('a');
+      h.wait(3000);
+      expect(h.queue.pending, isEmpty);
+      expect(h.queue.hiddenIds, {'a'});
+      final before = h.changes;
+      gate.completeError(StateError('저장 실패'));
+      await pumpEventQueue();
+      expect(h.queue.hiddenIds, isEmpty);
+      expect(h.failed, ['a']);
+      expect(h.changes, greaterThan(before));
+    });
+
+    test('00 §8.5 로그아웃 확정이 실패하면 오류로 끝난다', () async {
+      final h = _Harness(confirm: (_) => throw StateError('저장 실패'));
+      h.delete('a');
+      await expectLater(h.queue.confirmAll(), throwsStateError);
+      expect(h.failed, ['a']);
+    });
+
+    test('§5.11.7 [확인] 강제 종료(아무것도 안 부름·dispose)면 확정하지 않는다', () {
+      expect(confirmPendingDeleteOnForceClose, isFalse);
+      final h = _Harness();
+      h.delete('a');
+      h.queue.dispose();
+      h.wait(10000);
+      expect(h.confirmed, isEmpty);
+    });
+
+    test('00 §8.3 6A D6 내 쓰기가 성공하면 기대 version 이 같은 대기 묶음만 올린다', () {
+      final h = _Harness();
+      h.queue.delete(
+        PendingDelete(rowIds: ['a', 'b'], expectedVersions: {'a': 3, 'b': 5}),
+      );
+      h.queue.bumpExpectedVersion('a', from: 3, to: 4);
+      h.queue.bumpExpectedVersion('b', from: 4, to: 9);
+      expect(h.queue.pending.single.expectedVersions, {'a': 4, 'b': 5});
+    });
+  });
+
+  group('§5.11.7 50개 확인·화면 이탈 범위', () {
+    test('§5.11.7 [확인] 49개는 바로, 50개부터 확인 창', () {
+      expect(needsDeleteConfirm(49), isFalse);
+      expect(needsDeleteConfirm(50), isTrue);
+    });
+
+    test('§5.11.7 결A15 앱 숨김·설정·전체 화면 상세만 「목록 화면이 안 보임」이다', () {
+      expect(
+        {
+          for (final c in ListCover.values)
+            if (leavesList(c)) c,
+        },
+        {
+          ListCover.appHidden,
+          ListCover.settingsScreen,
+          ListCover.fullScreenDetail,
+        },
+      );
+    });
+  });
+}
