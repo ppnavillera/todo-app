@@ -2,6 +2,8 @@
 /// [확인: 원본 화면] = 캡처 그대로, [확인: 원본 문구] = spec 원본 문구, (새로 정함) = 캡처·명세에 글이 없어 정한 것.
 library;
 
+import '../../core/rules/text/korean_particle.dart';
+
 // ── 화면 제목·⋮ (`6-08`·`6-09a`·`6-11`·`6-13`) [확인: 원본 화면] ──
 const String completedTitle = '완료';
 
@@ -58,7 +60,8 @@ String restoreBlockedNotice({required bool isNote}) =>
     '${isNote ? blockArchivedNote : blockArchivedTask}$keptInTrashSuffix';
 
 // ── 복원 안내 (§5.11.8 4, `6-18`) ──
-String restoredToList(String name) => '$name으로 복원되었습니다.';
+String restoredToList(String name) =>
+    '$name${directionParticle(name)} 복원되었습니다.';
 const String restoredToOriginalLists = '원래 목록으로 복원되었습니다.';
 
 // ── 확인 창 (`6-14`·`6-14a`·`26`) [확인: 원본 화면] ──
