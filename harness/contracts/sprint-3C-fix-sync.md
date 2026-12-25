@@ -876,3 +876,53 @@ apk 는 검사용 프로젝트를 가리키므로 B17 도 그 접속이 돌아�
 | 웹 `sprint-3C-fix.mjs`(FULL, 같은 때) | 34 PASS · FAIL 0, pageerror 0(`…q210-web-fix.log`) |
 
 하지 않음: 안드로이드 기기 조작, 평가(재검수).
+
+## 사전 검토 뒤 수정 — 결과 (2026-12-26, 판정 전)
+
+근거: `harness/reviews/review-3C-q210.md`. 고친 것은 A1·A2·A3·A4·A5·A7 과 Q212 ②다(밤 작업 지시. 검토 6절 3에서 사람에게 묻던 Q212 ②도 이 지시에 들어 있었다). A6, B1, B2, Q211·Q213·Q215~Q219, 검토 4절의 시험 빈 곳은 고치지 않았다. `docs/`·`features.json`·`harness/checks/` 스크립트는 바꾸지 않았다(`open-questions.md` 의 Q212 행은 「열림 (스프린트 6)」 그대로다). 통과 선언이 아니다.
+
+커밋: `3bc16a4`·`d5754d6`, `e3faaad`·`18dfa9d`, `ca03fba`·`d4b63c9`, `aa6fb39`·`27e7622` 와 그 뒤의 fix·test 한 쌍.
+
+### 항목별
+
+| 항목 | 고친 것 | 시험 (`app/test/`) | 고치기 전 (`artifacts/sprint-3C-fix3-before-…`) |
+|---|---|---|---|
+| A1 체크 완료 뒤의 저장 | 할 일의 뒤 수정과 로컬 version 은 내가 올린 만큼(`task_bump`)일 때만 올림 | `data/sync/own_version_bump_test.dart` | `version.log`: 12 중 7 실패(A1 3, A5 2, Q212 ② 2). 통과한 5는 대조 |
+| A5 전환 응답 유실 | 수정이 성공해도 **보낸 version 을 기대하던** 뒤 수정만 올림. RPC 응답은 내 것일 때만(`_isOwnRpcVersion`) | 같음 | 같음 |
+| Q212 ② 함께 닫힌 하위·다시 보낸 완료 | 하위는 `서버 version − 1` 을 기대하던 것만. 저장된 결과를 돌려주는 완료 RPC 도 내 것일 때만 | 같음 | 같음. 반복 아닌 완료는 다시 보내면 `VERSION_CONFLICT` 로 가 원래부터 견준다(대조 시험) |
+| A2 지워진 항목에 이름 | 서버 항목이 지워졌으면 내 제목을 진 글로(보내지 않고 보관·안내). 내가 함께 지운 것·같은 제목은 뺌 | `data/sync/deleted_item_rename_test.dart` | `deleted-item.log`: 7 중 5 실패 |
+| A7 영구 삭제된 할 일 | 화면에서 친 글(`seen`)을 저장할 행이 없거나 지워진 항목이면 보관·안내. 되살리지 않음 | `data/sync/vanished_row_text_test.dart` | `vanished-row.log`: 4 중 3 실패 |
+| A3 치던 항목이 사라짐 | 네 곳: 당겨와 항목이 없어질 때 바로, 내보낼 때 막힘, 내보낼 때 항목 없음, **막힌 뒤 Enter·칸 벗어남**(검토에 없던 자리). 웹 기록은 보관 뒤에 지움 | `features/task_detail/typing_vanished_test.dart` | `vanished-ui.log`: 18 중 12 실패. `enter-owndelete.log`: Enter·벗어남 4 실패 |
+| A4 「항목 추가」 글 | 더할 수 없게 됐으면(글 모드·휴지통·보관·삭제) 보관·안내. 한도·저장소 오류는 지금처럼 칸에 둠 | 같음 | 같음 |
+| 내가 지운 할 일 (위 수정에 딸린 것) | 내가 지운 할 일(함께 휴지통에 간 하위 포함)의 치던 글은 보관하지 않음. 삭제가 취소돼 살아 있는 서버 행이 들어오면 표시를 풂 | `data/sync/own_delete_text_test.dart` | `enter-owndelete.log`: 취소된 삭제 3 실패 |
+
+- `vanished-ui.log` 는 A7 을 고친 **뒤에** 찍었다. 그래서 영구 삭제 화면 시험 2건은 거기서 이미 통과한다(고치기 전 실패는 `vanished-row.log` 와 검토의 `review-q210/detail-*.log`).
+- 기존 시험의 기대값은 바꾸지 않았다(새 시험 파일만 더함). `ChecklistDrafts.forget` 은 `release` 가 됐다(웹 기록을 바로 지우지 않는다).
+
+### 돌린 것
+
+| 항목 | 결과 |
+|---|---|
+| `flutter analyze` | 0 |
+| VM: `test/features/task_detail`·`test/data/sync`·`test/architecture`·`test/features/task_list`·`test/features/list_edit`·`test/data/local`·`test/app/wide_side_inset_test.dart`·`offline_cold_start_test.dart` | 1474 통과 (`…fix3-related-vm-final.log`) |
+| Chrome: `kept_resend_web`·`queued_conflict_web`·`run_presence_web`·`typed_journal_storage_web` | 7 통과 (`…fix3-chrome.log`). 새 시험은 drift 네이티브 DB 라 VM 전용이다 |
+| 검토의 원래 재현 시험 4파일(임시로 넣어 돌리고 뺌, `…fix3-review-repro-after.log`) | 30 중 24 통과. 실패 6: `R3`·`R3b`·`S1`(고치지 않은 것, 정상), `U1` 2건·`U6`(그 파일의 `held()` 가 `table`·`id` 값까지 센다. 출력의 보관 글·안내는 기대대로) |
+
+**돌리지 못한 것(이번 지시로 하지 않음)**: 전체 `flutter test`(VM·뉴욕), Chrome `test/core` 와 전체, `run-all.sh`·`sync-acceptance`, 웹·apk 빌드, 안드로이드·에뮬레이터, 실제 브라우저, 검사용 서버 접속, DB 반영, push.
+
+**앱 코드가 바뀌었으므로 B17 용 새 apk 와 SHA 를 다시 만들어야 한다(빌드는 내일).** `eb5057a4…` 는 옛 코드다.
+
+### 남은 위험
+
+- `task_bump` 는 클라이언트 계산값이다. 서버가 덜 올렸는데 남의 수정이 그 차이를 채우면 version 이 우연히 맞을 수 있다(좁다).
+- 체크 응답에 남의 수정이 섞이면 로컬 version 을 올리지 않는다. 다음 당겨오기 전에 한 완료·삭제는 충돌로 취소되고 안내될 수 있다(글은 잃지 않는다).
+- 「내가 지운 할 일」은 이 실행의 메모리다. 다른 탭에서 지운 것은 「다른 기기에서 바뀜」으로 보관·안내된다. 반대로 이 탭에서 지운 할 일의 저장 전 항목 글은 지금처럼 버린다(휴지통 복원이 생기는 스프린트 6 에서 다시 볼 것).
+- 내가 목록을 보관해 막힌 경우의 항목 글도 「다른 기기에서 바뀜」으로 안내된다(글은 보관, 문구만 맞지 않음).
+- 휴지통·보관이 된 할 일에 치던 「항목 추가」 글은 칸에서 빠져 보관 항목으로 간다. 복원해도 칸으로 돌아오지 않는다.
+- 보관한 항목 글에는 어느 할 일의 것인지가 없다(안드로이드의 「항목 추가」 글은 ID 도 새것). 스프린트 9 의 「다시 시도·버리기」 화면에서 볼 것.
+- 전환 응답이 내 것인지는 기존 휴지통 판정과 같은 방법(두 번 올랐고 본문이 비운 값)이다. 응답을 잃은 사이 다른 기기가 한 저장으로 본문을 비우고 제목도 바꾸면 내 것으로 본다(코드 읽기).
+
+### 새로 본 것 (고치지 않음, 재현하지 않음 — 코드 읽기)
+
+- 「포기」한 할 일의 항목 체크를 풀면 서버 R9 는 미완료로 되돌리는데(`t.status <> 'open'`) 클라이언트는 `completed` 만 되돌린다. 다음 당겨오기 전까지 화면과 서버가 다르고, 뒤의 글 저장은 한 번 충돌로 돌아 견준다.
+- 「항목 추가」에서 Enter 를 친 직후 더하기가 끝나기 전에 상세가 다른 할 일로 바뀌고 더하기가 실패하면, 글이 옛 초안에만 돌아가 버려진다(`checklist_section.dart` `_submitAdd`). 틈이 아주 짧다.
