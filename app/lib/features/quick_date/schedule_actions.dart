@@ -23,12 +23,15 @@ import '../task_list/sync_notice_line.dart';
 import 'date_sheet.dart';
 import 'quick_date_popup.dart';
 
-/// 빠른 지정이 쓰는 설정 (`user_settings.data`, spec §7.4).
+/// 날짜 화면이 쓰는 설정 (`user_settings.data`, spec §7.4).
 class _DateSettings {
-  const _DateSettings(this.mode, this.smartTimes);
+  const _DateSettings(this.mode, this.smartTimes, {required this.simpleList});
 
   final QuickDateMode mode;
   final SmartTimeSettings smartTimes;
+
+  /// 「단순 목록」: 반복 프리셋의 주중·휴일 묶음을 숨긴다 (§5.9.3).
+  final bool simpleList;
 }
 
 Future<_DateSettings> _dateSettings(SyncSession session) async {
@@ -56,6 +59,7 @@ Future<_DateSettings> _dateSettings(SyncSession session) async {
       evening: minute('evening'),
       night: minute('night'),
     ),
+    simpleList: map['simpleList'] == true,
   );
 }
 
@@ -119,6 +123,7 @@ Future<void> editScheduleWithSheet(
     onOpenSettings: () => unawaited(navigator.push(settingsRoute(session))),
     smartTimes: settings.smartTimes,
     exDates: columns.exDates,
+    simpleList: settings.simpleList,
     banner: banner,
   );
   final draft = switch (result) {

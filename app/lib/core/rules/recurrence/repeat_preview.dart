@@ -8,12 +8,14 @@ import '../time/wall_clock.dart';
 import 'normalize.dart';
 import 'occurrences.dart';
 import 'remove_occurrence.dart';
+import 'repeat_end.dart';
 import 'repeat_rule.dart';
 import 'repeat_task.dart';
 
 /// [from]~[to](날짜, 양 끝 포함) 안의 남은 회차 날짜. 선택한 날(시작일) 자신과 오늘보다 이른 날은 뺀다 (원본 `63`: 옅은 표시는 오늘부터).
 ///
 /// 회차는 시작일부터 펼친다(하한을 두면 밀린 횟수 반복의 횟수가 하나 줄어든다). 완료일 기준(`"1"`)은 다음 날짜를 미리 알 수 없어 비어 있다.
+/// 횟수 반복에서 규칙에 없는 시작일도 1회로 센다 (Q214, 알림 계획과 같다).
 Set<DateTime> upcomingRepeatDays({
   required String? rule,
   required String? basis,
@@ -27,11 +29,29 @@ Set<DateTime> upcomingRepeatDays({
     return const {};
   }
   final startDay = startOfDay(start);
+  // 빈 기준은 occurrences 에서 오늘이 하한이 되므로, 펼치기에는 하한 없는 프리셋 기준을 쓴다.
+  final expandBasis = (basis == null || basis.isEmpty) ? '2' : basis;
+  var counted = rule;
+  final end = repeatEndOf(rule);
+  if (end is RepeatEndCount) {
+    final first = occurrences(
+      ruleText: rule,
+      start: start,
+      basis: expandBasis,
+      today: today,
+    );
+    if (first.isNotEmpty && startOfDay(first.first) != startDay) {
+      // `COUNT=0` 은 「횟수 없음」이라 남는 회차가 없으면 펼치지 않는다.
+      if (end.count <= 1) {
+        return const {};
+      }
+      counted = withRepeatEnd(rule, RepeatEndCount(end.count - 1));
+    }
+  }
   final list = occurrences(
-    ruleText: rule,
+    ruleText: counted,
     start: start,
-    // 빈 기준은 occurrences 에서 오늘이 하한이 되므로, 펼치기에는 하한 없는 프리셋 기준을 쓴다.
-    basis: (basis == null || basis.isEmpty) ? '2' : basis,
+    basis: expandBasis,
     today: today,
     exDates: exDates,
     limit: maxOccurrenceIterations,
