@@ -59,7 +59,7 @@ void main() {
     return bed;
   }
 
-  test('§5.11 §8.3 내가 지운 부모와 함께 휴지통이 된 하위의 글은 보관하지 않는다', () async {
+  test('§5.11 §8.3 내가 지운 부모와 함께 휴지통이 된 하위의 글은 안내 없이 보관한다', () async {
     final bed = await withChild();
     await bed.h.engine.deleteTask('x');
     await bed.h.engine.idle();
@@ -68,7 +68,7 @@ void main() {
     await bed.h.engine.idle();
     bed.notices.clear();
     await bed.h.engine.keepTypedItem('c', '두유 세 팩');
-    expect(await bed.held('title'), isEmpty);
+    expect(await bed.held('title'), ['두유 세 팩']);
     expect(bed.notices, isEmpty);
     await bed.dispose();
   });

@@ -256,15 +256,47 @@ void main() {
 
   for (final add in [false, true]) {
     final what = add ? '「항목 추가」 글' : '항목 이름';
-    testWidgets('§8.3 내가 그 할 일을 지우면 치던 $what 은 보관·안내하지 않는다', (tester) async {
+    testWidgets('§8.3 내가 그 할 일을 지우면 치던 $what 은 안내 없이 보관한다', (tester) async {
       final bed = await open(tester);
       await type(tester, add ? itemFields.last : itemFields.first, '두유 세 팩');
       // 넓은 화면에서 목록 줄의 삭제 단추를 누른 것과 같다.
       await tester.runAsync(() => bed.harness.engine.deleteTask('c1'));
       await settle(tester);
       await close(tester, bed);
-      expect(await held(tester, bed), isEmpty);
+      expect(await held(tester, bed), ['두유 세 팩']);
       expect(notices, isEmpty);
+      await closeApp(tester, bed);
+    });
+  }
+
+  for (final web in [false, true]) {
+    final p = web ? '웹' : '안드로이드';
+    testWidgets('§8.3 끊긴 채 내가 지운 뒤 삭제가 취소돼도 「항목 추가」 글은 남는다 · $p', (
+      tester,
+    ) async {
+      final bed = await open(tester, web: web);
+      await type(tester, itemFields.last, '달걀 한 판');
+      // 닫는 동안 예약 실행기가 다시 보내도 끊긴 채다.
+      bed.harness.remote.trashErrors.addAll(
+        List.filled(20, const RemoteException.network()),
+      );
+      await tester.runAsync(() => bed.harness.engine.deleteTask('c1'));
+      await settle(tester);
+      await close(tester, bed);
+      expect(notices, isEmpty);
+      // 그사이 남이 고쳐, 다시 연결되면 삭제가 취소된다.
+      other(bed, 'tasks', 'c1', {'title': '남의 제목'});
+      bed.harness.remote.trashErrors.clear();
+      // 예약된 재시도가 다시 보낸다.
+      await advanceApp(tester, bed, const Duration(minutes: 1));
+      await settle(tester, rounds: 12);
+      await pull(tester, bed);
+      final task = await tester.runAsync(
+        () => bed.harness.store.getRow('tasks', 'c1'),
+      );
+      expect(task!['deleted_at'], isNull);
+      expect(await held(tester, bed), ['달걀 한 판']);
+      expect(disk.data, isEmpty);
       await closeApp(tester, bed);
     });
   }
