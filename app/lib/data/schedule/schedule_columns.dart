@@ -141,11 +141,18 @@ bool _hasUnreadableDate(JsonRow row) {
 }
 
 /// `checklist_items` 행 → 규칙 모듈의 항목.
-ChecklistItem checklistItemFromRow(JsonRow row) => ChecklistItem(
-  id: row['id']! as String,
-  date: wallFromColumn(row['start_local']),
-  checked: row['is_checked'] == true,
-);
+/// 날짜가 있는데 읽지 못하면 [StateError]: 「날짜 없음」으로 계산한 결과가 서버의 날짜를 지우지 않게 한다.
+ChecklistItem checklistItemFromRow(JsonRow row) {
+  final date = wallFromColumn(row['start_local']);
+  if (date == null && row['start_local'] != null) {
+    throw StateError('읽지 못한 날짜가 있는 항목');
+  }
+  return ChecklistItem(
+    id: row['id']! as String,
+    date: date,
+    checked: row['is_checked'] == true,
+  );
+}
 
 /// 열의 `status` → 규칙 모듈의 수 (0 미완료, 2 완료, −1 포기, spec §4.5).
 int statusNumberOf(Object? status) => switch (status) {
@@ -156,8 +163,12 @@ int statusNumberOf(Object? status) => switch (status) {
 
 /// `tasks` 행(과 그 할 일의 살아 있는 체크리스트 항목 행)을 반복 규칙이 읽는 값으로.
 /// 알림 시각류(`repeatReminderAt`·`remindAt`·`snoozedAt`)와 집중 수치는 `tasks` 열에 없어 비운다.
+/// 읽지 못한 날짜가 있으면([ScheduleColumns.unreadable]) [StateError]. 부르는 쪽이 먼저 본다.
 RepeatTask repeatTaskFromRow(JsonRow row, {List<JsonRow> items = const []}) {
   final schedule = ScheduleColumns.fromRow(row);
+  if (schedule.unreadable) {
+    throw StateError('읽지 못한 날짜가 있는 행');
+  }
   final reminders = row['reminders'];
   return RepeatTask(
     id: row['id']! as String,
