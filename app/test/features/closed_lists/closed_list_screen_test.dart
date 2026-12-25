@@ -65,6 +65,9 @@ class _Fake {
 
   List<MenuListRow> lists = _lists;
 
+  /// 완료 시각의 UTC 값. null 이면 넘기지 않는다.
+  Map<String, DateTime>? utc;
+
   Widget screen(ListScreen screen) => MaterialApp(
     theme: buildAppTheme(),
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -80,6 +83,7 @@ class _Fake {
               lists: lists,
               groups: _groups,
               hiddenIds: hidden,
+              completedAtUtc: utc,
               tagNames: const ['home', 'important'],
               now: _now,
               controller: controller,
@@ -470,6 +474,52 @@ void main() {
     await tester.pumpAndSettle();
     fake.page.value = 0;
     await tester.pumpAndSettle();
+    expect(find.text('1 선택됨'), findsOneWidget);
+    expect(fake.controller.selection.ids, {'b'});
+  });
+
+  testWidgets('§5.11.3 6B A134 화면에 있는 동안 완료 시각만 바뀐 것은 선택에 남는다', (tester) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    await _selectTwo(tester);
+    fake.tasks.value = [
+      _t('a', at: _now.subtract(const Duration(days: 1))),
+      _t('b'),
+    ];
+    await tester.pumpAndSettle();
+    expect(find.text('2 선택됨'), findsOneWidget);
+    // 바뀐 값을 새로 기억하므로 다른 화면에 갔다 와도 남는다.
+    fake.page.value = 1;
+    await tester.pumpAndSettle();
+    fake.page.value = 0;
+    await tester.pumpAndSettle();
+    expect(find.text('2 선택됨'), findsOneWidget);
+    await _label(tester, '선택 삭제');
+    expect(fake.calls, ['delete a,b']);
+  });
+
+  testWidgets('§5.11.3 6B A134 다른 화면에 있는 동안 앱 시간대가 바뀌어도 선택이 남고, 다시 완료한 것은 뺀다', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    final utc = DateTime.utc(2026, 12, 24, 3);
+    fake.utc = {'a': utc, 'b': utc};
+    fake.tasks.value = [_t('a'), _t('b')];
+    await tester.pumpAndSettle();
+    await _selectTwo(tester);
+    Future<void> away(List<MenuTaskRow> tasks) async {
+      fake.page.value = 1;
+      await tester.pumpAndSettle();
+      fake.tasks.value = tasks;
+      fake.page.value = 0;
+      await tester.pumpAndSettle();
+    }
+
+    final shifted = _now.subtract(const Duration(hours: 9));
+    await away([_t('a', at: shifted), _t('b', at: shifted)]);
+    expect(find.text('2 선택됨'), findsOneWidget);
+
+    fake.utc = {'a': utc.add(const Duration(minutes: 1)), 'b': utc};
+    await away([_t('a', at: shifted), _t('b', at: shifted)]);
     expect(find.text('1 선택됨'), findsOneWidget);
     expect(fake.controller.selection.ids, {'b'});
   });

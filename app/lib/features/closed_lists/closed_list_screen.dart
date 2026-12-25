@@ -45,18 +45,27 @@ class ClosedListController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 고른 것마다 처음 본 완료 시각. 화면이 없는 동안 빠졌다가 다시 들어온 것을 알아본다.
+  /// 고른 것마다 마지막으로 본 완료 시각. 화면이 없는 동안 빠졌다가 다시 들어온 것을 알아본다.
   final _closedAt = <String, DateTime?>{};
 
-  /// [rows] (지금 화면의 줄)에 없는 것과, 완료 시각이 달라진 것(다시 열었다가 완료한 것)을 선택에서 **빼고 남긴다**
-  /// (6B A134). 화면을 그리는 중에도 부르므로 알리지 않는다.
-  Selection reconcile(List<MenuTaskRow> rows) {
-    final at = {for (final r in rows) r.id: r.completedAtWall};
+  /// [rows] (지금 화면의 줄)에 없는 것을 선택에서 **빼고 남긴다** (6B A134). 화면을 그리는 중에도 부르므로 알리지 않는다.
+  ///
+  /// [reopened] 는 화면이 없다가 다시 열려 처음 맞출 때다. 그때만 완료 시각이 달라진 것(그사이 다시 열었다가 완료한 것)도
+  /// 뺀다. 화면이 있는 동안에는 빠지는 것을 바로 보므로, 시각만 바뀐 것은 남긴다. 시각은 [completedAtUtc] 가 있으면 그 값으로
+  /// 견준다 (벽시계는 앱 시간대가 바뀌면 모두 달라진다).
+  Selection reconcile(
+    List<MenuTaskRow> rows, {
+    bool reopened = false,
+    Map<String, DateTime>? completedAtUtc,
+  }) {
+    final at = {
+      for (final r in rows) r.id: completedAtUtc?[r.id] ?? r.completedAtWall,
+    };
+    bool changed(String id) =>
+        reopened && _closedAt.containsKey(id) && _closedAt[id] != at[id];
     _selection = _selection.retain({
       for (final id in _selection.ids)
-        if (at.containsKey(id) &&
-            (!_closedAt.containsKey(id) || _closedAt[id] == at[id]))
-          id,
+        if (at.containsKey(id) && !changed(id)) id,
     });
     _closedAt
       ..clear()
@@ -105,6 +114,7 @@ class ClosedListScreen extends StatefulWidget {
     this.groups = const [],
     this.tagNames = const [],
     this.hiddenIds = const {},
+    this.completedAtUtc,
     this.weekStart = defaultWeekStartDay,
     this.onOpen,
     this.onOpenMenu,
@@ -126,6 +136,9 @@ class ClosedListScreen extends StatefulWidget {
   /// 「태그」 창의 기존 태그 이름.
   final List<String> tagNames;
   final Set<String> hiddenIds;
+
+  /// 할 일 ID → 저장된 완료 시각(UTC). 화면을 다시 열었을 때 그사이 다시 완료한 것을 알아보는 데만 쓴다.
+  final Map<String, DateTime>? completedAtUtc;
 
   /// 앱 시간대의 지금(벽시계).
   final DateTime now;
@@ -171,6 +184,9 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
   final _collapsed = <SectionHeader>{};
   bool _moving = false;
 
+  /// 이 화면에서 아직 선택을 맞추지 않았다.
+  bool _reopened = true;
+
   bool get _completed => widget.screen == ListScreen.completed;
 
   ClosedListController get _controller => widget.controller;
@@ -184,6 +200,24 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
     weekStart: widget.weekStart,
     hiddenIds: widget.hiddenIds,
   );
+
+  @override
+  void didUpdateWidget(ClosedListScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      _reopened = true;
+    }
+  }
+
+  Selection _reconcile(List<MenuTaskRow> rows) {
+    final selection = _controller.reconcile(
+      rows,
+      reopened: _reopened,
+      completedAtUtc: widget.completedAtUtc,
+    );
+    _reopened = false;
+    return selection;
+  }
 
   void _endSelection() => _controller.selection = const Selection.off();
 
@@ -222,7 +256,7 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
   }
 
   /// 지금의 줄에서 고른 것. 창이나 메뉴가 떠 있는 동안 빠진 것이 있을 수 있으므로 **부르기 직전에** 다시 읽는다.
-  Set<String> _currentIds() => _controller.reconcile(_rows).ids;
+  Set<String> _currentIds() => _reconcile(_rows).ids;
 
   /// 선택 동작을 하고 선택 모드를 끝낸다. 창에서 취소하면 선택은 그대로다.
   Future<void> _act(SelectionAction action) async {
@@ -335,9 +369,7 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
     listenable: _controller,
     builder: (context, _) {
       final rows = _rows;
-      final selection = _completed
-          ? _controller.reconcile(rows)
-          : const Selection.off();
+      final selection = _completed ? _reconcile(rows) : const Selection.off();
       final selecting = selection.active;
       final grouped = groupCompleted(rows, limit: _limit);
       final today = startOfDay(widget.now);
