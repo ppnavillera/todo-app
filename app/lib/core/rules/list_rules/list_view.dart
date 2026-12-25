@@ -485,7 +485,7 @@ ListViewModel buildListView({
   );
 }
 
-/// 행 날짜 글자가 「오늘」·「내일」인가 (날짜가 없으면 아니다).
+/// 행 날짜 글자의 날이 오늘보다 앞인가 (날짜가 없으면 아니다).
 bool _dateIsPast({
   DateTime? start,
   DateTime? due,

@@ -716,7 +716,7 @@ class _SendRoleMarker extends StatelessWidget {
   }
 }
 
-/// 저장소 읽기·쓰기 오류 한 줄 (스프린트 3 단계 1, 1T 권장 수정 1). 문구는 Q61 임시.
+/// 반복 할 일의 체크 상자를 눌렀다는 안내 한 줄 (5A 계약 3.2).
 class _RepeatBlockedLine extends StatelessWidget {
   const _RepeatBlockedLine();
 
@@ -732,6 +732,7 @@ class _RepeatBlockedLine extends StatelessWidget {
   }
 }
 
+/// 저장소 읽기·쓰기 오류 한 줄 (스프린트 3 단계 1, 1T 권장 수정 1). 문구는 Q61 임시.
 class _StorageErrorLine extends StatelessWidget {
   const _StorageErrorLine();
 
