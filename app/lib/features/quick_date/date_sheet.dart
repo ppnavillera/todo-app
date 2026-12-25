@@ -469,7 +469,13 @@ class _DateSheetState extends State<DateSheet> {
                   child: Row(
                     children: [
                       const SizedBox(width: datePadding),
-                      LineIcon(glyph, size: 22, color: color),
+                      // 값이 없는 줄의 그림은 글보다 옅고 가늘다 (캡처 29·55).
+                      LineIcon(
+                        glyph,
+                        size: 22,
+                        color: set ? appPrimaryColor : dateRowIconColor,
+                        stroke: set ? 1.8 : 1.5,
+                      ),
                       const SizedBox(width: 10),
                       Text(
                         title,

@@ -63,3 +63,6 @@ const Color switchTrackColor = Color(0xFFDFDFDF);
 
 /// 시계판 바탕 (캡처 `33`).
 const Color dialBackground = Color(0xFFF7F9FE);
+
+/// 값이 없는 날짜 시트 줄의 그림 색 (캡처 29·55).
+const Color dateRowIconColor = Color(0xFF717171);

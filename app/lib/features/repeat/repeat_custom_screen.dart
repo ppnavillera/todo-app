@@ -306,13 +306,15 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
                 const Text(
                   rs.frequencyLabel,
                   style: TextStyle(fontSize: dateRowFontSize),
-                )
-              else
-                const SizedBox(height: 8),
+                ),
+              // 바퀴 열의 너비 비는 원본에서 잰 것이다: 마감일 기준은 「매」·간격·단위의 가운데가 97·194·301(캡처 36),
+              // 완료일 기준은 「매」가 없고 간격·단위가 140·270(캡처 38).
               Row(
                 children: [
+                  if (_draft.tab != CustomBasisTab.due) const Spacer(flex: 43),
                   if (_draft.tab == CustomBasisTab.due)
                     const Expanded(
+                      flex: 130,
                       child: Center(
                         child: Text(
                           rs.everyLabel,
@@ -324,6 +326,7 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
                       ),
                     ),
                   Expanded(
+                    flex: _draft.tab == CustomBasisTab.due ? 64 : 130,
                     child: Wheel(
                       name: rs.intervalWheelName,
                       items: intervals,
@@ -337,6 +340,7 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
                     ),
                   ),
                   Expanded(
+                    flex: _draft.tab == CustomBasisTab.due ? 151 : 130,
                     child: Wheel(
                       // 탭에 따라 항목 수가 달라 새로 만든다.
                       key: ValueKey(units.length),
@@ -346,6 +350,7 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
                       onChanged: (i) => _set(_draft.copyWith(unit: units[i])),
                     ),
                   ),
+                  if (_draft.tab != CustomBasisTab.due) const Spacer(flex: 44),
                 ],
               ),
             ],
