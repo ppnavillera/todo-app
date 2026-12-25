@@ -312,6 +312,7 @@ const bool reminderOptionsEndAnchorOnTimeSetting = true;
 const bool reminderOptionsForbidEndAnchorSetting = false;
 
 /// §5.10.3 근사 밀리초 값으로 정렬하는지 — [추정]. 00 §10: 식별에만 씀(false). Q43: 선택 결과도 정렬하지 않는다.
+/// 다만 알림 **선택 목록**에서 사용자 알림을 프리셋 사이의 자리에 놓을 때는 쓴다(결17).
 const bool approxMillisUsedForSorting = false;
 
 // ── 27~31. 삭제 대기·되돌리기·목록 (spec.md §5.11) ────────────────────

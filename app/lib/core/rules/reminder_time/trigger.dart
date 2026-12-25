@@ -106,8 +106,9 @@ class ReminderTrigger {
 
   static String _u(int? v, String unit) => v == null ? '' : '$v$unit';
 
-  /// 년 = 365일, 월 = 30일, 주 = 7일로 근사한 밀리초 (부호 포함). 알림 선택 목록에서 기존 알림과 프리셋을 같은 것으로 맞출 때(식별)만
-  /// 쓴다 — 알림 시각 계산·정렬에는 쓰지 않는다 (§5.10.3, `approxMillisUsedForSorting`).
+  /// 년 = 365일, 월 = 30일, 주 = 7일로 근사한 밀리초 (부호 포함). 알림 선택 목록에서 기존 알림과 프리셋을 같은 것으로 맞출 때(식별)와
+  /// 사용자 알림의 자리를 정할 때(결17) 쓴다. 알림 시각 계산과 선택 결과의 정렬에는 쓰지 않는다 (§5.10.3,
+  /// `approxMillisUsedForSorting`). 계획은 ID 를 계산한 시각으로 정하고, 펼칠 구간을 어림할 때만 이 값을 쓴다.
   int get approxMillis {
     const day = 86400000;
     final total =
