@@ -873,3 +873,14 @@ const double longPressDragSlop = 18;
 
 /// §5.11.3 목록도 폴더도 고르지 않은 필터(빈 집합)는 「모든 목록」 — [추정]. 6B D12.
 const bool completedEmptyListFilterMeansAll = true;
+
+// ── 휴지통 (spec.md §5.11.8, 6B D13) ──────────────────────────────────
+
+/// §5.11.8 휴지통 정렬은 수정 시각 내림차순 (false 면 휴지통에 들어간 시각) — [추정]. 6B D13.
+const bool trashSortedByModifiedAt = true;
+
+/// §5.11.8 4 복원 안내를 누르면 그 목록으로 간다 — [추정]. 6B D13.
+const bool restoreNoticeOpensList = true;
+
+/// §5.11.8 복원 안내와 휴지통의 편집 불가 안내가 떠 있는 시간 — [미확인]. 되돌리기 안내와 같은 3000ms.
+const Duration restoreNoticeDuration = Duration(milliseconds: 3000);
