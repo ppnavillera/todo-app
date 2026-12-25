@@ -417,6 +417,22 @@ void main() {
     });
   }
 
+  testWidgets('00 §8.3 상세를 닫는 중에 할 일이 영구 삭제돼도 뒤의 목록 화면은 남는다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    Navigator.of(tester.element(find.byType(TaskDetailView))).pop();
+    await tester.pump();
+    await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 't1'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+
+    expect(find.byType(TaskDetailView), findsNothing);
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
   testWidgets('§5.6 A11 오른쪽 패널에서 연 시트는 폭이 줄어 패널이 사라져도 열린 채이고 ✓ 한 값이 저장된다', (
     tester,
   ) async {

@@ -716,6 +716,9 @@ class TaskDetailViewState extends State<TaskDetailView>
             if (widget.frame != DetailFrame.panel &&
                 route != null &&
                 !route.isCurrent) {
+              if (!route.isActive) {
+                return; // 이미 닫히는 중이다: 닫을 것이 없다 (아래 [popUntil] 은 없는 경로를 찾아 화면까지 닫는다)
+              }
               Navigator.of(context).popUntil((r) => r == route);
               widget.session.engine.noticeTaskGone(_boundId);
             }
