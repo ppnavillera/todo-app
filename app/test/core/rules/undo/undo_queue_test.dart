@@ -163,12 +163,35 @@ void main() {
       expect(h.confirmed, ['a', 'b'], reason: '밀린 예약이 다시 확정하지 않는다');
     });
 
-    test('§5.11.7 시간이 지났으면 ↶ 를 눌러도 되돌리지 않고 확정한다', () {
+    test('§5.11.7 [확인] 시간이 지났어도 아직 보이는 ↶ 를 누르면 되돌린다. 앞의 지난 묶음은 확정한다', () {
       final h = _Harness();
       h.delete('a');
-      h.clock.advance(undoNoticeDuration);
-      expect(h.queue.undo(), isNull);
+      final batch = h.delete('b');
+      h.clock.advance(undoNoticeDuration + const Duration(milliseconds: 1));
+      expect(h.queue.undoTarget, same(batch), reason: '↶ 가 아직 보인다');
+      expect(h.queue.undo(), same(batch));
       expect(h.confirmed, ['a']);
+      expect(h.queue.hiddenIds, {'a'}, reason: 'b 는 다시 보인다. a 는 확정 중');
+      h.wait(10000);
+      expect(h.confirmed, ['a']);
+    });
+
+    test('§5.11.7 [확인] 늦게 뜬 완료의 ↶ 도 되돌린다', () {
+      final h = _Harness();
+      final done = _complete('a');
+      h.queue.applied(done);
+      h.clock.advance(const Duration(seconds: 5));
+      expect(h.queue.undo(), same(done));
+      expect(h.queue.undoTarget, isNull);
+    });
+
+    test('§5.11.7 6A D4 다시 보일 때 시간이 지난 완료의 ↶ 는 없앤다', () {
+      final h = _Harness();
+      h.queue.applied(_complete('a'));
+      h.clock.advance(const Duration(seconds: 5));
+      h.queue.listShown();
+      expect(h.queue.undoTarget, isNull);
+      expect(h.queue.undo(), isNull);
     });
 
     test('00 §8.5 6A A20 로그아웃은 모든 묶음을 확정하고 확정 중인 것까지 기다린다 (결A12)', () async {
@@ -277,6 +300,80 @@ void main() {
       expect(h.queue.pending, hasLength(2));
       h.queue.undo();
       expect(h.queue.hiddenIds, {'c'});
+    });
+  });
+
+  group('§5.11.7 대기열의 틈', () {
+    test('00 §8.5 6A A20 로그아웃을 기다리는 사이 새로 지운 것도 확정한다 (결A12)', () async {
+      final gate = Completer<void>();
+      final names = <String>[];
+      final h = _Harness(
+        confirm: (batch) {
+          names.add(batch.rowIds.single);
+          return gate.future;
+        },
+      );
+      h.delete('a');
+      var finished = false;
+      final all = h.queue.confirmAll().then((_) => finished = true);
+      h.delete('b');
+      gate.complete();
+      await all;
+      expect(finished, isTrue);
+      expect(names, ['a', 'b']);
+      expect(h.queue.pending, isEmpty);
+      expect(h.queue.hiddenIds, isEmpty);
+      expect(h.queue.undoTarget, isNull);
+    });
+
+    test('00 §8.3 6A D6·A17 확정하는 중인 묶음의 기대 version 도 올린다', () async {
+      final gate = Completer<void>();
+      int? sent;
+      final h = _Harness(
+        confirm: (batch) async {
+          await gate.future;
+          sent = batch.expectedVersions['a'];
+        },
+      );
+      h.queue.delete(PendingDelete(rowIds: ['a'], expectedVersions: {'a': 3}));
+      h.wait(3000);
+      h.queue.bumpExpectedVersion('a', from: 3, to: 4);
+      gate.complete();
+      await pumpEventQueue();
+      expect(sent, 4);
+    });
+
+    test('§5.11.7 결A11·A13 안 보임이 잇달아 와도 묶음은 하나만 확정하고, 다시 보인 뒤에는 다음 것', () {
+      final h = _Harness();
+      h.delete('a');
+      h.delete('b');
+      h.queue.listLeft();
+      h.queue.listLeft();
+      expect(h.confirmed, ['b']);
+      h.queue.listShown();
+      h.queue.listLeft();
+      expect(h.confirmed, ['b', 'a']);
+    });
+
+    test('00 §8.5 confirm 이 처음 await 하기 전에도 그 행은 숨겨져 있다', () {
+      late _Harness h;
+      Set<String>? seen;
+      h = _Harness(confirm: (_) => seen = h.queue.hiddenIds);
+      h.delete('a');
+      h.wait(3000);
+      expect(seen, {'a'});
+    });
+
+    test('§5.11.7 치운(dispose) 뒤에 확정이 끝나면 화면에 알리지 않는다', () async {
+      final gate = Completer<void>();
+      final h = _Harness(confirm: (_) => gate.future);
+      h.delete('a');
+      h.wait(3000);
+      h.queue.dispose();
+      final before = h.changes;
+      gate.complete();
+      await pumpEventQueue();
+      expect(h.changes, before);
     });
   });
 

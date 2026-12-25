@@ -144,10 +144,15 @@ class UndoQueue {
   DateTime? _targetDeadline;
   ScheduledTask? _targetTask;
 
+  /// 목록 화면이 보이는가. [listLeft] 로 거짓, [listShown] 으로 참.
+  bool _visible = true;
+  bool _disposed = false;
+
   /// ↶ 가 가리키는 동작. null 이면 ↶ 를 보이지 않는다.
   UndoAction? get undoTarget => _target;
 
-  /// 아직 확정하지 않은 묶음 (오래된 것부터).
+  /// 아직 확정하지 않은 묶음 (오래된 것부터). [PendingDelete.expectedVersions] 는 [bumpExpectedVersion] 으로 바뀔 수
+  /// 있으므로 확정하는 쪽은 **보내기 직전에** 읽는다.
   List<PendingDelete> get pending => [for (final w in _waiting) w.batch];
 
   /// 목록·메뉴 개수·후보에서 뺄 ID: 대기 중이거나 확정하는 중인 것 (00 §8.5 「목록 데이터를 만들 때 대기 ID 를 뺀다」).
@@ -194,26 +199,32 @@ class UndoQueue {
   }
 
   /// ↶ 를 누름. 가리키던 동작을 돌려준다. [PendingDelete] 는 대기열에서 빠졌으므로 할 일이 없고,
-  /// [AppliedChange] 는 부르는 쪽이 되돌린다. 시간이 지났으면 null.
+  /// [AppliedChange] 는 부르는 쪽이 되돌린다.
+  ///
+  /// §5.11.7 [확인] 「안내가 사라질 때까지 되돌릴 수 있다」: 예약이 늦어 3초가 지났어도 ↶ 가 아직 가리키면 되돌린다.
   UndoAction? undo() {
-    _expire();
     final target = _target;
-    if (target == null) {
-      return null;
-    }
     if (target is PendingDelete) {
       final entry = _waiting.firstWhere((w) => identical(w.batch, target));
       entry.task.cancel();
       _waiting.remove(entry);
     }
     _clearTarget();
-    _changed();
+    // 시간이 지난 다른 묶음은 여기서 확정한다.
+    _expire();
+    if (target != null) {
+      _changed();
+    }
     return target;
   }
 
   /// 목록 화면이 안 보이게 됨: **가장 최근 묶음 하나**를 확정한다 (§5.11.7 [확인], 결A11).
-  /// 보이던 것이 안 보이게 바뀔 때 한 번만 부른다. 완료의 ↶ 는 그대로 둔다.
+  /// 다시 [listShown] 이 올 때까지의 부름은 아무것도 하지 않는다. 완료의 ↶ 는 그대로 둔다.
   Future<void> listLeft() async {
+    if (!_visible) {
+      return;
+    }
+    _visible = false;
     _expire();
     if (_waiting.isEmpty) {
       return;
@@ -223,31 +234,55 @@ class UndoQueue {
     await future.then((_) {}, onError: (Object _) {});
   }
 
-  /// 다시 보임: 안 보이는 동안 타이머가 돌지 못해 시간이 지난 것을 바로 확정한다 (6A D4).
-  void listShown() => _expire();
-
-  /// 로그아웃·계정 전환 (결A12, 6A D5): 모든 묶음을 확정하고 **확정 중인 것까지** 기다린다. ↶ 는 없앤다.
-  /// 하나라도 실패하면 오류로 끝난다 (나머지는 끝까지 기다린다).
-  Future<void> confirmAll() {
-    for (final entry in List.of(_waiting)) {
-      _confirmEntry(entry);
+  /// 다시 보임: 안 보이는 동안 타이머가 돌지 못해 시간이 지난 것을 바로 확정하고, 지난 ↶ 는 없앤다 (6A D4).
+  void listShown() {
+    _visible = true;
+    _expire();
+    final deadline = _targetDeadline;
+    if (deadline != null && !_clock.now().isBefore(deadline)) {
+      _clearTarget();
+      _changed();
     }
-    _clearTarget();
-    _changed();
-    return Future.wait(_confirming.values.toList());
   }
 
-  /// 대기 중에 **내 쓰기가 성공해** 서버 version 이 [from] → [to] 가 된 행 (6A D6). 기대값이 [from] 인 묶음만 올린다.
+  /// 로그아웃·계정 전환 (결A12, 6A D5): 모든 묶음을 확정하고 **확정 중인 것까지** 기다린다. ↶ 는 없앤다.
+  /// 기다리는 사이 새로 지운 것도 확정한 뒤에 끝난다. 하나라도 실패하면 오류로 끝난다 (나머지는 끝까지 기다린다).
+  Future<void> confirmAll() async {
+    Object? failure;
+    StackTrace? trace;
+    while (true) {
+      for (final entry in List.of(_waiting)) {
+        unawaited(_confirmEntry(entry));
+      }
+      _clearTarget();
+      _changed();
+      if (_confirming.isEmpty) {
+        break;
+      }
+      try {
+        await Future.wait(_confirming.values.toList());
+      } catch (error, stack) {
+        failure ??= error;
+        trace ??= stack;
+      }
+    }
+    if (failure != null) {
+      Error.throwWithStackTrace(failure, trace!);
+    }
+  }
+
+  /// 대기·확정 중에 **내 쓰기가 성공해** 서버 version 이 [from] → [to] 가 된 행 (6A D6·A17). 기대값이 [from] 인 묶음만 올린다.
   void bumpExpectedVersion(String id, {required int from, required int to}) {
-    for (final w in _waiting) {
-      if (w.batch._expectedVersions[id] == from) {
-        w.batch._expectedVersions[id] = to;
+    for (final batch in [...pending, ..._confirming.keys]) {
+      if (batch._expectedVersions[id] == from) {
+        batch._expectedVersions[id] = to;
       }
     }
   }
 
-  /// 예약만 지운다. 확정하지 않는다.
+  /// 예약만 지운다. 확정하지 않는다. 뒤에 확정이 끝나도 화면에 알리지 않는다(실패는 알린다).
   void dispose() {
+    _disposed = true;
     for (final w in _waiting) {
       w.task.cancel();
     }
@@ -269,7 +304,7 @@ class UndoQueue {
     _targetDeadline = null;
   }
 
-  /// 예약이 아직 돌지 않았어도 시간이 지난 것을 처리한다.
+  /// 예약이 아직 돌지 않았어도 시간이 지난 삭제 묶음을 확정한다. 그 묶음을 가리키던 ↶ 도 사라진다.
   void _expire() {
     final now = _clock.now();
     var changed = false;
@@ -278,11 +313,6 @@ class UndoQueue {
         _confirmEntry(entry);
         changed = true;
       }
-    }
-    final deadline = _targetDeadline;
-    if (deadline != null && !now.isBefore(deadline)) {
-      _clearTarget();
-      changed = true;
     }
     if (changed) {
       _changed();
@@ -296,7 +326,9 @@ class UndoQueue {
     if (identical(_target, batch)) {
       _clearTarget();
     }
-    final future = Future<void>.sync(() => _confirm(batch));
+    // confirm 을 부르기 전에 「확정 중」에 넣어, 그 안에서 목록을 다시 그려도 행이 보이지 않게 한다.
+    final done = Completer<void>();
+    final future = done.future;
     _confirming[batch] = future;
     future.then(
       (_) {
@@ -309,8 +341,13 @@ class UndoQueue {
         _onConfirmError(error, stack, batch);
       },
     );
+    done.complete(Future<void>.sync(() => _confirm(batch)));
     return future;
   }
 
-  void _changed() => _onChanged?.call();
+  void _changed() {
+    if (!_disposed) {
+      _onChanged?.call();
+    }
+  }
 }
