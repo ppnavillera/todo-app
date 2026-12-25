@@ -136,4 +136,24 @@ void main() {
     expect(task.items.single.checked, isTrue);
     expect(task.items.single.date, d(2027, 3, 8));
   });
+
+  test('§5.9.8 읽지 못한 날짜가 있는 행·항목은 반복 계산에 넘기지 않는다 (빈 값과 구별)', () {
+    const task = {'id': 't1', 'start_local': '2027-03-08T09:00'};
+    expect(
+      () => repeatTaskFromRow({
+        ...task,
+        'start_local': '2027-03-08T09:00:00.123456',
+      }),
+      throwsStateError,
+    );
+    expect(
+      () => repeatTaskFromRow(
+        task,
+        items: [
+          {'id': 'i1', 'start_local': 'tomorrow'},
+        ],
+      ),
+      throwsStateError,
+    );
+  });
 }
