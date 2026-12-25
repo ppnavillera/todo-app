@@ -8,13 +8,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/rules/list_rules/list_rules.dart' show MenuTarget, SpecialList;
 import '../features/menu/menu_data.dart';
 import '../features/menu/menu_panel.dart';
-import '../features/settings/settings_screen.dart';
 import '../features/task_list/complete_notice.dart';
 import '../features/task_list/inbox_screen.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
 import 'detail_host.dart';
 import 'layout.dart';
+import 'settings_route.dart';
 import 'sync_session.dart';
 
 /// 로그인한 뒤의 반응형 틀 (B-flutter §4.4, 4A-1 단계 3). 폭 600 미만은 1단(☰ 로 여는 서랍 메뉴 + 목록, 빠른 추가는 아래 시트),
@@ -61,11 +61,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     if (closeDrawer) {
       _scaffoldKey.currentState?.closeDrawer();
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsScreen(backgroundSync: _session.backgroundSync),
-      ),
-    );
+    Navigator.of(context).push(settingsRoute(_session));
   }
 
   /// 행의 제목 영역을 눌렀다: 폭에 따라 패널(1200 이상)·가운데 팝업(600~1199)·아래 시트(600 미만)로 상세를 연다 (B-flutter §4.4).

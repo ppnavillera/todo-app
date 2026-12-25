@@ -47,6 +47,7 @@ part 'sync_engine_create.dart';
 part 'sync_engine_detail.dart';
 part 'sync_engine_cleanup.dart';
 part 'sync_engine_kept.dart';
+part 'sync_engine_plan.dart';
 part 'sync_engine_reject.dart';
 part 'sync_engine_retarget.dart';
 part 'sync_engine_schedule.dart';

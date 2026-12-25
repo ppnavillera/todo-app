@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,13 +10,19 @@ import '../../platform/background_sync/background_sync_api.dart';
 import '../auth/auth_service.dart';
 import 'logout.dart';
 
-/// 설정 화면 (4A-1 계약 단계 2, ITEM-116): 「로그아웃」 하나. 문구는 임시(Q84).
+/// 설정 화면: 「Pro 사용」(5A 계약 4.6, ITEM-271 최소판)과 「로그아웃」(4A-1 계약 단계 2, ITEM-116). 문구는 임시(Q84).
 /// 메뉴 머리의 톱니에서 연다(메뉴는 단계 3 — 그 전에는 기본함 화면 머리의 임시 아이콘). 이 화면은 기본함 화면 밖의 경로에 열리므로
 /// 주기 동기화 핸들은 연 쪽이 넘겨 준다.
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key, this.backgroundSync});
+  const SettingsScreen({super.key, this.backgroundSync, required this.pro, required this.onSetPro});
 
   final BackgroundSync? backgroundSync;
+
+  /// Pro 사용 중인가. 스위치는 이 값을 보인다.
+  final ValueListenable<bool> pro;
+
+  /// 서버의 plan 을 바꾼다. 오프라인·실패면 false.
+  final Future<bool> Function(bool pro) onSetPro;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -24,6 +31,45 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _busy = false;
   String? _error;
+  bool _changingPlan = false;
+  bool _planFailed = false;
+
+  Future<void> _setPro(bool pro) async {
+    if (_changingPlan) {
+      return;
+    }
+    setState(() {
+      _changingPlan = true;
+      _planFailed = false;
+    });
+    var changed = false;
+    try {
+      changed = await widget.onSetPro(pro);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _changingPlan = false;
+          _planFailed = !changed;
+        });
+      }
+    }
+  }
+
+  Widget _proSwitch() => ValueListenableBuilder<bool>(
+    valueListenable: widget.pro,
+    builder: (context, pro, _) => Semantics(
+      label: s.proSwitchTitle,
+      toggled: pro,
+      enabled: !_changingPlan,
+      onTap: _changingPlan ? null : () => unawaited(_setPro(!pro)),
+      excludeSemantics: true,
+      child: SwitchListTile(
+        title: const Text(s.proSwitchTitle),
+        value: pro,
+        onChanged: _changingPlan ? null : (value) => unawaited(_setPro(value)),
+      ),
+    ),
+  );
 
   Future<void> _logout() async {
     if (_busy) {
@@ -69,6 +115,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             constraints: const BoxConstraints(maxWidth: 720),
             child: ListView(
               children: [
+                _proSwitch(),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(s.proSwitchDescription),
+                ),
+                if (_planFailed)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(s.proSwitchOffline, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                    ),
+                  ),
+                const Divider(),
                 Semantics(
                   label: s.a11yLogout,
                   button: true,

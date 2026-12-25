@@ -104,6 +104,11 @@ const String resetSaveButton = '저장';
 const String settingsTitle = '설정';
 const String logoutButton = '로그아웃';
 
+/// 「Pro 사용」 스위치 (5A 계약 4.6, 새로 정함).
+const String proSwitchTitle = 'Pro 사용';
+const String proSwitchDescription = '시험용 전환입니다. 실제 결제는 일어나지 않습니다.';
+const String proSwitchOffline = '연결되어 있을 때 바꿀 수 있습니다.';
+
 // ── 기본함 첫 화면 (Q79) ────────────────────────────────────────────────
 
 /// [확인: 원본 화면, D-12] 받은편지함 화면의 제목. 서버 행 이름(「받은편지함」)과 상관없이 늘 이 글자다.

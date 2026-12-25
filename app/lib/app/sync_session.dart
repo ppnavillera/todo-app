@@ -11,6 +11,7 @@ import '../data/sync/typed_replay.dart';
 import '../platform/background_sync/background_sync_api.dart';
 import '../platform/files/file_picker_port.dart';
 import '../platform/links/link_opener_port.dart';
+import 'app_pro.dart';
 import 'app_time_zones.dart';
 
 /// 로그인한 사용자 한 명의 로컬 DB·동기화 엔진 묶음. 로그아웃되거나 다른 사용자로 바뀌면 닫는다 (Q32).
@@ -65,6 +66,9 @@ class SyncSession {
     readName: readTimeZoneName,
   );
 
+  /// Pro 사용 중인가 (로컬 `entitlements`). 「Pro 사용」 스위치와 「지속 시간」 잠금이 읽는다 (5A 계약 4.6).
+  late final AppPro pro = AppPro(store);
+
   /// 화면이 지연 뒤 할 일(상세의 자동 저장 예약)을 맡기는 실행기. 테스트는 가짜 예약 실행기를 넣는다.
   final Scheduler scheduler;
 
@@ -95,6 +99,7 @@ class SyncSession {
     _lifecycle.attach();
     _recovery = networkRecovery?.listen((_) => engine.networkRecovered());
     engine.start();
+    pro.watch();
     unawaited(timeZones.refresh()); // 기다리지 않는다: 읽기 전의 「오늘」은 기기 시계의 달력이다
     unawaited(backgroundSync?.start());
     journal?.eraseOtherUsers();
@@ -145,6 +150,7 @@ class SyncSession {
     }
     await _recovery?.cancel();
     timeZones.dispose();
+    pro.dispose();
     unawaited(backgroundSync?.stop());
     engine.dispose();
     await store.close();
