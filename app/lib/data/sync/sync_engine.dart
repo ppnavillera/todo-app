@@ -1993,6 +1993,21 @@ class SyncEngine {
       server: server,
       fields: fields,
     );
+    // 다른 곳에서 지운 항목: 내 이름을 지워진 행에 붙이면 어디에도 보이지 않는다. 진 글로 다룬다 (00 §8.3).
+    // 내가 함께 지운 항목은 빼고, 서버 제목과 같으면 보관할 것이 없다.
+    final titles = [
+      for (final edit in chain)
+        if (edit.changes.containsKey('title')) edit.changes['title'],
+    ];
+    if (table == 'checklist_items' &&
+        server['deleted_at'] != null &&
+        !chain.any((edit) => edit.changes['deleted_at'] != null) &&
+        titles.isNotEmpty &&
+        !sameText(titles.last, server['title'])) {
+      verdict.kept.remove('title');
+      verdict.overwritten.remove('title');
+      verdict.lost['title'] = titles.last;
+    }
     for (final other in switches) {
       await _store.replaceQueueEntry(
         other.seq,
