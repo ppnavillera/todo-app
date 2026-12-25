@@ -11,12 +11,16 @@ class OverflowEntry {
     required this.icon,
     this.onTap,
     this.enabled = true,
+    this.dividerBefore = false,
   });
 
   final String text;
   final IconData icon;
   final VoidCallback? onTap;
   final bool enabled;
+
+  /// 이 줄 위에 구분선을 긋는다 (`09-sort-menu`).
+  final bool dividerBefore;
 }
 
 class OverflowMenuButton extends StatelessWidget {
@@ -49,7 +53,8 @@ class OverflowMenuButton extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       constraints: const BoxConstraints(minWidth: 220),
       items: [
-        for (final entry in entries)
+        for (final entry in entries) ...[
+          if (entry.dividerBefore) const PopupMenuDivider(),
           PopupMenuItem<OverflowEntry>(
             value: entry,
             enabled: entry.enabled,
@@ -67,6 +72,7 @@ class OverflowMenuButton extends StatelessWidget {
               ],
             ),
           ),
+        ],
       ],
     );
     picked?.onTap?.call();
