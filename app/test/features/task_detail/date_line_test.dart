@@ -15,11 +15,7 @@ void main() {
       seed: (bed) {
         bed.readTimeZoneName = () async => 'Asia/Seoul';
         final row = bed.harness.remote.serverTaskById('t1')!;
-        row.addAll({
-          'is_all_day': true,
-          'time_zone': 'Asia/Seoul',
-          ...fields,
-        });
+        row.addAll({'is_all_day': true, 'time_zone': 'Asia/Seoul', ...fields});
       },
     );
     await openRow(tester, '장보기');
