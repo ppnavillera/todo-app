@@ -5,6 +5,7 @@ import '../../clock/time_zones.dart';
 import '../quick_date/quick_date.dart';
 import '../recurrence/rebuild_rule.dart';
 import '../recurrence/repeat_end.dart';
+import '../recurrence/repeat_rule.dart';
 import '../time/wall_clock.dart';
 
 class ScheduleDraft {
@@ -28,7 +29,8 @@ class ScheduleDraft {
   final String? _anchorRule;
   final DateTime? _anchorStart;
 
-  /// 날짜를 [next] 로 바꾼다. 시작한 날이 달라지면 규칙을 새 날짜에 맞춘다 (§5.9.4 날짜를 바꿀 때).
+  /// 날짜를 [next] 로 바꾼다. 시작한 날이 달라지면 규칙을 새 날짜에 맞춘다 (§5.9.4 날짜를 바꿀 때). 새 날이 종료일보다
+  /// 늦으면 종료일을 새 날로 옮긴다 (그대로면 회차가 하나도 없다, §5.9.3). 원래 날로 돌아오면 원래 종료일이다.
   ScheduleDraft withDate(DateSpec next) {
     final start = next.start;
     final anchor = _anchorStart;
@@ -38,7 +40,13 @@ class ScheduleDraft {
             startOfDay(start) == startOfDay(anchor)
         ? _anchorRule
         : rebuildRuleForNewDate(_anchorRule, basis: basis, newStart: start);
-    return ScheduleDraft._(next, nextRule, basis, _anchorRule, _anchorStart);
+    return ScheduleDraft._(
+      next,
+      _keepingFirst(nextRule, start),
+      basis,
+      _anchorRule,
+      _anchorStart,
+    );
   }
 
   /// 달력에서 날을 고른다. 시각과 길이는 유지한다 (§5.6 시각 유지 규칙).
@@ -73,9 +81,13 @@ class ScheduleDraft {
     if (rule == null) {
       return ScheduleDraft._(date, null, null, null, date.start);
     }
-    final dated_ = date.start == null
+    var dated_ = date.start == null
         ? DateSpec(start: startOfDay(today), isAllDay: true)
         : date;
+    final first = _firstListedDay(rule, dated_.start!, today);
+    if (first != null && first != startOfDay(dated_.start!)) {
+      dated_ = applyDate(dated_, first);
+    }
     return ScheduleDraft._(dated_, rule, basis, rule, dated_.start);
   }
 
@@ -93,6 +105,47 @@ class ScheduleDraft {
       withRepeatEnd(anchor, end),
       _anchorStart,
     );
+  }
+
+  /// 「특정 날짜」 규칙에서 시작일이 될 날: 고른 날 가운데 가장 이른 날 (Q182). 목록에 남은 지난 회차로 돌아가지 않게,
+  /// 오늘과 지금 시작일 중 이른 쪽부터 본다. 다른 규칙이면 null.
+  static DateTime? _firstListedDay(
+    String rule,
+    DateTime start,
+    DateTime today,
+  ) {
+    final parsed = RepeatRule.tryParse(rule);
+    if (parsed == null || !parsed.isDatesMode) {
+      return null;
+    }
+    final from = startOfDay(start.isBefore(today) ? start : today);
+    DateTime? first;
+    for (final text in parsed.byDate) {
+      final m = RegExp(r'^(\d{4})(\d{2})(\d{2})$').firstMatch(text);
+      if (m == null) {
+        continue;
+      }
+      final day = DateTime.utc(
+        int.parse(m.group(1)!),
+        int.parse(m.group(2)!),
+        int.parse(m.group(3)!),
+      );
+      if (!day.isBefore(from) && (first == null || day.isBefore(first))) {
+        first = day;
+      }
+    }
+    return first;
+  }
+
+  static String? _keepingFirst(String? rule, DateTime? start) {
+    final end = repeatEndOf(rule);
+    if (rule == null ||
+        start == null ||
+        end is! RepeatEndDate ||
+        !end.date.isBefore(startOfDay(start))) {
+      return rule;
+    }
+    return withRepeatEnd(rule, RepeatEndDate(startOfDay(start)));
   }
 
   @override

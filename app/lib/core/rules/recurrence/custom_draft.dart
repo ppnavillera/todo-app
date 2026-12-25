@@ -69,11 +69,38 @@ class CustomDraft {
     required this.dates,
     this.end,
     this.hidden,
+    this.original,
   });
 
   /// 저장된 [rule]·[basis](저장 값)에서. 규칙이 없으면 할 일 시작일 [start] 로 채운 「매주」다 (원본 `36`).
   /// [today] 는 앱 시간대의 오늘(그 날 0시).
   factory CustomDraft.from({
+    String? rule,
+    String? basis,
+    required DateTime start,
+    required DateTime today,
+  }) {
+    final draft = CustomDraft._read(
+      rule: rule,
+      basis: basis,
+      start: start,
+      today: today,
+    );
+    final parsed = RepeatRule.tryParse(rule);
+    if (parsed == null || parsed.isNone) {
+      return draft;
+    }
+    final built = draft.toResult();
+    return draft.copyWith(
+      original: (
+        stored: CustomRuleResult(rule!, basis ?? built?.basis ?? '0'),
+        built: built,
+      ),
+    );
+  }
+
+  /// 규칙 가운데 화면이 보일 수 있는 것만 읽는다.
+  factory CustomDraft._read({
     String? rule,
     String? basis,
     required DateTime start,
@@ -215,6 +242,10 @@ class CustomDraft {
 
   /// 규칙에 있던 숨은 건너뛰기 플래그 ([customKeepsHiddenSkipFlags]).
   final HiddenSkip? hidden;
+
+  /// 화면을 연 때의 저장 값과, 그때 화면 값으로 만든 결과. 화면에 없는 부분(완료 회차 수, 시 단위 주기, 둘 이상의
+  /// n번째 요일 등)이 있는 규칙을 아무것도 안 바꾸고 ✓ 했을 때 그대로 두기 위해서다.
+  final ({CustomRuleResult stored, CustomRuleResult? built})? original;
 
   /// 매년의 일자. 고른 달에 없으면 그 달의 마지막 날이다. 휠이 달을 지나가는 동안 고른 값을 잃지 않게 [yearDay] 는 바꾸지 않는다.
   int get effectiveYearDay {
@@ -361,8 +392,12 @@ class CustomDraft {
     }
   }
 
-  /// 규칙과 저장 기준. 「특정 날짜」를 모두 지웠으면 null (반복 없음).
-  CustomRuleResult? toResult() => buildCustomRule(toInput());
+  /// 규칙과 저장 기준. 「특정 날짜」를 모두 지웠으면 null (반복 없음). 화면 값을 바꾸지 않았으면 저장돼 있던 것 그대로다.
+  CustomRuleResult? toResult() {
+    final built = buildCustomRule(toInput());
+    final from = original;
+    return from != null && built == from.built ? from.stored : built;
+  }
 
   CustomDraft copyWith({
     CustomBasisTab? tab,
@@ -381,6 +416,7 @@ class CustomDraft {
     Set<DateTime>? dates,
     RepeatEnd? end,
     HiddenSkip? hidden,
+    ({CustomRuleResult stored, CustomRuleResult? built})? original,
   }) => CustomDraft(
     tab: tab ?? this.tab,
     unit: unit ?? this.unit,
@@ -398,5 +434,6 @@ class CustomDraft {
     dates: dates ?? this.dates,
     end: end ?? this.end,
     hidden: hidden ?? this.hidden,
+    original: original ?? this.original,
   );
 }

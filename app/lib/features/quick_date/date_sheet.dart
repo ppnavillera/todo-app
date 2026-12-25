@@ -148,7 +148,16 @@ class _DateSheetState extends State<DateSheet> {
 
   DateTime get _wallNow => wallOf(widget.clock.now(), widget.zones.appZone);
   DateTime get _today => startOfDay(_wallNow);
-  int get _nextHourMinute => (_wallNow.hour + 1) % 24 * 60;
+
+  /// [day] 에 시각을 새로 넣을 때의 처음 값: 다음 정시. 그날이 오늘(또는 날짜 없음)인데 다음 정시가 자정을 넘으면 0시는
+  /// 이미 지난 시각이라 23시대의 아직 안 지난 시각으로 둔다.
+  int _defaultMinute(DateTime? day) {
+    final now = _wallNow;
+    if (now.hour < 23 || (day != null && startOfDay(day) != _today)) {
+      return (now.hour + 1) % 24 * 60;
+    }
+    return 23 * 60 + (now.minute < 55 ? 55 : 59);
+  }
 
   static DateTime _monthOf(DateTime day) => DateTime.utc(day.year, day.month);
 
@@ -157,7 +166,7 @@ class _DateSheetState extends State<DateSheet> {
       DurationFields.from(
         _draft.date,
         defaultDay: _today,
-        defaultStartMinute: _nextHourMinute,
+        defaultStartMinute: _defaultMinute(_draft.date.start),
       );
 
   void _apply(ScheduleDraft next) => setState(() {
@@ -218,7 +227,9 @@ class _DateSheetState extends State<DateSheet> {
     final timed = start != null && !_draft.date.isAllDay;
     final minute = await pickTimeOfDay(
       context,
-      initialMinute: timed ? start.hour * 60 + start.minute : _nextHourMinute,
+      initialMinute: timed
+          ? start.hour * 60 + start.minute
+          : _defaultMinute(start),
     );
     if (minute == null || !mounted) {
       return;
@@ -276,6 +287,15 @@ class _DateSheetState extends State<DateSheet> {
       return;
     }
     final custom = result.rule;
+    // 아무것도 안 바꿨으면 규칙을 다시 쓰지 않는다.
+    final rule = _draft.rule;
+    if (rule != null &&
+        custom != null &&
+        custom.rule == rule &&
+        custom.basis == (_draft.basis ?? custom.basis) &&
+        result.end == repeatEndOf(rule)) {
+      return;
+    }
     var next = _draft.withRepeat(custom?.rule, custom?.basis, today: today);
     if (custom != null) {
       next = next.withEnd(result.end);

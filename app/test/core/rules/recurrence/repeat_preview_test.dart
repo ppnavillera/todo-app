@@ -10,6 +10,30 @@ DateTime d(int y, int m, int day) => DateTime.utc(y, m, day);
 void main() {
   setUpAll(ensureTimeZoneDatabase);
 
+  group('§5.9.6 옅은 표시의 월말·여러 일자', () {
+    Set<DateTime> preview(String rule, DateTime start, int month) =>
+        upcomingRepeatDays(
+          rule: rule,
+          basis: '0',
+          start: start,
+          today: start,
+          from: d(2027, month, 1),
+          to: d(2027, month + 1, 0),
+        );
+
+    test('§5.9.6 B 31일 매월: 2월은 말일, 3월은 31일', () {
+      expect(preview('RRULE:FREQ=MONTHLY', d(2027, 1, 31), 2), {d(2027, 2, 28)});
+      expect(preview('RRULE:FREQ=MONTHLY', d(2027, 1, 31), 3), {d(2027, 3, 31)});
+    });
+
+    test('§5.9.6 1·15·마지막 날 묶음의 2월', () {
+      expect(
+        preview('RRULE:FREQ=MONTHLY;BYMONTHDAY=1,15,-1', d(2027, 1, 1), 2),
+        {d(2027, 2, 1), d(2027, 2, 15), d(2027, 2, 28)},
+      );
+    });
+  });
+
   group('§5.9.3 달력의 옅은 회차 표시', () {
     Set<DateTime> preview({
       required String rule,

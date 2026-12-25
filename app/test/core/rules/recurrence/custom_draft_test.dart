@@ -50,13 +50,7 @@ void main() {
         ('ERULE:NAME=CUSTOM;BYDATE=20261224,20261226;COUNT=2', '0'),
       ]) {
         final again = draft(rule: rule, basis: basis).toResult()!;
-        expect(
-          again.rule,
-          rule == 'RRULE:FREQ=MONTHLY;INTERVAL=1;TT_SKIP=WEEKEND'
-              ? 'RRULE:FREQ=MONTHLY;TT_SKIP=WEEKEND'
-              : rule,
-          reason: rule,
-        );
+        expect(again.rule, rule, reason: rule);
         expect(again.basis, basis, reason: rule);
       }
     });
@@ -164,6 +158,36 @@ void main() {
             .toResult()!
             .rule,
         rule,
+      );
+    });
+
+    test('§5.9.2 아무것도 안 바꾸면 화면에 없는 부분까지 원래 규칙 그대로', () {
+      for (final rule in const [
+        'RRULE:FREQ=DAILY;INTERVAL=2;TK_COMPLETEDCOUNT=3',
+        'RRULE:FREQ=HOURLY;INTERVAL=6',
+        'RRULE:FREQ=MONTHLY;BYDAY=2TU,4TU',
+      ]) {
+        final v = draft(rule: rule, basis: '0');
+        expect(v.toResult()!.rule, rule, reason: rule);
+        // 바꿨다가 되돌려도 그대로, 바꾼 채면 화면 값으로 만든 규칙이다.
+        final changed = v.copyWith(interval: v.interval + 1);
+        expect(changed.toResult()!.rule, isNot(rule), reason: rule);
+        expect(
+          changed.copyWith(interval: v.interval).toResult()!.rule,
+          rule,
+          reason: rule,
+        );
+      }
+    });
+
+    test('§5.9.2 특정 날짜: 시작일이 오늘보다 뒤여도 시작 전의 고른 날이 규칙에 남는다', () {
+      final today = d(2026, 12, 24);
+      final v = draft(start: d(2027, 1, 30))
+          .withTab(CustomBasisTab.dates)
+          .toggleDate(d(2027, 1, 5), today: today);
+      expect(
+        v.toResult()!.rule,
+        'ERULE:NAME=CUSTOM;BYDATE=20270105,20270130',
       );
     });
 

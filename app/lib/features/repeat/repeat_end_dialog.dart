@@ -55,6 +55,9 @@ class _RepeatEndDialogState extends State<_RepeatEndDialog> {
     RepeatEndCount(:final count) => count.clamp(repeatCountMin, repeatCountMax),
     _ => repeatCountMin,
   };
+
+  /// 바퀴를 움직였는가. 안 움직였으면 범위(2~200) 밖의 처음 값(남은 1회 등)을 그대로 돌려준다.
+  bool _countPicked = false;
   late DateTime _date = _initialDate();
   late DateTime _month = DateTime.utc(_date.year, _date.month);
 
@@ -66,6 +69,16 @@ class _RepeatEndDialogState extends State<_RepeatEndDialog> {
       existing: current is RepeatEndDate ? current.date : null,
     );
     return date.isBefore(widget.taskDate) ? widget.taskDate : date;
+  }
+
+  RepeatEnd get _result {
+    if (!_byCount) {
+      return RepeatEndDate(_date);
+    }
+    final current = widget.current;
+    return !_countPicked && current is RepeatEndCount
+        ? current
+        : RepeatEndCount(_count);
   }
 
   Widget _tab(String name, bool byCount) => UnderlineTab(
@@ -104,8 +117,10 @@ class _RepeatEndDialogState extends State<_RepeatEndDialog> {
                         '$n',
                     ],
                     index: _count - repeatCountMin,
-                    onChanged: (i) =>
-                        setState(() => _count = repeatCountMin + i),
+                    onChanged: (i) => setState(() {
+                      _count = repeatCountMin + i;
+                      _countPicked = true;
+                    }),
                   ),
                 ),
                 const SizedBox(
@@ -138,9 +153,7 @@ class _RepeatEndDialogState extends State<_RepeatEndDialog> {
               (str.dialogCancel, () => Navigator.of(context).pop()),
               (
                 str.confirmButton,
-                () => Navigator.of(context).pop<RepeatEnd>(
-                  _byCount ? RepeatEndCount(_count) : RepeatEndDate(_date),
-                ),
+                () => Navigator.of(context).pop<RepeatEnd>(_result),
               ),
             ],
           ),

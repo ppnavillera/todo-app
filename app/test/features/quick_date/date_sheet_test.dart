@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/clock/clock.dart';
 import 'package:todo_app/core/rules/quick_date/quick_date.dart';
 import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
 import 'package:todo_app/features/quick_date/date_sheet.dart';
@@ -20,6 +21,7 @@ void main() {
     ScheduleDraft? initial,
     bool fromQuickAdd = false,
     Size size = const Size(420, 900),
+    Clock? clock,
   }) {
     final zones = testZones();
     return openFrom<DateSheetResult>(
@@ -27,7 +29,7 @@ void main() {
       (context) => showDateSheet(
         context,
         initial: initial ?? ScheduleDraft(),
-        clock: testClock(),
+        clock: clock ?? testClock(),
         zones: zones,
         pro: pro,
         onOpenSettings: () => settingsOpened++,
@@ -39,6 +41,55 @@ void main() {
 
   ScheduleDraft saved(List<DateSheetResult?> results) =>
       (results.single! as DateSheetSaved).draft;
+
+  group('§5.6 밤 11시대의 처음 시각', () {
+    // 2026-12-24 23:30 (서울).
+    Clock late() => FakeClock(DateTime.utc(2026, 12, 24, 14, 30));
+
+    for (final (name, initial) in [
+      ('날짜 없음', ScheduleDraft()),
+      (
+        '오늘 종일',
+        ScheduleDraft(date: DateSpec(start: d(2026, 12, 24), isAllDay: true)),
+      ),
+    ]) {
+      testWidgets('§5.6 $name: 「시간」을 그대로 확인해도 지난 시각이 되지 않는다', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        final results = await open(tester, initial: initial, clock: late());
+        await press(tester, '시간 없음');
+        await tester.tap(find.text('확인'));
+        await tester.pumpAndSettle();
+        await press(tester, '저장');
+        expect(saved(results).date.start!.isAfter(d(2026, 12, 24, 23, 30)), isTrue);
+        semantics.dispose();
+      });
+    }
+  });
+
+  group('§5.9.2 사용자 설정을 안 바꾸고 ✓', () {
+    testWidgets('§5.9.2 시트의 규칙과 기준이 그대로다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final initial = ScheduleDraft(
+        date: DateSpec(start: d(2026, 12, 24), isAllDay: true),
+        rule: 'RRULE:FREQ=DAILY;INTERVAL=2;TK_COMPLETEDCOUNT=3',
+        basis: '0',
+      );
+      final results = await open(tester, initial: initial);
+      final repeatRow = find.bySemanticsLabel(RegExp('^반복 (?!종료|지우기)'));
+      await tester.ensureVisible(repeatRow);
+      await tester.tap(repeatRow);
+      await tester.pumpAndSettle();
+      await press(tester, '사용자 설정');
+      // 사용자 설정 화면의 ✓ (뒤에 시트의 ✓ 도 있어 마지막 것).
+      await tester.tap(find.bySemanticsLabel('저장').last);
+      await tester.pumpAndSettle();
+      await press(tester, '저장');
+      expect(saved(results), initial);
+      semantics.dispose();
+    });
+  });
 
   group('§5.6 달력 시트', () {
     testWidgets('§5.6 날짜 없이 ✓ 면 오늘 종일, 삭제 단추와 알림 줄은 없다', (tester) async {
@@ -191,6 +242,30 @@ void main() {
         expect(tester.takeException(), isNull, reason: '$size');
         await tester.pumpWidget(const SizedBox());
       }
+      semantics.dispose();
+    });
+  });
+
+  group('§4.5 밤 11시대의 지속 시간 탭', () {
+    testWidgets('§4.5 날짜 있는 오늘 종일에서 하루 종일을 끄면 시작은 지난 시각이 아니고 끝은 다음 날', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(
+        tester,
+        initial: ScheduleDraft(
+          date: DateSpec(start: d(2026, 12, 24), isAllDay: true),
+        ),
+        clock: FakeClock(DateTime.utc(2026, 12, 24, 14, 30)),
+      );
+      await press(tester, '지속 시간');
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await press(tester, '저장');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24, 23, 55), due: d(2026, 12, 25, 0, 55)),
+      );
       semantics.dispose();
     });
   });

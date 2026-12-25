@@ -71,6 +71,54 @@ void main() {
       expect(moved.pickDay(d(2026, 12, 24)).rule, v.rule);
     });
 
+    test('§5.9.2·Q182 특정 날짜: 시작보다 이른 날을 고르면 시작일을 옮긴다', () {
+      final v = ScheduleDraft(date: DateSpec(start: d(2027, 1, 30, 9)))
+          .withRepeat(
+            'ERULE:NAME=CUSTOM;BYDATE=20270105,20270130',
+            '0',
+            today: d(2026, 12, 24),
+          );
+      expect(v.date.start, d(2027, 1, 5, 9));
+    });
+
+    test('§5.9.2·Q182 특정 날짜: 시작일을 빼고 늦은 날만 고르면 그 날로, 지난 회차로는 돌아가지 않는다', () {
+      final v = ScheduleDraft(date: DateSpec(start: d(2026, 12, 24, 9)));
+      expect(
+        v
+            .withRepeat(
+              'ERULE:NAME=CUSTOM;BYDATE=20261230,20270102',
+              '0',
+              today: d(2026, 12, 24),
+            )
+            .date
+            .start,
+        d(2026, 12, 30, 9),
+      );
+      // 12-10 은 이미 지난 회차다. 날 하나를 더해도 시작은 12-24 그대로.
+      expect(
+        v
+            .withRepeat(
+              'ERULE:NAME=CUSTOM;BYDATE=20261210,20261224,20261231',
+              '0',
+              today: d(2026, 12, 24),
+            )
+            .date
+            .start,
+        d(2026, 12, 24, 9),
+      );
+    });
+
+    test('§5.9.3 종료일 뒤로 날짜를 옮기면 종료일이 새 날짜를 따라간다', () {
+      final v = ScheduleDraft(
+        date: DateSpec(start: d(2026, 12, 24), isAllDay: true),
+        rule: 'RRULE:FREQ=DAILY;UNTIL=20261231',
+        basis: '2',
+      );
+      final moved = v.pickDay(d(2027, 1, 5));
+      expect(repeatEndOf(moved.rule), RepeatEndDate(d(2027, 1, 5)));
+      expect(moved.pickDay(d(2026, 12, 24)).rule, v.rule);
+    });
+
     test('§5.9.4 날을 옮겨도 종료 조건은 남는다', () {
       final v = ScheduleDraft(
         date: DateSpec(start: d(2026, 12, 24), isAllDay: true),
