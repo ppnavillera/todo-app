@@ -708,9 +708,18 @@ class TaskDetailViewState extends State<TaskDetailView>
           void leave() {
             if (_trail.isNotEmpty) {
               _popLevel();
-            } else {
-              widget.onClose();
+              return;
             }
+            // 시트·팝업 위에 연 창(날짜 시트 등)이 있으면 그것부터 닫는다. 안 그러면 [onClose] 가 맨 위의 창만 닫고
+            // 없는 할 일의 상세가 남는다. 고르던 것을 버리게 되므로 알린다. 패널은 경로가 아니라 위의 창을 남긴다.
+            final route = ModalRoute.of(context);
+            if (widget.frame != DetailFrame.panel &&
+                route != null &&
+                !route.isCurrent) {
+              Navigator.of(context).popUntil((r) => r == route);
+              widget.session.engine.noticeTaskGone(_boundId);
+            }
+            widget.onClose();
           }
 
           if (_rejectedHere) {
@@ -1040,6 +1049,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       return;
     }
     final id = _boundId;
+    final engine = widget.session.engine;
     await editScheduleWithSheet(
       context,
       widget.session,
@@ -1051,6 +1061,8 @@ class TaskDetailViewState extends State<TaskDetailView>
       onFailed: () {
         if (mounted) {
           _showToast(str.saveFailedNotice);
+        } else {
+          engine.noticeTaskGone(id); // 상세(패널)가 먼저 사라졌다
         }
       },
     );

@@ -359,6 +359,39 @@ void main() {
     handle.dispose();
   });
 
+  for (final (frame, size) in [
+    ('아래 시트', const Size(500, 900)),
+    ('가운데 팝업', const Size(800, 900)),
+    ('오른쪽 패널', const Size(1400, 900)),
+  ]) {
+    testWidgets('00 §8.3 $frame: 날짜 시트가 열린 사이 할 일이 영구 삭제되면 상세가 남지 않고 목록에 안내한다', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openApp(tester, fields: timed(), size: size);
+      await tapName(tester, '날짜 11월 12일, 오전 11:00');
+      await tapName(tester, '11월 13일');
+      await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 't1'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
+
+      expect(find.byType(TaskDetailView), findsNothing);
+      // 패널은 시트를 남긴다: 저장을 누르면 그때 안내한다. 시트·팝업 위의 시트는 상세와 함께 닫는다.
+      if (find.byType(DateSheet).evaluate().isNotEmpty) {
+        expect(frame, '오른쪽 패널');
+        await tapName(tester, '저장');
+      } else {
+        expect(frame, isNot('오른쪽 패널'));
+      }
+      expect(find.byType(DateSheet), findsNothing);
+      expect(find.text('저장하지 못했습니다').hitTestable(), findsOneWidget);
+      expect(bed.harness.remote.updateCalls, isEmpty);
+      await closeApp(tester, bed);
+      handle.dispose();
+    });
+  }
+
   testWidgets('§5.6 A11 오른쪽 패널에서 연 시트는 폭이 줄어 패널이 사라져도 열린 채이고 ✓ 한 값이 저장된다', (
     tester,
   ) async {
