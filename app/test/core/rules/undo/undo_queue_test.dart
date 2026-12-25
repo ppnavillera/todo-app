@@ -385,6 +385,23 @@ void main() {
       h.wait(10000);
       expect(h.confirmed, isEmpty);
     });
+
+    test('§5.11.7 confirm 이 바로 목록을 다시 보였다고 알려도 지난 묶음을 한 번씩만 확정한다', () {
+      late final _Harness h;
+      final calls = <String>[];
+      h = _Harness(
+        confirm: (batch) {
+          calls.add(batch.rowIds.single);
+          h.queue.listShown();
+        },
+      );
+      h.delete('a');
+      h.delete('b');
+      // 예약이 돌기 전에 시간만 지나, 다시 보일 때 둘을 한꺼번에 확정한다.
+      h.clock.advance(undoNoticeDuration);
+      h.queue.listShown();
+      expect(calls, ['a', 'b']);
+    });
   });
 
   group('§5.11.7 50개 확인·화면 이탈 범위', () {

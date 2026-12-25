@@ -324,9 +324,12 @@ class UndoQueue {
   }
 
   Future<void> _confirmEntry(_Waiting entry) {
-    entry.task.cancel();
-    _waiting.remove(entry);
     final batch = entry.batch;
+    entry.task.cancel();
+    // `confirm` 이 바로 [listShown] 등을 부르면, 훑던 쪽이 이미 확정한 묶음을 다시 넘긴다.
+    if (!_waiting.remove(entry)) {
+      return _confirming[batch] ?? Future<void>.value();
+    }
     if (identical(_target, batch)) {
       _clearTarget();
     }
