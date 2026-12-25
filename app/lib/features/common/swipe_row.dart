@@ -83,7 +83,8 @@ class SwipeRow extends StatefulWidget {
     this.onEnterSelection,
   });
 
-  /// 이 줄의 할 일. 바뀌면 열린 단추·숨김·날짜 알약을 모두 닫는다 (key 없이 써서 다른 줄의 상태를 물려받지 않게).
+  /// 이 줄의 할 일. 바뀌면 열린 단추·숨김·날짜 알약을 모두 닫고, 누르고 있던 몸짓도 버린다 (key 없이 써서 다른 줄의
+  /// 상태를 물려받지 않게).
   final String taskId;
 
   /// 접근성 이름에 넣는 제목 (비면 「제목 없음」).
@@ -158,8 +159,9 @@ class _SwipeRowState extends State<SwipeRow> {
       _asking = false;
       _busy = false;
       _redraw?.cancel();
-      // 누르고 있던 길게 누르기가 새 할 일을 고르지 않게 한다.
-      _pressMoved = double.infinity;
+      // 아래 것들을 새로 만들므로 나감 알림이 오지 않는다. 마우스가 아직 위에 있으면 다음 프레임에 다시 들어온다.
+      _hovered = false;
+      _buttonDownAt = null;
     }
     if (!widget.enabled) {
       _offset = 0;
@@ -564,24 +566,28 @@ class _SwipeRowState extends State<SwipeRow> {
           if (_asking) _panel(-_width) else if (offset != 0) _panel(offset),
         ],
       );
-      return Visibility(
-        visible: !_hidden,
-        maintainSize: true,
-        maintainAnimation: true,
-        maintainState: true,
-        child: MouseRegion(
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragDown: widget.enabled
-                ? (details) => _downX = details.globalPosition.dx
-                : null,
-            onHorizontalDragStart: widget.enabled ? _start : null,
-            onHorizontalDragUpdate: widget.enabled ? _update : null,
-            onHorizontalDragEnd: widget.enabled ? _end : null,
-            onHorizontalDragCancel: widget.enabled ? _cancel : null,
-            child: ClipRect(child: _selectable(body)),
+      // 할 일이 바뀌면 몸짓 인식기까지 새로 만든다. 누른 채 바뀐 뒤 떼어도 새 할 일에 닿지 않는다 (§5.11.7).
+      return KeyedSubtree(
+        key: ValueKey(widget.taskId),
+        child: Visibility(
+          visible: !_hidden,
+          maintainSize: true,
+          maintainAnimation: true,
+          maintainState: true,
+          child: MouseRegion(
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() => _hovered = false),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragDown: widget.enabled
+                  ? (details) => _downX = details.globalPosition.dx
+                  : null,
+              onHorizontalDragStart: widget.enabled ? _start : null,
+              onHorizontalDragUpdate: widget.enabled ? _update : null,
+              onHorizontalDragEnd: widget.enabled ? _end : null,
+              onHorizontalDragCancel: widget.enabled ? _cancel : null,
+              child: ClipRect(child: _selectable(body)),
+            ),
           ),
         ),
       );

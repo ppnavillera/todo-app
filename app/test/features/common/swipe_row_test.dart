@@ -371,6 +371,7 @@ void main() {
       List<String> titles,
       List<String> log, {
       Future<void> Function()? date,
+      VoidCallback? onSelect,
     }) => MaterialApp(
       home: Scaffold(
         body: ListView(
@@ -379,9 +380,13 @@ void main() {
               SwipeRow(
                 taskId: t,
                 title: t,
+                onEnterSelection: onSelect,
                 onAction: (b) {
                   log.add('${b.name}:$t');
-                  return b == SwipeButton.date ? date?.call() : null;
+                  return switch (b) {
+                    SwipeButton.date => date?.call(),
+                    _ => null,
+                  };
                 },
                 child: SizedBox(height: 44, child: Text(t)),
               ),
@@ -430,6 +435,75 @@ void main() {
       gate.complete();
       await tester.pumpAndSettle();
     });
+
+    testWidgets('§5.11.7 마우스 「삭제」를 누른 채 줄의 할 일이 바뀌면 떼어도 지우지 않고, 다시 누르면 지운다', (
+      tester,
+    ) async {
+      final log = <String>[];
+      await tester.pumpWidget(app(['장보기', '여권'], log));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('장보기')));
+      await tester.pumpAndSettle();
+      final at = tester.getCenter(_named('장보기 바로 삭제'));
+      await mouse.moveTo(at);
+      await mouse.down(at);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpWidget(app(['여권'], log));
+      await tester.pump();
+      await mouse.up();
+      await tester.pumpAndSettle();
+      expect(log, isEmpty);
+      // 마우스는 그 자리에 있으므로 새 할 일의 단추가 보이고, 새로 누른 것은 받는다.
+      await mouse.down(at);
+      await mouse.up();
+      await tester.pump();
+      expect(log, ['delete:여권']);
+      await tester.pump(swipeHoverRepressGuard);
+    });
+
+    testWidgets('§5.11.6 마우스가 벗어난 뒤에는 바뀐 줄에 단추가 남지 않는다', (tester) async {
+      final log = <String>[];
+      await tester.pumpWidget(app(['장보기'], log));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('장보기')));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(['여권'], log));
+      await tester.pumpAndSettle();
+      expect(_named('여권 바로 삭제'), findsOneWidget);
+      await mouse.moveTo(const Offset(400, 500));
+      await tester.pumpAndSettle();
+      expect(_named('여권 바로 삭제'), findsNothing);
+    });
+
+    for (final held in [
+      (name: '길게 누르기로 인정되기 전', first: const Duration(milliseconds: 100)),
+      (name: '길게 누르기로 인정된 뒤', first: kLongPressTimeout * 2),
+    ]) {
+      testWidgets('§4.10 ITEM-193 ${held.name}에 줄의 할 일이 바뀌면 새 할 일을 고르지 않는다', (
+        tester,
+      ) async {
+        final log = <String>[];
+        var selections = 0;
+        void select() => selections++;
+        await tester.pumpWidget(app(['장보기'], log, onSelect: select));
+        final finger = await tester.startGesture(
+          tester.getCenter(find.text('장보기')),
+        );
+        await tester.pump(held.first);
+        await tester.pumpWidget(app(['여권'], log, onSelect: select));
+        await tester.pump(kLongPressTimeout * 2);
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(selections, 0);
+        // 새로 누른 것은 받는다.
+        await tester.longPress(find.text('여권'));
+        expect(selections, 1);
+      });
+    }
   });
 
   group('§5.11.6 §5.11.7 6A A5 마우스 올림 단추를 잇달아 눌러도 올라온 다음 할 일은 건드리지 않는다', () {
