@@ -881,7 +881,7 @@ apk 는 검사용 프로젝트를 가리키므로 B17 도 그 접속이 돌아�
 
 근거: `harness/reviews/review-3C-q210.md`. 고친 것은 A1·A2·A3·A4·A5·A7 과 Q212 ②다(밤 작업 지시. 검토 6절 3에서 사람에게 묻던 Q212 ②도 이 지시에 들어 있었다). A6, B1, B2, Q211·Q213·Q215~Q219, 검토 4절의 시험 빈 곳은 고치지 않았다. `docs/`·`features.json`·`harness/checks/` 스크립트는 바꾸지 않았다(`open-questions.md` 의 Q212 행은 「열림 (스프린트 6)」 그대로다). 통과 선언이 아니다.
 
-커밋: `3bc16a4`·`d5754d6`, `e3faaad`·`18dfa9d`, `ca03fba`·`d4b63c9`, `aa6fb39`·`27e7622` 와 그 뒤의 fix·test 한 쌍.
+커밋: `3bc16a4`·`d5754d6`, `e3faaad`·`18dfa9d`, `ca03fba`·`d4b63c9`, `aa6fb39`·`27e7622`, `d9e198c`·`e744d9a`, `fdf534d`·`0188caa`.
 
 ### 항목별
 
@@ -894,19 +894,20 @@ apk 는 검사용 프로젝트를 가리키므로 B17 도 그 접속이 돌아�
 | A7 영구 삭제된 할 일 | 화면에서 친 글(`seen`)을 저장할 행이 없거나 지워진 항목이면 보관·안내. 되살리지 않음 | `data/sync/vanished_row_text_test.dart` | `vanished-row.log`: 4 중 3 실패 |
 | A3 치던 항목이 사라짐 | 네 곳: 당겨와 항목이 없어질 때 바로, 내보낼 때 막힘, 내보낼 때 항목 없음, **막힌 뒤 Enter·칸 벗어남**(검토에 없던 자리). 웹 기록은 보관 뒤에 지움 | `features/task_detail/typing_vanished_test.dart` | `vanished-ui.log`: 18 중 12 실패. `enter-owndelete.log`: Enter·벗어남 4 실패 |
 | A4 「항목 추가」 글 | 더할 수 없게 됐으면(글 모드·휴지통·보관·삭제) 보관·안내. 한도·저장소 오류는 지금처럼 칸에 둠 | 같음 | 같음 |
-| 내가 지운 할 일 (위 수정에 딸린 것) | 내가 지운 할 일(함께 휴지통에 간 하위 포함)의 치던 글은 보관하지 않음. 삭제가 취소돼 살아 있는 서버 행이 들어오면 표시를 풂 | `data/sync/own_delete_text_test.dart` | `enter-owndelete.log`: 취소된 삭제 3 실패 |
+| 내가 지운 할 일 (위 수정에 딸린 것) | 내가 **휴지통**으로 보낸 할 일(함께 간 하위 포함)의 치던 글은 **안내 없이 보관**. 내가 **영구 삭제**한 것은 보관하지 않음. 삭제 충돌·거절로 살아 있는 서버 행이 들어오면 표시를 풂 | `data/sync/own_delete_text_test.dart`, `typing_vanished_test.dart` | `enter-owndelete.log`: 취소된 삭제 3 실패. `own-trash.log`: 안내 없는 보관 3 실패, `own-trash-cancel.log`: 취소 뒤 「항목 추가」 글 2 실패 |
 
 - `vanished-ui.log` 는 A7 을 고친 **뒤에** 찍었다. 그래서 영구 삭제 화면 시험 2건은 거기서 이미 통과한다(고치기 전 실패는 `vanished-row.log` 와 검토의 `review-q210/detail-*.log`).
-- 기존 시험의 기대값은 바꾸지 않았다(새 시험 파일만 더함). `ChecklistDrafts.forget` 은 `release` 가 됐다(웹 기록을 바로 지우지 않는다).
+- 중간 커밋(`ca03fba`~`e744d9a`)은 내가 지운 할 일의 치던 글을 아예 버려, 삭제가 취소되면 글이 없어졌다(고치기 전에는 메모리·웹 기록에 남았다). 마지막 쌍이 바로잡았다. `own-trash.log` 의 취소 시험 2건은 시험 설정 때문에 실패한 것이라 `own-trash-cancel.log` 가 진짜 실패 로그다.
+- 기존 시험의 기대값은 바꾸지 않았다(새 시험 파일만 더함. 이번에 만든 시험 3건의 기대값은 새 동작으로 바꿨다). `ChecklistDrafts.forget` 은 `release` 가 됐다(웹 기록을 바로 지우지 않는다).
 
 ### 돌린 것
 
 | 항목 | 결과 |
 |---|---|
 | `flutter analyze` | 0 |
-| VM: `test/features/task_detail`·`test/data/sync`·`test/architecture`·`test/features/task_list`·`test/features/list_edit`·`test/data/local`·`test/app/wide_side_inset_test.dart`·`offline_cold_start_test.dart` | 1474 통과 (`…fix3-related-vm-final.log`) |
+| VM: `test/features/task_detail`·`test/data/sync`·`test/architecture`·`test/features/task_list`·`test/features/list_edit`·`test/data/local`·`test/app/wide_side_inset_test.dart`·`offline_cold_start_test.dart` | 1476 통과 (`…fix3-related-vm-final.log`) |
 | Chrome: `kept_resend_web`·`queued_conflict_web`·`run_presence_web`·`typed_journal_storage_web` | 7 통과 (`…fix3-chrome.log`). 새 시험은 drift 네이티브 DB 라 VM 전용이다 |
-| 검토의 원래 재현 시험 4파일(임시로 넣어 돌리고 뺌, `…fix3-review-repro-after.log`) | 30 중 24 통과. 실패 6: `R3`·`R3b`·`S1`(고치지 않은 것, 정상), `U1` 2건·`U6`(그 파일의 `held()` 가 `table`·`id` 값까지 센다. 출력의 보관 글·안내는 기대대로) |
+| 검토의 원래 재현 시험 4파일(임시로 넣어 돌리고 뺌, `…fix3-review-repro-after.log`. 마지막 수정 전에 돌림) | 30 중 24 통과. 실패 6: `R3`·`R3b`·`S1`(고치지 않은 것, 정상), `U1` 2건·`U6`(그 파일의 `held()` 가 `table`·`id` 값까지 센다. 출력의 보관 글·안내는 기대대로) |
 
 **돌리지 못한 것(이번 지시로 하지 않음)**: 전체 `flutter test`(VM·뉴욕), Chrome `test/core` 와 전체, `run-all.sh`·`sync-acceptance`, 웹·apk 빌드, 안드로이드·에뮬레이터, 실제 브라우저, 검사용 서버 접속, DB 반영, push.
 
@@ -916,7 +917,8 @@ apk 는 검사용 프로젝트를 가리키므로 B17 도 그 접속이 돌아�
 
 - `task_bump` 는 클라이언트 계산값이다. 서버가 덜 올렸는데 남의 수정이 그 차이를 채우면 version 이 우연히 맞을 수 있다(좁다).
 - 체크 응답에 남의 수정이 섞이면 로컬 version 을 올리지 않는다. 다음 당겨오기 전에 한 완료·삭제는 충돌로 취소되고 안내될 수 있다(글은 잃지 않는다).
-- 「내가 지운 할 일」은 이 실행의 메모리다. 다른 탭에서 지운 것은 「다른 기기에서 바뀜」으로 보관·안내된다. 반대로 이 탭에서 지운 할 일의 저장 전 항목 글은 지금처럼 버린다(휴지통 복원이 생기는 스프린트 6 에서 다시 볼 것).
+- 「내가 지운 할 일」은 이 실행의 메모리다. 다른 탭에서 지운 것은 「다른 기기에서 바뀜」으로 보관·안내된다.
+- 표시는 충돌·거절 때 서버 행을 넣는 곳에서만 풀린다. 당겨오기(`_applyRow`)는 지나지 않으므로, 다른 기기가 휴지통에서 복원한 뒤에는 표시가 남는다: 그 뒤의 삭제는 안내가 없고, 영구 삭제면 치던 글을 보관하지 않는다. 지금은 복원 화면이 없다. **스프린트 6 에서 볼 것.**
 - 내가 목록을 보관해 막힌 경우의 항목 글도 「다른 기기에서 바뀜」으로 안내된다(글은 보관, 문구만 맞지 않음).
 - 휴지통·보관이 된 할 일에 치던 「항목 추가」 글은 칸에서 빠져 보관 항목으로 간다. 복원해도 칸으로 돌아오지 않는다.
 - 보관한 항목 글에는 어느 할 일의 것인지가 없다(안드로이드의 「항목 추가」 글은 ID 도 새것). 스프린트 9 의 「다시 시도·버리기」 화면에서 볼 것.
