@@ -215,7 +215,8 @@ class _QuickDatePopupState extends State<_QuickDatePopup> {
   @override
   Widget build(BuildContext context) {
     final cells = popupCells(_mode);
-    final columns = _mode == QuickDateMode.basic ? 3 : 4;
+    // 두 모드 모두 3열이다 (기본 3×2, 고급 3×4, 5A 계약 0.5).
+    const columns = 3;
     final switchName = _mode == QuickDateMode.basic
         ? ds.toAdvancedMode
         : ds.toBasicMode;

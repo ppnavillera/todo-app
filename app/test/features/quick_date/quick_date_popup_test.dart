@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/quick_date/quick_date.dart';
 import 'package:todo_app/core/rules/quick_date/quick_date_popup.dart';
+import 'package:todo_app/features/quick_date/line_icons.dart';
 import 'package:todo_app/features/quick_date/quick_date_popup.dart';
 
 import 'date_test_harness.dart';
@@ -142,6 +143,17 @@ void main() {
         d(2026, 12, 24, 10),
       );
       semantics.dispose();
+    });
+
+    testWidgets('§5.6 고급 12칸은 3열 4줄이다 (5A 계약 0.5)', (tester) async {
+      await open(tester, mode: QuickDateMode.advanced);
+      final icons = find.byType(LineIcon);
+      expect(icons, findsNWidgets(12));
+      final places = [
+        for (var i = 0; i < 12; i++) tester.getCenter(icons.at(i)),
+      ];
+      expect({for (final o in places) o.dx}.length, 3);
+      expect({for (final o in places) o.dy}.length, 4);
     });
 
     testWidgets('세 폭(360·800·1280)에서 고급 12칸이 넘치지 않는다', (tester) async {
