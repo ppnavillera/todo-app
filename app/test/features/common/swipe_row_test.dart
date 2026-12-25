@@ -36,6 +36,7 @@ Future<_Fake> _pump(
               for (final title in titles)
                 SwipeRow(
                   key: ValueKey(title),
+                  taskId: title,
                   title: title,
                   pinned: pinned,
                   group: fake.group,
@@ -296,6 +297,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: SwipeRow(
+            taskId: '장보기',
             title: '장보기',
             onAction: (button) {
               log.add(button);
@@ -322,5 +324,71 @@ void main() {
     await tester.tap(_named('장보기 바로 삭제'));
     await tester.pump();
     expect(log, [SwipeButton.delete, SwipeButton.delete]);
+  });
+
+  group('§5.11.6 6A A1·A9 key 없는 줄의 할 일이 바뀌면 상태를 닫는다', () {
+    Widget app(
+      List<String> titles,
+      List<String> log, {
+      Future<void> Function()? date,
+    }) => MaterialApp(
+      home: Scaffold(
+        body: ListView(
+          children: [
+            for (final t in titles)
+              SwipeRow(
+                taskId: t,
+                title: t,
+                onAction: (b) {
+                  log.add('${b.name}:$t');
+                  return b == SwipeButton.date ? date?.call() : null;
+                },
+                child: SizedBox(height: 44, child: Text(t)),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    testWidgets('§5.11.6 열어 둔 「삭제」 단추', (tester) async {
+      final log = <String>[];
+      await tester.pumpWidget(app(['장보기', '여권'], log));
+      await _drag(tester, -200);
+      expect(_named('장보기 바로 삭제'), findsOneWidget);
+      await tester.pumpWidget(app(['여권'], log));
+      await tester.pumpAndSettle();
+      expect(_named('여권 바로 삭제'), findsNothing);
+      expect(log, isEmpty);
+    });
+
+    testWidgets('§5.11.6 「완료」 뒤의 420ms 숨김', (tester) async {
+      final log = <String>[];
+      await tester.pumpWidget(app(['장보기', '여권'], log));
+      await _drag(tester, 140);
+      await tester.tap(_named('장보기 바로 완료'));
+      await tester.pump();
+      await tester.pumpWidget(app(['여권'], log));
+      await tester.pump();
+      expect(find.text('여권').hitTestable(), findsOneWidget);
+      await tester.pump(swipeRedrawDelay);
+    });
+
+    testWidgets('§5.11.6 끝까지 밀어 뜬 날짜 알약', (tester) async {
+      final log = <String>[];
+      final gate = Completer<void>();
+      Future<void> date() => gate.future;
+      await tester.pumpWidget(app(['장보기', '여권'], log, date: date));
+      await _drag(tester, -700);
+      expect(_named('장보기 날짜'), findsOneWidget);
+      await tester.pumpWidget(app(['여권'], log, date: date));
+      await tester.pump();
+      expect(_named('여권 날짜'), findsNothing);
+      // 새 줄은 앞 줄의 창을 기다리지 않고 밀 수 있다.
+      await _drag(tester, -200, title: '여권');
+      await tester.tap(_named('여권 바로 삭제'));
+      expect(log, ['date:장보기', 'delete:여권']);
+      gate.complete();
+      await tester.pumpAndSettle();
+    });
   });
 }

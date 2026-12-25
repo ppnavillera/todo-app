@@ -39,6 +39,7 @@ class SwipeRowGroup extends ValueNotifier<Object?> {
 class SwipeRow extends StatefulWidget {
   const SwipeRow({
     super.key,
+    required this.taskId,
     required this.title,
     required this.child,
     required this.onAction,
@@ -48,6 +49,9 @@ class SwipeRow extends StatefulWidget {
     this.onVibrate,
     this.onEnterSelection,
   });
+
+  /// 이 줄의 할 일. 바뀌면 열린 단추·숨김·날짜 알약을 모두 닫는다 (key 없이 써서 다른 줄의 상태를 물려받지 않게).
+  final String taskId;
 
   /// 접근성 이름에 넣는 제목 (비면 「제목 없음」).
   final String title;
@@ -88,6 +92,9 @@ class _SwipeRowState extends State<SwipeRow> {
 
   /// 앞에 부른 [SwipeRow.onAction] 이 아직 끝나지 않았다. 그동안은 다시 부르지 않는다.
   bool _busy = false;
+
+  /// [SwipeRow.taskId] 가 바뀐 횟수. 앞 할 일의 동작이 늦게 끝나 새 줄의 상태를 건드리지 않게 한다.
+  int _turn = 0;
   Timer? _redraw;
   double _pressMoved = 0;
 
@@ -105,6 +112,17 @@ class _SwipeRowState extends State<SwipeRow> {
     if (!identical(oldWidget.group, widget.group)) {
       oldWidget.group?.removeListener(_onGroup);
       widget.group?.addListener(_onGroup);
+    }
+    if (oldWidget.taskId != widget.taskId) {
+      _turn++;
+      _offset = 0;
+      _dragging = false;
+      _hidden = false;
+      _asking = false;
+      _busy = false;
+      _redraw?.cancel();
+      // 누르고 있던 길게 누르기가 새 할 일을 고르지 않게 한다.
+      _pressMoved = double.infinity;
     }
     if (!widget.enabled) {
       _offset = 0;
@@ -213,10 +231,13 @@ class _SwipeRowState extends State<SwipeRow> {
       return;
     }
     _busy = true;
+    final turn = _turn;
     try {
       await _act(button, full: full);
     } finally {
-      _busy = false;
+      if (turn == _turn) {
+        _busy = false;
+      }
     }
   }
 
@@ -226,10 +247,11 @@ class _SwipeRowState extends State<SwipeRow> {
         _asking = true;
         _offset = 0;
       });
+      final turn = _turn;
       try {
         await widget.onAction(button);
       } finally {
-        if (mounted) {
+        if (mounted && turn == _turn) {
           setState(() => _asking = false);
         }
       }
