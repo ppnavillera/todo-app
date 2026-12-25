@@ -409,6 +409,33 @@ class FakeRemote implements Remote {
     };
   }
 
+  /// 서버 R15 `set_plan` (마이그레이션 `…120012`): 내 `entitlements.plan` 을 바꾸고 version 을 올린다. 행이 없으면 만든다.
+  void installSetPlan() {
+    rpcHandlers['set_plan'] = (args) {
+      final plan = args['p_new_plan']! as String;
+      final rows = tables['entitlements']!;
+      if (rows.isEmpty) {
+        rows.add({
+          'id': 'ent-new',
+          'user_id': userId,
+          'created_at': nowText,
+          'updated_at': nowText,
+          'changed_at': nowText,
+          'version': 1,
+          'plan': plan,
+          'pro_expires_at': null,
+          'month_grid_trial_ends_at': null,
+        });
+      } else {
+        rows.single
+          ..['plan'] = plan
+          ..['version'] = (rows.single['version']! as int) + 1
+          ..['changed_at'] = nowText;
+      }
+      return {'plan': plan};
+    };
+  }
+
   void installChecklistRpcs({int checklistLimit = 19, bool isPro = false}) {
     rpcHandlers['set_checklist_item_checked'] = (args) {
       final item = serverRow('checklist_items', args['p_item_id']! as String);

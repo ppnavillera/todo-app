@@ -28,13 +28,14 @@ Future<void> openSettings(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('§6 ITEM-116 「설정」 은 「로그아웃」 하나만 있다', (tester) async {
+  testWidgets('§6 ITEM-116 · §4.1 「설정」 은 「Pro 사용」과 「로그아웃」 둘만 있다', (tester) async {
     final (:bed, :sync) = await openSignedIn(tester);
     await openSettings(tester);
 
     expect(find.text('설정'), findsWidgets);
     expect(semantics('로그아웃'), findsOneWidget);
-    expect(find.byType(ListTile), findsOneWidget);
+    expect(semantics('Pro 사용'), findsOneWidget);
+    expect(find.byType(ListTile), findsNWidgets(2));
     expect(bed.auth.signOutCalls, 0);
     expect(sync.cancels, 0);
     await closeApp(tester, bed);
