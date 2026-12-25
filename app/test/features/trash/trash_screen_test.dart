@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app_theme.dart';
 import 'package:todo_app/core/rules/list_rules/menu_model.dart';
@@ -258,9 +259,7 @@ void main() {
     await _expire(tester);
   });
 
-  testWidgets('§5.11.8 6B A65 0개면 더보기 줄이 흐리고 눌러도 아무 일 없다, ← 로 끝', (
-    tester,
-  ) async {
+  testWidgets('§5.11.8 6B A65 0개면 더보기 줄은 눌러도 아무 일 없다, ← 로 끝', (tester) async {
     final fake = await _pump(tester, [_t('a')]);
     await _menu(tester, '선택');
     await _more(tester, '영원히 삭제');
@@ -408,5 +407,43 @@ void main() {
     await tester.pump();
     expect(find.text('휴지통의 노트는 편집할 수 없습니다.'), findsOneWidget);
     await _expire(tester);
+  });
+
+  testWidgets('§5.11.8 `6-12d` 0개를 골라도 「복원」·「영원히 삭제」는 진한 글자이고 눌러도 아무 일 없다', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [_t('a')]);
+    Color? colorOf(String text) =>
+        tester.renderObject<RenderParagraph>(find.text(text)).text.style?.color;
+    await _menu(tester, '선택');
+    await tester.tap(find.bySemanticsLabel('선택 더보기'));
+    await tester.pumpAndSettle();
+    for (final text in ['복원', '영원히 삭제']) {
+      expect(colorOf(text), popupTextColor, reason: text);
+      await tester.tap(find.text(text), warnIfMissed: false);
+      await tester.pumpAndSettle();
+    }
+    for (final icon in tester.widgetList<Icon>(
+      find.descendant(
+        of: find.byWidgetPredicate((w) => w is PopupMenuItem),
+        matching: find.byType(Icon),
+      ),
+    )) {
+      expect(icon.color, popupTextColor);
+    }
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(fake.restored, isEmpty);
+    expect(fake.purged, isEmpty);
+    expect(find.text('0 선택됨'), findsOneWidget);
+    expect(find.text('a'), findsOneWidget);
+  });
+
+  testWidgets('§5.11.8 `6-12c`·`6-12d` 휴지통 선택의 ⋮ 는 회색', (tester) async {
+    await _pump(tester, [_t('a')]);
+    await _menu(tester, '선택');
+    final button = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.more_vert),
+    );
+    expect(button.color, const Color(0xFF838383));
   });
 }

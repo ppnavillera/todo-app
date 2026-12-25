@@ -832,7 +832,11 @@ const Duration reminderWebWindow = Duration(hours: 24);
 
 /// §5.11.7 「목록 화면이 안 보이게 되면」의 범위 — 원본 [미확인]. 앱·탭이 안 보일 때와 목록을 다 덮는 화면(설정, 전체 화면 상세)만
 /// (사람 결정 2026-12-25 결A15). 값은 `ListCover` 의 `name`.
-const Set<String> listLeftSurfaces = {'appHidden', 'settingsScreen', 'fullScreenDetail'};
+const Set<String> listLeftSurfaces = {
+  'appHidden',
+  'settingsScreen',
+  'fullScreenDetail',
+};
 
 /// §5.11.7 선택 삭제의 50개 판정은 자손을 뺀 **고른 수**로 한다 — [추정]. 6A D3.
 const bool deleteConfirmCountsSelectedOnly = true;
@@ -885,3 +889,7 @@ const bool restoreNoticeOpensList = true;
 
 /// §5.11.8 복원 안내와 휴지통의 편집 불가 안내가 떠 있는 시간 — [미확인]. 되돌리기 안내와 같은 3000ms.
 const Duration restoreNoticeDuration = Duration(milliseconds: 3000);
+
+/// §5.11.8 휴지통에서 0개를 골라도 더보기의 「복원」·「영원히 삭제」 글자는 진하다 [확인: 원본 화면 `6-12d`].
+/// 눌러도 아무 일이 없다는 것은 [추정] — 앱에서 확인 필요. 사람 결정 (2026-12-25, 6B 결B7 을 바꿈).
+const bool trashEmptySelectionMoreLooksEnabled = true;

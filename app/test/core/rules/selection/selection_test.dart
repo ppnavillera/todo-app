@@ -134,4 +134,16 @@ void main() {
       expect(s.ids, isEmpty);
     });
   });
+
+  test('§5.11.8 `6-12d` 0개일 때 진하게 보이는 더보기 줄은 휴지통뿐이고, 누를 수는 없다', () {
+    final none = const Selection.off().enter();
+    expect(selectionItemsEnabled(none), isFalse);
+    expect(
+      [
+        for (final c in SelectionContext.values)
+          selectionMoreLooksEnabled(c, none),
+      ],
+      [false, false, true],
+    );
+  });
 }

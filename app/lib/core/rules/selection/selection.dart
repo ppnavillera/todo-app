@@ -144,6 +144,12 @@ List<SelectionMoreItem> selectionMoreItems(
 /// 더보기 단추 자체는 열 수 있다 (`6-12d`).
 bool selectionItemsEnabled(Selection selection) => selection.count > 0;
 
+/// 더보기 안의 줄을 진하게 그리는가. 휴지통은 0개여도 진하다 [trashEmptySelectionMoreLooksEnabled]
+/// (누를 수 있는지는 [selectionItemsEnabled]).
+bool selectionMoreLooksEnabled(SelectionContext context, Selection selection) =>
+    selectionItemsEnabled(selection) ||
+    (context == SelectionContext.trash && trashEmptySelectionMoreLooksEnabled);
+
 /// §5.11.6 [확인] 선택 일괄 완료는 상태를 한꺼번에 뒤집는다.
 class StatusTogglePlan {
   const StatusTogglePlan({

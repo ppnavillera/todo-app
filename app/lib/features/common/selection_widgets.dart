@@ -101,7 +101,15 @@ class SelectionBottomBar extends StatelessWidget {
     required this.onToggleAll,
     required this.onAction,
     required this.onMore,
+    this.moreColor = popupTextColor,
+    this.moreLooksEnabled,
   });
+
+  /// 더보기 단추(⋮)의 색.
+  final Color moreColor;
+
+  /// 더보기 안의 줄을 진하게 그리는가. null 이면 누를 수 있을 때만.
+  final bool? moreLooksEnabled;
 
   final Selection selection;
 
@@ -140,6 +148,8 @@ class SelectionBottomBar extends StatelessWidget {
                 _MoreButton(
                   items: moreItems,
                   enabled: enabled,
+                  looksEnabled: moreLooksEnabled ?? enabled,
+                  color: moreColor,
                   onSelected: onMore,
                 )
               else
@@ -195,11 +205,15 @@ class _MoreButton extends StatelessWidget {
   const _MoreButton({
     required this.items,
     required this.enabled,
+    required this.looksEnabled,
+    required this.color,
     required this.onSelected,
   });
 
   final List<SelectionMoreItem> items;
   final bool enabled;
+  final bool looksEnabled;
+  final Color color;
   final ValueChanged<SelectionMoreItem> onSelected;
 
   static (String, IconData) _look(SelectionMoreItem item) => switch (item) {
@@ -240,12 +254,19 @@ class _MoreButton extends StatelessWidget {
                 Icon(
                   _look(item).$2,
                   size: 20,
-                  color: enabled
+                  color: looksEnabled
                       ? popupTextColor
                       : popupTextColor.withValues(alpha: 0.38),
                 ),
                 const SizedBox(width: 14),
-                Text(_look(item).$1, style: const TextStyle(fontSize: 16)),
+                Text(
+                  _look(item).$1,
+                  style: TextStyle(
+                    fontSize: 16,
+                    // 누를 수 없어도 진하게 보이는 때는 색을 직접 정한다.
+                    color: looksEnabled ? popupTextColor : null,
+                  ),
+                ),
               ],
             ),
           ),
@@ -265,7 +286,7 @@ class _MoreButton extends StatelessWidget {
     excludeSemantics: true,
     child: IconButton(
       icon: const Icon(Icons.more_vert),
-      color: popupTextColor,
+      color: color,
       onPressed: () => _open(context),
     ),
   );

@@ -20,6 +20,9 @@ import '../common/screen_notices.dart';
 import '../common/selection_widgets.dart';
 import 'trash_row.dart';
 
+/// `6-12c`·`6-12d` 에서 읽은 휴지통 선택의 ⋮ 색.
+const Color _selectionMoreColor = Color(0xFF838383);
+
 class TrashScreen extends StatefulWidget {
   const TrashScreen({
     super.key,
@@ -209,6 +212,11 @@ class _TrashScreenState extends State<TrashScreen> {
                 visibleIds: visibleIds,
                 actions: selectionActions(SelectionContext.trash),
                 moreItems: selectionMoreItems(SelectionContext.trash),
+                moreColor: _selectionMoreColor,
+                moreLooksEnabled: selectionMoreLooksEnabled(
+                  SelectionContext.trash,
+                  _selection,
+                ),
                 onToggleAll: () => setState(
                   () => _selection = _selection.toggleAll(visibleIds),
                 ),
