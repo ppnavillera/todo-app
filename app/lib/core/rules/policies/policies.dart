@@ -809,3 +809,16 @@ const int reminderAllDayCustomMaxDays = 60;
 
 /// §5.10.2 종일 사용자 정의의 「n주 전」 바퀴 상한 — [추정] (원본 캡처 `43c` 에는 상한이 안 보임). 표에 없는 새 갈래.
 const int reminderAllDayCustomMaxWeeks = 8;
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 5C: 알림 예약 계획 (계약 sprint-5C). 〔바뀔 수 있음〕
+// ════════════════════════════════════════════════════════════════════
+
+/// §5.10.3 (B-flutter §4.1) 안드로이드가 예약하는 구간: 앞으로 14일.
+const Duration reminderScheduleWindow = Duration(days: 14);
+
+/// §5.10.3 (B-flutter §4.1) 한 번에 예약하는 알림의 최대 수 (기기 예약 상한 대비).
+const int reminderScheduleMaxCount = 400;
+
+/// §5.10.3 (B-flutter §4.1) 웹이 예약하는 구간: 다음 24시간.
+const Duration reminderWebWindow = Duration(hours: 24);

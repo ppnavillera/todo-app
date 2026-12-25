@@ -1,0 +1,245 @@
+/// 기기에 예약할 알림의 계획 — spec.md §5.10.3·§5.10.5, B-flutter.md §4.1.
+///
+/// 예약하지 않고 목록만 만든다. 지난 시각은 빼고, 앞으로의 구간 안에서 가까운 것부터 정한 수까지다. 앱 본체와 주기 작업이
+/// 같은 입력으로 부르면 같은 알림 ID 가 나와 겹쳐 예약해도 덮어쓴다.
+library;
+
+import 'package:timezone/timezone.dart' as tz;
+
+import '../policies/policies.dart';
+import '../quick_date/quick_date.dart';
+import '../recurrence/normalize.dart';
+import '../recurrence/repeat_rule.dart';
+import '../time/wall_clock.dart';
+import 'reminder_time.dart';
+
+/// 알림이 있을 수 있는 할 일·노트 한 건.
+class ReminderSource {
+  const ReminderSource({
+    required this.taskId,
+    required this.title,
+    required this.reminders,
+    this.date = const DateSpec(),
+    this.rule,
+    this.basis,
+    this.exDates = const [],
+    this.timeZone,
+    this.isFloating = false,
+    this.status = 0,
+    this.deleted = false,
+    this.isNote = false,
+  });
+
+  final String taskId;
+  final String title;
+
+  /// TRIGGER 문자열.
+  final List<String> reminders;
+
+  /// 시작·마감·종일 (벽시계).
+  final DateSpec date;
+  final String? rule;
+
+  /// 반복 기준의 저장 값 `"0"`·`"1"`·`"2"` 또는 null.
+  final String? basis;
+  final List<DateTime> exDates;
+
+  /// 할 일의 시간대 이름. 비었거나 모르는 이름이거나 [isFloating] 이면 기기 시간대 (00 §8.4).
+  final String? timeZone;
+  final bool isFloating;
+
+  /// 0 미완료, 2 완료, −1 포기 (§4.5).
+  final int status;
+
+  /// `deleted_at` 이 있는가.
+  final bool deleted;
+  final bool isNote;
+}
+
+/// 예약할 알림 하나.
+class PlannedReminder {
+  const PlannedReminder({
+    required this.id,
+    required this.taskId,
+    required this.title,
+    required this.trigger,
+    required this.occurrenceStart,
+    required this.wall,
+    required this.at,
+    required this.repeating,
+    required this.isNote,
+  });
+
+  /// 기기 알림 ID (0 이상 2^31 미만).
+  final int id;
+  final String taskId;
+  final String title;
+  final String trigger;
+
+  /// 이 알림의 회차 시작 (벽시계). 반복이 아니면 할 일의 시작.
+  final DateTime occurrenceStart;
+
+  /// 울릴 벽시계 값(할 일 시간대)과 그 시점(UTC).
+  final DateTime wall;
+  final DateTime at;
+  final bool repeating;
+  final bool isNote;
+
+  @override
+  String toString() => 'PlannedReminder($id, $taskId, ${formatWall(wall)})';
+}
+
+/// 할 일·회차·알림으로 정하는 ID. 실행·플랫폼이 달라도 같아야 해서 `hashCode` 를 쓰지 않고 FNV-1a(32비트)를 쓴다.
+/// 곱셈은 웹(53비트 정수)에서도 값이 같도록 나눠서 한다. 같은 알림의 다른 표기(`-PT1H`·`-PT60M`)는 같은 ID 다.
+int reminderNotificationId({
+  required String taskId,
+  required DateTime occurrenceStart,
+  required ReminderTrigger trigger,
+}) {
+  final key =
+      'task:$taskId:${formatWall(occurrenceStart)}:'
+      '${trigger.relatedEnd ? 'E' : 'S'}:${trigger.approxMillis}';
+  var hash = 0x811c9dc5;
+  for (final unit in key.codeUnits) {
+    final mixed = hash ^ unit;
+    final low = (mixed % 0x10000) * 0x01000193;
+    final high = ((mixed ~/ 0x10000) * 0x01000193) % 0x10000;
+    hash = (low + high * 0x10000) % 0x100000000;
+  }
+  return hash % 0x80000000;
+}
+
+/// [now](시점)부터 [window] 안에 울릴 알림을 가까운 순으로 최대 [maxCount] 건.
+///
+/// - 완료·포기·삭제된 것은 없다. 미완료 노트는 할 일과 같다.
+/// - 지금이거나 지난 시각은 넣지 않는다. 구간의 끝은 넣는다.
+/// - 반복(마감일·프리셋·날짜 기준)은 §5.10.5 대로 오늘부터 발생일 3개, 완료일 기준은 지금 회차(시작일)에만 건다.
+/// - 같은 할 일·회차의 같은 알림은 한 건이다.
+List<PlannedReminder> planReminders({
+  required Iterable<ReminderSource> sources,
+  required DateTime now,
+  required tz.Location deviceZone,
+  Duration window = reminderScheduleWindow,
+  int maxCount = reminderScheduleMaxCount,
+}) {
+  final until = now.add(window);
+  final planned = <int, PlannedReminder>{};
+  for (final source in sources) {
+    final start = source.date.start;
+    if (source.status != 0 ||
+        source.deleted ||
+        source.reminders.isEmpty ||
+        start == null) {
+      continue;
+    }
+    final zone = _zoneOf(source, deviceZone);
+    final rule = RepeatRule.tryParse(source.rule);
+    final repeating = rule != null && !rule.isNone;
+
+    void add(ReminderTrigger trigger, DateTime occurrence, DateTime wall) {
+      final at = instantOf(wall, zone).toUtc();
+      if (!at.isAfter(now) || at.isAfter(until)) {
+        return;
+      }
+      final id = reminderNotificationId(
+        taskId: source.taskId,
+        occurrenceStart: occurrence,
+        trigger: trigger,
+      );
+      planned[id] = PlannedReminder(
+        id: id,
+        taskId: source.taskId,
+        title: source.title,
+        trigger: trigger.format(),
+        occurrenceStart: occurrence,
+        wall: wall,
+        at: at,
+        repeating: repeating,
+        isNote: source.isNote,
+      );
+    }
+
+    if (repeating && source.basis != '1') {
+      final today = startOfDay(
+        recurrenceNow(
+          now,
+          basis: source.basis,
+          taskZone: zone,
+          deviceZone: deviceZone,
+        ),
+      );
+      final from = _advanced(source.date, rule, today);
+      for (final r in recurringReminders(
+        reminders: source.reminders,
+        ruleText: source.rule,
+        start: from.start,
+        due: from.due,
+        isAllDay: from.isAllDay,
+        basis: source.basis,
+        today: today,
+        exDates: source.exDates,
+      )) {
+        add(r.trigger, r.occurrenceStart, r.at);
+      }
+    } else {
+      for (final text in source.reminders) {
+        final trigger = ReminderTrigger.parse(text);
+        final wall = reminderAt(
+          trigger,
+          start: start,
+          due: source.date.due,
+          isAllDay: source.date.isAllDay,
+        );
+        if (wall != null) {
+          add(trigger, start, wall);
+        }
+      }
+    }
+  }
+  final sorted = planned.values.toList()
+    ..sort((a, b) {
+      final byTime = a.at.compareTo(b.at);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
+  return sorted.length > maxCount ? sorted.sublist(0, maxCount) : sorted;
+}
+
+tz.Location _zoneOf(ReminderSource source, tz.Location deviceZone) {
+  if (source.isFloating) {
+    return deviceZone;
+  }
+  return tz.timeZoneDatabase.locations[source.timeZone] ?? deviceZone;
+}
+
+/// 오래된 반복의 시작을 오늘 가까이로 당긴다 (Q51). 반복기는 [maxOccurrenceIterations] 번까지만 돌아, 그대로면 몇 해 전에 시작한
+/// 매일 반복이 오늘에 닿지 못한다. 횟수(`COUNT`)가 없는 초·분·시·일·주 규칙만, **주기의 정수 배만큼** 옮겨 발생일이 같게 한다.
+/// 월·년은 3000번이 250년이라 그대로 둔다.
+DateSpec _advanced(DateSpec date, RepeatRule rule, DateTime today) {
+  final start = date.start!;
+  final unit = switch (rule.freq) {
+    'SECONDLY' => const Duration(seconds: 1),
+    'MINUTELY' => const Duration(minutes: 1),
+    'HOURLY' => const Duration(hours: 1),
+    'DAILY' => const Duration(days: 1),
+    'WEEKLY' => const Duration(days: 7),
+    _ => null,
+  };
+  if (unit == null || rule.isErule || rule.count != null) {
+    return date;
+  }
+  final period = unit * rule.interval;
+  // 끝 기준 알림은 끝이 오늘 이후인 회차부터라, 길이만큼 앞에서 시작해야 한다.
+  final due = date.due;
+  final length = due == null ? Duration.zero : due.difference(start);
+  final gap = today.subtract(length).difference(start);
+  final periods = gap.inSeconds ~/ period.inSeconds;
+  if (periods <= 0) {
+    return date;
+  }
+  final shift = period * periods;
+  return DateSpec(
+    start: start.add(shift),
+    due: due?.add(shift),
+    isAllDay: date.isAllDay,
+  );
+}
