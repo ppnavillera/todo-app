@@ -80,6 +80,9 @@ class DurationFields {
 
   DurationFields withEndMinute(int minute) => _copy(end: _at(end, minute));
 
+  /// 끝을 시작 + [length] 로 둔다 (시간 지정에만 쓴다).
+  DurationFields withLength(Duration length) => _copy(end: start.add(length));
+
   DurationFields withAllDay(bool value) {
     if (value == allDay) {
       return this;

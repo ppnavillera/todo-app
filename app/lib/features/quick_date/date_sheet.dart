@@ -198,11 +198,13 @@ class _DateSheetState extends State<DateSheet> {
   }
 
   void _durationChanged(DurationFields fields) => setState(() {
-    // 「지속 시간」 탭에서 끝을 새로 정하면 지운 길이는 버린다.
+    // 「하루 종일」을 끄는 것도 시각을 다시 넣는 길이다: 지운 길이를 되살린다 (Q214). 탭에서 값을 새로 정하면 버린다.
+    final length = _fields.allDay && !fields.allDay ? _clearedLength : null;
     _clearedLength = null;
-    _duration = fields;
-    if (fields.isValid) {
-      _draft = _draft.withDate(fields.toDateSpec());
+    final next = length == null ? fields : fields.withLength(length);
+    _duration = next;
+    if (next.isValid) {
+      _draft = _draft.withDate(next.toDateSpec());
     }
   });
 
