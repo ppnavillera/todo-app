@@ -2202,6 +2202,7 @@ class SyncEngine {
   }
 
   /// R1 가 성공했다: 서버가 돌려준 대상 행의 version 을 뒤 보류 항목(수정·RPC)의 기대 version 으로 올리고 로컬 행의 version 도 맞춘다.
+  /// 뒤의 **수정**과 로컬 version 은 그 version 이 내 RPC 만큼 오른 것일 때만 올린다 ([_isOwnRpcVersion], 00 §8.3).
   /// 돌려준 값에 행이 없으면(다른 RPC) 아무것도 하지 않는다.
   Future<void> _applyRpcResult(QueueEntry entry, Object? result) async {
     final target = entry.payload['target'];
@@ -2213,20 +2214,25 @@ class SyncEngine {
     final table = target['table']! as String;
     final id = target['id']! as String;
     final version = (task['version']! as num).toInt();
+    final args = entry.payload['args'];
+    final from = args is Map
+        ? (args['p_expected_version'] as num?)?.toInt()
+        : null;
     await _store.transaction(() async {
-      for (final other in await _laterUpdates(entry.seq, table, id)) {
-        await _store.replaceQueueEntry(
-          other.seq,
-          payload: {...other.payload, 'expected_version': version},
+      // 남의 수정이 섞였으면 두어, 뒤의 수정이 충돌에서 견준다.
+      if (from == null ||
+          _isOwnRpcVersion(entry, from, Map<String, Object?>.from(task))) {
+        await _bumpOwnVersion(
+          entry.seq,
+          table,
+          id,
+          from: from ?? version - 1,
+          to: version,
         );
       }
       await _bumpLaterRpcs(entry.seq, table, id, version);
       if (table == 'tasks') {
         await _bumpTrashAfterRpc(entry, id, Map<String, Object?>.from(task));
-      }
-      final local = await _store.getRow(table, id);
-      if (local != null && (local['version'] as num) < version) {
-        await _store.putRow(table, {...local, 'version': version});
       }
     });
     // 같이 닫힌 하위 할 일: 서버가 그 version 도 올렸다. 뒤에 그 행의 보류 쓰기가 있으면(오프라인에서 완료 칸의 체크를 푼 경우 등)
@@ -2258,15 +2264,14 @@ class SyncEngine {
         final childVersion = row?['version'];
         if (childVersion is num) {
           await _store.transaction(() async {
-            for (final other in await _laterUpdates(entry.seq, table, child)) {
-              await _store.replaceQueueEntry(
-                other.seq,
-                payload: {
-                  ...other.payload,
-                  'expected_version': childVersion.toInt(),
-                },
-              );
-            }
+            // 서버는 하위의 version 을 보지 않고 닫는다: 그보다 많이 올랐으면 남의 수정이 섞인 것이다.
+            await _bumpOwnVersion(
+              entry.seq,
+              table,
+              child,
+              from: childVersion.toInt() - 1,
+              to: childVersion.toInt(),
+            );
             await _bumpLaterRpcs(entry.seq, table, child, childVersion.toInt());
             // 닫기는 한 번 올린다. 그보다 많이 올랐으면 다른 기기가 고친 것이라 휴지통은 올리지 않는다.
             await _bumpLaterTrash(
@@ -2308,12 +2313,7 @@ class SyncEngine {
       ],
       // 뒤 보류 쓰기의 기대 version 올리기와 행 넣기가 한 트랜잭션이다: 사이에 끼는 지우기·당겨오기가 반쪽만 보지 않는다.
       also: (_, _) async {
-        for (final other in await _laterUpdates(seq, table, id)) {
-          await _store.replaceQueueEntry(
-            other.seq,
-            payload: {...other.payload, 'expected_version': version},
-          );
-        }
+        await _bumpLaterEdits(seq, table, id, from: sentVersion, to: version);
         await _bumpLaterRpcs(seq, table, id, version);
         if (table == 'tasks') {
           await _bumpLaterTrash(seq, id, from: sentVersion, to: version);

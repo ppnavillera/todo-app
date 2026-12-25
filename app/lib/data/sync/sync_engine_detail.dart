@@ -677,6 +677,8 @@ extension SyncEngineDetail on SyncEngine {
   }
 
   /// R9 성공: 항목·할 일(`task` 또는 `parentTask`)의 version 을 뒤 보류 쓰기의 기대 version 으로 올린다.
+  /// R9 는 **항목** version 만 견주므로 응답의 할 일에는 남의 수정이 섞일 수 있다: 할 일의 뒤 수정과 로컬 version 은
+  /// 내가 올린 만큼(`task_bump`)일 때만 올린다 (00 §8.3).
   Future<void> _applyChecklistCheckedResult(
     QueueEntry entry,
     Object? result,
@@ -700,12 +702,22 @@ extension SyncEngineDetail on SyncEngine {
         task['id']! as String,
         Map<String, Object?>.from(task),
       );
-      await _bumpTo(
-        entry.seq,
-        'tasks',
-        task['id']! as String,
-        task as Map<Object?, Object?>,
-      );
+      final version = task['version'];
+      if (version is! num) {
+        return;
+      }
+      final taskId = task['id']! as String;
+      final bump = (entry.payload['task_bump'] as num?)?.toInt() ?? 0;
+      await _store.transaction(() async {
+        await _bumpOwnVersion(
+          entry.seq,
+          'tasks',
+          taskId,
+          from: version.toInt() - bump,
+          to: version.toInt(),
+        );
+        await _bumpLaterRpcs(entry.seq, 'tasks', taskId, version.toInt());
+      });
     }
   }
 
