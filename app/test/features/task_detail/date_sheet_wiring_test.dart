@@ -1,0 +1,367 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/app/screen_strings.dart' as str;
+import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/features/quick_date/date_sheet.dart';
+import 'package:todo_app/features/task_detail/task_detail_view.dart';
+
+import '../../support/app_harness.dart';
+import '../../support/detail_steps.dart';
+import '../../support/rows.dart';
+
+/// 상세 날짜 줄 → 달력 시트 → 저장 (5A 계약 A11·A20b·A42·A48·A49, spec §5.6, 00 §8.3).
+void main() {
+  const changedElsewhere = '다른 기기에서 바뀜';
+
+  /// `t1` 「장보기」에 [fields] 를 덮어 둔 앱. 시계는 2026-11-10, 기기 시간대는 서울.
+  Future<AppTestBed> openApp(
+    WidgetTester tester, {
+    Map<String, Object?> fields = const {},
+    Size size = const Size(500, 900),
+  }) async {
+    final bed = await openDetailApp(
+      tester,
+      size: size,
+      seed: (bed) {
+        bed.readTimeZoneName = () async => 'Asia/Seoul';
+        bed.harness.remote.serverTaskById('t1')!.addAll(fields);
+        bed.harness.remote.tables['entitlements']!.add(
+          tableRow(
+            'entitlements',
+            'e1',
+            changedAt: '2026-11-10T08:00:07.000000+00:00',
+            extra: {'plan': 'free'},
+          ),
+        );
+      },
+    );
+    await openRow(tester, '장보기');
+    return bed;
+  }
+
+  Map<String, Object?> timed() => {
+    'start_local': '2026-11-12T09:00:00',
+    'due_local': '2026-11-12T11:00:00',
+    'is_all_day': false,
+    'time_zone': 'Asia/Seoul',
+  };
+
+  Future<void> tapName(WidgetTester tester, String label) async {
+    final finder = semantics(label);
+    await tester.ensureVisible(finder);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(finder);
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+  }
+
+  Map<String, Object?> server(AppTestBed bed) =>
+      bed.harness.remote.serverTaskById('t1')!;
+
+  Future<void> otherDevice(
+    WidgetTester tester,
+    AppTestBed bed,
+    Map<String, Object?> fields, {
+    bool pull = true,
+  }) async {
+    bed.harness.clock.advance(const Duration(seconds: 1));
+    final row = server(bed);
+    row
+      ..addAll(fields)
+      ..['version'] = (row['version']! as int) + 1
+      ..['changed_at'] = bed.harness.remote.nowText;
+    if (pull) {
+      await tester.runAsync(bed.harness.engine.pull);
+      await settle(tester);
+    }
+  }
+
+  /// 연결이 돌아와 쌓인 것을 보낸다.
+  Future<void> reconnect(WidgetTester tester, AppTestBed bed) async {
+    unawaited(bed.harness.engine.flush(force: true));
+    await settle(tester);
+  }
+
+  /// 안내가 [of] 안에서 실제로 눈에 보인다(가려지지 않았다).
+  void expectNoticeVisible(Type of) {
+    expect(
+      find
+          .descendant(
+            of: find.byType(of),
+            matching: find.text(changedElsewhere),
+          )
+          .hitTestable(),
+      findsOneWidget,
+    );
+  }
+
+  testWidgets('§5.6 A42 날짜 줄(「날짜 및 주의사항」)은 단추이고 달력 시트를 연다. ✕ 는 아무것도 안 바꾼다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester);
+    final version = server(bed)['version'];
+    expect(
+      tester.getSemantics(semantics('날짜 및 주의사항')),
+      isSemantics(isButton: true),
+    );
+    await tapName(tester, '날짜 및 주의사항');
+    expect(find.byType(DateSheet), findsOneWidget);
+    expect(semantics('날짜'), findsOneWidget);
+    expect(semantics('지속 시간'), findsOneWidget);
+    expect(semantics('날짜 삭제'), findsNothing);
+
+    await tapName(tester, '닫기');
+    expect(find.byType(DateSheet), findsNothing);
+    expect(server(bed)['version'], version);
+    expect(bed.harness.remote.updateCalls, isEmpty);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.6 A42 날짜 없는 할 일에서 그대로 ✓ 면 오늘 종일이고, 줄 이름이 「날짜 {글자}」가 된다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester);
+    await tapName(tester, '날짜 및 주의사항');
+    await tapName(tester, '저장');
+
+    expect(bed.harness.remote.updateCalls.single.changes, {
+      'start_local': '2026-11-10T00:00',
+      'is_all_day': true,
+      'time_zone': 'Asia/Seoul',
+    });
+    expect(semantics('날짜 오늘, 11월 10일'), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('Q210·00 §8.3 날을 고르면 바꾼 열만 쓰고, 안 바꾸고 ✓ 면 아무것도 안 쓴다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '저장');
+    expect(bed.harness.remote.updateCalls, isEmpty);
+
+    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '11월 13일');
+    await tapName(tester, '저장');
+    expect(bed.harness.remote.updateCalls.single.changes, {
+      'start_local': '2026-11-13T09:00',
+      'due_local': '2026-11-13T11:00',
+    });
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.6 A9 「날짜 삭제」는 시작·마감을 지운다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '날짜 삭제');
+    expect(server(bed)['start_local'], isNull);
+    expect(server(bed)['due_local'], isNull);
+    expect(semantics('날짜 및 주의사항'), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  for (final (name, table, id, fields, text) in [
+    (
+      '보관된 목록',
+      'lists',
+      'list-inbox',
+      {'is_closed': true},
+      '보관된 목록의 작업은 편집할 수 없습니다.',
+    ),
+    (
+      '휴지통',
+      'tasks',
+      't1',
+      {'deleted_at': '2026-11-10T09:30:00.000000+00:00'},
+      '휴지통의 작업은 편집할 수 없습니다.',
+    ),
+  ]) {
+    testWidgets('§5.1 $name 의 할 일은 날짜 줄을 눌러도 시트 대신 거절 안내이고 version 이 그대로다', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openApp(tester);
+      final row = bed.harness.remote.tables[table]!.firstWhere(
+        (r) => r['id'] == id,
+      );
+      row
+        ..addAll(fields)
+        ..['version'] = (row['version']! as int) + 1
+        ..['changed_at'] = bed.harness.remote.nowText;
+      await tester.runAsync(bed.harness.engine.pull);
+      await settle(tester);
+      final version = server(bed)['version'];
+
+      await tapName(tester, '날짜 및 주의사항');
+
+      expect(find.byType(DateSheet), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(TaskDetailView),
+          matching: find.text(text),
+        ),
+        findsOneWidget,
+      );
+      expect(server(bed)['version'], version);
+      expect(bed.harness.remote.updateCalls, isEmpty);
+      await tester.pump(const Duration(seconds: 6));
+      await closeApp(tester, bed);
+      handle.dispose();
+    });
+  }
+
+  for (final (frame, size) in [
+    ('아래 시트', const Size(500, 900)),
+    ('가운데 팝업', const Size(800, 900)),
+  ]) {
+    testWidgets(
+      '00 §8.3 A20b $frame: 시트를 연 사이 다른 기기가 일정을 바꾸면 ✓ 는 덮지 않고, 상세 위에 안내가 보인다',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final bed = await openApp(tester, fields: timed(), size: size);
+        await tapName(tester, '날짜 11월 12일');
+        await otherDevice(tester, bed, {'due_local': '2026-11-12T12:00:00'});
+        await tapName(tester, '11월 13일');
+        await tapName(tester, '저장');
+
+        expect(find.byType(DateSheet), findsNothing);
+        expect(server(bed)['start_local'], '2026-11-12T09:00:00');
+        expect(bed.harness.remote.updateCalls, isEmpty);
+        expectNoticeVisible(TaskDetailView);
+        await closeApp(tester, bed);
+        handle.dispose();
+      },
+    );
+
+    testWidgets(
+      '00 §8.3 A20b $frame: 오프라인에서 바꾼 날짜가 서버 값으로 돌아가면 열려 있는 상세에 안내가 보인다',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final bed = await openApp(tester, fields: timed(), size: size);
+        bed.harness.remote.rejectUpdateFor['t1'] =
+            const RemoteException.network();
+        await tapName(tester, '날짜 11월 12일');
+        await tapName(tester, '11월 13일');
+        await tapName(tester, '저장');
+        expect(semantics('날짜 11월 13일'), findsOneWidget);
+        await otherDevice(tester, bed, {
+          'repeat_rule': 'RRULE:FREQ=DAILY;INTERVAL=1',
+          'repeat_basis': 'preset',
+        }, pull: false);
+
+        bed.harness.remote.rejectUpdateFor.clear();
+        bed.harness.clock.advance(const Duration(minutes: 5));
+        await reconnect(tester, bed);
+
+        expect(server(bed)['start_local'], '2026-11-12T09:00:00');
+        expect(semantics('날짜 11월 12일'), findsOneWidget);
+        expectNoticeVisible(TaskDetailView);
+        await closeApp(tester, bed);
+        handle.dispose();
+      },
+    );
+
+    testWidgets('00 §8.3 A20b $frame: 달력 시트가 열려 있는 동안 온 안내는 시트 위에 보인다', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openApp(tester, fields: timed(), size: size);
+      bed.harness.remote.rejectUpdateFor['t1'] =
+          const RemoteException.network();
+      await tapName(tester, '날짜 11월 12일');
+      await tapName(tester, '11월 13일');
+      await tapName(tester, '저장');
+      await tapName(tester, '날짜 11월 13일');
+      await otherDevice(tester, bed, {
+        'due_local': '2026-11-12T12:00:00',
+      }, pull: false);
+
+      bed.harness.remote.rejectUpdateFor.clear();
+      bed.harness.clock.advance(const Duration(minutes: 5));
+      await reconnect(tester, bed);
+
+      expect(find.byType(DateSheet), findsOneWidget);
+      expectNoticeVisible(DateSheet);
+      await closeApp(tester, bed);
+      handle.dispose();
+    });
+  }
+
+  testWidgets('§4.1 A48·A49 「설정 열기」로 Pro 를 켜고 돌아오면 시트가 열린 채 「지속 시간」이 풀려 있다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    bed.harness.remote.installSetPlan();
+    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '지속 시간');
+    expect(semantics('저장'), findsNothing);
+
+    await tapName(tester, '설정 열기');
+    await tapName(tester, 'Pro 사용');
+    await tapName(tester, str.a11yBack);
+
+    expect(find.byType(DateSheet), findsOneWidget);
+    expect(semantics('설정 열기'), findsNothing);
+    expect(semantics('저장'), findsOneWidget);
+    await tester.tap(find.byType(Switch));
+    await settle(tester);
+    await tapName(tester, '저장');
+    expect(server(bed)['is_all_day'], true);
+    expect(server(bed)['due_local'], isNull);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.6 A11 오른쪽 패널에서 연 시트는 폭이 줄어 패널이 사라져도 열린 채이고 ✓ 한 값이 저장된다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(
+      tester,
+      fields: timed(),
+      size: const Size(1280, 900),
+    );
+    await tapName(tester, '날짜 11월 12일');
+    await tapName(tester, '11월 13일');
+    tester.view.physicalSize = const Size(500, 900);
+    await settle(tester);
+    expect(find.byType(TaskDetailView), findsNothing);
+    expect(find.byType(DateSheet), findsOneWidget);
+
+    await tapName(tester, '저장');
+
+    expect(server(bed)['start_local'], '2026-11-13T09:00');
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('00 §8.3 오른쪽 패널에서는 목록의 안내 줄 하나만 보인다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(
+      tester,
+      fields: timed(),
+      size: const Size(1280, 900),
+    );
+    await tapName(tester, '날짜 11월 12일');
+    await otherDevice(tester, bed, {'due_local': '2026-11-12T12:00:00'});
+    await tapName(tester, '11월 13일');
+    await tapName(tester, '저장');
+
+    expect(find.text(changedElsewhere).hitTestable(), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+}
