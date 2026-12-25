@@ -267,6 +267,35 @@ void main() {
     });
   });
 
+  group('휠의 화면 읽기 조작', () {
+    testWidgets('§5.9.3 올리기·내리기로 횟수를 바꾼다 (2 아래는 200)', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await openFrom<RepeatEnd>(
+        tester,
+        (context) => showRepeatEndDialog(
+          context,
+          rule: 'RRULE:FREQ=DAILY',
+          taskDate: start,
+          currentYear: 2026,
+          current: const RepeatEndCount(2),
+        ),
+      );
+      final wheel = find.bySemanticsLabel('횟수');
+      tester.semantics.decrease(find.semantics.byLabel('횟수'));
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(wheel), isSemantics(value: '200'));
+      tester.semantics.increase(find.semantics.byLabel('횟수'));
+      await tester.pumpAndSettle();
+      tester.semantics.increase(find.semantics.byLabel('횟수'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('확인'));
+      await tester.pumpAndSettle();
+      expect(results, [const RepeatEndCount(3)]);
+      semantics.dispose();
+    });
+  });
+
   group('§5.9.3 화면의 반복 글', () {
     String text(String rule, {String basis = '2'}) =>
         repeatText(rule, basis, start: start, today: start);

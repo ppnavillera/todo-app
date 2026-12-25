@@ -37,11 +37,14 @@ class _WheelState extends State<Wheel> {
   @override
   void didUpdateWidget(Wheel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 바깥에서 값이 바뀐 때만 옮긴다.
-    if (_controller.hasClients &&
-        _controller.selectedItem % widget.items.length != widget.index) {
-      _controller.jumpToItem(widget.index);
-    }
+    // 바깥에서 값이 바뀐 때만 옮긴다. 옮기면 [Wheel.onChanged] 가 불리므로 그리기가 끝난 뒤에 한다.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _controller.hasClients &&
+          _controller.selectedItem % widget.items.length != widget.index) {
+        _controller.jumpToItem(widget.index);
+      }
+    });
   }
 
   @override
@@ -50,14 +53,13 @@ class _WheelState extends State<Wheel> {
     super.dispose();
   }
 
+  /// 화면 읽기의 올리기·내리기. 휠을 옮기면 [Wheel.onChanged] 가 따라 불린다.
   void _step(int delta) {
-    var next = widget.index + delta;
-    if (widget.looping) {
-      next %= widget.items.length;
-    } else if (next < 0 || next >= widget.items.length) {
+    final target = _controller.selectedItem + delta;
+    if (!widget.looping && (target < 0 || target >= widget.items.length)) {
       return;
     }
-    widget.onChanged(next);
+    _controller.jumpToItem(target);
   }
 
   /// 누른 자리의 칸으로 옮긴다.
