@@ -359,6 +359,28 @@ extension SyncEngineSchedule on SyncEngine {
         ].every((item) => matches(rows['checklist_items/${item['id']}'], item));
   }
 
+  /// [afterSeq] 뒤에 선 건너뛰기가 적어 둔 항목 [id] 의 version 을 올린다. 앞의 내 쓰기가 올린 만큼 따라가지 않으면
+  /// 건너뛰기가 반영된 뒤 [_bumpSkipItems] 가 그 항목의 뒤 쓰기에 새 version 을 넘기지 못한다. 트랜잭션 안에서 부른다.
+  Future<void> _bumpReverts(int afterSeq, String id, int from, int to) async {
+    for (final other in await _pendingAfter(afterSeq)) {
+      final reverts = other.payload[_revertItemsKey];
+      if (reverts is List) {
+        await _store.replaceQueueEntry(
+          other.seq,
+          payload: {
+            ...other.payload,
+            _revertItemsKey: [
+              for (final ref in reverts)
+                (ref as Map)['id'] == id && ref['version'] == from
+                    ? {...ref, 'version': to}
+                    : ref,
+            ],
+          },
+        );
+      }
+    }
+  }
+
   /// 건너뛰기가 서버에 반영됐다: 서버가 올린 항목 version 을 뒤에 선 그 항목의 쓰기에도 올린다.
   Future<void> _bumpSkipItems(QueueEntry entry) async {
     await _store.transaction(() async {
@@ -389,23 +411,7 @@ extension SyncEngineSchedule on SyncEngine {
           from + 1,
           server: local, // 항목 행에는 반복이 없다
         );
-        for (final other in await _pendingAfter(entry.seq)) {
-          final reverts = other.payload[_revertItemsKey];
-          if (reverts is List) {
-            await _store.replaceQueueEntry(
-              other.seq,
-              payload: {
-                ...other.payload,
-                _revertItemsKey: [
-                  for (final ref in reverts)
-                    (ref as Map)['id'] == id && ref['version'] == from
-                        ? {...ref, 'version': from + 1}
-                        : ref,
-                ],
-              },
-            );
-          }
-        }
+        await _bumpReverts(entry.seq, id, from, from + 1);
         await _store.putRow('checklist_items', {...local, 'version': from + 1});
       }
     });

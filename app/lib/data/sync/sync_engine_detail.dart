@@ -738,6 +738,9 @@ extension SyncEngineDetail on SyncEngine {
         );
       }
       await _bumpLaterRpcs(seq, table, id, version.toInt(), server: row);
+      if (table == 'checklist_items') {
+        await _bumpReverts(seq, id, version.toInt() - 1, version.toInt());
+      }
       final local = await _store.getRow(table, id);
       if (local != null &&
           (local['version'] as num) < version &&
