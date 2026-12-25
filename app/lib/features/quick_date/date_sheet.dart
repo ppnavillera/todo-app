@@ -424,7 +424,7 @@ class _DateSheetState extends State<DateSheet> {
             ds.quickNextMonday,
             LineGlyph.calendarText,
             () => _apply(_draft.pickDay(day(QuickDateValue.nextMonday))),
-            'Mo',
+            'MO', // 시트는 대문자 (캡처 55). 팝업은 「Mo」(캡처 31).
           ),
           button(
             ds.quickThisEvening,
