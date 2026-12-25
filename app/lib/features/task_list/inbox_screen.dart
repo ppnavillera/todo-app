@@ -214,7 +214,11 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   }
 
   /// 빠른 추가에서 한 건 저장한다. 만든 ID, 빈 입력·공백만이면 만들지 않고 null (Q34), 기본함 행이 아직 없으면 글을 두고 null.
-  Future<String?> _add(String text, LocalList? inbox) async {
+  Future<String?> _add(
+    String text,
+    LocalList? inbox,
+    QuickAddDate date,
+  ) async {
     if (inbox == null) {
       return null; // 받은편지함이 아직 로컬에 없으면 입력한 글을 지우지 않고 기다린다
     }
@@ -228,6 +232,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
         ref.read(syncSessionProvider),
         text,
         initial: _initialFor(inbox),
+        schedule: date.chosen,
       );
       if (id != null && mounted) {
         _actionFailed.value = false;
@@ -246,13 +251,18 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       return;
     }
     final session = ref.read(syncSessionProvider);
+    final date = quickAddDate(
+      session,
+      startDay: () => _initialFor(inbox).startDay,
+    );
     unawaited(
       showQuickAdd(
         context,
         wide: widget.wide,
         store: session.store,
         drafts: session.quickAddDrafts,
-        onSubmit: (text) => _add(text, inbox),
+        date: date,
+        onSubmit: (text) => _add(text, inbox, date),
       ),
     );
   }

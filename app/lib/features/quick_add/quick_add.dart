@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 
+import '../../app/app_theme.dart';
 import '../../app/layout.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/quick_add/draft.dart';
 import '../../core/rules/quick_add/hash_tags.dart';
+import '../../core/rules/schedule/schedule_draft.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart' show JsonRow;
 import '../../platform/input_focus/input_focus.dart';
@@ -24,6 +26,20 @@ typedef QuickAddFocusReturner =
       required TextEditingController controller,
       required int cursor,
     });
+
+/// 날짜 단추의 상태. 고른 일정을 들고 있다가 저장할 때 [onSubmit] 쪽이 읽고, 저장하면 비운다. 창을 닫으면 함께 버린다.
+class QuickAddDate {
+  QuickAddDate(this.pick);
+
+  /// 날짜 화면을 연다. null 이면 바꾸지 않는다.
+  final Future<ScheduleDraft?> Function(
+    BuildContext context,
+    ScheduleDraft? chosen,
+  )
+  pick;
+
+  ScheduleDraft? chosen;
+}
 
 /// 빠른 추가 (spec §5.7, F2, 캡처 `10`·`11`·`10b`, 4A-1 단계 3 + 4B-2 단계 3 + 4B-3 단계 1): 「무엇을 하고 싶으신가요?」 칸·「#」 태그 단추·보내기.
 /// 좁은 화면(폭 600 미만)은 아래 시트, 넓은 화면은 가운데 대화상자.
@@ -49,6 +65,7 @@ Future<String?> showQuickAdd(
   QuickAddDraftKey draftKey = QuickAddDraftKey.general,
   bool resultMode = false,
   QuickAddFocusReturner focusReturner = returnFocusToTextField,
+  QuickAddDate? date,
 }) {
   Widget panel(_CandidateState candidates) => _QuickAddPanel(
     onSubmit: onSubmit,
@@ -58,6 +75,7 @@ Future<String?> showQuickAdd(
     resultMode: resultMode,
     candidates: candidates,
     focusReturner: focusReturner,
+    date: date,
   );
   if (wide) {
     return showDialog<String?>(
@@ -474,8 +492,10 @@ class _QuickAddPanel extends StatefulWidget {
     required this.resultMode,
     required this.candidates,
     required this.focusReturner,
+    required this.date,
   });
 
+  final QuickAddDate? date;
   final Future<String?> Function(String text) onSubmit;
   final LocalStore store;
   final QuickAddDrafts drafts;
@@ -551,6 +571,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
     final id = await widget.onSubmit(_controller.text);
     if (id != null) {
       widget.drafts.clear(widget.draftKey); // 저장하면 비운다 (F2 4)
+      widget.date?.chosen = null;
     }
     if (!mounted || id == null) {
       return;
@@ -565,6 +586,23 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
       _done = true;
       Navigator.of(context).pop();
     }
+  }
+
+  /// 날짜 단추: 달력 시트를 열고 고른 것을 담아 둔다.
+  Future<void> _pickDate() async {
+    final date = widget.date!;
+    final selection = _controller.selection;
+    final cursor = selection.isValid
+        ? selection.baseOffset
+        : _controller.text.length;
+    final picked = await date.pick(context, date.chosen);
+    if (!mounted) {
+      return;
+    }
+    if (picked != null) {
+      setState(() => date.chosen = picked);
+    }
+    _returnFocusToField(cursor);
   }
 
   /// 「#」 단추: 커서 위치에 `#` 을 넣고 포커스를 칸에 둔다 (후보는 아래 칸이 글을 보고 띄운다).
@@ -637,7 +675,25 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
             const SizedBox(height: quickAddToolGap),
             Row(
               children: [
-                // 도구 줄 (H-g): 날짜·우선순위 단추는 그 기능이 생길 때 같은 줄에 더한다. 지금은 「#」 태그 단추 하나 (맨 왼쪽, 비교 예외).
+                // 도구 줄 (H-g): 날짜 단추, 「#」 태그 단추 (캡처 `10` 의 순서). 우선순위 단추는 그 기능이 생길 때 같은 줄에 더한다.
+                if (widget.date != null)
+                  TextFieldTapRegion(
+                    child: Semantics(
+                      label: str.a11yQuickAddDate,
+                      button: true,
+                      onTap: () => unawaited(_pickDate()),
+                      excludeSemantics: true,
+                      child: IconButton(
+                        onPressed: () => unawaited(_pickDate()),
+                        icon: Icon(
+                          Icons.calendar_today_outlined,
+                          color: widget.date!.chosen?.date.start == null
+                              ? null
+                              : appPrimaryColor,
+                        ),
+                      ),
+                    ),
+                  ),
                 TextFieldTapRegion(
                   child: Semantics(
                     label: str.a11yQuickAddTag,

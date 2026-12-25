@@ -424,6 +424,7 @@ class SyncEngine {
   ///
   /// 4B-2 에서 더한 인자: [sortOrder] 는 정렬 값을 직접 정한다([atTop] 보다 먼저, 「저장 후 새로 만들기」의 이전 할 일 바로 뒤), [kind] 는 `text`·`checklist`·`note`,
   /// [parentId] 는 하위 할 일의 부모, [tags]·[startLocal]·[isAllDay]·[timeZone] 은 빠른 추가의 초기값.
+  /// [schedule] 은 날짜 화면에서 고른 일정 열(`newScheduleColumns`)이고 [startLocal]·[isAllDay]·[timeZone] 대신 쓴다.
   /// [revertOnReject] 가 참이면 서버가 이 넣기를 영구히 거절할 때(T4·T5: `DEPTH_EXCEEDED`·`LIMIT_EXCEEDED`) 대기열 항목을 지우고 로컬 행도 지운 뒤
   /// 거절 코드를 실은 안내를 낸다 (새 상세를 열 때 만든 행, Q125). 표시는 메모리에만 있어 앱을 다시 켜면 이 행은 기존 규칙(항목을 실패로 표시)을 따른다.
   Future<String?> createTask(
@@ -437,6 +438,7 @@ class SyncEngine {
     String? startLocal,
     bool? isAllDay,
     String? timeZone,
+    Map<String, Object?> schedule = const {},
     bool revertOnReject = false,
   }) async {
     final targetListId = listId ?? (await _store.inboxList())?.id;
@@ -456,6 +458,7 @@ class SyncEngine {
         'start_local': ?startLocal,
         'is_all_day': ?isAllDay,
         'time_zone': ?timeZone,
+        ...schedule,
       };
       await _store.putRow('tasks', {
         'id': id,

@@ -126,6 +126,25 @@ String? nextOccurrenceColumn({
         );
 }
 
+/// 새 할 일을 [draft] 일정으로 만들 때 함께 넣을 열 (빠른 추가, 5A 계약 A23). 날짜가 없으면 빈 맵.
+JsonRow newScheduleColumns(
+  ScheduleDraft draft, {
+  required String? appZoneName,
+  required DateTime now,
+  required tz.Location deviceZone,
+}) => draft.date.start == null
+    ? const {}
+    : {
+        ...scheduleChanges(
+          const {},
+          draft,
+          appZoneName: appZoneName,
+          now: now,
+          deviceZone: deviceZone,
+        ),
+        'is_all_day': draft.date.isAllDay,
+      };
+
 /// [seen](날짜 화면을 열 때의 행)에서 [draft] 로 바꿀 때 쓸 열과 값. 바뀐 것이 없으면 빈 맵.
 ///
 /// [appZoneName] 은 `time_zone` 이 없는 할 일에 날짜를 줄 때 적는 이름 (이미 있으면 그대로, 00 §8.4).

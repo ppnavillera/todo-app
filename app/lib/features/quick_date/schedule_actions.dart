@@ -164,6 +164,36 @@ Future<void> editScheduleWithSheet(
   );
 }
 
+/// 아직 만들지 않은 할 일의 날짜를 고른다 (빠른 추가의 날짜 단추, §5.7). 저장하지 않고 고른 일정을 돌려준다: 「삭제」면 빈 일정,
+/// ✕·닫기면 null.
+Future<ScheduleDraft?> pickScheduleForNewTask(
+  BuildContext context,
+  SyncSession session, {
+  required ScheduleDraft initial,
+}) async {
+  final navigator = Navigator.of(context);
+  final settings = await _dateSettings(session);
+  if (!context.mounted) {
+    return null;
+  }
+  final result = await showDateSheet(
+    context,
+    initial: initial,
+    clock: session.clock,
+    zones: session.timeZones.zones,
+    pro: session.pro,
+    onOpenSettings: () => unawaited(navigator.push(settingsRoute(session))),
+    smartTimes: settings.smartTimes,
+    simpleList: settings.simpleList,
+    fromQuickAdd: true,
+  );
+  return switch (result) {
+    DateSheetSaved(:final draft) => draft,
+    DateSheetDeleted() => ScheduleDraft(),
+    null => null,
+  };
+}
+
 /// 지금 편집할 수 없는 할 일이면 그 거절 안내를, 아니면 null (휴지통·보관된 목록, §5.1).
 Future<SyncNotice?> _rejectionOf(SyncSession session, String taskId) async {
   final task = await session.store.getRow('tasks', taskId);

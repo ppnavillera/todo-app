@@ -546,3 +546,6 @@ String attachTooLargeNotice(int megabytes) =>
 
 /// 반복 할 일의 체크 상자를 눌렀을 때 (5A 계약 3.2, 새로 정함). 반복 완료가 생기면(스프린트 6) 없어진다.
 const String repeatCompleteBlockedNotice = '반복 할 일은 아직 완료할 수 없습니다.';
+
+/// 빠른 추가의 날짜 단추 (5A 계약 4장).
+const String a11yQuickAddDate = '날짜';

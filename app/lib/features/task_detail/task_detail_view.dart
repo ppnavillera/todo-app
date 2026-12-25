@@ -1560,6 +1560,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       }
       return;
     }
+    final date = quickAddDate(session, startDay: () => null);
     final childId = await showQuickAdd(
       context,
       wide: isWideLayout(MediaQuery.sizeOf(context).width),
@@ -1567,6 +1568,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       drafts: session.quickAddDrafts,
       draftKey: QuickAddDraftKey.subtask,
       resultMode: true,
+      date: date,
       onSubmit: (text) async {
         try {
           return await createFromQuickAdd(
@@ -1575,6 +1577,7 @@ class TaskDetailViewState extends State<TaskDetailView>
             initial: QuickAddInitial(listId: listId),
             parentId: parentId,
             sortOrder: order,
+            schedule: date.chosen,
           );
         } on Object {
           return null; // 입력한 글은 지우지 않는다
