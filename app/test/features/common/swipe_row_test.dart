@@ -327,6 +327,45 @@ void main() {
     expect(log, [SwipeButton.delete, SwipeButton.delete]);
   });
 
+  for (final dx in [700.0, -700.0]) {
+    testWidgets(
+      '§5.11.6 6A A1 앞 동작이 끝나기 전에 ${dx > 0 ? '오른쪽' : '왼쪽'} 끝까지 밀면 아무것도 하지 않고 줄이 닫힌다',
+      (tester) async {
+        tester.view.physicalSize = const Size(600, 600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final gate = Completer<void>();
+        final log = <SwipeButton>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SwipeRow(
+                taskId: '장보기',
+                title: '장보기',
+                onAction: (button) {
+                  log.add(button);
+                  return gate.future;
+                },
+                child: const SizedBox(height: 44, child: Text('장보기')),
+              ),
+            ),
+          ),
+        );
+        await _drag(tester, -200);
+        await tester.tap(_named('장보기 이동'));
+        await tester.pumpAndSettle();
+        await _drag(tester, dx);
+        expect(log, [SwipeButton.move]);
+        expect(tester.getTopLeft(find.text('장보기')).dx, 0);
+        expect(_named('장보기 바로 완료'), findsNothing);
+        expect(_named('장보기 날짜'), findsNothing);
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(find.text('장보기')).dx, 0);
+      },
+    );
+  }
+
   group('§5.11.6 6A A1·A9 key 없는 줄의 할 일이 바뀌면 상태를 닫는다', () {
     Widget app(
       List<String> titles,

@@ -268,6 +268,10 @@ class _SwipeRowState extends State<SwipeRow> {
 
   Future<void> _run(SwipeButton button, {bool full = false}) async {
     if (_asking || _hidden || _busy) {
+      // 끝까지 밀었는데 받지 않으면 줄이 밀린 채 남는다.
+      if (full) {
+        _close();
+      }
       return;
     }
     _busy = true;
