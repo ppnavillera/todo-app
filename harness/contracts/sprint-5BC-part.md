@@ -29,7 +29,7 @@
 
 - 브랜치 전체의 변경 목록에 있는 `harness/contracts/sprint-5B.md` 는 결정 커밋 `7bd6d6a`(「사람 결정 추가」)에서 온 것이다. 이번에 내가 고치지 않았다.
 - `pubspec.yaml`·`pubspec.lock` 은 이번에 바꾸지 않았다(5A 의 `flutter_localizations` 뿐. 시각 창을 직접 그린 뒤로 앱 코드는 이 패키지를 쓰지 않는다. **뺄지는 합칠 때 결정**).
-- 2026-12-25 에 본 main 의 끝 커밋은 `6d724a7` 로 갈라진 곳과 같다. main 작업 폴더의 커밋 전 변경은 이번에 다시 보지 않았다(5A 때는 `.gitignore`·`docs/open-questions.md`).
+- main 은 `d0b83d0` 까지 앞서 갔다(2026-12-25 에 읽기만 함, 합치지 않음). `6d724a7` 뒤 main 에서 바뀐 파일과 이 브랜치가 바꾼 파일은 **겹치지 않는다**(`policies.dart`·`sprint-5B.md`·`sprint-5C.md` 포함). main 작업 폴더의 커밋 전 변경은 `.gitignore`·`harness/contracts/sprint-3C-fix-sync.md`. main 의 동기화 코드 변경 위에서 시험을 돌려 보지는 않았다.
 - 5C 는 계약의 새 상수 4개 가운데 웹의 「1분」을 아직 넣지 않았다(부르는 코드가 없다).
 
 ### 2.1 화면 고치기·검토 반영(604ed15 뒤)에서 더 바꾼 main 의 기존 파일
@@ -78,6 +78,7 @@ cd app && SCREEN_PNG_DIR=../harness/checks/artifacts/sprint-5-screens \
 | 달력의 지난 날(빨간 원, `63`)·고르지 않은 오늘(흰 원에 파란 글자, `61d`) | `d5e8f6f` |
 | 빠른 지정 팝업의 그림·창 | `614e79b` |
 | 빠른 지정 고급 12칸 4열 → 3열 4줄 (계약 0.5) | `b8947f4` |
+| 사용자 설정의 바퀴 열 자리(가로 최대 20), 완료일 기준의 세로 위치, 날짜 시트의 값 없는 줄 그림(굵은 검정 → 회색 가는 선) | `4345de6` |
 | 알림 선택·사용자 정의 창 | `ee19774` |
 
 ### 4.2 남은 차이
@@ -93,12 +94,15 @@ cd app && SCREEN_PNG_DIR=../harness/checks/artifacts/sprint-5-screens \
 | `5a-quick-basic`(`31`) | 「길게 누르십시오」 대신 「고급 모드로 전환하기」, 「날짜 선택」 그림의 점(원본 짧은 줄), 해돋이 화살이 조금 작음 | 계약 / 작음 |
 | `5a-quick-advanced`(캡처 없음) | 원본을 보지 못함 | [추정] |
 | `5a-preset`(`35`) | 공식 근무일·매주 주말·공식 휴일이 더 있음 | spec |
-| `5a-custom-*`(`36`~`39`) | 「반복 유형」 옆 (?) 없음, 카드·바퀴의 세로 위치가 몇 px 다름 | 안 만듦 / 작음 |
+| `5a-custom-*`(`36`~`39`) | 「반복 유형」 옆 (?) 없음 | 안 만듦 |
+| `5a-custom-week`·`-month`·`-completion` | 바퀴가 원본보다 4 낮음. 빈도 카드 높이가 마감일 기준은 7 높고 완료일 기준은 3.5 낮음(논리 픽셀) | 작음 |
+| `5a-custom-type-list`(`36b`) | 셋째 줄이 원본 「검색...」, 우리 「검···」. 메뉴 너비·여백은 같고 글꼴 폭이 다름 | 글꼴 |
 | `5a-end-date`(`40`) | 할 일 날짜보다 이른 날이 흐림 | §5.9.3 |
+| 같은 그림 | 달 이름과 화살표가 조금 낮고(약 7) 달 이름이 진함 | 작음 |
 | `5a-time-picker`(`33`)·`5a-time-wheel`(`68`) | 머리 글의 자리가 몇 px 다름, 휠 입력의 「오전」이 조금 진함 | 작음 |
 | 여러 화면 | 글꼴(기기 글꼴 ↔ Noto Sans KR)·굵기, 창의 세로 위치 | 시험 렌더링 한계 |
 
-`5a-end-count`(`40b`)는 눈에 띄는 차이가 없었다. 바퀴 상한(최근 사용·60일·8주)과 스위치를 켰을 때의 색은 [추정] 이다.
+`5a-end-count`(`40b`)는 눈에 띄는 차이가 없었다. [추정] 으로 남은 것: 종일 사용자 정의의 바퀴 상한(60일·8주), 「최근 사용」의 모양, 스위치를 켰을 때의 색.
 
 ## 5. 시각 지우기 조사 (코드·공유 시험은 바꾸지 않았다)
 
@@ -201,11 +205,10 @@ cd app && SCREEN_PNG_DIR=../harness/checks/artifacts/sprint-5-screens \
 
 | 명령 (`app/`) | 커밋 | 결과 |
 |---|---|---|
-| `flutter analyze` | `5a77a3e` | No issues found |
-| `flutter test -j 2 test/core test/data/schedule test/platform/time_zone test/features/quick_date test/features/repeat test/features/reminder test/architecture test/screens` | `d7aeb93` | 1696 통과, 1 건너뜀(그림 도구) |
-| `TZ=America/New_York flutter test -j 2 test/core/rules test/data/schedule test/core/clock test/platform/time_zone test/features/quick_date test/features/repeat test/features/reminder` | `d7aeb93` | 1664 통과 |
-| `flutter test -j 2 test/features/quick_date` (그 뒤 고친 그림 글자 한 곳) | `5a77a3e` | 36 통과 |
-| 그림 도구(4장 명령) | `5a77a3e` | 28 통과 |
+| `flutter analyze` | `4345de6` | No issues found |
+| `flutter test -j 2 test/core test/data/schedule test/platform/time_zone test/features/quick_date test/features/repeat test/features/reminder test/architecture test/screens` | `4345de6` | 1696 통과, 1 건너뜀(그림 도구) |
+| `TZ=America/New_York flutter test -j 2 test/core/rules test/data/schedule test/core/clock test/platform/time_zone test/features/quick_date test/features/repeat test/features/reminder` | `4345de6` | 1664 통과 |
+| 그림 도구(4장 명령) | `4345de6` | 28 통과 |
 
 **하지 않은 것**: Chrome 시험, 전체 `flutter test`, `run-all.sh`, `harness/checks/policy-literals.sh`, 웹·apk 빌드, Kotlin 컴파일, 에뮬레이터·브라우저, 접근성 이름의 Playwright 확인. 웹에서 알림 ID 가 VM 과 같은지, 웹 `Intl` 로 시간대를 읽는지는 확인하지 않았다.
 

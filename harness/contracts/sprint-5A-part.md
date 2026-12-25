@@ -28,7 +28,7 @@
 | `app/test/core/rules/recurrence/custom_rule_test.dart` | 포맷(`b554fc0`)과 새 group 하나 |
 | `app/android/app/src/main/kotlin/io/github/ppnavillera/halilapp/MainActivity.kt` | 시간대 이름을 주는 `MethodChannel` 등록 (**컴파일해 보지 않았다**) |
 
-확인한 때(2026-12-25) main 에는 `6d724a7` 뒤의 커밋이 없고, 커밋 전 변경은 `.gitignore`·`docs/open-questions.md` 뿐이라 겹치지 않았다. 뒤에 main 에 커밋이 생기면 `policies.dart` 끝과 `pubspec` 을 다시 본다.
+main 은 그 뒤 `d0b83d0` 까지 앞서 갔다(2026-12-25 에 읽기만 함). `6d724a7` 뒤 main 에서 바뀐 파일과 이 브랜치가 바꾼 파일은 겹치지 않는다. 합치기 전에 `policies.dart` 끝과 `pubspec` 을 다시 본다.
 
 ## 3. 붙일 때 부르는 쪽이 할 일
 
