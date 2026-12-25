@@ -105,8 +105,14 @@ class _FilterSheetState extends State<_FilterSheet> {
   late CompletedDateKind _date = widget.initial.date;
   late DateTime? _from = widget.initial.customFrom;
   late DateTime? _to = widget.initial.customTo;
-  late final Set<String> _lists = {...widget.initial.listIds};
-  late final Set<String> _groups = {...widget.initial.groupIds};
+  // 지워졌거나 보관한 목록, 없어진 폴더는 창에 줄이 없어 끌 수 없으므로 초안에서 뺀다. ✓ 를 누르면 풀린다 (✕ 는 그대로).
+  late final Set<String> _lists = widget.initial.listIds.intersection({
+    for (final l in widget.lists)
+      if (!l.isClosed) l.id,
+  });
+  late final Set<String> _groups = widget.initial.groupIds.intersection({
+    for (final g in widget.groups) g.id,
+  });
 
   void _apply() => Navigator.of(context).pop(
     CompletedFilter(

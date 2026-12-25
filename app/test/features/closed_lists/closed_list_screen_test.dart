@@ -537,4 +537,44 @@ void main() {
       expect(find.text('0 선택됨'), findsOneWidget);
     });
   });
+
+  group('§5.11.3 6B A71 필터에 남은 없는 목록·폴더는 창에서 풀 수 있다', () {
+    for (final (name, filter) in [
+      ('지워진 목록', const CompletedFilter(listIds: {'gone'})),
+      ('보관한 목록', const CompletedFilter(listIds: {'closed'})),
+      ('지워진 폴더', const CompletedFilter(groupIds: {'gone'})),
+    ]) {
+      testWidgets('§5.11.3 $name: ✓ 를 누르면 풀린다', (tester) async {
+        final fake = await _pump(tester, [_t('a')]);
+        fake.controller.filter = filter;
+        await tester.pumpAndSettle();
+        expect(find.text('a'), findsNothing, reason: '남는 것이 없으면 빈 결과 (확정)');
+        await _label(tester, '목록 옵션');
+        await _text(tester, '필터');
+        await _label(tester, '필터 적용');
+        expect(fake.controller.filter.listIds, isEmpty);
+        expect(fake.controller.filter.groupIds, isEmpty);
+        expect(find.text('a'), findsOneWidget);
+      });
+    }
+
+    testWidgets('§5.11.3 ✕ 는 그대로 두고, 있는 목록·폴더는 남는다', (tester) async {
+      final fake = await _pump(tester, [_t('a', list: 'work')]);
+      const filter = CompletedFilter(
+        listIds: {'work', 'gone'},
+        groupIds: {'g'},
+      );
+      fake.controller.filter = filter;
+      await tester.pumpAndSettle();
+      await _label(tester, '목록 옵션');
+      await _text(tester, '필터');
+      await _label(tester, '필터 닫기');
+      expect(fake.controller.filter, same(filter));
+      await _label(tester, '목록 옵션');
+      await _text(tester, '필터');
+      await _label(tester, '필터 적용');
+      expect(fake.controller.filter.listIds, {'work'});
+      expect(fake.controller.filter.groupIds, {'g'});
+    });
+  });
 }
