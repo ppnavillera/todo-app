@@ -1,8 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+
+import '../core/clock/time_zone_database.dart';
 
 /// 0단계 위험 확인: 안드로이드 정확한 알람·알림 권한 흐름 (B-flutter.md §6, §4.1).
 ///
@@ -56,7 +57,7 @@ class _NotificationProbePageState extends State<NotificationProbePage> {
   }
 
   Future<void> _init() async {
-    tzdata.initializeTimeZones();
+    ensureTimeZoneDatabase();
     await _plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),

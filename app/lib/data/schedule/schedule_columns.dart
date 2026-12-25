@@ -104,8 +104,11 @@ class ScheduleColumns {
   };
 
   /// 날짜가 있는데 `time_zone` 이 없으면 앱 시간대를 채운다. 이미 있으면 그대로 둔다 (00 §8.4).
-  ScheduleColumns withTimeZoneIfMissing(String appZoneName) =>
-      date.start == null || (timeZone?.isNotEmpty ?? false)
+  /// 앱 시간대의 이름을 모르면([appZoneName] 이 null) 채우지 않는다.
+  ScheduleColumns withTimeZoneIfMissing(String? appZoneName) =>
+      appZoneName == null ||
+          date.start == null ||
+          (timeZone?.isNotEmpty ?? false)
       ? this
       : ScheduleColumns(
           date: date,
