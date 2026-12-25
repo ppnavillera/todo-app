@@ -23,6 +23,12 @@ const double dateSheetMaxHeightFraction = 0.92;
 const double wheelItemExtent = 42;
 const double wheelHeight = 210;
 
+/// 휠이 위아래로 눌리는 정도 (캡처 `43`: 가운데에서 이웃까지 42, 그다음까지 약 32)와 글자 색.
+const double wheelDiameterRatio = 0.87;
+const double wheelSqueeze = 1.3;
+const Color wheelCenterColor = Color(0xFF3A3A3A);
+const Color wheelSideColor = Color(0xFF9A9A9A);
+
 /// 빠른 지정 팝업·프리셋 창·종료 창의 최대 폭 (캡처 `31`: 966px).
 const double dateDialogWidth = 368;
 

@@ -5,7 +5,6 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 
-import '../../app/app_theme.dart';
 import '../quick_date/date_layout.dart';
 
 /// 값은 [index] 로 받고 바뀌면 [onChanged] 로 알린다. [looping] 이면 끝에서 처음으로 이어진다.
@@ -94,8 +93,8 @@ class _WheelState extends State<Wheel> {
             items[i],
             style: TextStyle(
               fontSize: 20,
-              fontWeight: i == widget.index ? FontWeight.w700 : FontWeight.w400,
-              color: i == widget.index ? popupTextColor : dateFaintColor,
+              fontWeight: FontWeight.w500,
+              color: i == widget.index ? wheelCenterColor : wheelSideColor,
             ),
           ),
         ),
@@ -119,14 +118,35 @@ class _WheelState extends State<Wheel> {
               scrollbars: false,
               dragDevices: PointerDeviceKind.values.toSet(),
             ),
-            child: ListWheelScrollView.useDelegate(
-              controller: _controller,
-              itemExtent: wheelItemExtent,
-              physics: const FixedExtentScrollPhysics(),
-              onSelectedItemChanged: (i) => widget.onChanged(i % items.length),
-              childDelegate: widget.looping
-                  ? ListWheelChildLoopingListDelegate(children: children)
-                  : ListWheelChildListDelegate(children: children),
+            // 위아래 끝으로 갈수록 흐려진다.
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.transparent,
+                  Colors.transparent,
+                  Colors.black,
+                  Colors.black,
+                  Colors.transparent,
+                  Colors.transparent,
+                ],
+                stops: [0, 0.105, 0.21, 0.79, 0.895, 1],
+              ).createShader(rect),
+              child: ListWheelScrollView.useDelegate(
+                controller: _controller,
+                itemExtent: wheelItemExtent,
+                diameterRatio: wheelDiameterRatio,
+                squeeze: wheelSqueeze,
+                perspective: 0.001,
+                physics: const FixedExtentScrollPhysics(),
+                onSelectedItemChanged: (i) =>
+                    widget.onChanged(i % items.length),
+                childDelegate: widget.looping
+                    ? ListWheelChildLoopingListDelegate(children: children)
+                    : ListWheelChildListDelegate(children: children),
+              ),
             ),
           ),
         ),

@@ -15,6 +15,7 @@ class UnderlineTab extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.fontSize = 17,
+    this.weight = FontWeight.w700,
     this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
   });
 
@@ -22,6 +23,7 @@ class UnderlineTab extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final double fontSize;
+  final FontWeight weight;
   final EdgeInsets padding;
 
   @override
@@ -45,7 +47,7 @@ class UnderlineTab extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: fontSize,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: weight,
                   color: selected ? appPrimaryColor : dateFaintColor,
                 ),
               ),

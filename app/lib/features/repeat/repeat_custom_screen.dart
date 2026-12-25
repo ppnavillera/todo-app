@@ -11,6 +11,8 @@ import '../../core/rules/recurrence/custom_rule.dart';
 import '../../core/rules/recurrence/repeat_end.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../quick_date/date_layout.dart';
+import '../quick_date/date_widgets.dart';
+import '../quick_date/line_icons.dart';
 import '../quick_date/month_calendar.dart';
 import 'repeat_strings.dart' as rs;
 import 'wheel.dart';
@@ -54,8 +56,11 @@ class CustomRepeatScreen extends StatefulWidget {
 }
 
 class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
+  /// 「반복 유형」 목록의 폭과 한 줄 높이 (캡처 `36b`).
+  static const double _menuWidth = 240;
+  static const double _menuItemHeight = 42;
+
   late CustomDraft _draft = widget.initial;
-  final _typeMenu = GlobalKey<PopupMenuButtonState<CustomBasisTab>>();
   late DateTime _month = () {
     final dates = widget.initial.dates.toList()..sort();
     final day = dates.isEmpty ? widget.today : dates.first;
@@ -80,7 +85,12 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
               _header(),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.all(datePadding),
+                  padding: const EdgeInsets.fromLTRB(
+                    datePadding,
+                    8,
+                    datePadding,
+                    datePadding,
+                  ),
                   children: [
                     _typeCard(),
                     const SizedBox(height: datePadding),
@@ -98,31 +108,32 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
     ),
   );
 
-  Widget _header() {
-    Widget button(IconData icon, String name, VoidCallback onTap) => Semantics(
-      label: name,
-      button: true,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: IconButton(onPressed: onTap, icon: Icon(icon)),
-    );
-    return Padding(
-      padding: const EdgeInsets.all(4),
-      child: Row(
-        children: [
-          button(Icons.close, str.a11yClose, () => Navigator.of(context).pop()),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text(
-              rs.customTitle,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-            ),
+  Widget _header() => Padding(
+    padding: const EdgeInsets.all(4),
+    child: Row(
+      children: [
+        LineIconButton(
+          LineGlyph.close,
+          name: str.a11yClose,
+          size: 24,
+          onTap: () => Navigator.of(context).pop(),
+        ),
+        const SizedBox(width: 4),
+        const Expanded(
+          child: Text(
+            rs.customTitle,
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
           ),
-          button(Icons.check, str.a11ySave, _done),
-        ],
-      ),
-    );
-  }
+        ),
+        LineIconButton(
+          LineGlyph.check,
+          name: str.a11ySave,
+          size: 24,
+          onTap: _done,
+        ),
+      ],
+    ),
+  );
 
   Widget _card(Widget child) => Container(
     decoration: BoxDecoration(
@@ -133,39 +144,113 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
     child: Material(type: MaterialType.transparency, child: child),
   );
 
+  /// 「반복 유형」 목록. 카드의 오른쪽에 붙여 연다 (캡처 `36b`).
+  Future<void> _pickType(BuildContext anchor) async {
+    final box = anchor.findRenderObject()! as RenderBox;
+    final overlay =
+        Navigator.of(anchor).overlay!.context.findRenderObject()! as RenderBox;
+    final corner = box.localToGlobal(
+      Offset(box.size.width, 0),
+      ancestor: overlay,
+    );
+    final right = corner.dx - 10;
+    final picked = await showMenu<CustomBasisTab>(
+      context: anchor,
+      position: RelativeRect.fromLTRB(
+        right - _menuWidth,
+        corner.dy + 10,
+        overlay.size.width - right,
+        0,
+      ),
+      constraints: const BoxConstraints.tightFor(width: _menuWidth),
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 2,
+      menuPadding: const EdgeInsets.symmetric(vertical: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(dateCardRadius),
+      ),
+      items: [
+        for (final entry in rs.repeatTypeNames.entries)
+          PopupMenuItem(
+            value: entry.key,
+            height: _menuItemHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Semantics(
+              checked: entry.key == _draft.tab,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      entry.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w400,
+                        color: entry.key == _draft.tab
+                            ? appPrimaryColor
+                            : popupTextColor,
+                      ),
+                    ),
+                  ),
+                  if (entry.key == _draft.tab)
+                    const LineIcon(
+                      LineGlyph.check,
+                      size: 20,
+                      color: appPrimaryColor,
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+    if (picked != null && mounted) {
+      _set(_draft.withTab(picked));
+    }
+  }
+
   Widget _typeCard() {
     final current = rs.repeatTypeNames[_draft.tab]!;
-    return _card(
-      // 화면 읽기에는 줄 하나가 단추다 (단추 안쪽에 이름을 달면 메뉴 단추의 것과 합쳐진다).
-      Semantics(
-        label: '${rs.repeatTypeLabel} $current',
-        button: true,
-        onTap: () => _typeMenu.currentState?.showButtonMenu(),
-        excludeSemantics: true,
-        child: PopupMenuButton<CustomBasisTab>(
-          key: _typeMenu,
-          tooltip: '',
-          onSelected: (tab) => _set(_draft.withTab(tab)),
-          itemBuilder: (_) => [
-            for (final entry in rs.repeatTypeNames.entries)
-              CheckedPopupMenuItem(
-                value: entry.key,
-                checked: entry.key == _draft.tab,
-                child: Text(entry.value),
+    return Builder(
+      builder: (anchor) => _card(
+        // 화면 읽기에는 줄 하나가 단추다.
+        Semantics(
+          label: '${rs.repeatTypeLabel} $current',
+          button: true,
+          onTap: () => _pickType(anchor),
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: () => _pickType(anchor),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: datePadding,
+                vertical: 13,
               ),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: datePadding,
-              vertical: 14,
-            ),
-            child: Row(
-              children: [
-                const Text(rs.repeatTypeLabel),
-                const SizedBox(width: datePadding),
-                Expanded(child: Text(current, textAlign: TextAlign.end)),
-                const Icon(Icons.expand_more, color: dateFaintColor),
-              ],
+              child: Row(
+                children: [
+                  const Text(
+                    rs.repeatTypeLabel,
+                    style: TextStyle(fontSize: dateRowFontSize),
+                  ),
+                  const SizedBox(width: datePadding),
+                  Expanded(
+                    child: Text(
+                      current,
+                      textAlign: TextAlign.end,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: dateRowFontSize),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const LineIcon(
+                    LineGlyph.chevronDown,
+                    size: 18,
+                    color: dateFaintColor,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -176,9 +261,12 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
   List<Widget> _datesBody() => [
     _card(
       Padding(
-        padding: const EdgeInsets.all(8),
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
         child: MonthCalendar(
           month: _month,
+          titleInset: 8,
+          titleColor: popupIconColor,
+          boldDays: true,
           currentYear: widget.today.year,
           selected: _draft.dates,
           // 지난 날은 새로 고를 수 없다. 이미 고른 지난 날은 끌 수 있다.
@@ -194,10 +282,10 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
   ];
 
   Widget _description() => Padding(
-    padding: const EdgeInsets.all(8),
+    padding: const EdgeInsets.fromLTRB(8, 14, 8, 14),
     child: Text(
       rs.describeDraft(_draft),
-      style: const TextStyle(color: popupIconColor),
+      style: const TextStyle(fontSize: 14, color: popupIconColor),
     ),
   );
 
@@ -209,15 +297,32 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
     return [
       _card(
         Padding(
-          padding: const EdgeInsets.all(datePadding),
+          padding: const EdgeInsets.fromLTRB(datePadding, 12, datePadding, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(rs.frequencyLabel),
+              // 완료일 기준에는 제목이 없다 (캡처 `38`).
+              if (_draft.tab == CustomBasisTab.due)
+                const Text(
+                  rs.frequencyLabel,
+                  style: TextStyle(fontSize: dateRowFontSize),
+                )
+              else
+                const SizedBox(height: 8),
               Row(
                 children: [
                   if (_draft.tab == CustomBasisTab.due)
-                    const Expanded(child: Center(child: Text(rs.everyLabel))),
+                    const Expanded(
+                      child: Center(
+                        child: Text(
+                          rs.everyLabel,
+                          style: TextStyle(
+                            fontSize: 20,
+                            color: wheelCenterColor,
+                          ),
+                        ),
+                      ),
+                    ),
                   Expanded(
                     child: Wheel(
                       name: rs.intervalWheelName,
@@ -256,10 +361,11 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
           CustomUnit.day => const <Widget>[],
         },
       if (_draft.showsSkipWeekend) ...[
-        const SizedBox(height: datePadding),
+        if (_draft.tab == CustomBasisTab.due && _draft.unit != CustomUnit.day)
+          const SizedBox(height: datePadding),
         _card(
-          SwitchListTile(
-            title: const Text(rs.skipWeekendLabel),
+          SwitchRow(
+            title: rs.skipWeekendLabel,
             value: _draft.skipWeekend,
             onChanged: (value) => _set(_draft.copyWith(skipWeekend: value)),
           ),
@@ -283,7 +389,7 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
       onTap: onTap,
       customBorder: const StadiumBorder(),
       child: Container(
-        height: 36,
+        height: 36.5,
         alignment: Alignment.center,
         decoration: ShapeDecoration(
           shape: const StadiumBorder(),
@@ -297,8 +403,45 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
     ),
   );
 
+  /// 일자 한 칸. 고른 날만 동그라미다 (캡처 `37`).
+  Widget _dayCell({
+    required int day,
+    required bool selected,
+    required VoidCallback onTap,
+  }) => Semantics(
+    label: '$day일',
+    button: true,
+    selected: selected,
+    onTap: onTap,
+    excludeSemantics: true,
+    child: InkResponse(
+      onTap: onTap,
+      child: SizedBox(
+        height: 39,
+        child: Center(
+          child: Container(
+            width: 31,
+            height: 31,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: selected ? appPrimaryColor : null,
+            ),
+            child: Text(
+              '$day',
+              style: TextStyle(
+                fontSize: 15,
+                color: selected ? Colors.white : popupTextColor,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   /// [columns] 칸 격자 (마지막 줄은 왼쪽부터).
-  Widget _grid(List<Widget> children, int columns) => Column(
+  Widget _grid(List<Widget> children, int columns, {double gap = 0}) => Column(
     mainAxisSize: MainAxisSize.min,
     children: [
       for (var row = 0; row < children.length; row += columns)
@@ -307,10 +450,7 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
             for (var i = row; i < row + columns; i++)
               Expanded(
                 child: i < children.length
-                    ? Padding(
-                        padding: const EdgeInsets.all(3),
-                        child: children[i],
-                      )
+                    ? Padding(padding: EdgeInsets.all(gap), child: children[i])
                     : const SizedBox.shrink(),
               ),
           ],
@@ -320,21 +460,31 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
 
   Widget _weekCard() => _card(
     Padding(
-      padding: const EdgeInsets.all(datePadding),
+      padding: const EdgeInsets.fromLTRB(11, 12, 11, 17),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(rs.weekCardTitle),
-          const SizedBox(height: 8),
-          _grid([
-            for (final (code, name) in rs.weekdayChoices)
-              _chip(
-                label: rs.weekdayName(code),
-                name: name,
-                selected: _draft.weekdays.contains(code),
-                onTap: () => _set(_draft.toggleWeekday(code)),
-              ),
-          ], 4),
+          const Padding(
+            padding: EdgeInsets.only(left: 5),
+            child: Text(
+              rs.weekCardTitle,
+              style: TextStyle(fontSize: dateRowFontSize),
+            ),
+          ),
+          const SizedBox(height: 7),
+          _grid(
+            [
+              for (final (code, name) in rs.weekdayChoices)
+                _chip(
+                  label: rs.weekdayName(code),
+                  name: name,
+                  selected: _draft.weekdays.contains(code),
+                  onTap: () => _set(_draft.toggleWeekday(code)),
+                ),
+            ],
+            4,
+            gap: 5,
+          ),
         ],
       ),
     ),
@@ -344,56 +494,84 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
     Map<T, String> names,
     T current,
     ValueChanged<T> onSelected,
-  ) => Wrap(
-    children: [
-      for (final entry in names.entries)
-        Semantics(
-          label: entry.value,
-          button: true,
-          selected: entry.key == current,
-          onTap: () => onSelected(entry.key),
-          excludeSemantics: true,
-          child: InkWell(
+  ) => Padding(
+    padding: const EdgeInsets.only(left: 4, top: 8),
+    child: Wrap(
+      children: [
+        for (final entry in names.entries)
+          UnderlineTab(
+            name: entry.value,
+            selected: entry.key == current,
             onTap: () => onSelected(entry.key),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Text(
-                entry.value,
-                style: TextStyle(
-                  fontSize: 16,
-                  color: entry.key == current
-                      ? appPrimaryColor
-                      : dateFaintColor,
-                ),
-              ),
-            ),
+            fontSize: 16,
+            weight: FontWeight.w400,
           ),
-        ),
-    ],
+      ],
+    ),
   );
 
   /// 「On the ...」의 순서·요일 휠.
-  Widget _nthWheels() => Row(
-    children: [
-      Expanded(
-        child: Wheel(
-          name: rs.weekOrderWheelName,
-          items: [for (final (_, name) in rs.nthChoices) name],
-          index: rs.nthChoices.indexWhere((c) => c.$1 == _draft.nthWeek),
-          onChanged: (i) => _set(_draft.copyWith(nthWeek: rs.nthChoices[i].$1)),
+  Widget _nthWheels() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 28),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          child: SizedBox(
+            width: 129,
+            child: Wheel(
+              name: rs.weekOrderWheelName,
+              items: [for (final (_, name) in rs.nthChoices) name],
+              index: rs.nthChoices.indexWhere((c) => c.$1 == _draft.nthWeek),
+              onChanged: (i) =>
+                  _set(_draft.copyWith(nthWeek: rs.nthChoices[i].$1)),
+            ),
+          ),
         ),
-      ),
-      Expanded(
-        child: Wheel(
-          name: rs.weekdayWheelName,
-          items: [for (final (_, name) in rs.weekdayChoices) name],
-          index: rs.weekdayChoices.indexWhere((c) => c.$1 == _draft.nthWeekday),
-          onChanged: (i) =>
-              _set(_draft.copyWith(nthWeekday: rs.weekdayChoices[i].$1)),
+        Flexible(
+          child: SizedBox(
+            width: 129,
+            child: Wheel(
+              name: rs.weekdayWheelName,
+              items: [for (final (_, name) in rs.weekdayChoices) name],
+              index: rs.weekdayChoices.indexWhere(
+                (c) => c.$1 == _draft.nthWeekday,
+              ),
+              onChanged: (i) =>
+                  _set(_draft.copyWith(nthWeekday: rs.weekdayChoices[i].$1)),
+            ),
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
+
+  /// 「마지막 날」은 글만 왼쪽에 있다 (캡처 `37`). 고르면 파랗게 보인다.
+  Widget _lastDayRow() {
+    final selected = _draft.monthDays.contains(lastMonthDay);
+    void toggle() => _set(_draft.toggleMonthDay(lastMonthDay));
+    return Semantics(
+      label: rs.lastDay,
+      button: true,
+      selected: selected,
+      onTap: toggle,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: toggle,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          child: Text(
+            rs.lastDay,
+            style: TextStyle(
+              fontSize: dateRowFontSize,
+              color: selected ? appPrimaryColor : popupTextColor,
+              fontWeight: selected ? FontWeight.w700 : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _monthCard() => _card(
     Column(
@@ -406,41 +584,32 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
         ),
         switch (_draft.monthlyMode) {
           MonthlyMode.each => Padding(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _grid([
                   for (var day = 1; day <= 31; day++)
-                    _chip(
-                      label: '$day',
-                      name: '$day일',
+                    _dayCell(
+                      day: day,
                       selected: _draft.monthDays.contains(day),
                       onTap: () => _set(_draft.toggleMonthDay(day)),
                     ),
                 ], 7),
-                Padding(
-                  padding: const EdgeInsets.all(3),
-                  child: SizedBox(
-                    width: 112,
-                    child: _chip(
-                      label: rs.lastDay,
-                      name: rs.lastDay,
-                      selected: _draft.monthDays.contains(lastMonthDay),
-                      onTap: () => _set(_draft.toggleMonthDay(lastMonthDay)),
-                    ),
-                  ),
-                ),
+                _lastDayRow(),
               ],
             ),
           ),
           MonthlyMode.nth => _nthWheels(),
-          MonthlyMode.workday => Wheel(
-            name: rs.monthlyModeNames[MonthlyMode.workday]!,
-            items: [for (final (_, name) in rs.workdayChoices) name],
-            index: _draft.workdayFlag < 0 ? 1 : 0,
-            onChanged: (i) =>
-                _set(_draft.copyWith(workdayFlag: rs.workdayChoices[i].$1)),
+          MonthlyMode.workday => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Wheel(
+              name: rs.monthlyModeNames[MonthlyMode.workday]!,
+              items: [for (final (_, name) in rs.workdayChoices) name],
+              index: _draft.workdayFlag < 0 ? 1 : 0,
+              onChanged: (i) =>
+                  _set(_draft.copyWith(workdayFlag: rs.workdayChoices[i].$1)),
+            ),
           ),
         },
       ],
@@ -469,12 +638,11 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
             _nthWheels()
           else
             Padding(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
               child: _grid([
                 for (var day = 1; day <= days; day++)
-                  _chip(
-                    label: '$day',
-                    name: '$day일',
+                  _dayCell(
+                    day: day,
                     selected: _draft.effectiveYearDay == day,
                     onTap: () => _set(_draft.copyWith(yearDay: day)),
                   ),

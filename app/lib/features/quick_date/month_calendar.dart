@@ -23,14 +23,17 @@ class MonthCalendar extends StatelessWidget {
     this.accent,
     this.isDisabled,
     this.titleInset = 13,
-    this.minWeeks = 0,
+    this.titleColor,
+    this.boldDays = false,
   });
 
   /// 달 이름의 왼쪽 여백.
   final double titleInset;
 
-  /// 달이 짧아도 이만큼의 줄 높이를 잡는다 (창의 높이가 달에 따라 바뀌지 않게).
-  final int minWeeks;
+  final Color? titleColor;
+
+  /// 고를 수 있는 날을 굵게 (캡처 `39`).
+  final bool boldDays;
 
   /// 보이는 달의 1일.
   final DateTime month;
@@ -60,9 +63,10 @@ class MonthCalendar extends StatelessWidget {
             Expanded(
               child: Text(
                 ds.monthTitle(month, currentYear),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
+                  color: titleColor,
                 ),
               ),
             ),
@@ -98,8 +102,6 @@ class MonthCalendar extends StatelessWidget {
               ],
             ),
           ),
-        if (weeks < minWeeks)
-          SizedBox(height: (minWeeks - weeks) * calendarRowHeight),
       ],
     );
   }
@@ -153,7 +155,11 @@ class MonthCalendar extends StatelessWidget {
             ),
             child: Text(
               '$number',
-              style: TextStyle(fontSize: 14, color: color),
+              style: TextStyle(
+                fontSize: 14,
+                color: color,
+                fontWeight: boldDays && enabled ? FontWeight.w700 : null,
+              ),
             ),
           ),
         ),

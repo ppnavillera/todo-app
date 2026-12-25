@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/recurrence/custom_draft.dart';
-import 'package:todo_app/core/rules/recurrence/custom_rule.dart';
 import 'package:todo_app/core/rules/recurrence/preset.dart';
 import 'package:todo_app/core/rules/recurrence/repeat_end.dart';
 import 'package:todo_app/features/repeat/repeat_custom_screen.dart';
@@ -161,12 +160,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       final results = await open(tester);
       await press(tester, '반복 유형 만기일별로 정렬하기');
-      await tester.tap(
-        find.widgetWithText(
-          CheckedPopupMenuItem<CustomBasisTab>,
-          '완료 날짜별로 정렬하기',
-        ),
-      );
+      await tester.tap(find.text('완료 날짜별로 정렬하기'));
       await tester.pumpAndSettle();
       expect(find.text('완료 후 1주 지남'), findsOneWidget);
       expect(find.text('매'), findsNothing);
@@ -181,12 +175,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       final results = await open(tester);
       await press(tester, '반복 유형 만기일별로 정렬하기');
-      await tester.tap(
-        find.widgetWithText(
-          CheckedPopupMenuItem<CustomBasisTab>,
-          '특정 날짜별로 선택하여 검색하기',
-        ),
-      );
+      await tester.tap(find.text('특정 날짜별로 선택하여 검색하기'));
       await tester.pumpAndSettle();
       expect(find.text('1일이 선택되었습니다.'), findsOneWidget);
       // 지난 날은 고를 수 없다.

@@ -9,6 +9,7 @@ import '../../core/rules/recurrence/end_date.dart';
 import '../../core/rules/recurrence/repeat_end.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../quick_date/date_layout.dart';
+import '../quick_date/date_widgets.dart';
 import '../quick_date/month_calendar.dart';
 import 'repeat_strings.dart' as rs;
 import 'wheel.dart';
@@ -22,6 +23,7 @@ Future<RepeatEnd?> showRepeatEndDialog(
   RepeatEnd? current,
 }) => showDialog<RepeatEnd>(
   context: context,
+  barrierColor: popupScrimColor,
   builder: (_) => _RepeatEndDialog(
     rule: rule,
     taskDate: startOfDay(taskDate),
@@ -66,105 +68,83 @@ class _RepeatEndDialogState extends State<_RepeatEndDialog> {
     return date.isBefore(widget.taskDate) ? widget.taskDate : date;
   }
 
-  Widget _tab(String name, bool byCount) {
-    final selected = _byCount == byCount;
-    void select() => setState(() => _byCount = byCount);
-    return Semantics(
-      label: name,
-      button: true,
-      selected: selected,
-      onTap: select,
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: select,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
-          child: Text(
-            name,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: selected ? appPrimaryColor : dateFaintColor,
-              decoration: selected ? TextDecoration.underline : null,
-              decorationColor: appPrimaryColor,
-              decorationThickness: 2,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _tab(String name, bool byCount) => UnderlineTab(
+    name: name,
+    selected: _byCount == byCount,
+    onTap: () => setState(() => _byCount = byCount),
+  );
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    backgroundColor: Colors.white,
-    insetPadding: const EdgeInsets.all(datePadding),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: dateDialogWidth),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Wrap(
+  Widget build(BuildContext context) => DateDialog(
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(11, 16, 11, 0),
+            child: Wrap(
               children: [
                 _tab(rs.endByDateTab, false),
                 _tab(rs.endByCountTab, true),
               ],
             ),
-            if (_byCount)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: datePadding),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Wheel(
-                        name: rs.countWheelName,
-                        looping: true,
-                        items: [
-                          for (var n = repeatCountMin; n <= repeatCountMax; n++)
-                            '$n',
-                        ],
-                        index: _count - repeatCountMin,
-                        onChanged: (i) =>
-                            setState(() => _count = repeatCountMin + i),
-                      ),
-                    ),
-                    const Expanded(child: Center(child: Text(rs.countLabel))),
-                  ],
+          ),
+          if (_byCount)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 85,
+                  child: Wheel(
+                    name: rs.countWheelName,
+                    looping: true,
+                    items: [
+                      for (var n = repeatCountMin; n <= repeatCountMax; n++)
+                        '$n',
+                    ],
+                    index: _count - repeatCountMin,
+                    onChanged: (i) =>
+                        setState(() => _count = repeatCountMin + i),
+                  ),
                 ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: MonthCalendar(
-                  month: _month,
-                  currentYear: widget.currentYear,
-                  selected: {_date},
-                  accent: widget.taskDate,
-                  isDisabled: (day) => day.isBefore(widget.taskDate),
-                  onDay: (day) => setState(() => _date = day),
-                  onMonth: (month) => setState(() => _month = month),
+                const SizedBox(
+                  width: 85,
+                  child: Center(
+                    child: Text(
+                      rs.countLabel,
+                      style: TextStyle(fontSize: 18, color: wheelCenterColor),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              child: MonthCalendar(
+                month: _month,
+                currentYear: widget.currentYear,
+                titleInset: 6,
+                selected: {_date},
+                accent: widget.taskDate,
+                isDisabled: (day) => day.isBefore(widget.taskDate),
+                onDay: (day) => setState(() => _date = day),
+                onMonth: (month) => setState(() => _month = month),
+              ),
+            ),
+          DialogActions(
+            actions: [
+              (str.dialogCancel, () => Navigator.of(context).pop()),
+              (
+                str.confirmButton,
+                () => Navigator.of(context).pop<RepeatEnd>(
+                  _byCount ? RepeatEndCount(_count) : RepeatEndDate(_date),
                 ),
               ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text(str.dialogCancel),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop<RepeatEnd>(
-                    _byCount ? RepeatEndCount(_count) : RepeatEndDate(_date),
-                  ),
-                  child: const Text(str.confirmButton),
-                ),
-                const SizedBox(width: datePadding),
-              ],
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     ),
   );

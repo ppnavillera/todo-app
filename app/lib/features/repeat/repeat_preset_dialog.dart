@@ -7,6 +7,8 @@ import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/recurrence/preset.dart';
 import '../quick_date/date_layout.dart';
+import '../quick_date/date_widgets.dart';
+import '../quick_date/line_icons.dart';
 import 'repeat_strings.dart' as rs;
 
 /// 고른 항목. 「취소」·바깥 누르기면 null (「없음」은 [Preset.none]). [start] 는 괄호 안 설명에 쓰는 시작일.
@@ -21,50 +23,48 @@ Future<Preset?> showRepeatPresetDialog(
   const firstOfGroup = {Preset.weekdays, Preset.weekend, Preset.custom};
   return showDialog<Preset>(
     context: context,
-    builder: (dialogContext) => Dialog(
-      backgroundColor: Colors.white,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: dateDialogWidth),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(24, 20, 24, 8),
-              child: Text(
-                rs.presetTitle,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
+    barrierColor: popupScrimColor,
+    builder: (dialogContext) => DateDialog(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 22, 24, 8),
+            child: Text(
+              rs.presetTitle,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  for (final preset in presets) ...[
-                    if (firstOfGroup.contains(preset))
-                      const Divider(height: 1, indent: 14, endIndent: 14),
-                    _PresetRow(
-                      preset: preset,
-                      start: start,
-                      checked: preset == checked,
-                      onTap: () => Navigator.of(dialogContext).pop(preset),
+          ),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              children: [
+                for (final preset in presets) ...[
+                  if (firstOfGroup.contains(preset))
+                    const Divider(
+                      height: 1,
+                      indent: 14,
+                      endIndent: 14,
+                      color: popupFieldBackground,
                     ),
-                  ],
+                  _PresetRow(
+                    preset: preset,
+                    start: start,
+                    checked: preset == checked,
+                    onTap: () => Navigator.of(dialogContext).pop(preset),
+                  ),
                 ],
-              ),
+              ],
             ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(0, 4, 16, 12),
-                child: TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text(str.dialogCancel),
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+          DialogActions(
+            actions: [
+              (str.dialogCancel, () => Navigator.of(dialogContext).pop()),
+            ],
+          ),
+        ],
       ),
     ),
   );
@@ -120,7 +120,11 @@ class _PresetRow extends StatelessWidget {
                 ),
               ),
               if (checked)
-                const Icon(Icons.check, color: appPrimaryColor, size: 20),
+                const LineIcon(
+                  LineGlyph.check,
+                  color: appPrimaryColor,
+                  size: 22,
+                ),
             ],
           ),
         ),
