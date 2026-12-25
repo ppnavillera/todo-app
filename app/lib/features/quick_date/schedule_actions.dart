@@ -87,6 +87,27 @@ Future<void> _saveDraft(
   }
 }
 
+/// 「반복 건너뛰기」를 저장한다. [seen] 은 팝업을 연 순간의 행: 그 사이 일정이 달라졌으면 엔진이 건너뛰지 않고 안내한다.
+Future<void> _skipRepeat(
+  SyncSession session,
+  String taskId, {
+  required JsonRow seen,
+  required VoidCallback onFailed,
+}) async {
+  try {
+    final result = await session.engine.skipRepeat(
+      taskId,
+      seen: seen,
+      deviceZone: session.timeZones.zones.deviceZone,
+    );
+    if (result == ScheduleSaveResult.unavailable) {
+      onFailed();
+    }
+  } on Object {
+    onFailed();
+  }
+}
+
 /// 달력 시트를 열고 고른 일정을 저장한다.
 ///
 /// [stillOpen] 이 false 면 행을 읽는 사이 부른 화면이 사라진 것이라 열지 않는다. [blocked] 는 창이 닫힌 뒤 편집할 수
@@ -221,8 +242,15 @@ Future<void> openQuickDate(
       context,
       current: draft.date,
       mode: settings.mode,
-      // 「반복 건너뛰기」의 동작은 계약 9장 순서 6 이다. 그때까지 흐리게 둔다.
-      canSkip: false,
+      // 저장과 같은 계산으로 흐림을 정한다: 다음 발생일이 없으면 흐리다 (§5.9.3, Q171).
+      canSkip:
+          skipPlan(
+            seen,
+            const [],
+            now: session.clock.now(),
+            deviceZone: session.timeZones.zones.deviceZone,
+          ) !=
+          null,
       clock: session.clock,
       zones: session.timeZones.zones,
       onModeChanged: (mode) => unawaited(
@@ -248,6 +276,12 @@ Future<void> openQuickDate(
         blocked: blocked,
         onFailed: onFailed,
       );
+      return;
+    }
+    if (choice is QuickDateSkipRepeat) {
+      if (!await blocked()) {
+        await _skipRepeat(session, taskId, seen: seen, onFailed: onFailed);
+      }
       return;
     }
     if (next == null || await blocked()) {
