@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/data/local/local_store.dart';
+import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
 import 'package:todo_app/data/sync/sync_notice.dart';
 import 'package:todo_app/data/sync/typed_journal.dart';
@@ -305,6 +308,59 @@ void main() {
       expect(serverText('tasks', 'x', 'title'), '남의 제목');
       expect(serverText('tasks', 'x', 'content'), '남의 본문');
     });
+    test('§8.3 보내지 못한 이름 바꾸기가 남은 채 다른 기기가 바꿨으면, 복원이 덮지 않는다', () async {
+      final journal = await start();
+      final task = journal.forTask('x')
+        ..type(itemSlot('i1'), '내 항목 1', base: '우유');
+      task.submitted(itemSlot('i1'), '내 항목 1');
+      h.remote.updateErrors.add(const RemoteException(message: 'offline'));
+      await h.engine.renameChecklistItem('i1', '내 항목 1');
+      await h.engine.idle();
+      task.type(itemSlot('i1'), '내 항목 12', base: '우유');
+      serverEdit(h, 'checklist_items', 'i1', {'title': '남의 항목'});
+      await h.engine.pull();
+      await h.engine.idle();
+      await reopen();
+      await send();
+      expect(serverItems(), ['남의 항목']);
+    });
+
+    test('§8.3 이름 바꾸기를 아직 보낼 수 없으면 덧쌓지 않고 글을 남긴다', () async {
+      final journal = await start();
+      journal.forTask('x').type(itemSlot('i1'), '내 항목 12', base: '우유');
+      const offline = RemoteException(message: 'offline');
+      h.remote.updateErrors.addAll([offline, offline]);
+      await h.engine.renameChecklistItem('i1', '우유 1');
+      await h.engine.idle();
+      final queued = (await h.store.queueEntries()).length;
+      disk.kill(dead);
+      final next = journalFor(disk.open());
+      await replayTypedText(
+        journal: next,
+        engine: h.engine,
+        store: h.store,
+        checklistAddDrafts: addDrafts,
+      );
+      expect(await h.store.queueEntries(), hasLength(queued));
+      expect(disk.data, hasLength(1));
+      expect(await held(), isEmpty);
+    });
+
+    test('§8.3 보내지 못한 이름 바꾸기가 남아 있으면 마지막 글은 그것을 보낸 뒤에 저장한다', () async {
+      final journal = await start();
+      final task = journal.forTask('x')
+        ..type(itemSlot('i1'), '내 항목 1', base: '우유');
+      task.submitted(itemSlot('i1'), '내 항목 1');
+      h.remote.updateErrors.add(const RemoteException(message: 'offline'));
+      await h.engine.renameChecklistItem('i1', '내 항목 1');
+      await h.engine.idle();
+      task.type(itemSlot('i1'), '내 항목 12', base: '우유');
+      await reopen();
+      await send();
+      expect(serverItems(), ['내 항목 12']);
+      expect(disk.data, isEmpty);
+    });
+
   });
 
   group('§4.1 Q176 항목 한도', () {
@@ -318,8 +374,24 @@ void main() {
       expect(disk.data, hasLength(1));
 
       // 상세를 열어 칸의 글을 지우면 기록도 지워진다.
-      second.forTask('x').typeAdd('');
+      second.forTask('x')
+        ..resumeAdd()
+        ..typeAdd('');
       expect(disk.data, isEmpty);
+    });
+  });
+
+  group('§4.1 Q176 옮겨 둔 글', () {
+    test('§4.1 칸에 넣기 전에 친 글이 옮겨 둔 글을 덮지 않는다', () async {
+      final journal = await start(freeItems: 1);
+      journal.forTask('x').typeAdd('빵');
+      final second = await reopen();
+      // 상세가 이미 열려 있어 칸이 비어 있다.
+      second.forTask('x').typeAdd('잼');
+      expect(
+        disk.data.values.map((v) => (jsonDecode(v) as Map)['text']),
+        unorderedEquals(['빵', '잼']),
+      );
     });
   });
 
