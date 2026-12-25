@@ -49,9 +49,19 @@ void main() {
         ('RRULE:FREQ=MONTHLY;INTERVAL=1;TT_SKIP=WEEKEND', '1'),
         ('ERULE:NAME=CUSTOM;BYDATE=20261224,20261226;COUNT=2', '0'),
       ]) {
-        final again = draft(rule: rule, basis: basis).toResult()!;
+        final opened = draft(rule: rule, basis: basis);
+        final again = opened.toResult()!;
         expect(again.rule, rule, reason: rule);
         expect(again.basis, basis, reason: rule);
+        // 안 바꾼 화면은 저장된 글을 그대로 돌려주므로, 읽기는 화면 값으로 만든 규칙으로 본다.
+        final built = buildCustomRule(opened.toInput())!;
+        // 간격 1 은 쓰지 않는다.
+        expect(
+          built.rule,
+          rule.replaceFirst(';INTERVAL=1;', ';'),
+          reason: rule,
+        );
+        expect(built.basis, basis, reason: rule);
       }
     });
 
@@ -182,13 +192,10 @@ void main() {
 
     test('§5.9.2 특정 날짜: 시작일이 오늘보다 뒤여도 시작 전의 고른 날이 규칙에 남는다', () {
       final today = d(2026, 12, 24);
-      final v = draft(start: d(2027, 1, 30))
-          .withTab(CustomBasisTab.dates)
-          .toggleDate(d(2027, 1, 5), today: today);
-      expect(
-        v.toResult()!.rule,
-        'ERULE:NAME=CUSTOM;BYDATE=20270105,20270130',
-      );
+      final v = draft(
+        start: d(2027, 1, 30),
+      ).withTab(CustomBasisTab.dates).toggleDate(d(2027, 1, 5), today: today);
+      expect(v.toResult()!.rule, 'ERULE:NAME=CUSTOM;BYDATE=20270105,20270130');
     });
 
     test('§5.9.2 매년의 일자는 고른 달에 없을 때만 마지막 날로 쓴다', () {
