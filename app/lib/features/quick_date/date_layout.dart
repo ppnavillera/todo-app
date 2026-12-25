@@ -54,3 +54,6 @@ const double dateRowFontSize = 16;
 /// 꺼진 스위치의 손잡이·트랙 (캡처 `37`·`69`).
 const Color switchThumbColor = Color(0xFFEDEFF6);
 const Color switchTrackColor = Color(0xFFDFDFDF);
+
+/// 시계판 바탕 (캡처 `33`).
+const Color dialBackground = Color(0xFFF7F9FE);

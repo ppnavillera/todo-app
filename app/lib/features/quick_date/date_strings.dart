@@ -95,3 +95,13 @@ String durationLength(Duration length, {required bool allDay}) {
   ];
   return '지속 시간: ${parts.isEmpty ? '0분' : parts.join(' ')}';
 }
+
+// 시각 창 (캡처 `33`·`68`). 단추 이름은 새로 정함.
+const String am = '오전';
+const String pm = '오후';
+const String hourName = '시';
+const String minuteName = '분';
+const String amPmName = '오전 오후';
+const String dialName = '시계';
+const String useWheels = '휠로 입력';
+const String useDial = '시계판으로 입력';

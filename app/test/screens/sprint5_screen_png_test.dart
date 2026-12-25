@@ -324,6 +324,12 @@ void main() {
       (c) => pickTimeOfDay(c, initialMinute: 16 * 60),
     );
     _shot(
+      '5a-time-wheel',
+      '68-time-wheel.png',
+      (c) => pickTimeOfDay(c, initialMinute: 20 * 60),
+      then: _presses(['휠로 입력']),
+    );
+    _shot(
       '5a-quick-basic',
       '31-quickdate-grid.png',
       (c) => showQuickDatePopup(

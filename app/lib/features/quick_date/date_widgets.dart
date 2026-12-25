@@ -28,6 +28,8 @@ class UnderlineTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+    // 감싼 창의 이름과 합쳐지지 않게 따로 둔다.
+    container: true,
     label: name,
     button: true,
     selected: selected,
@@ -88,6 +90,8 @@ class LineIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+    // 감싼 창의 이름과 합쳐지지 않게 따로 둔다.
+    container: true,
     label: name,
     button: true,
     enabled: onTap != null,
