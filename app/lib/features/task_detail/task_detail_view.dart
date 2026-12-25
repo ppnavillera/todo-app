@@ -323,16 +323,14 @@ class TaskDetailViewState extends State<TaskDetailView>
             ),
       )
       ..add(
-        store
-            .watchRows('checklist_items')
-            .listen(
-              (rows) => setState(() {
-                _items = [
-                  for (final r in rows)
-                    if (r['task_id'] == _boundId && r['deleted_at'] == null) r,
-                ]..sort(_bySortOrder);
-              }),
-            ),
+        store.watchRows('checklist_items').listen((rows) {
+          final items = [
+            for (final r in rows)
+              if (r['task_id'] == _boundId && r['deleted_at'] == null) r,
+          ]..sort(_bySortOrder);
+          _keepVanishedDrafts(items);
+          setState(() => _items = items);
+        }),
       )
       ..add(
         store
@@ -479,18 +477,42 @@ class TaskDetailViewState extends State<TaskDetailView>
   /// 항목 쓰기의 순서: 뒤의 내보내기(닫기)는 앞의 것(앱이 가려질 때)이 끝난 뒤에 끝나야 빈 행 정리 판정이 그 항목을 본다.
   Future<void> _itemWrites = Future<void>.value();
 
+  /// 치던 항목이 [next] 에 없다(다른 곳에서 지웠거나 글 모드로 바꿨다): 칸이 없어지기 전에 친 글을 꺼내 보관한다 (00 §8.3).
+  /// 내가 비워 지우거나 글 모드로 바꾼 것은 그 전에 글을 꺼내 저장하므로 여기 남지 않는다.
+  void _keepVanishedDrafts(List<JsonRow> next) {
+    final live = {for (final item in next) item['id']};
+    final taskId = _boundId;
+    final drafts = _drafts;
+    final engine = widget.session.engine;
+    for (final item in _items) {
+      final itemId = item['id']! as String;
+      final draft = live.contains(itemId) ? null : drafts.take(itemId);
+      if (draft == null) {
+        continue;
+      }
+      final previous = _itemWrites;
+      _itemWrites = () async {
+        await previous;
+        try {
+          await engine.keepTypedItem(taskId, draft.text, itemId: itemId);
+          drafts.journal?.saved(itemSlot(itemId), draft.text);
+        } on Object {
+          // 저장소 오류: 웹 기록이 남아 다음 실행이 다시 한다.
+        }
+      }();
+    }
+  }
+
   /// 치던 항목 제목과 「항목 추가」 줄을 저장한다 (S18·P3). 꺼내는 것은 부르는 즉시이고 넣기가 끝나면 끝난다.
-  /// 「항목 추가」 글이 한도에 걸리면 안내를 띄우고 글을 남긴 뒤 false. 편집이 막힌 상태면 보내지 않는다.
+  /// 「항목 추가」 글이 한도에 걸리면 안내를 띄우고 글을 남긴 뒤 false. 편집이 막혔거나 항목·할 일이 더는 받지 못하면
+  /// (지워짐·글 모드) 저장하지 않고 보관한다 (00 §8.3).
   /// [blanks] 가 거짓이면(앱이 가려짐) 비운 제목은 두고 보낸다: 다시 치려던 항목이 지워지지 않게.
   Future<bool> _flushItems({bool blanks = true}) {
     final id = _boundId;
     final drafts = _drafts;
     final renames = drafts.takeAll(blanks: blanks);
-    if (_block != EditBlock.none) {
-      return Future.value(true);
-    }
+    final blocked = _block != EditBlock.none;
     final live = {for (final item in _items) item['id']};
-    renames.removeWhere((itemId, _) => !live.contains(itemId));
     final add = closingAddsTypedChecklistItem ? drafts.add : '';
     String? addId;
     if (add.trim().isNotEmpty) {
@@ -503,22 +525,35 @@ class TaskDetailViewState extends State<TaskDetailView>
       await previous;
       try {
         for (final MapEntry(key: itemId, value: draft) in renames.entries) {
-          await session.engine.renameChecklistItem(
-            itemId,
-            draft.text,
-            seen: draft.seen,
-          );
+          if (blocked || !live.contains(itemId)) {
+            await session.engine.keepTypedItem(id, draft.text, itemId: itemId);
+          } else {
+            await session.engine.renameChecklistItem(
+              itemId,
+              draft.text,
+              seen: draft.seen,
+            );
+          }
           drafts.journal?.saved(itemSlot(itemId), draft.text);
         }
         if (add.trim().isEmpty) {
           return true;
         }
-        final (result, _) = await session.engine.addChecklistItem(
-          id,
-          add,
-          id: addId,
-        );
+        var result = AddItemResult.notAllowed;
+        if (!blocked) {
+          (result, _) = await session.engine.addChecklistItem(
+            id,
+            add,
+            id: addId,
+          );
+        }
         if (result == AddItemResult.added) {
+          drafts.journal?.added(addId);
+          return true;
+        }
+        if (result != AddItemResult.limitReached) {
+          // 글 모드·휴지통·보관·영구 삭제라 더할 수 없다: 칸이 보이지 않거나 쓸 수 없으므로 보관한다.
+          await session.engine.keepTypedItem(id, add, itemId: addId);
           drafts.journal?.added(addId);
           return true;
         }
@@ -530,9 +565,6 @@ class TaskDetailViewState extends State<TaskDetailView>
           }
         } else {
           session.checklistAddDrafts[id] = add;
-        }
-        if (result != AddItemResult.limitReached) {
-          return true;
         }
         session.engine.noticeChecklistLimit();
         return false;
