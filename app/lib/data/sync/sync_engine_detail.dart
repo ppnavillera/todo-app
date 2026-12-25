@@ -340,7 +340,7 @@ extension SyncEngineDetail on SyncEngine {
 
   /// 화면에서 치던 체크 항목 글을 저장할 수 없게 됐다(항목이 지워졌다, 할 일이 글 모드·휴지통·보관·영구 삭제됐다): 보관하고
   /// 알린다 (00 §8.3, S18·P3). [itemId] 는 고치던 항목(「항목 추가」 글은 그 글의 ID 가 있으면 그것). 빈 글, 그 항목의 지금
-  /// 제목과 같은 글, 이 실행에서 내가 지운 할 일의 글은 보관하지 않는다.
+  /// 제목과 같은 글은 보관하지 않는다. 내가 지운 할 일의 글은 [_holdTyped] 를 따른다.
   Future<void> keepTypedItem(
     String taskId,
     String title, {
@@ -351,18 +351,15 @@ extension SyncEngineDetail on SyncEngine {
       return;
     }
     final id = itemId ?? _newId();
-    var kept = false;
+    var notify = false;
     await _store.transaction(() async {
-      if (await _deletedByMe(taskId)) {
-        return;
-      }
       final item = await _store.getRow('checklist_items', id);
       if (item != null && sameText(item['title'], text)) {
         return;
       }
-      kept = await _holdText('checklist_items', id, {'title': text});
+      notify = await _holdTyped(taskId, 'checklist_items', id, {'title': text});
     });
-    if (kept) {
+    if (notify) {
       _notice(
         SyncNoticeKind.changedElsewhere,
         table: 'checklist_items',

@@ -109,7 +109,7 @@ class SyncEngine {
   /// 첨부 올리는 중 표지·서명 주소 보관 (메모리, 4B-3).
   final _AttachmentState _attachmentState = _AttachmentState();
 
-  /// 이 실행에서 내가 지운 할 일 ([_deletedByMe]). 삭제가 취소돼 살아 있는 서버 행이 들어오면 뺀다.
+  /// 이 실행에서 내가 지운 할 일 ([_deletedByMe]). 삭제 충돌·거절로 살아 있는 서버 행이 들어오면 뺀다.
   final Set<String> _deletedHere = {};
 
   final StreamController<SyncNotice> _notices =
@@ -873,7 +873,7 @@ class SyncEngine {
               !changes.containsKey('deleted_at')));
 
   /// [taskId] 가 내가 지워서 지금 없는 할 일인가 (자신이나 함께 휴지통에 간 부모를 내가 지웠다). 그 치던 글은 다른 기기
-  /// 때문에 사라진 것이 아니라 보관·안내하지 않는다 (00 §8.3). 살아 있으면 아니다.
+  /// 때문에 사라진 것이 아니라 안내하지 않는다 ([_holdTyped]). 살아 있으면 아니다.
   Future<bool> _deletedByMe(Object? taskId) async {
     final seen = <String>{};
     var id = taskId;
@@ -890,7 +890,24 @@ class SyncEngine {
     return false;
   }
 
-  /// [_isGone] 인 행에 친 글을 보관한다 (트랜잭션 안에서 부른다). 새로 보관했으면 true.
+  /// 화면에서 쳤지만 저장할 수 없는 글을 보관한다 (트랜잭션 안에서 부른다). 알려야 하면 true (새로 보관했고 내 삭제가 아님).
+  /// 내가 휴지통으로 보낸 할 일([taskId])의 글은 안내 없이 보관한다: 삭제가 취소되면 할 일은 돌아오고 글만 없어진다.
+  /// 내가 영구 삭제한 것은 보관하지 않는다.
+  Future<bool> _holdTyped(
+    Object? taskId,
+    String table,
+    String id,
+    Map<String, Object?> text,
+  ) async {
+    final mine = await _deletedByMe(taskId);
+    if (mine && await _store.getRow('tasks', taskId! as String) == null) {
+      return false;
+    }
+    final kept = await _holdText(table, id, text);
+    return kept && !mine;
+  }
+
+  /// [_isGone] 인 행에 친 글을 보관한다 (트랜잭션 안에서 부른다). 알려야 하면 true.
   Future<bool> _holdTypedOnGone(
     String table,
     String id,
@@ -898,9 +915,6 @@ class SyncEngine {
     Map<String, Object?> changes,
     Map<String, Object?> seen,
   ) async {
-    if (await _deletedByMe(table == 'tasks' ? id : row?['task_id'])) {
-      return false;
-    }
     final mine = _textOf(table, id, {
       for (final field in _textFieldsOf(table))
         if (changes.containsKey(field) &&
@@ -908,7 +922,13 @@ class SyncEngine {
             !sameText(changes[field], row?[field]))
           field: changes[field],
     });
-    return mine != null && await _holdText(table, id, mine);
+    return mine != null &&
+        await _holdTyped(
+          table == 'tasks' ? id : row?['task_id'],
+          table,
+          id,
+          mine,
+        );
   }
 
   /// [changes] 가 덮는 남의 글을 보관한다 (트랜잭션 안에서 부른다). 새로 보관했으면 true.
