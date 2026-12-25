@@ -14,6 +14,7 @@ import '../platform/background_sync/background_sync.dart';
 import '../platform/connectivity/connectivity.dart';
 import '../platform/files/files.dart';
 import '../platform/links/links.dart';
+import '../platform/run_presence/run_presence.dart';
 import '../platform/send_lock/send_lock.dart';
 import '../platform/typed_journal/typed_journal_storage.dart';
 import 'app_services.dart';
@@ -58,6 +59,7 @@ AppServices createProductionServices({
         scheduler: const SystemScheduler(),
         sessions: auth,
         newId: secureUuidGenerator(),
+        runs: createRunPresence(), // 웹: 자동 저장을 친 탭이 켜져 있는가 (00 §8.3, Q179)
         sendLock: createSendLock(userId), // 웹: 탭 둘 중 한 탭만 대기열을 보낸다 (Q33)
         isOnline: networkIsOnline, // 첨부는 온라인에서만 올린다 (Q122 (1))
       );

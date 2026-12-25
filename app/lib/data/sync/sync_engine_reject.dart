@@ -25,6 +25,16 @@ typedef PermanentDelete = ({bool note, int count});
 
 const String _heldKey = 'held';
 
+/// 자동 저장 항목에 적는 실행 ID (`run_presence.dart`).
+const String _runKey = 'run';
+
+/// 체크리스트 전환 RPC 의 `payload`(인자 밖)에 적는 전환 직전 본문. 전환은 본문을 비우므로, 다른 곳이 그사이 본문을 바꿨는지 본다.
+const String _fromContentKey = 'from_content';
+
+/// 다른 곳이 본문을 바꾼 것을 알게 된 전환 RPC. 이 항목과 그 뒤의 같은 행 쓰기는 version 을 올려 주지 않는다:
+/// 올리면 전환이 남의 본문을 지운다. 충돌로 돌아와 「다른 기기에서 바뀜」으로 끝난다.
+const String _staleSwitchKey = 'stale_content';
+
 /// Postgres 의 RLS 위반 코드. 없어진 목록·부모·그룹을 가리키는 쓰기가 받는다 (`…0003` 의 정책과 `t0_refs`).
 const String _rlsCode = '42501';
 
@@ -435,6 +445,7 @@ extension SyncEngineReject on SyncEngine {
       row = Map<String, Object?>.from(values);
       for (final other in await _store.queueEntries()) {
         if (other.kind == queueUpdateRow &&
+            other.status != queueHeld &&
             other.payload['table'] == table &&
             other.payload['id'] == id) {
           row.addAll(
@@ -446,12 +457,41 @@ extension SyncEngineReject on SyncEngine {
     return _textOf(table, id, row);
   }
 
+  /// [held] 가운데 아직 보관하지 않은 글. 같은 행·필드·글이 이미 있으면 뺀다(대기열의 수정과 치던 글 기록이 같은 글을
+  /// 함께 가질 수 있다). 남는 글이 없으면 null.
+  Future<Map<String, Object?>?> _notYetHeld(Map<String, Object?> held) async {
+    final rest = Map<String, Object?>.from(held);
+    for (final entry in await _store.queueEntries()) {
+      final other = entry.payload[_heldKey];
+      if (entry.status != queueHeld ||
+          other is! Map ||
+          other['table'] != held['table'] ||
+          other['id'] != held['id']) {
+        continue;
+      }
+      rest.removeWhere(
+        (field, value) =>
+            field != 'table' &&
+            field != 'id' &&
+            other.containsKey(field) &&
+            sameText(other[field], value),
+      );
+    }
+    return rest.keys.any((field) => field != 'table' && field != 'id')
+        ? rest
+        : null;
+  }
+
   /// 글만 담은 보관 항목을 더한다 (트랜잭션 안에서 부른다).
   Future<void> _holdText(
     String table,
     String id,
-    Map<String, Object?> held,
+    Map<String, Object?> text,
   ) async {
+    final held = await _notYetHeld({'table': table, 'id': id, ...text});
+    if (held == null) {
+      return;
+    }
     final seq = await _store.enqueue(
       kind: queueUpdateRow,
       rowIds: [id],
@@ -493,9 +533,10 @@ extension SyncEngineReject on SyncEngine {
   /// [seq] 항목을 보관한 글로 바꾼다. 보관할 글이 없으면 지운다.
   Future<void> _holdOrRemove(
     QueueEntry entry,
-    Map<String, Object?>? held,
+    Map<String, Object?>? text,
     String? code,
   ) async {
+    final held = text == null ? null : await _notYetHeld(text);
     if (held == null) {
       await _store.removeQueueEntry(entry.seq);
       return;

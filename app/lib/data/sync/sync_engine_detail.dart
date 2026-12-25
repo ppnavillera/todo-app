@@ -169,6 +169,7 @@ extension SyncEngineDetail on SyncEngine {
           'notice_row_id': taskId,
           // R10 성공 뒤에 보낼 본문 비우기 (§5.4 순서).
           if (hadContent) 'then': {'content': ''},
+          _fromContentKey: '${row['content'] ?? ''}',
         },
       );
       result = ModeSwitchResult.switched;

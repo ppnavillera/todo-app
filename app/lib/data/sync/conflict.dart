@@ -58,6 +58,54 @@ ConflictResolution resolveFieldConflict({
   return ConflictResolution(resend: resend, serverWins: serverWins);
 }
 
+/// 대기열에 이어 선 같은 행의 수정 하나. [typingNow] 는 켜져 있는 실행이 친 자동 저장인가 (00 §8.3 예외).
+typedef QueuedEdit = ({
+  Map<String, Object?> base,
+  Map<String, Object?> changes,
+  bool typingNow,
+});
+
+/// 글 필드 [fields] 를 같은 행의 쌓인 수정 [chain](보내는 순서) 전체로 판정한다 (00 §8.3, Q178·Q179).
+///
+/// - `kept`: 지지 않는 필드. 서버 값이 내 것 가운데 하나(첫 수정 전의 값이거나 내가 쓴 값, 응답만 잃은 수정도 여기다)라 남의
+///   변경이 아니거나, 마지막 수정이 지금 치는 글이다.
+/// - `lost`: 서버 값을 두는 필드 → 내가 마지막에 쓴 값.
+({Set<String> kept, Map<String, Object?> lost}) judgeTextChain({
+  required List<QueuedEdit> chain,
+  required Map<String, Object?> server,
+  required Set<String> fields,
+}) {
+  final kept = <String>{};
+  final lost = <String, Object?>{};
+  for (final field in fields) {
+    final edits = [
+      for (final edit in chain)
+        if (edit.changes.containsKey(field)) edit,
+    ];
+    if (edits.isEmpty || !server.containsKey(field)) {
+      continue;
+    }
+    final mine = [
+      edits.first.base[field],
+      for (final edit in edits) edit.changes[field],
+    ];
+    if (edits.last.typingNow ||
+        mine.any((value) => sameText(value, server[field]))) {
+      kept.add(field);
+    } else {
+      lost[field] = edits.last.changes[field];
+    }
+  }
+  return (kept: kept, lost: lost);
+}
+
+/// 줄바꿈 모양(CRLF·LF)과 「없음·빈 글」을 가리지 않는 글 비교.
+bool sameText(Object? a, Object? b) {
+  String plain(Object? text) =>
+      '${text ?? ''}'.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  return plain(a) == plain(b);
+}
+
 /// 값 비교: 목록·객체는 안의 값까지 비교하고 숫자는 값으로 비교한다 (배열 값은 바꾸지 않고 읽기만 한다).
 bool deepEquals(Object? a, Object? b) {
   if (identical(a, b)) {

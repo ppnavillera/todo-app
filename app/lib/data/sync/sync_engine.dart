@@ -31,6 +31,7 @@ import '../remote/rpc_calls.dart';
 import 'conflict.dart';
 import 'guarded_remote.dart';
 import 'id_generator.dart';
+import 'run_presence.dart';
 import 'send_lock.dart';
 import 'sync_notice.dart';
 import 'timestamps.dart';
@@ -71,6 +72,7 @@ class SyncEngine {
     required SessionRefresher sessions,
     required IdGenerator newId,
     SendLock? sendLock,
+    RunPresence? runs,
     Future<bool> Function()? isOnline,
   }) : _remote = GuardedRemote(
          remote,
@@ -83,6 +85,7 @@ class SyncEngine {
        _sessions = sessions,
        _newId = newId,
        _lock = sendLock ?? const AlwaysSendLock(),
+       _runs = runs ?? OwnRunOnly(secureUuidGenerator()()),
        _isOnline = isOnline,
        _permission = !(sendLock?.isCoordinated ?? false);
 
@@ -96,6 +99,9 @@ class SyncEngine {
   final SessionRefresher _sessions;
   final IdGenerator _newId;
   final SendLock _lock;
+
+  /// 자동 저장을 친 실행이 켜져 있는가 (00 §8.3 예외, Q179).
+  final RunPresence _runs;
 
   /// 지금 인터넷에 연결돼 있는가 (첨부는 온라인에서만, Q122 (1)). 없으면 늘 연결된 것으로 본다 (서버 요청이 실패로 알린다).
   final Future<bool> Function()? _isOnline;
@@ -863,6 +869,7 @@ class SyncEngine {
         'changes': actual,
         'base': base,
         'autosave': autosave,
+        if (autosave) _runKey: _runs.runId,
       },
     );
     return true;
@@ -1710,6 +1717,8 @@ class SyncEngine {
         }
         final fromDetails = serverRowOf(e);
         late ConflictResolution resolution;
+        var deadRuns = <String>{};
+        var lost = <String, Object?>{};
         var myOwn = false;
         late JsonRow compared; // 견준 서버 행 (내 값을 입히기 전)
         final stored = await _storeServerRows(
@@ -1731,24 +1740,41 @@ class SyncEngine {
                 (payload['changes']! as Map).entries.every(
                   (change) => deepEquals(server[change.key], change.value),
                 );
+            // 실행이 켜져 있는지는 트랜잭션 밖에서 본다.
+            deadRuns = await _deadRuns([
+              payload,
+              for (final other in await _pendingAfter(entry.seq)) other.payload,
+            ]);
             resolution = resolveFieldConflict(
               base: Map<String, Object?>.from(payload['base']! as Map),
               mine: Map<String, Object?>.from(payload['changes']! as Map),
               server: server,
-              autosave: payload['autosave'] == true,
+              autosave: _typingNow(payload, deadRuns),
             );
-            // 서버 행(오류 details 가 일부 열만 줄 수도 있다)을 로컬 행 위에 얹고, 그 위에 내가 다시 적용할 값을 입힌다.
+            // 서버 행(오류 details 가 일부 열만 줄 수도 있다)을 로컬 행 위에 얹는다. 내가 다시 적용할 값은 아래에서 입히고,
             // 뒤의 보류 변경은 저장할 때 다시 입힌다.
             final current = await _store.getRow(table, id);
             return [
-              (
-                table: table,
-                id: id,
-                row: resolution.localRow({...?current, ...server}),
-              ),
+              (table: table, id: id, row: {...?current, ...server}),
             ];
           },
           also: (rows, later) async {
+            // 같은 행의 쌓인 수정을 한 번에 본다: 글은 뒤의 수정이 견주지 않고 덮지 않는다 (Q178).
+            lost = await _settleTextChain(
+              seq: entry.seq,
+              table: table,
+              id: id,
+              head: payload,
+              later: later,
+              server: compared,
+              deadRuns: deadRuns,
+              resolution: resolution,
+            );
+            rows[0] = (
+              table: table,
+              id: id,
+              row: resolution.localRow(rows.single.row!),
+            );
             final serverVersion = (rows.single.row!['version']! as num).toInt();
             for (final other in await _laterUpdates(entry.seq, table, id)) {
               await _store.replaceQueueEntry(
@@ -1774,6 +1800,11 @@ class SyncEngine {
               };
               await _store.replaceQueueEntry(entry.seq, payload: payload);
             }
+            // 진 글은 마지막 것만 보관한다. 비었거나 서버와 같으면 보관하지 않는다 (§8.3).
+            final text = _textOf(table, id, lost);
+            if (text != null) {
+              await _holdText(table, id, text);
+            }
           },
         );
         if (!stored) {
@@ -1789,20 +1820,191 @@ class SyncEngine {
     }
   }
 
-  /// 같은 행의 뒤쪽 보류 수정들 (순서대로).
+  /// 글 필드: 지면 내 글을 보관하는 것 (00 §8.3). 목록·태그 이름은 글이 아니다.
+  static Set<String> _textFieldsOf(String table) => switch (table) {
+    'tasks' => const {'title', 'content'},
+    'checklist_items' => const {'title'},
+    _ => const {},
+  };
+
+  Future<Set<String>> _deadRuns(List<JsonRow> payloads) async {
+    final dead = <String>{};
+    for (final run in {
+      for (final payload in payloads)
+        if (payload['autosave'] == true && payload[_runKey] is String)
+          payload[_runKey]! as String,
+    }) {
+      var alive = false;
+      try {
+        alive = await _runs.isAlive(run);
+      } on Object {
+        // 알 수 없으면 견주는 쪽.
+      }
+      if (!alive) {
+        dead.add(run);
+      }
+    }
+    return dead;
+  }
+
+  /// 켜져 있는 실행이 친 자동 저장인가 (§8.3 예외). 실행 표시가 없는 옛 항목은 지난 실행이다.
+  /// [deadRuns] 를 본 뒤에 새로 들어온 항목의 실행은 방금 친 것이라 켜져 있다.
+  static bool _typingNow(JsonRow payload, Set<String> deadRuns) =>
+      payload['autosave'] == true &&
+      payload[_runKey] is String &&
+      !deadRuns.contains(payload[_runKey]);
+
+  /// 충돌한 수정([head])과 뒤에 선 같은 행의 수정([later])을 한 번에 판정해, 진 글 필드를 모두에게서 뺀다
+  /// ([resolution] 도 고친다). 트랜잭션 안에서 부른다. 돌려주는 값은 진 필드 → 내가 마지막에 쓴 값.
+  Future<Map<String, Object?>> _settleTextChain({
+    required int seq,
+    required String table,
+    required String id,
+    required JsonRow head,
+    required List<QueueEntry> later,
+    required JsonRow server,
+    required Set<String> deadRuns,
+    required ConflictResolution resolution,
+  }) async {
+    final fields = _textFieldsOf(table);
+    if (fields.isEmpty) {
+      return {};
+    }
+    QueuedEdit edit(JsonRow payload, {required bool afterModeSwitch}) {
+      final changes = Map<String, Object?>.from(payload['changes']! as Map);
+      if (afterModeSwitch) {
+        changes.remove('content'); // 모드 전환이 본문을 바꾼 뒤의 값은 서버와 다른 것이 정상이다
+      }
+      return (
+        base: Map<String, Object?>.from(payload['base']! as Map),
+        changes: changes,
+        typingNow: _typingNow(payload, deadRuns),
+      );
+    }
+
+    final chain = [edit(head, afterModeSwitch: false)];
+    final switches = <QueueEntry>[]; // 다른 곳이 바꾼 본문 위에 올리면 안 되는 전환
+    final compared = <QueueEntry, Set<String>>{}; // 뒤 항목 → 판정에 든 글 필드
+    var switched = false;
+    for (final other in later) {
+      final payload = other.payload;
+      if (other.kind == queueRpc &&
+          payload['name'] == _modeSwitchRpcName &&
+          (payload['target'] as Map?)?['id'] == id) {
+        switched = true;
+        if (_contentMoved(payload, chain, server)) {
+          switches.add(other);
+        }
+      } else if (other.kind == queueUpdateRow &&
+          payload['table'] == table &&
+          payload['id'] == id) {
+        final next = edit(payload, afterModeSwitch: switched);
+        chain.add(next);
+        compared[other] = fields.intersection(next.changes.keys.toSet());
+      }
+    }
+    final verdict = judgeTextChain(
+      chain: chain,
+      server: server,
+      fields: fields,
+    );
+    for (final other in switches) {
+      await _store.replaceQueueEntry(
+        other.seq,
+        payload: {...other.payload, _staleSwitchKey: true},
+      );
+    }
+    // 글 필드의 안내는 진 것만이다. 서버 값이 고치기 전 값과 모양만 다르면(줄바꿈, 없음·빈 글) 남의 변경이 아니니 다시 보낸다.
+    final headChanges = Map<String, Object?>.from(head['changes']! as Map);
+    final headBase = Map<String, Object?>.from(head['base']! as Map);
+    for (final field in verdict.kept) {
+      resolution.serverWins.remove(field);
+      if (headChanges.containsKey(field) &&
+          sameText(server[field], headBase[field])) {
+        resolution.resend[field] = headChanges[field];
+      }
+    }
+    for (final field in verdict.lost.keys) {
+      resolution.resend.remove(field);
+      resolution.serverWins.add(field);
+    }
+    for (final MapEntry(key: other, value: judged) in compared.entries) {
+      final drop = judged.intersection(verdict.lost.keys.toSet());
+      if (drop.isEmpty) {
+        continue;
+      }
+      final changes = Map<String, Object?>.from(
+        other.payload['changes']! as Map,
+      )..removeWhere((field, _) => drop.contains(field));
+      if (changes.isEmpty) {
+        await _store.removeQueueEntry(other.seq);
+      } else {
+        await _store.replaceQueueEntry(
+          other.seq,
+          payload: {
+            ...other.payload,
+            'changes': changes,
+            'base': Map<String, Object?>.from(other.payload['base']! as Map)
+              ..removeWhere((field, _) => drop.contains(field)),
+          },
+        );
+      }
+    }
+    return verdict.lost;
+  }
+
+  /// 전환 RPC 가 알던 본문(전환 직전의 값, [chain] 의 내 값) 말고 다른 본문이 서버에 있는가.
+  static bool _contentMoved(
+    JsonRow switchPayload,
+    List<QueuedEdit> chain,
+    JsonRow server,
+  ) {
+    if (!server.containsKey('content')) {
+      return false;
+    }
+    final known = [
+      if (switchPayload.containsKey(_fromContentKey))
+        switchPayload[_fromContentKey],
+      for (final edit in chain)
+        if (edit.changes.containsKey('content')) ...[
+          edit.base['content'],
+          edit.changes['content'],
+        ],
+    ];
+    return !known.any((value) => sameText(value, server['content']));
+  }
+
+  static bool _isStaleSwitch(QueueEntry entry, String table, String id) {
+    final target = entry.payload['target'];
+    return entry.kind == queueRpc &&
+        entry.payload[_staleSwitchKey] == true &&
+        target is Map &&
+        target['table'] == table &&
+        target['id'] == id;
+  }
+
+  /// 같은 행의 뒤쪽 보류 수정들 (순서대로). version 을 올려 주지 않을 전환 뒤의 것은 넣지 않는다.
   Future<List<QueueEntry>> _laterUpdates(
     int afterSeq,
     String table,
     String id,
-  ) async => [
-    for (final other in await _store.queueEntries())
-      if (other.seq > afterSeq &&
-          other.isPending &&
-          other.kind == queueUpdateRow &&
+  ) async {
+    final result = <QueueEntry>[];
+    for (final other in await _store.queueEntries()) {
+      if (other.seq <= afterSeq || !other.isPending) {
+        continue;
+      }
+      if (_isStaleSwitch(other, table, id)) {
+        break;
+      }
+      if (other.kind == queueUpdateRow &&
           other.payload['table'] == table &&
-          other.payload['id'] == id)
-        other,
-  ];
+          other.payload['id'] == id) {
+        result.add(other);
+      }
+    }
+    return result;
+  }
 
   /// 같은 행을 대상으로 하는 뒤쪽 보류 RPC 들의 기대 version 을 [version] 으로 올린다. 앞의 쓰기(수정·다른 RPC)가 서버에서 version 을
   /// 올렸으므로, 그대로 두면 오프라인에서 쌓인 「완료 → 되돌리기」「수정 → 완료」가 충돌로 읽힌다 (00 §8.1, 4A-2 A46).
@@ -1815,6 +2017,9 @@ class SyncEngine {
     for (final other in await _store.queueEntries()) {
       if (other.seq <= afterSeq || !other.isPending || other.kind != queueRpc) {
         continue;
+      }
+      if (_isStaleSwitch(other, table, id)) {
+        break;
       }
       final target = other.payload['target'];
       final args = other.payload['args'];
