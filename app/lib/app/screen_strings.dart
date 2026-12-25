@@ -347,6 +347,9 @@ const String emptyTitleText = '제목 없음';
 
 /// [확인: 원본 화면 `13-detail-checklist`] 날짜가 없을 때의 연한 안내와 본문 칸의 안내.
 const String detailDatePlaceholder = '날짜 및 주의사항';
+
+/// 날짜가 있는 상세 날짜 줄의 접근성 이름 (5A 계약 4장).
+String a11yDetailDate(String date) => '날짜 $date';
 const String detailBodyHint = '설명';
 
 /// [임시, Q84] 상세 제목 칸의 안내 글 (캡처에 제목이 빈 상세가 없다).

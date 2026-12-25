@@ -23,6 +23,7 @@ import 'completed_card.dart';
 import 'list_body.dart';
 import 'rejection_text.dart';
 import 'sort_sheet.dart';
+import 'sync_notice_line.dart';
 
 /// 목록 화면 (1T 받은편지함 최소 화면에서 일반화, 문구는 Q30·Q84 임시). 메뉴에서 고른 줄의 제목과 그 줄의 미완료 할 일을
 /// **평평하게** 보여 주는 바탕이다 (4A-1 계약 Q-b (가): 체크 상자·우선순위 색·정렬·묶음·접기·완료 칸은 4A-2). 파일 이름은 1T 때 그대로 둔다.
@@ -363,7 +364,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                   builder: (context, notice, _) =>
                                       notice == null
                                       ? const SizedBox.shrink()
-                                      : _SyncNoticeLine(
+                                      : SyncNoticeLine(
                                           notice: notice,
                                           store: session.store,
                                         ),
@@ -657,49 +658,6 @@ class _SendRoleMarker extends StatelessWidget {
             label: (permission.data ?? false) ? '동기화 보내기 담당 탭' : '동기화 보내기 대기 탭',
             container: true,
             child: const SizedBox(width: 1, height: 1),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// 엔진 안내 한 줄 (접근성 이름 `동기화 안내`). 「다른 기기에서 바뀜」은 00 §8.3 따옴표 문구 그대로, 「저장 못 함」은 서버 거절 코드가 있으면
-/// 문구 표(Q6·Q7, `core/errors/error_messages.dart`)의 글자, 없으면 Q61 임시 문구다.
-class _SyncNoticeLine extends StatelessWidget {
-  const _SyncNoticeLine({required this.notice, required this.store});
-
-  final SyncNotice notice;
-  final LocalStore store;
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<String>(
-      key: ValueKey(notice),
-      future: switch (notice.kind) {
-        SyncNoticeKind.changedElsewhere => Future.value('다른 기기에서 바뀜'),
-        SyncNoticeKind.movedToInbox => Future.value(str.movedToInboxNotice),
-        SyncNoticeKind.saveFailed => rejectionTextFor(
-          store,
-          code: notice.code,
-          table: notice.table,
-          rowId: notice.rowId,
-        ),
-      },
-      builder: (context, snapshot) {
-        final text = snapshot.data;
-        if (text == null) {
-          return const SizedBox.shrink();
-        }
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-          child: Semantics(
-            label: '동기화 안내',
-            child: Text(
-              text,
-              key: const Key('sync-notice'),
-              style: TextStyle(color: Theme.of(context).colorScheme.tertiary),
-            ),
           ),
         );
       },

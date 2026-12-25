@@ -20,6 +20,7 @@ import '../../app/layout.dart'
         detailBarLeftPadding,
         isWideLayout;
 import '../../app/screen_strings.dart' as str;
+import '../../app/settings_route.dart';
 import '../../app/sync_session.dart';
 import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_messages.dart';
@@ -28,9 +29,12 @@ import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/quick_add/draft.dart';
 import '../../core/rules/quick_add/initial_values.dart';
+import '../../core/rules/schedule/schedule_draft.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
+import '../../data/schedule/schedule_columns.dart';
+import '../../data/schedule/schedule_save.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../../data/sync/typed_journal.dart';
@@ -39,8 +43,10 @@ import '../../platform/input_focus/input_focus.dart';
 import '../common/labeled_text_field.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
+import '../quick_date/date_sheet.dart';
 import '../task_list/list_body.dart' show rowDateTexts;
 import '../task_list/rejection_text.dart';
+import '../task_list/sync_notice_line.dart';
 import '../task_list/task_row.dart';
 import 'anchored_menu.dart';
 import 'attach_dialog.dart';
@@ -186,6 +192,9 @@ class TaskDetailViewState extends State<TaskDetailView>
   Timer? _toastTimer;
   String? _toast;
 
+  /// 이 할 일의 「다른 기기에서 바뀜」 (00 §8.3, 5A A20b). 목록의 안내 줄은 상세·달력 시트 뒤에 가린다. 할 일마다 새로 만든다.
+  late ValueNotifier<SyncNotice?> _syncNotice;
+
   /// 마지막으로 시작한 저장 (모드를 바꾸기 전에 본문 저장이 끝나기를 기다린다, §5.4 「본문 반영」이 먼저).
   Future<void> _lastSave = Future<void>.value();
 
@@ -307,6 +316,7 @@ class TaskDetailViewState extends State<TaskDetailView>
         : null;
     _focusTitleWhenSeen = focusTitle;
     _rejectedHere = false;
+    _syncNotice = ValueNotifier(null);
     _autosave = _makeAutosave(id, '', '');
     final store = widget.session.store;
     _subscriptions
@@ -627,6 +637,11 @@ class TaskDetailViewState extends State<TaskDetailView>
         rowId == _boundId ||
         _descendants.contains(rowId) ||
         _items.any((i) => i['id'] == rowId);
+    if (notice.kind == SyncNoticeKind.changedElsewhere &&
+        (rowId == _boundId || _items.any((i) => i['id'] == rowId))) {
+      // 같은 안내가 다시 와도 새로 보인다 (객체가 다르다).
+      _syncNotice.value = notice;
+    }
     if (mine && notice.kind == SyncNoticeKind.movedToInbox) {
       _showToast(str.movedToInboxNotice);
     }
@@ -982,6 +997,71 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
   }
 
+  // ── 날짜 (§5.6 「직접 고르기」, 5A 계약 A42) ─────────────────────
+
+  Widget _syncNoticeLine(ValueNotifier<SyncNotice?> notice) =>
+      ValueListenableBuilder<SyncNotice?>(
+        valueListenable: notice,
+        builder: (context, value, _) => value == null
+            ? const SizedBox.shrink()
+            : SyncNoticeLine(notice: value, store: widget.session.store),
+      );
+
+  /// 달력 시트를 열고 고른 일정을 저장한다. 연 순간의 행(`seen`)에 견줘 **바꾼 열만** 쓴다 (Q210). 그 사이 일정이 달라졌으면
+  /// 엔진이 덮지 않고 「다른 기기에서 바뀜」을 낸다.
+  Future<void> _openDate() async {
+    if (_task == null || guardEdit()) {
+      return;
+    }
+    final session = widget.session;
+    final id = _boundId;
+    final navigator = Navigator.of(context);
+    final seen = await session.store.getRow('tasks', id);
+    if (seen == null || !mounted || _boundId != id) {
+      return;
+    }
+    final columns = ScheduleColumns.fromRow(seen);
+    if (columns.unreadable) {
+      _showToast(str.saveFailedNotice); // 읽지 못한 날짜를 빈 값으로 보이고 덮지 않는다
+      return;
+    }
+    final result = await showDateSheet(
+      context,
+      initial: scheduleDraftFromRow(seen),
+      clock: session.clock,
+      zones: session.timeZones.zones,
+      pro: session.pro,
+      onOpenSettings: () => unawaited(navigator.push(settingsRoute(session))),
+      exDates: columns.exDates,
+      banner: _syncNoticeLine(_syncNotice),
+    );
+    final draft = switch (result) {
+      DateSheetSaved(:final draft) => draft,
+      DateSheetDeleted() => ScheduleDraft(),
+      null => null,
+    };
+    // 창이 열린 동안 폭이 바뀌어 이 상세(패널)가 사라져도 고른 값은 저장한다 (A11). 그 사이 편집할 수 없게 됐으면 저장하지 않는다.
+    if (draft == null || (mounted && _boundId == id && guardEdit())) {
+      return;
+    }
+    try {
+      final saved = await session.engine.saveSchedule(
+        id,
+        seen: seen,
+        draft: draft,
+        appZoneName: await session.timeZones.timeZoneForNewSchedule(),
+        deviceZone: session.timeZones.zones.deviceZone,
+      );
+      if (saved == ScheduleSaveResult.unavailable && mounted) {
+        _showToast(str.saveFailedNotice);
+      }
+    } on Object {
+      if (mounted) {
+        _showToast(str.saveFailedNotice);
+      }
+    }
+  }
+
   // ── 그리기 ─────────────────────────────────────────────────────
 
   String get _listName {
@@ -1066,6 +1146,10 @@ class TaskDetailViewState extends State<TaskDetailView>
                         maintainState: true,
                         child: _toolbar(),
                       ),
+                      // 패널은 옆의 목록 안내 줄이 보인다. 자리를 바꾸지 않게 위젯은 늘 둔다.
+                      widget.frame == DetailFrame.panel
+                          ? const SizedBox.shrink()
+                          : _syncNoticeLine(_syncNotice),
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, constraints) {
@@ -2121,15 +2205,25 @@ class TaskDetailViewState extends State<TaskDetailView>
         Expanded(
           child: Semantics(
             container: true,
-            label: date ?? str.detailDatePlaceholder,
+            button: true,
+            label: date == null
+                ? str.detailDatePlaceholder
+                : str.a11yDetailDate(date),
+            onTap: () => unawaited(_openDate()),
             excludeSemantics: true,
-            child: Text(
-              date ?? str.detailDatePlaceholder,
-              style: TextStyle(
-                fontSize: 17,
-                color: date == null
-                    ? const Color(inputHintColor)
-                    : appPrimaryColor,
+            child: InkWell(
+              onTap: () => unawaited(_openDate()),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  date ?? str.detailDatePlaceholder,
+                  style: TextStyle(
+                    fontSize: 17,
+                    color: date == null
+                        ? const Color(inputHintColor)
+                        : appPrimaryColor,
+                  ),
+                ),
               ),
             ),
           ),

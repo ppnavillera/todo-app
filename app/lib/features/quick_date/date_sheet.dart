@@ -82,6 +82,7 @@ Future<DateSheetResult?> showDateSheet(
   List<DateTime> exDates = const [],
   bool simpleList = false,
   bool fromQuickAdd = false,
+  Widget? banner,
 }) => showModalBottomSheet<DateSheetResult>(
   context: context,
   isScrollControlled: true,
@@ -100,6 +101,7 @@ Future<DateSheetResult?> showDateSheet(
     exDates: exDates,
     simpleList: simpleList,
     fromQuickAdd: fromQuickAdd,
+    banner: banner,
   ),
 );
 
@@ -116,6 +118,7 @@ class DateSheet extends StatefulWidget {
     this.exDates = const [],
     this.simpleList = false,
     this.fromQuickAdd = false,
+    this.banner,
   });
 
   final ScheduleDraft initial;
@@ -130,6 +133,9 @@ class DateSheet extends StatefulWidget {
   final List<DateTime> exDates;
   final bool simpleList;
   final bool fromQuickAdd;
+
+  /// 시트 맨 위에 보일 것. 시트가 가리는 화면의 안내를 부르는 쪽이 넘긴다 (5A 계약 A20b).
+  final Widget? banner;
 
   @override
   State<DateSheet> createState() => _DateSheetState();
@@ -657,6 +663,7 @@ class _DateSheetState extends State<DateSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                ?widget.banner,
                 _header(pro),
                 Flexible(
                   child: SingleChildScrollView(
