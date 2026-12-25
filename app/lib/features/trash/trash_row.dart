@@ -183,6 +183,8 @@ class _TrashRowState extends State<TrashRow> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
+        // 줄의 여백에서 시작한 끌기도 받는다.
+        behavior: HitTestBehavior.opaque,
         onHorizontalDragDown: (details) => _downX = details.globalPosition.dx,
         onHorizontalDragStart: (_) {
           // 화면 왼쪽 가장자리의 끌기는 서랍·뒤로가기의 것 (6A D15).

@@ -482,6 +482,7 @@ class _SwipeRowState extends State<SwipeRow> {
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
           child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onHorizontalDragDown: widget.enabled
                 ? (details) => _downX = details.globalPosition.dx
                 : null,
