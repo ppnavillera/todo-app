@@ -290,7 +290,7 @@
 
 | § | 예시·표·경계값 | 테스트 파일 | 정책 상수 |
 |---|---|---|---|
-| §15.4 | 기본 표 7행(+MATRIX), 빈 저장값 → TASK 만, N ≤ C / N > C (C=4·5), 4개 한도, TASK 끄기 | `test/core/rules/tab_bar/`(새) | 탭 기본값·최대 개수 기본값·MATRIX 더함 [추정] (새 상수) |
+| §15.4 | 기본 표 7행(+MATRIX), 빈 저장값 → TASK 만, N ≤ C / N > C (C=4·5), 4개 한도, TASK 끄기 | `test/core/rules/tab_bar/`(새) | 탭 기본값·최대 개수 기본값 [추정], MATRIX 의 자리 [확인: 원본 화면] (0.3) (새 상수) |
 | §5.12 아젠다 | 표 5행, 「마감 − 1ms」, 표시 순서 | `test/core/rules/agenda/`(있음) | `agendaDisplayOrder` |
 | §5.12 목록 모드 | 고른 날 거름 → 시간/종일 순 → 하위 트리, 「완료」 묶음 | `test/core/rules/calendar/upcoming_list_test.dart`(새) | `upcomingGroupedByDate` |
 | §4.10, §7.6 | `date:` 보기의 값, 값 없는 줄, 끌어 놓은 뒤의 값 | `calendar/date_order_test.dart`(새) | 값 없는 줄의 자리 [추정] (새 상수) |
