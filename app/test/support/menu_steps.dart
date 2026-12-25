@@ -17,13 +17,15 @@ Future<AppTestBed> openMenuApp(
   void Function(AppTestBed bed)? seed,
   Size? size,
   SyncHarness? harness,
+  Future<String?> Function()? readTimeZoneName,
 }) async {
   if (size != null) {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
   }
-  final bed = AppTestBed(signedInUserId: 'user-a', harness: harness);
+  final bed = AppTestBed(signedInUserId: 'user-a', harness: harness)
+    ..readTimeZoneName = readTimeZoneName;
   await tester.runAsync(() async {
     bed.harness.remote.addList(serverList(id: SyncHarness.inboxId, changedAt: '2026-11-10T08:00:00.000000+00:00'));
     seed?.call(bed);

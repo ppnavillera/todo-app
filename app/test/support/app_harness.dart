@@ -134,10 +134,13 @@ class AppTestBed {
       auth: auth,
       openSession: (userId) {
         openSessionCalls++;
-        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: journalStorage);
+        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: journalStorage, readTimeZoneName: readTimeZoneName);
       },
     );
   }
+
+  /// 기기 시간대 이름 읽기의 가짜 (00 §8.4). 기본은 없다(읽기 실패와 같다). 앱을 열기 전에 넣는다.
+  Future<String?> Function()? readTimeZoneName;
 
   /// 웹의 치던 글 기록 (Q176). 기본은 없다(안드로이드와 같다). 앱을 열기 전에 넣는다.
   JournalStorage? journalStorage;
