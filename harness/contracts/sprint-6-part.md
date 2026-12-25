@@ -20,7 +20,7 @@
 - 커밋: `ff6eba8..474cc1c` (24개)와 이 문서의 커밋. push·합치기는 하지 않았다.
 - 그 뒤의 수정 커밋: 완료 목록 「이동」의 선택 유지, 필터 빈 결과 확정 주석(4장).
 - 검토(`harness/reviews/review-6-pre.md`)의 중1~중7·낮1~낮11 과 「사람이 정할 것」 1~5 를 반영한 수정 커밋: `22e0193..` (6장).
-- 재확인(`review-6-pre.md` 9장)의 재1~재3 을 고친 수정 커밋은 6.1.
+- 재확인(`review-6-pre.md` 9장)의 재1~재3 을 고친 수정 커밋은 6.1, 재4~재8 은 6.2.
 - 기준 커밋 `50e533f` 대비 **기존 파일 변경은 `policies.dart`(더하기만) 뿐**이다. 1·2단계에서 새로 만든 파일(`swipe_judge.dart`, `selection_widgets.dart`, `overflow_menu.dart`, `trash_row.dart` 와 그 시험)은 3단계에서 고쳤다.
 - 새 패키지 없음. `docs/`·`features.json`·`progress.md` 는 바꾸지 않았다.
 
@@ -68,7 +68,7 @@
 1. `TrashScreen`, `ClosedListScreen(screen: completed|abandoned)` 를 라우터·메뉴에 잇는다. 메뉴의 「완료」·「휴지통」 줄과 비어 있지 않을 때만의 「계획 취소」 줄은 아직 없다.
 2. 저장소 행을 `MenuTaskRow`·`MenuListRow`·`MenuGroupRow` 로 넘긴다. 휴지통은 `deletedAt`·`modifiedAt`·`parentId`, 완료는 `completedAtWall` 이 필요하다. `now`·`today` 는 앱 시간대의 벽시계 값이다.
 3. `ClosedListController` 를 화면마다 하나씩 세션 수준에 둔다(필터·선택 유지). `onOpen`·`onOpenList`·`onOpenMenu` 를 잇는다.
-4. `list_body.dart` 의 줄을 `SwipeRow` 로 감싼다. 같은 목록에 `SwipeRowGroup` 하나, 체크리스트 항목 줄은 `enabled: false`. `taskId` 에는 그 줄의 할 일 ID 를 넣고, 가장 바깥 위젯에 할 일 ID 로 key 를 준다(ID 가 바뀌면 상태를 닫지만, key 가 있어야 열린 단추가 그 할 일을 따라간다).
+4. `list_body.dart` 의 줄을 `SwipeRow` 로 감싼다. 같은 목록에 `SwipeRowGroup` 하나, 체크리스트 항목 줄은 `enabled: false`. `taskId` 에는 그 줄의 할 일 ID 를 넣고, 가장 바깥 위젯에 할 일 ID 로 key 를 준다(ID 가 바뀌면 상태를 닫고 누르고 있던 몸짓을 버리지만, key 가 있어야 열린 단추가 그 할 일을 따라간다).
 5. `TaskSelectionScreen` 에는 `ListViewModel.sections` 와 「완료」 칸 줄(`ViewRow`, 날짜 글자 포함)을 넘긴다. 접힘 상태는 `list_body` 와 따로라 들어오면 모두 펼쳐진다. 넓은 화면의 배치는 연결하는 쪽이 정한다.
 6. 화면 ⋮: `inbox_screen.dart` 의 `_ListOptionsButton` 을 `OverflowMenuButton(entries: listOptionEntries(...))` 로 바꾼다.
 7. 상세 ⋮: 「상단 고정」 뒤에 `detailStatusEntries` 를 넣고 임시 삭제 단추(행·상세)를 없앤다. 저장 → 닫기 → 삭제 대기의 순서(D20)와 빈 새 할 일 처리(A105)는 연결할 때 만든다.
@@ -80,7 +80,8 @@
 10. `UndoQueue` 를 화면 State 밖(세션)에 하나 두고 `SystemClock`·`SystemScheduler` 를 넣는다. `inbox_screen.dart` 의 완료 안내 `Timer` 를 `applied` 로 바꾼다.
 11. `UndoButtonLayer` 를 화면 전체 크기의 `Stack` 에 두고(내용만큼 작은 `Stack` 이면 위로 올라간다) 좁은 화면은 `bottomLift` 를 준다. `complete_notice.dart` 를 대신한다. 휴지통·완료 화면에도 ↶ 가 없으므로 얹는다.
 12. `confirm` 에서: 확정 순간의 `kept` 재판정(D7), 로컬 휴지통 반영 + R4 대기열, `detach` 행의 `parent_id` 비우기, 웹 동기 기록(D21). `batch.expectedVersions` 는 **보내기 직전에** 읽는다(확정 중에도 `bumpExpectedVersion` 이 올린다).
-    - 삭제를 넣을 때: `deleteTreeOf` 에 `kept` 와 `trashed`(이미 휴지통인 행 ID)를 넘기고, `PendingDelete` 의 `rootIds` 에 고른 행을 넣는다. `UndoQueue.delete` 가 false 면 이미 대기 중이라 받지 않은 것이다.
+    - 삭제를 넣을 때: `deleteTreeOf` 에 `kept` 와 `trashed`(이미 휴지통인 행 ID)를 넘기고, `PendingDelete` 의 `rootIds` 에 고른 행을 넣는다. `UndoQueue.delete` 가 false 면 이미 대기 중이거나 대기열을 치운 뒤라 받지 않은 것이다.
+    - **삭제할 것을 고를 때 `UndoQueue.hiddenIds` 를 늘 뺀다**(`rootIds`·`rowIds` 를 만들기 전). 대기 중인 것과 아닌 것이 섞인 묶음은 대기열이 받고, ↶ 는 그 묶음만 되돌려 앞에 대기하던 것은 지워진다(결A2). 화면은 대기 중인 줄을 숨기지만, 남아 있는 선택 ID 로 부르면 이 경우가 생긴다.
     - **서버에 없는 `kept` 할 일의 삭제는 대기열에 넣기 전에 영구 삭제 확인 창**을 띄운다(6A A21). 빠뜨리면 서버에 없는 글이 ↶ 만 남기고 없어진다.
 13. `hiddenIds` 를 목록·메뉴 개수·완료 칸·부모 후보에서 뺀다(일반·전체 목록은 `hidePendingDeleteInLists`).
 14. 화면이 안 보이게 되면 `listLeft()`, **목록이 다시 보일 때만** `listShown()`. 잇달아 온 `listLeft()` 는 대기열이 무시하지만, `listShown()` 을 빠뜨리면 다음 이탈에서 확정하지 않는다(묶음은 자기 시간에 확정된다).
@@ -196,7 +197,7 @@
 
 ### 6.1 재확인의 새 지적 (2026-12-25)
 
-통과 판정이 아니다. `review-6-pre.md` 9장의 재1~재3 만 고쳤다. 재4~재8 은 고치지 않았다. 고친 곳은 다시 검토받지 않았다.
+통과 판정이 아니다. `review-6-pre.md` 9장의 재1~재3 만 고쳤다. 재4~재8 은 6.2. 고친 곳은 다시 검토받지 않았다.
 
 | 지적 | 처리 | 커밋 |
 |---|---|---|
@@ -207,3 +208,18 @@
 있던 시험의 기대값은 바꾸지 않았다.
 
 확인 (`ee3ceb0`): `flutter analyze` 0건, `flutter test` 3645 통과·1 건너뜀, `flutter test --platform chrome test/core` 1700 통과, `TZ=America/New_York flutter test test/core` 1700 통과.
+
+### 6.2 재확인의 남은 지적 (2026-12-26)
+
+통과 판정이 아니다. 고친 곳은 다시 검토받지 않았다.
+
+| 지적 | 처리 | 커밋 |
+|---|---|---|
+| 재4 | `SwipeRow` 안을 할 일 ID 로 key 를 준 `KeyedSubtree` 로 감싸, 누른 채 할 일이 바뀌면 그 몸짓을 버림 | `d90c483` |
+| 재5 | 치운 대기열의 `delete` 는 false | `6f50961` |
+| 재6 | 대기열에 없는 묶음은 다시 확정하지 않음 | `7256d2e` |
+| 재7 | **코드는 그대로.** ↶ 가 앞 묶음까지 되살리게 하려면 결A2(↶ 는 가장 최근 동작만)를 바꿔야 한다. 섞인 묶음을 통째로 거절해도 앞 묶음은 지워지고 새로 고른 것의 삭제만 말없이 빠진다. 부르는 쪽이 `hiddenIds` 를 빼는 것을 3장 12번에 적음 | 이 문서 |
+| 재8 | 시험 추가. 검토의 틀린 코드 6개를 복사본에 넣어 모두 잡힘 (누른 채 바뀐 줄의 것은 `KeyedSubtree` 의 key 를 고정한 모양으로) | `43188f5` |
+
+있던 시험의 기대값은 바꾸지 않았다.
+
