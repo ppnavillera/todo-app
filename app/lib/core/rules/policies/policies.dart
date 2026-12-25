@@ -248,8 +248,8 @@ const bool customRepeatIsPro = false;
 /// §5.9.2 사용자 지정 화면이 규칙 없이 돌아왔을 때 — [추정]. 00 §10: 반복 없음. 사용처: 2단계 `recurrence`.
 const bool noRuleReturnedMeansNoRepeat = true;
 
-/// §5.9.3 종료 조건 선택지 수 — [미확인]. 00 §10: 세 가지(안 함·날짜·횟수). 사용처: 5단계 화면.
-const int endConditionChoiceCount = 3;
+/// §5.9.3 종료 조건 창의 갈래 수 — 창은 「날짜별로 종료」·「카운트로 종료」 두 탭이고 끝 없음은 「반복 종료」 줄의 ✕ [확인: 원본 화면]. 00 §10 (2026-12-24 결6).
+const int endConditionChoiceCount = 2;
 
 /// §5.9.3 한 회차 건너뛰기가 `COUNT` 를 줄이는지 — [추정]. 00 §10: 줄임. 사용처: 2단계 `recurrence`.
 const bool skipOneReducesCount = true;
@@ -764,3 +764,19 @@ const bool attachmentPickSingleFile = true;
 /// §5.5 「항목 추가」 줄에 치고 Enter 없이 상세를 닫거나 벗어나면 그 글을 항목으로 더한다 (공백만 있으면 더하지 않는다) — 원본 동작 [미확인].
 /// 앱에서 확인 필요. 사람 결정 2026-12-24 (P3). false 면 버린다.
 const bool closingAddsTypedChecklistItem = true;
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 5A: 날짜·반복 화면 (계약 sprint-5A). 모두 〔바뀔 수 있음〕. 값마다 표시는 하나다.
+// ════════════════════════════════════════════════════════════════════
+
+/// §4.5 「지속 시간」에서 마감이 없는 할 일의 끝 = 시작 + 이 길이 — [추정] (원본 캡처 `34`: 오후 4:00 시작이 「4:00 - 5:00」). 표에 없는 새 갈래.
+const Duration durationDefaultLength = Duration(hours: 1);
+
+/// §4.5 「지속 시간」을 날짜 없는 할 일에서 열면 「하루 종일」이 켜진 채 시작한다 — [추정] (원본에서 못 봄. §5.6 「날짜 없음 = 종일」과 맞춤). 표에 없는 새 갈래.
+const bool durationTabAllDayWhenUndated = true;
+
+/// §5.9.2 마감일 기준 화면의 간격 범위가 완료일 기준(1~365)과 같다 — [미확인] (spec 은 완료일 기준의 범위만 말한다). 표에 없는 새 갈래.
+const bool dueIntervalRangeSameAsCompletion = true;
+
+/// §5.6 고급 칸 「09:00」은 사용자의 오전 설정 시각을 따른다 — [추정] (spec 은 「09:00」이라고만 적음). false 면 늘 기본 오전 시각. 표에 없는 새 갈래.
+const bool quickDateNineCellFollowsMorningSetting = true;

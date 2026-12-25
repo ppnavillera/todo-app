@@ -6,6 +6,19 @@ import 'repeat_rule.dart';
 
 enum CustomBasisTab { due, completion, dates }
 
+/// §5.9.2 [확인] 완료일 기준 화면의 간격 범위.
+const int completionIntervalMin = 1;
+const int completionIntervalMax = 365;
+
+/// 일자 목록의 쓰는 순서: 겹치는 값은 한 번만, 1~31 오름차순 뒤에 「마지막 날」(−1).
+List<int> orderedMonthDays(Iterable<int> days) {
+  final unique = days.toSet();
+  return [
+    ...unique.where((d) => d > 0).toList()..sort(),
+    ...unique.where((d) => d < 0).toList()..sort(),
+  ];
+}
+
 /// 사용자 지정 화면에서 사용자가 정한 것.
 class CustomRuleInput {
   const CustomRuleInput({
@@ -15,6 +28,7 @@ class CustomRuleInput {
     this.weekdays = const [],
     this.nthWeek,
     this.monthDay,
+    this.monthDays = const [],
     this.month,
     this.workdayFlag,
     this.skipHoliday = false,
@@ -37,6 +51,9 @@ class CustomRuleInput {
   /// 매월 「n번째 요일」의 주차 (1~5, 5 는 −1 로 쓴다).
   final int? nthWeek;
   final int? monthDay;
+
+  /// 매월 Each 의 여러 일자 (−1 = 「마지막 날」, 새로 정함 [추정]). 비어 있으면 [monthDay] 를 쓴다.
+  final List<int> monthDays;
   final int? month;
 
   /// 매월 근무일 플래그: 1(첫 근무일)·−1(마지막 근무일) [추정].
@@ -137,8 +154,11 @@ CustomRuleResult? buildCustomRule(CustomRuleInput input) {
             // 근무일 플래그가 켜져 있으면 그것만 넣는다.
             workday = input.workdayFlag;
           } else if (input.weekdays.isEmpty) {
-            if (input.monthDay != null) {
-              parts.add(MapEntry('BYMONTHDAY', '${input.monthDay}'));
+            final days = input.monthDays.isNotEmpty
+                ? orderedMonthDays(input.monthDays)
+                : [?input.monthDay];
+            if (days.isNotEmpty) {
+              parts.add(MapEntry('BYMONTHDAY', days.join(',')));
             }
           } else {
             parts.add(
