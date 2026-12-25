@@ -129,15 +129,17 @@ CustomRuleResult? buildCustomRule(CustomRuleInput input) {
       int? workday;
       switch (input.freq) {
         case 'WEEKLY':
-          if (input.weekdays.isNotEmpty)
+          if (input.weekdays.isNotEmpty) {
             parts.add(MapEntry('BYDAY', input.weekdays.join(',')));
+          }
         case 'MONTHLY':
           if (input.workdayFlag != null) {
             // 근무일 플래그가 켜져 있으면 그것만 넣는다.
             workday = input.workdayFlag;
           } else if (input.weekdays.isEmpty) {
-            if (input.monthDay != null)
+            if (input.monthDay != null) {
               parts.add(MapEntry('BYMONTHDAY', '${input.monthDay}'));
+            }
           } else {
             parts.add(
               MapEntry(
@@ -149,12 +151,15 @@ CustomRuleResult? buildCustomRule(CustomRuleInput input) {
             );
           }
         case 'YEARLY':
-          if (input.month != null)
+          if (input.month != null) {
             parts.add(MapEntry('BYMONTH', '${input.month}'));
-          if (input.weekdays.isNotEmpty)
+          }
+          if (input.weekdays.isNotEmpty) {
             parts.add(MapEntry('BYDAY', input.weekdays.join(',')));
-          if (input.monthDay != null)
+          }
+          if (input.monthDay != null) {
             parts.add(MapEntry('BYMONTHDAY', '${input.monthDay}'));
+          }
         default:
           break;
       }
