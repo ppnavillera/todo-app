@@ -19,12 +19,12 @@ class AutosaveController {
     String title = '',
     String body = '',
     bool savesValueAtRunTime = autosaveSavesValueAtRunTime,
-  })  : _clock = clock,
-        _scheduler = scheduler,
-        _save = save,
-        _savesValueAtRunTime = savesValueAtRunTime,
-        _title = title,
-        _body = body;
+  }) : _clock = clock,
+       _scheduler = scheduler,
+       _save = save,
+       _savesValueAtRunTime = savesValueAtRunTime,
+       _title = title,
+       _body = body;
 
   final Clock _clock;
   final Scheduler _scheduler;
