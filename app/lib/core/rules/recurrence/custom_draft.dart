@@ -35,6 +35,17 @@ enum YearlyMode { each, nth }
 /// 매월·매년 「마지막」 주차.
 const int lastWeek = -1;
 
+/// 매월 Each 의 「마지막 날」.
+const int lastMonthDay = -1;
+
+/// 화면에 스위치가 없는 건너뛰기 플래그와, 그것을 읽어 온 탭·주기.
+typedef HiddenSkip = ({
+  CustomBasisTab tab,
+  CustomUnit unit,
+  bool holiday,
+  bool officialWorkday,
+});
+
 /// 요일 코드 `MO`…`SU` (월요일부터).
 final List<String> weekdayCodes = List.unmodifiable([
   for (var d = DateTime.monday; d <= DateTime.sunday; d++) weekdayCode(d),
@@ -57,6 +68,7 @@ class CustomDraft {
     required this.skipWeekend,
     required this.dates,
     this.end,
+    this.hidden,
   });
 
   /// 저장된 [rule]·[basis](저장 값)에서. 규칙이 없으면 할 일 시작일 [start] 로 채운 「매주」다 (원본 `36`).
@@ -95,6 +107,17 @@ class CustomDraft {
       CustomTab.dates => CustomBasisTab.dates,
     };
     final end = repeatEndOf(rule);
+    final holiday = parsed.skip.contains('HOLIDAY');
+    final officialWorkday = parsed.skip.contains('OFFICIAL_WORKDAY');
+    HiddenSkip? hidden(CustomBasisTab tab, CustomUnit unit) =>
+        holiday || officialWorkday
+        ? (
+            tab: tab,
+            unit: unit,
+            holiday: holiday,
+            officialWorkday: officialWorkday,
+          )
+        : null;
     if (parsed.isErule) {
       return base.copyWith(
         tab: CustomBasisTab.dates,
@@ -108,6 +131,7 @@ class CustomDraft {
               ),
         },
         end: end,
+        hidden: hidden(CustomBasisTab.dates, base.unit),
       );
     }
     final unit = CustomUnit.of(parsed.freq);
@@ -117,6 +141,7 @@ class CustomDraft {
       interval: parsed.interval,
       skipWeekend: parsed.skip.contains('WEEKEND'),
       end: end,
+      hidden: hidden(tab, unit),
     );
     // 요일 토큰 `2TU`·`-1FR`·`MO`.
     final days = [
@@ -187,6 +212,16 @@ class CustomDraft {
 
   /// 규칙에 이미 있던 종료 조건 (화면에서 바꾸지 않는다).
   final RepeatEnd? end;
+
+  /// 규칙에 있던 숨은 건너뛰기 플래그 ([customKeepsHiddenSkipFlags]).
+  final HiddenSkip? hidden;
+
+  /// 매년의 일자. 고른 달에 없으면 그 달의 마지막 날이다. 휠이 달을 지나가는 동안 고른 값을 잃지 않게 [yearDay] 는 바꾸지 않는다.
+  int get effectiveYearDay {
+    // 윤년으로 세어 2월 29일까지 둔다.
+    final most = DateTime.utc(2024, month + 1, 0).day;
+    return yearDay > most ? most : yearDay;
+  }
 
   /// 간격의 범위 (§5.9.2, [dueIntervalRangeSameAsCompletion]).
   int get intervalMin => completionIntervalMin;
@@ -259,6 +294,15 @@ class CustomDraft {
       _ => null,
     };
     final skip = showsSkipWeekend && skipWeekend;
+    final kept = hidden;
+    // 탭이나 주기를 바꾸면 새 규칙이므로 숨은 플래그는 옮기지 않는다.
+    final keep =
+        customKeepsHiddenSkipFlags &&
+        kept != null &&
+        kept.tab == tab &&
+        (tab == CustomBasisTab.dates || kept.unit == unit);
+    final holiday = keep && kept.holiday;
+    final officialWorkday = keep && kept.officialWorkday;
     switch (tab) {
       case CustomBasisTab.dates:
         final sorted = dates.toList()..sort();
@@ -267,6 +311,7 @@ class CustomDraft {
           dates: [for (final d in sorted) '${ymdOf(d)}'.padLeft(8, '0')],
           count: endCount,
           until: endUntil,
+          skipHoliday: holiday,
         );
       case CustomBasisTab.completion:
         return CustomRuleInput(
@@ -274,6 +319,8 @@ class CustomDraft {
           freq: unit.freq,
           interval: interval,
           skipWeekend: skip,
+          skipHoliday: holiday,
+          skipOfficialWorkday: officialWorkday,
         );
       case CustomBasisTab.due:
         final monthNth =
@@ -298,7 +345,7 @@ class CustomDraft {
               ? orderedMonthDays(monthDays)
               : const [],
           monthDay: unit == CustomUnit.year && yearlyMode == YearlyMode.each
-              ? yearDay
+              ? effectiveYearDay
               : null,
           month: unit == CustomUnit.year ? month : null,
           workdayFlag:
@@ -306,6 +353,8 @@ class CustomDraft {
               ? workdayFlag
               : null,
           skipWeekend: skip,
+          skipHoliday: holiday,
+          skipOfficialWorkday: officialWorkday,
           count: endCount,
           until: endUntil,
         );
@@ -331,6 +380,7 @@ class CustomDraft {
     bool? skipWeekend,
     Set<DateTime>? dates,
     RepeatEnd? end,
+    HiddenSkip? hidden,
   }) => CustomDraft(
     tab: tab ?? this.tab,
     unit: unit ?? this.unit,
@@ -347,5 +397,6 @@ class CustomDraft {
     skipWeekend: skipWeekend ?? this.skipWeekend,
     dates: dates ?? this.dates,
     end: end ?? this.end,
+    hidden: hidden ?? this.hidden,
   );
 }

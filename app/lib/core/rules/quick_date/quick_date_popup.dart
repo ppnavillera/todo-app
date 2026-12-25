@@ -34,13 +34,14 @@ int timeCellMinute(String value, SmartTimeSettings settings) => switch (value) {
 int relativeCellMinutes(String value) =>
     int.parse(value.substring(0, value.length - 1));
 
-/// 누를 수 있는가. 「삭제」는 날짜가 있어야 하고 [추정], 「반복 건너뛰기」는 [canSkip], 상대 시간은 시간 지정 일정이어야 한다 (Q47).
+/// 누를 수 있는가. 「삭제」는 [quickDateClearNeedsDate], 「반복 건너뛰기」는 [canSkip], 상대 시간은 시간 지정 일정이어야 한다 (Q47).
 bool quickCellEnabled(
   QuickCell cell, {
   required DateSpec current,
   required bool canSkip,
 }) => switch ((cell.kind, cell.value)) {
-  (QuickCellKind.date, 'clear') => current.start != null,
+  (QuickCellKind.date, 'clear') =>
+    !quickDateClearNeedsDate || current.start != null,
   (QuickCellKind.repeat, 'skip') => canSkip,
   (QuickCellKind.relative, _) => current.start != null && !current.isAllDay,
   _ => true,

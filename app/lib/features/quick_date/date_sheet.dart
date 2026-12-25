@@ -154,8 +154,19 @@ class _DateSheetState extends State<DateSheet> {
 
   void _close([DateSheetResult? result]) => Navigator.of(context).pop(result);
 
-  // 반복이나 시각 없이 ✓ 를 눌러도 날짜가 없으면 오늘 종일이다 [추정].
-  void _save() => _close(DateSheetSaved(_draft.dated(_today)));
+  void _save() {
+    var draft = _draft;
+    // 「지속 시간」 탭에 보이는 시작~끝을 그대로 돌려준다. 마감이 없는 시간 지정은 탭에서 기본 길이로 보인다.
+    if (_durationShown && draft.date.due == null) {
+      final fields = _fields;
+      if (!fields.allDay) {
+        draft = draft.withDate(fields.toDateSpec());
+      }
+    }
+    _close(
+      DateSheetSaved(saveWithoutDateUsesToday ? draft.dated(_today) : draft),
+    );
+  }
 
   Future<void> _pickTime() async {
     final start = _draft.date.start;
@@ -192,17 +203,19 @@ class _DateSheetState extends State<DateSheet> {
       await _pickCustom(start, today);
       return;
     }
-    // 같은 것을 다시 고르면 종료 조건까지 그대로 둔다. 다른 것을 고르면 종료 조건은 없어진다 [추정].
+    // 같은 것을 다시 고르면 종료 조건까지 그대로 둔다. 다른 것을 고를 때는 [presetChangeDropsRepeatEnd].
     if (picked == checked) {
       return;
     }
-    _apply(
-      _draft.withRepeat(
-        presetRule(picked, start: start),
-        picked == Preset.none ? null : presetBasis,
-        today: today,
-      ),
+    var next = _draft.withRepeat(
+      presetRule(picked, start: start),
+      picked == Preset.none ? null : presetBasis,
+      today: today,
     );
+    if (!presetChangeDropsRepeatEnd) {
+      next = next.withEnd(repeatEndOf(rule));
+    }
+    _apply(next);
   }
 
   Future<void> _pickCustom(DateTime start, DateTime today) async {

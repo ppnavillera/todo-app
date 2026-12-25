@@ -780,3 +780,16 @@ const bool dueIntervalRangeSameAsCompletion = true;
 
 /// §5.6 고급 칸 「09:00」은 사용자의 오전 설정 시각을 따른다 — [추정] (spec 은 「09:00」이라고만 적음). false 면 늘 기본 오전 시각. 표에 없는 새 갈래.
 const bool quickDateNineCellFollowsMorningSetting = true;
+
+/// §5.6 팝업의 「삭제」는 날짜가 없으면 흐리다 — [추정] (원본 캡처 `31` 의 날짜 없는 할 일에서 흐린 것을 「날짜가 없어서」로 읽음). 표에 없는 새 갈래.
+const bool quickDateClearNeedsDate = true;
+
+/// §5.6 달력 시트에서 날짜 없이 ✓ 를 누르면 오늘 종일로 저장한다 — [추정] (원본에서 못 봄). 표에 없는 새 갈래.
+const bool saveWithoutDateUsesToday = true;
+
+/// §5.9.3 프리셋을 다른 것으로 바꾸면 종료 조건을 없앤다 (같은 것을 다시 고르면 그대로) — [추정] (원본에서 못 봄). 표에 없는 새 갈래.
+const bool presetChangeDropsRepeatEnd = true;
+
+/// §5.9.2 사용자 지정 화면에 보이지 않는 건너뛰기 플래그(공휴일·공식 근무일)는 탭과 주기를 바꾸지 않으면 다시 저장할 때 남긴다
+/// — [추정] (spec 은 플래그를 규칙에 옮긴다고만 적음, 화면에 스위치는 없음: 결16). 표에 없는 새 갈래.
+const bool customKeepsHiddenSkipFlags = true;

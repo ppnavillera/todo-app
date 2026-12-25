@@ -426,8 +426,8 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
                     child: _chip(
                       label: rs.lastDay,
                       name: rs.lastDay,
-                      selected: _draft.monthDays.contains(lastWeek),
-                      onTap: () => _set(_draft.toggleMonthDay(lastWeek)),
+                      selected: _draft.monthDays.contains(lastMonthDay),
+                      onTap: () => _set(_draft.toggleMonthDay(lastMonthDay)),
                     ),
                   ),
                 ),
@@ -463,15 +463,7 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
             name: rs.monthWheelName,
             items: [for (var m = 1; m <= 12; m++) rs.monthName(m)],
             index: _draft.month - 1,
-            onChanged: (i) {
-              final most = DateTime.utc(2024, i + 2, 0).day;
-              _set(
-                _draft.copyWith(
-                  month: i + 1,
-                  yearDay: _draft.yearDay > most ? most : _draft.yearDay,
-                ),
-              );
-            },
+            onChanged: (i) => _set(_draft.copyWith(month: i + 1)),
           ),
           if (_draft.yearlyMode == YearlyMode.nth)
             _nthWheels()
@@ -483,7 +475,7 @@ class _CustomRepeatScreenState extends State<CustomRepeatScreen> {
                   _chip(
                     label: '$day',
                     name: '$day일',
-                    selected: _draft.yearDay == day,
+                    selected: _draft.effectiveYearDay == day,
                     onTap: () => _set(_draft.copyWith(yearDay: day)),
                   ),
               ], 7),

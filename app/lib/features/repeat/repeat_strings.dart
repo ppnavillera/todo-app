@@ -143,7 +143,7 @@ String describeDraft(CustomDraft draft) {
         case CustomUnit.year:
           final every = n == 1 ? '매년' : '$n년마다';
           final part = draft.yearlyMode == YearlyMode.each
-              ? '${draft.yearDay}일'
+              ? '${draft.effectiveYearDay}일'
               : '${_ordinal(draft.nthWeek)}${weekdayName(draft.nthWeekday)}';
           return '$every ${draft.month}월 $part에';
       }
