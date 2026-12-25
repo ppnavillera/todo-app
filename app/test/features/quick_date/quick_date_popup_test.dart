@@ -144,13 +144,12 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('좁은 화면(360×640)의 고급 12칸이 넘치지 않는다', (tester) async {
-      await open(
-        tester,
-        mode: QuickDateMode.advanced,
-        size: const Size(360, 640),
-      );
-      expect(tester.takeException(), isNull);
+    testWidgets('세 폭(360·800·1280)에서 고급 12칸이 넘치지 않는다', (tester) async {
+      for (final size in screenSizes) {
+        await open(tester, mode: QuickDateMode.advanced, size: size);
+        expect(tester.takeException(), isNull, reason: '$size');
+        await tester.pumpWidget(const SizedBox());
+      }
     });
   });
 }

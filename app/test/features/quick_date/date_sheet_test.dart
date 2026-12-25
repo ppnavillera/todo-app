@@ -173,21 +173,24 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('좁은 화면(360×640)에서 넘치지 않는다', (tester) async {
+    testWidgets('세 폭(360·800·1280)에서 넘치지 않는다', (tester) async {
       final semantics = tester.ensureSemantics();
-      await open(
-        tester,
-        initial: ScheduleDraft(
-          date: DateSpec(start: d(2026, 12, 24, 16)),
-          rule: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
-          basis: '2',
-        ),
-        fromQuickAdd: true,
-        size: const Size(360, 640),
-      );
-      expect(tester.takeException(), isNull);
-      await press(tester, '지속 시간');
-      expect(tester.takeException(), isNull);
+      for (final size in screenSizes) {
+        await open(
+          tester,
+          initial: ScheduleDraft(
+            date: DateSpec(start: d(2026, 12, 24, 16)),
+            rule: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+            basis: '2',
+          ),
+          fromQuickAdd: true,
+          size: size,
+        );
+        expect(tester.takeException(), isNull, reason: '$size');
+        await press(tester, '지속 시간');
+        expect(tester.takeException(), isNull, reason: '$size');
+        await tester.pumpWidget(const SizedBox());
+      }
       semantics.dispose();
     });
   });
@@ -219,6 +222,26 @@ void main() {
       expect(find.bySemanticsLabel('설정 열기'), findsNothing);
       expect(find.bySemanticsLabel('저장'), findsOneWidget);
       expect(results, isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('§4.5 마감 없는 시간 지정은 탭에 보이는 끝까지 저장하고, 「날짜」 탭의 ✓ 는 그대로', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final initial = ScheduleDraft(date: DateSpec(start: d(2026, 12, 24, 16)));
+      var results = await open(tester, initial: initial);
+      await press(tester, '저장');
+      expect(saved(results).date, DateSpec(start: d(2026, 12, 24, 16)));
+      await tester.pumpWidget(const SizedBox());
+      results = await open(tester, initial: initial);
+      await press(tester, '지속 시간');
+      expect(find.text('지속 시간: 1시간'), findsOneWidget);
+      await press(tester, '저장');
+      expect(
+        saved(results).date,
+        DateSpec(start: d(2026, 12, 24, 16), due: d(2026, 12, 24, 17)),
+      );
       semantics.dispose();
     });
 

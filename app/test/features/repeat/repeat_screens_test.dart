@@ -202,16 +202,37 @@ void main() {
       semantics.dispose();
     });
 
-    testWidgets('좁은 화면(360×640)에서 넘치지 않는다', (tester) async {
-      for (final rule in [
-        null,
-        'RRULE:FREQ=MONTHLY;BYMONTHDAY=24',
-        'RRULE:FREQ=MONTHLY;BYDAY=2TU',
-        'RRULE:FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=14',
-      ]) {
-        await open(tester, rule: rule, basis: '0', size: const Size(360, 640));
-        expect(tester.takeException(), isNull, reason: '$rule');
-        await tester.pumpWidget(const SizedBox());
+    testWidgets('§5.9.2 매년 달 휠이 짧은 달을 지나가도 31일이 남는다', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final results = await open(
+        tester,
+        rule: 'RRULE:FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=31',
+        basis: '0',
+        size: const Size(420, 1600),
+      );
+      await tester.tap(find.text('10월'));
+      await tester.pumpAndSettle();
+      expect(find.text('매년 10월 31일에'), findsOneWidget);
+      await press(tester, '저장');
+      expect(
+        results.single!.rule!.rule,
+        'RRULE:FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=31',
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('세 폭(360·800·1280)에서 넘치지 않는다', (tester) async {
+      for (final size in screenSizes) {
+        for (final rule in [
+          null,
+          'RRULE:FREQ=MONTHLY;BYMONTHDAY=24',
+          'RRULE:FREQ=MONTHLY;BYDAY=2TU',
+          'RRULE:FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=14',
+        ]) {
+          await open(tester, rule: rule, basis: '0', size: size);
+          expect(tester.takeException(), isNull, reason: '$size $rule');
+          await tester.pumpWidget(const SizedBox());
+        }
       }
     });
   });

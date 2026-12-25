@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/recurrence/custom_draft.dart';
 import 'package:todo_app/core/rules/recurrence/custom_rule.dart';
+import 'package:todo_app/core/rules/recurrence/preset.dart';
 import 'package:todo_app/core/rules/recurrence/repeat_end.dart';
 
 DateTime d(int y, int m, int day) => DateTime.utc(y, m, day);
@@ -124,6 +125,57 @@ void main() {
       final v = draft().withTab(CustomBasisTab.completion);
       expect(v.intervalMin, 1);
       expect(v.intervalMax, 365);
+    });
+  });
+
+  group('§5.9.2 화면에 없는 건너뛰기 플래그와 매년의 일자', () {
+    test('§5.9.3 공식 근무일·공식 휴일 규칙을 다시 저장해도 플래그가 남는다', () {
+      for (final preset in const [
+        Preset.officialWorkday,
+        Preset.officialHoliday,
+      ]) {
+        final rule = presetRule(preset, start: d(2026, 12, 24))!;
+        expect(
+          draft(rule: rule, basis: '2').toResult()!.rule,
+          rule,
+          reason: rule,
+        );
+      }
+      expect(
+        draft(
+          rule: 'ERULE:NAME=CUSTOM;BYDATE=20261224;TT_SKIP=HOLIDAY',
+          basis: '0',
+        ).toResult()!.rule,
+        'ERULE:NAME=CUSTOM;BYDATE=20261224;TT_SKIP=HOLIDAY',
+      );
+    });
+
+    test('§5.9.2 주기를 바꾸면 숨은 플래그는 옮기지 않고, 돌아오면 되살아난다', () {
+      final rule = presetRule(Preset.officialHoliday, start: d(2026, 12, 24))!;
+      final v = draft(rule: rule, basis: '2');
+      expect(
+        v.copyWith(unit: CustomUnit.week).toResult()!.rule,
+        'RRULE:FREQ=WEEKLY;BYDAY=TH',
+      );
+      expect(
+        v
+            .copyWith(unit: CustomUnit.week)
+            .copyWith(unit: CustomUnit.day)
+            .toResult()!
+            .rule,
+        rule,
+      );
+    });
+
+    test('§5.9.2 매년의 일자는 고른 달에 없을 때만 마지막 날로 쓴다', () {
+      final v = draft(start: d(2026, 12, 31)).copyWith(unit: CustomUnit.year);
+      final february = v.copyWith(month: 2);
+      expect(february.effectiveYearDay, 29);
+      expect(february.copyWith(month: 10).effectiveYearDay, 31);
+      expect(
+        february.toResult()!.rule,
+        'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29',
+      );
     });
   });
 }

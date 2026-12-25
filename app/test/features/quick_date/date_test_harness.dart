@@ -13,6 +13,13 @@ DateTime d(int y, int m, int day, [int h = 0, int min = 0]) =>
 
 final DateTime testNow = DateTime.utc(2026, 12, 24, 3);
 
+/// 휴대폰·중간·넓은 폭 (계약 A22 의 세 폭).
+const List<Size> screenSizes = [
+  Size(360, 640),
+  Size(800, 600),
+  Size(1280, 800),
+];
+
 Clock testClock() => FakeClock(testNow);
 
 TimeZones testZones() {
