@@ -15,11 +15,12 @@
 | 6A 화면 | `features/common/undo_button.dart`(↶), `swipe_row.dart`(행 밀기·마우스 올림·길게 누르기), `move_sheet.dart`(이동 창), `task_action_strings.dart`, `features/task_list/task_selection_screen.dart`(선택 모드), `list_option_entries.dart`(화면 ⋮ 의 「선택」), `features/task_detail/detail_status_entries.dart`(상세 ⋮ 의 「계획 취소」·「삭제」) |
 | 공통 위젯 | `features/common/selection_widgets.dart`, `overflow_menu.dart`, `screen_notices.dart`, `load_more_sentinel.dart` |
 | 시험 | `app/test/core/rules/`, `app/test/features/` 의 같은 경로. 시험 이름에 명세 § |
-| 정책 값 | `policies.dart` 끝에 더하기만: `listLeftSurfaces`, `deleteConfirmCountsSelectedOnly`, `swipeFullRatio`·`swipeFullBeyondPanel`·`swipeFullMaxRatio`·`swipeOpenPanelFraction`·`swipeFlingVelocity`, `fullRightSwipeCompletes`, `trashSwipeMinDistance`, `swipeDrawerEdgeWidth`, `longPressDragSlop`, `completedEmptyListFilterMeansAll`, `trashSortedByModifiedAt`, `restoreNoticeOpensList`, `restoreNoticeDuration` |
+| 정책 값 | `policies.dart` 끝에 더하기만: `listLeftSurfaces`, `deleteConfirmCountsSelectedOnly`, `swipeFullRatio`·`swipeFullBeyondPanel`·`swipeFullMaxRatio`·`swipeOpenPanelFraction`·`swipeFlingVelocity`, `fullRightSwipeCompletes`, `trashSwipeMinDistance`, `swipeDrawerEdgeWidth`, `longPressDragSlop`, `completedEmptyListFilterMeansAll`, `trashSortedByModifiedAt`, `restoreNoticeOpensList`, `restoreNoticeDuration`, `swipeHoverRepressGuard`·`swipeHoverRepressSlop` |
 
 - 커밋: `ff6eba8..474cc1c` (24개)와 이 문서의 커밋. push·합치기는 하지 않았다.
 - 그 뒤의 수정 커밋: 완료 목록 「이동」의 선택 유지, 필터 빈 결과 확정 주석(4장).
 - 검토(`harness/reviews/review-6-pre.md`)의 중1~중7·낮1~낮11 과 「사람이 정할 것」 1~5 를 반영한 수정 커밋: `22e0193..` (6장).
+- 재확인(`review-6-pre.md` 9장)의 재1~재3 을 고친 수정 커밋은 6.1.
 - 기준 커밋 `50e533f` 대비 **기존 파일 변경은 `policies.dart`(더하기만) 뿐**이다. 1·2단계에서 새로 만든 파일(`swipe_judge.dart`, `selection_widgets.dart`, `overflow_menu.dart`, `trash_row.dart` 와 그 시험)은 3단계에서 고쳤다.
 - 새 패키지 없음. `docs/`·`features.json`·`progress.md` 는 바꾸지 않았다.
 
@@ -85,6 +86,7 @@
 14. 화면이 안 보이게 되면 `listLeft()`, **목록이 다시 보일 때만** `listShown()`. 잇달아 온 `listLeft()` 는 대기열이 무시하지만, `listShown()` 을 빠뜨리면 다음 이탈에서 확정하지 않는다(묶음은 자기 시간에 확정된다).
 15. 로그아웃·계정 전환: `signOut` 전에 `await confirmAll()`(실패하면 오류로 끝남), 이어서 보내기 1회. 보내기 시간 상한 상수(D5)는 아직 없다. `confirmAll()` 은 기다리는 사이의 새 삭제까지 확정하지만 끝난 뒤의 것은 모르므로, 그 뒤에는 삭제를 받지 않는다. `ClosedListController`(필터·선택)는 로그아웃·계정 전환 때 버려 다음 계정으로 넘어가지 않게 한다.
     - 완료 화면이 떠 있지 않을 때의 변화는, 다시 열었다가 완료해 완료 시각이 달라진 것만 화면이 알아챈다. 같은 시각으로 돌아온 것(되돌리기)까지 빼려면 데이터가 바뀔 때 `ClosedListController.reconcile(지금 줄)` 을 부른다.
+    - `ClosedListScreen.completedAtUtc`(할 일 ID → 저장된 `completed_at`)를 넘긴다. 넘기지 않으면 벽시계로 견주므로, 설정에서 앱 시간대를 바꾸고 완료 화면을 다시 열면 고른 것이 모두 빠진다. `reconcile` 을 밖에서 부를 때도 같은 `completedAtUtc` 를 넣는다(다르면 다시 열 때 빠진다).
 16. 강제 종료·탭 닫기에서는 대기열에 아무것도 부르지 않는다. 내 쓰기가 성공하면 `bumpExpectedVersion` 도 부른다(지금 `_bumpLaterTrash` 는 대기열만 고친다).
 
 ### 동작과 저장 경로
@@ -121,6 +123,10 @@
 - 「상단 고정 해제」 알약은 폭 112dp(캡처 없음).
 - 「+ 목록 추가」의 접근성 이름은 계약 6장대로 「+ 목록 추가」. 만든 목록으로 바로 옮긴다 [추정].
 - 검색 중에는 접은 폴더도 펼치고, 옮길 목록이 없는 폴더는 이동 창에 없다.
+
+- **마우스 올림 단추의 두 번 누르기** [추정]: 누른 뒤 500ms(`swipeHoverRepressGuard`) 동안, 앞에 누른 자리에서 8(`swipeHoverRepressSlop`) 안에서는 **다른 할 일**의 마우스 올림 단추를 받지 않는다. 「삭제」만이 아니라 다섯 단추 모두다. 받지 않은 누름도 시간을 다시 잰다. 마우스를 옮겨 누르거나, 같은 할 일을 누르거나, 키보드·보조 기술로 누르면 막지 않는다. 안내 문구는 없다.
+- 앞 동작이 끝나기 전에 끝까지 민 줄은 아무것도 실행하지 않고 닫는다.
+- 완료 목록의 선택은 화면이 떠 있는 동안에는 줄이 있으면 완료 시각이 바뀌어도 남는다. 화면을 다시 열 때만 시각이 달라진 것을 뺀다.
 
 ### 휴지통·완료·계획 취소
 - 복원 안내는 목록이 하나일 때만 `>` 가 있고 누를 수 있으며 3000ms 뒤 사라진다. 「회사으로 복원되었습니다.」는 계약 A58 문장 그대로다.
@@ -187,3 +193,17 @@
 
 연결해야만 끝나는 것 (앱에 연결하지 않아 지금 못 고침): 이동 창·빠른 지정이 저장 직전에 다시 거르기(창은 받는 쪽이 연다), `kept` 삭제 전의 확인 창, 로그아웃 때 컨트롤러 버리기 — 모두 3장.
 
+
+### 6.1 재확인의 새 지적 (2026-12-25)
+
+통과 판정이 아니다. `review-6-pre.md` 9장의 재1~재3 만 고쳤다. 재4~재8 은 고치지 않았다. 고친 곳은 다시 검토받지 않았다.
+
+| 지적 | 처리 | 커밋 |
+|---|---|---|
+| 재1 | 마우스 올림 단추를 누른 직후, 같은 자리에서 다른 할 일의 단추를 받지 않음 | `6baab5d` |
+| 재2 | 동작을 받지 않는 끝까지 밀기는 줄을 닫음 | `a9a4f62` |
+| 재3 | 화면이 떠 있는 동안은 줄이 있는지만 봄. 다시 열 때만 완료 시각을 견줌 (`completedAtUtc`, 3장 15번) | `ee3ceb0` |
+
+있던 시험의 기대값은 바꾸지 않았다.
+
+확인 (`ee3ceb0`): `flutter analyze` 0건, `flutter test` 3645 통과·1 건너뜀, `flutter test --platform chrome test/core` 1700 통과, `TZ=America/New_York flutter test test/core` 1700 통과.
