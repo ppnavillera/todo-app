@@ -22,8 +22,12 @@ void main() {
         );
 
     test('§5.9.6 B 31일 매월: 2월은 말일, 3월은 31일', () {
-      expect(preview('RRULE:FREQ=MONTHLY', d(2027, 1, 31), 2), {d(2027, 2, 28)});
-      expect(preview('RRULE:FREQ=MONTHLY', d(2027, 1, 31), 3), {d(2027, 3, 31)});
+      expect(preview('RRULE:FREQ=MONTHLY', d(2027, 1, 31), 2), {
+        d(2027, 2, 28),
+      });
+      expect(preview('RRULE:FREQ=MONTHLY', d(2027, 1, 31), 3), {
+        d(2027, 3, 31),
+      });
     });
 
     test('§5.9.6 1·15·마지막 날 묶음의 2월', () {
@@ -108,6 +112,28 @@ void main() {
         ),
         {d(2026, 12, 3)},
       );
+    });
+
+    // 2026-12-26 은 토요일: 「매주 평일」에 없는 시작일.
+    Set<DateTime> offRule(int count, {DateTime? today}) => preview(
+      rule: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=$count',
+      start: d(2026, 12, 26),
+      today: today ?? d(2026, 12, 25),
+      year: 2026,
+      month: 12,
+    );
+
+    test('§5.9.3 Q214 규칙에 없는 시작일도 1회로 센다: 3회 = 시작일 + 월·화', () {
+      expect(offRule(3), {d(2026, 12, 28), d(2026, 12, 29)});
+      expect(offRule(2), {d(2026, 12, 28)});
+    });
+
+    test('§5.9.3 Q214 규칙에 없는 시작일의 1회는 남은 표시가 없다', () {
+      expect(offRule(1), isEmpty);
+    });
+
+    test('§5.9.3 Q214 시작일이 지난 뒤에도 시작일을 센 채다', () {
+      expect(offRule(3, today: d(2026, 12, 29)), {d(2026, 12, 29)});
     });
 
     test('§5.9.1 완료일 기준은 다음 날짜를 모르므로 비어 있다', () {
