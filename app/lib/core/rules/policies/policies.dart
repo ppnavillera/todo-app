@@ -836,3 +836,30 @@ const Set<String> listLeftSurfaces = {'appHidden', 'settingsScreen', 'fullScreen
 
 /// §5.11.7 선택 삭제의 50개 판정은 자손을 뺀 **고른 수**로 한다 — [추정]. 6A D3.
 const bool deleteConfirmCountsSelectedOnly = true;
+
+// ── 행 밀기 (spec.md F8·§5.11.6·§5.11.8, 6A 결A4·D15, 6B D13·D19) ─────
+// 거리·속도 값은 원본에서 잴 수 없었다. 단위는 논리 픽셀.
+
+/// §5.11.6 F8 2 「끝까지」 민 것으로 보는 행 폭의 비율 — [추정]. 캡처 `61` 은 끝까지 민 뒤의 모양만 보인다.
+const double swipeFullRatio = 0.75;
+
+/// §5.11.6 F8 2 「끝까지」는 단추 묶음 폭보다 이만큼은 더 가야 한다 — [추정].
+const double swipeFullBeyondPanel = 40;
+
+/// §5.11.6 F8 2 「끝까지」 거리의 위쪽 한계(행 폭의 비율). 좁은 행에서도 닿을 수 있게 — [추정].
+const double swipeFullMaxRatio = 0.95;
+
+/// §5.11.6 짧게 밀었을 때 단추가 남는 거리(단추 묶음 폭의 비율) — [추정].
+const double swipeOpenPanelFraction = 0.5;
+
+/// §5.11.6 튕김으로 보는 가로 속도(px/s) — [추정].
+const double swipeFlingVelocity = 700;
+
+/// §5.11.6 오른쪽 끝까지 밀면 「완료」를 바로 실행한다 — [추정] (사람 결정 2026-12-25 결A4. 왼쪽 끝 = 「날짜」는 [확인]).
+const bool fullRightSwipeCompletes = true;
+
+/// §5.11.8 휴지통 밀기가 듣는 최소 거리 — [추정]. 6B D13·D19.
+const double trashSwipeMinDistance = 56;
+
+/// §5.11.6 화면 왼쪽 가장자리에서 시작한 끌기는 행 밀기가 아니다 — [추정]. 6A D15.
+const double swipeDrawerEdgeWidth = 24;
