@@ -561,4 +561,36 @@ void main() {
       handle.dispose();
     });
   });
+
+  group('§5.7 닫자마자 다시 연 창 (닫히는 움직임이 끝나기 전)', () {
+    /// Esc 로 닫기 시작하고, 옛 창이 아직 화면에 있을 때 다시 연다.
+    Future<void> closeAndReopenAtOnce(Panel p) async {
+      final tester = p.tester;
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.tap(find.byKey(_open));
+      await tester.pump();
+      expect(quickAddField, findsNWidgets(2), reason: '옛 창이 아직 닫히는 중이다');
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(quickAddField, findsOneWidget);
+    }
+
+    testWidgets('되살린 글을 보낸 뒤에는 새 창에 다시 나오지 않는다', (tester) async {
+      final drafts = QuickAddDrafts()..keep(QuickAddDraftKey.general, '장보기');
+      final p = await open(tester, drafts: drafts);
+      expect(p.text, '장보기');
+      await p.enter();
+      await settle(tester);
+      await closeAndReopenAtOnce(p);
+      expect(p.text, '');
+      await p.finish();
+      expect(p.text, '');
+      expect(p.calls.map((c) => c.$1), ['장보기']);
+      await p.esc();
+      await done(tester);
+    });
+  });
 }

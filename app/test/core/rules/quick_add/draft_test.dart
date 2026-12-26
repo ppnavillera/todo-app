@@ -126,5 +126,17 @@ void main() {
         },
       ]);
     });
+    test('보낸 글은 보관함에서도 뗀다: 저장을 기다리는 사이 다시 읽어도 나오지 않는다', () {
+      final drafts = QuickAddDrafts()
+        ..keep(
+          QuickAddDraftKey.subtask,
+          '장보기',
+          origin: (parentId: 'p', title: '부모'),
+        );
+      drafts.detached(QuickAddDraftKey.subtask, '장보기');
+      expect(drafts.restore(QuickAddDraftKey.subtask), '');
+      expect(drafts.restoreOrigin(QuickAddDraftKey.subtask), isNull);
+      expect(drafts.has(QuickAddDraftKey.subtask), isFalse);
+    });
   });
 }
