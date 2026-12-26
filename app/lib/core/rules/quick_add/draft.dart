@@ -6,6 +6,7 @@
 library;
 
 import '../schedule/schedule_draft.dart';
+import 'returned_text.dart';
 
 /// 입력을 보관하는 열쇠: 일반 빠른 추가와 하위 할 일 전용 팝업은 섞이지 않는다 (§5.7 「결과는 요청 키로 …」).
 enum QuickAddDraftKey { general, subtask }
@@ -30,7 +31,7 @@ class QuickAddDrafts {
   final Map<QuickAddDraftKey, QuickAddOrigin> _origins = {};
 
   /// 저장하지 못해 칸 앞에 돌려놓은 글 (보낸 순서를 지키는 데 쓴다).
-  final Map<QuickAddDraftKey, String> _returned = {};
+  final Map<QuickAddDraftKey, ReturnedText> _returned = {};
   final Map<QuickAddDraftKey, QuickAddReceiver> _receivers = {};
 
   /// 아무것도 만들지 않고 닫을 때 부른다: [text] 가 비어 있지 않으면 고른 날짜·반복([schedule])과 함께 보관하고(사람 결정 2026-12-26),
@@ -72,20 +73,9 @@ class QuickAddDrafts {
   /// 칸의 글을 떼어 보냈다. 앞서 돌려놓은 글은 여기에 들어 있으므로 순서 기록을 새로 시작한다.
   void detached(QuickAddDraftKey key) => _returned.remove(key);
 
-  /// 보냈으나 저장하지 못한 글 [failed] 를 칸의 글 [current] 와 합친 모양. 둘 다 남긴다: 「보낸 글 + 공백 + 그 뒤에 친 글」이고,
-  /// 여럿이 차례로 실패하면 보낸 순서대로 앞에 쌓인다 (Q230).
-  String returnedText(QuickAddDraftKey key, String failed, String current) {
-    var head = failed;
-    var rest = current;
-    final before = _returned[key];
-    if (before != null &&
-        (current == before || current.startsWith('$before '))) {
-      head = '$before $failed';
-      rest = current == before ? '' : current.substring(before.length + 1);
-    }
-    _returned[key] = head;
-    return rest.trim().isEmpty ? head : '$head $rest';
-  }
+  /// 보냈으나 저장하지 못한 글 [failed] 를 칸의 글 [current] 와 합친 모양 ([ReturnedText]).
+  String returnedText(QuickAddDraftKey key, String failed, String current) =>
+      (_returned[key] ??= ReturnedText()).merge(failed, current);
 
   /// 저장하지 못한 글을 돌려놓는다. 창이 열려 있으면 그 칸에, 닫혀 있으면 보관함에 넣는다.
   /// 날짜는 글과 함께 간다: 그 뒤에 친 글이 없으면 보낸 것의 날짜, 있으면 그 글에 고른 날짜가 먼저다.

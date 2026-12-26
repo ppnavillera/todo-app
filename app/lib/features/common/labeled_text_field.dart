@@ -19,6 +19,7 @@ class LabeledTextField extends StatelessWidget {
     this.focusNode,
     this.onChanged,
     this.onSubmitted,
+    this.onEditingComplete,
     this.inputFormatters,
     this.style,
     this.hintStyle,
@@ -34,6 +35,9 @@ class LabeledTextField extends StatelessWidget {
   final FocusNode? focusNode;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
+
+  /// 주면 Enter 의 기본 동작(포커스 빼기) 대신 부른다.
+  final VoidCallback? onEditingComplete;
   final List<TextInputFormatter>? inputFormatters;
   final TextStyle? style;
   final TextStyle? hintStyle;
@@ -58,6 +62,7 @@ class LabeledTextField extends StatelessWidget {
           autofocus: autofocus,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
+          onEditingComplete: onEditingComplete,
           inputFormatters: inputFormatters,
           style: style,
           maxLines: maxLines,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/screen_strings.dart' as str;
+import '../../core/rules/quick_add/returned_text.dart';
 import '../../data/remote/remote.dart';
 import '../../data/sync/typed_journal.dart';
 import '../common/labeled_text_field.dart';
@@ -17,6 +18,9 @@ class ChecklistDrafts {
 
   /// 「항목 추가」 줄에 치던 글.
   String add;
+
+  /// 더하지 못해 「항목 추가」 칸에 돌려놓은 글 (보낸 순서를 지키는 데 쓴다).
+  final ReturnedText returned = ReturnedText();
 
   /// 닫는 길·가려짐·모드 전환이 치던 글을 꺼내 간 횟수. Enter 로 보낸 글이 끝날 때 그 칸 앞에 그대로 있는지 본다.
   int flushes = 0;
@@ -244,27 +248,27 @@ class _ChecklistSectionState extends State<ChecklistSection> {
     }
   }
 
+  /// 「항목 추가」의 Enter. 보내는 순간 칸을 비워, 더하기를 기다리는 사이 친 글이 보낸 글과 섞이지 않게 한다.
+  /// 더하지 못하면 받는 쪽이 칸이나 보관함에 돌려놓는다.
   Future<void> _submitAdd(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
       return;
     }
     final drafts = widget.drafts;
-    drafts.add = ''; // 더하는 동안 상세가 닫혀도 두 번 더하지 않는다
-    var added = false;
+    drafts.returned.reset();
+    drafts.replaceAdd(''); // 더하는 동안 상세가 닫혀도 두 번 더하지 않는다
     try {
-      added = await widget.onAdd(trimmed);
+      await widget.onAdd(trimmed);
     } on Object {
-      if (drafts.add.isEmpty) {
-        drafts.add = text; // 받는 쪽이 돌려놓지 못했다
-      }
+      // 받는 쪽이 돌려놓지 못했다
+      drafts.replaceAdd(drafts.returned.merge(text, drafts.add));
     }
-    // 그 사이 다른 할 일로 바뀌었으면 이 칸은 없다. 다음 글을 치기 시작했으면 지우지 않는다.
-    if (added && mounted && drafts.add.isEmpty) {
-      _add.clear();
-    }
-    if (mounted) {
-      _addFocus.requestFocus(); // 계속 다음 항목을 입력할 수 있다
+    // 계속 다음 항목을 입력할 수 있다. 그 사이 다른 글 칸을 눌렀으면 뺏지 않는다.
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (mounted &&
+        focused?.findAncestorWidgetOfExactType<EditableText>() == null) {
+      _addFocus.requestFocus();
     }
   }
 
@@ -365,6 +369,14 @@ class _ChecklistSectionState extends State<ChecklistSection> {
               controller: _add,
               focusNode: _addFocus,
               onChanged: widget.drafts.typeAdd,
+              // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 더하기를 기다리는 사이 친 글자가 갈 곳이 없어진다. 보낼 글이 있으면
+              // 조합만 끝내고, 빈 칸의 Enter 는 그대로 자판을 내린다.
+              onEditingComplete: () {
+                _add.clearComposing();
+                if (_add.text.trim().isEmpty) {
+                  _addFocus.unfocus();
+                }
+              },
               onSubmitted: (text) => unawaited(_submitAdd(text)),
               inputFormatters: [
                 FilteringTextInputFormatter.singleLineFormatter,

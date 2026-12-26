@@ -1,0 +1,24 @@
+/// 저장하지 못한 글을 칸의 글 앞에 돌려놓는다 (spec §5.7·§5.5, Q230, 사람 결정 2026-12-26). 빠른 추가 칸과 「항목 추가」 칸이 같이 쓴다.
+///
+/// 둘 다 남긴다: 「보낸 글 + 공백 + 그 뒤에 친 글」. 여럿이 차례로 실패하면 보낸 순서대로 앞에 쌓인다.
+class ReturnedText {
+  /// 지금까지 칸 앞에 돌려놓은 글.
+  String? _head;
+
+  /// 칸의 글을 떼어 보냈다. 앞서 돌려놓은 글은 거기 들어 있으므로 순서 기록을 새로 시작한다.
+  void reset() => _head = null;
+
+  /// 저장하지 못한 [failed] 를 칸의 글 [current] 와 합친 모양.
+  String merge(String failed, String current) {
+    var head = failed;
+    var rest = current;
+    final before = _head;
+    if (before != null &&
+        (current == before || current.startsWith('$before '))) {
+      head = '$before $failed';
+      rest = current == before ? '' : current.substring(before.length + 1);
+    }
+    _head = head;
+    return rest.trim().isEmpty ? head : '$head $rest';
+  }
+}

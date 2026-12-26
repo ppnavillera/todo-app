@@ -642,13 +642,7 @@ class TaskDetailViewState extends State<TaskDetailView>
         mounted &&
         identical(drafts, _drafts);
     final session = widget.session;
-    Future<void> giveBack() => _returnTyped(
-      taskId,
-      drafts,
-      text,
-      addId,
-      fieldKept: enterFlushes != null,
-    );
+    Future<void> giveBack() => _returnTyped(taskId, drafts, text, addId);
     try {
       var result = AddItemResult.notAllowed;
       if (!blocked) {
@@ -701,23 +695,22 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
   }
 
-  /// 더하지 못한 「항목 추가」 글을 돌려놓는다: 그 할 일을 보고 있으면 빈 칸에, 떠났으면 다시 열 때의 칸에. 그 자리에 이미
-  /// 다른 글이 있으면 보관한다(00 §8.3): 어느 쪽도 덮지 않는다. [fieldKept] 는 [from] 의 칸을 비우지 않고 보낸 길이다:
-  /// 그 칸의 다른 글은 이어 친 것이라 그대로 둔다. 칸에 넣는 것은 부르는 즉시 한다.
+  /// 더하지 못한 「항목 추가」 글을 돌려놓는다: 그 할 일을 보고 있으면 칸에, 떠났으면 다시 열 때의 칸에. 보낸 뒤 그 칸 앞을
+  /// 떠나지 않았으면([from] 이 지금 칸의 것) 그 뒤에 친 글 앞에 합쳐 보인다. 떠났다 온 칸이나 다시 열 때의 칸에 이미 다른 글이
+  /// 있으면 보관한다(00 §8.3): 어느 쪽도 덮지 않는다. 칸에 넣는 것은 부르는 즉시 한다.
   Future<void> _returnTyped(
     String taskId,
     ChecklistDrafts from,
     String text,
-    String? addId, {
-    required bool fieldKept,
-  }) async {
+    String? addId,
+  ) async {
     if (mounted && _boundId == taskId) {
-      if (_drafts.add.trim().isEmpty) {
-        _drafts.replaceAdd(text);
+      final current = _drafts.add.trim();
+      if (current == text.trim()) {
         return;
       }
-      if (fieldKept && identical(from, _drafts) ||
-          _drafts.add.trim() == text.trim()) {
+      if (current.isEmpty || identical(from, _drafts)) {
+        _drafts.replaceAdd(_drafts.returned.merge(text, _drafts.add));
         return;
       }
     } else {
@@ -2182,9 +2175,8 @@ class TaskDetailViewState extends State<TaskDetailView>
   Future<bool> _addItem(String title) {
     final drafts = _drafts;
     if (guardEdit()) {
-      if (drafts.add.trim().isEmpty) {
-        drafts.add = title; // 칸에 있는 글을 닫을 때 보관하게
-      }
+      // 칸에 돌려놓아 닫을 때 보관하게
+      drafts.replaceAdd(drafts.returned.merge(title, drafts.add));
       return Future<bool>.value(false);
     }
     final taskId = _boundId;
