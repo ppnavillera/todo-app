@@ -221,7 +221,7 @@ main(`85827c5`)은 같은 자리에 「**내가 올린 만큼일 때만** 올린
 | P4 | R9 의 할 일 | `version - task_bump` 에서 온 것만 뒤 수정·로컬을 올림 | 일정, 반복을 아직 모르면 로컬을 올리지 않음, 닫기를 빼면 `task_bump` 감소, 기록 | 일정 확인 → main 조건 → 반복 확인 → 기록을 함께 |
 | P4' | R9 의 항목(`_bumpTo`) | 변경 없음 | 건너뛰기 항목의 version | 5A 그대로 |
 | P5·P12 | R1·R9 응답 유실(휴지통) | 변경 없음 | 없음 | 그대로 |
-| P6·P8·P9 | `_applyRpcResult` 대상 행 | 내 RPC 만큼 오른 것일 때만(`_isOwnRpcVersion`) 뒤 수정·로컬을 올림 | 일정, 반복, 기록, 닫힌 할 일의 건너뛰기를 올리지 않음 | 일정 확인 → main 조건 → 반복 확인 → 기록을 함께. 뒤 RPC 는 main·5A 처럼 `_bumpLaterRpcs` |
+| P6·P8·P9 | `_applyRpcResult` 대상 행 | 내 RPC 만큼 오른 것일 때만(`_isOwnRpcVersion`) 뒤 수정·로컬을 올림. 합치기 전 5A 는 P9(건너뛰기)에서 앞선 값을 **내리기**도 했다. main 의 조건은 내리지 않아 이 표에서 빠졌고 합1 이 됐다 (`_settleSkipMask` 로 되살림) | 일정, 반복, 기록, 닫힌 할 일의 건너뛰기를 올리지 않음 | 일정 확인 → main 조건 → 반복 확인 → 기록을 함께. 뒤 RPC 는 main·5A 처럼 `_bumpLaterRpcs` |
 | P7 | 함께 닫은 하위 | `childVersion - 1` 을 기대하는 것만, 로컬도 같은 조건 | 하위의 일정, 반복, 기록 | 일정 확인 → main 조건 → 반복 확인 → 기록을 함께 |
 | P8' | R10 본문 비우기의 `keepTheirs` | 변경 없음 | 뒤 RPC 에 서버 행을 넘김 | 5A 그대로 |
 | P10·P11 | `_bumpExpected` | 변경 없음 | `from` 일 때만, 기록을 함께 | 5A 그대로 |
@@ -280,3 +280,51 @@ main(`85827c5`)은 같은 자리에 「**내가 올린 만큼일 때만** 올린
 | 반복을 모르고 보낸 닫기 (낮5) | 낮음 | 그대로. 스프린트 6 |
 
 마지막 검사(2026-12-26): `flutter analyze` 0, `test/data`·`features`·`app`·`architecture`·`core` 3932 통과, `test/core` Chrome 1631 통과, `TZ=America/New_York` 1631 통과. 서버·브라우저·기기에서는 확인하지 않았다.
+
+## 검토 뒤의 고침: 응답이 늦는 사이 당겨오기가 먼저 온 때 (2026-12-26)
+
+`harness/reviews/review-merge-main.md` 의 중간 합1·합2·합3. 시험은 `test/data/sync/late_rpc_response_test.dart` 다.
+
+| 번호 | 고친 것 | 고치기 전 | main |
+|---|---|---|---|
+| 합1 (합4 함께) | 건너뛰기 응답에서 로컬이 응답보다 앞서 있으면 뒤 수정을 내리고, 로컬을 응답의 행으로 되돌리고, 커서를 되감는다. 대기열에서 빠지기 전의 당겨오기가 다시 덮지 않게 항목에 `_applied` 를 적는다. 되돌린 체크가 있으면 항목 커서도 되감는다 | 「뒤 저장 없음」·「뒤에 날짜 저장」 실패 | 해당 없음 (건너뛰기가 없다) |
+| 합2 | 함께 닫은 하위는 닫기 전에 적어 둔 `closed_versions` + 1 이 다시 읽은 version 일 때만 뒤 수정·로컬·휴지통을 올린다 | 실패 | **main 에도 있음** (main 에는 기록도 없다) |
+| 합3 | 태그 이름 바꾸기·지우기를 넣을 때 할 일마다 version 을 `tag_versions` 에 적고, 그 값 + 1 일 때만 올린다 | 이름 바꾸기·지우기 둘 다 실패 | **main 에도 있음** |
+
+내 앞선 쓰기(수정 응답, R9, 응답 유실 판정)가 올린 version 은 로컬이 당겨오기로 앞서 있어도 두 기록에 남긴다 (`_raiseRecords`).
+
+### 모든 RPC·응답 처리
+
+「가려지는가」는 대기 중인 내 쓰기를 덮어 입혀 남의 새 값이 화면에 안 보이는지다.
+
+| RPC·응답 | 처리 | 가려지는가 | version 을 올리는 근거 | 판정 | 시험 |
+|---|---|---|---|---|---|
+| `set_task_status` 대상 | `_applyRpcResult` | 아니오 | 기대 version + 1 | 덮이지 않음 | 「완료: 당겨온 제목…」 |
+| `set_task_status` 함께 닫은 하위 | 다시 읽기 | 아니오 | `closed_versions` + 1 | 고침 (합2) | 「합2 부모 완료」 3건 |
+| `apply_repeat_scope` | `_applyRpcResult`, `_bumpSkipItems` | 예 (날짜, 항목 체크) | 기대 version + 1, 앞서 있으면 내림 | 고침 (합1) | 「합1·합4 건너뛰기」 |
+| `switch_task_to_checklist` 와 본문 비우기 | `_applyRpcResult`, `_sendContentClear` | 아니오 | 기대 version + 1. 본문이 바뀌었으면 두고 안내 | 덮이지 않음 | 「전환: 당겨온 제목…」 |
+| `set_checklist_item_checked` | `_applyChecklistCheckedResult` | 항목 체크만 | 할 일은 `task_bump` 만큼. 항목은 첫 반영의 응답만 온다(다시 보내면 충돌) | 덮이지 않음 | 「항목 체크(R9): 당겨온 항목의 이름…」 |
+| `rename_tag`·`delete_tag` | `_bumpAfterTagRpc` | 아니오 | `tag_versions` + 1 | 고침 (합3) | 「합3 태그」 4건 |
+| `trash_tasks` | 응답을 쓰지 않음 | 삭제 표시만 | 올리지 않음 | 덮이지 않음 | 「휴지통: 당겨온 제목…」 |
+| `delete_list`, `put_pins`, `set_plan`, `purge_tasks` | version 처리 없음 | `delete_list` 는 삭제 표시·부모만 | 올리지 않음 | 덮이지 않음 | 시험 없음 (올리는 코드가 없다) |
+| 수정(`update_row`)의 응답 | `_applyUpdateResult` | 예 | 보낸 version + 1, 앞서 있으면 내림 | main 의 C1 이 막음 | 있던 시험 |
+| 충돌 응답 (`_handleRpcConflict`) | 서버 행으로 복원 | 예 (건너뛰기) | 응답만 잃은 때 기대 version + 1 | 덮이지 않음 | 「끊긴 채 건너뛴 뒤…」 2건 |
+
+표에서 합1~합3 밖에 새로 덮이는 곳은 찾지 못했다. 모두 가짜 서버로 본 것이다.
+
+### 무작위 시험
+
+`plan` 에 늦은 RPC 응답(낱개, 그리고 「늦은 응답 → 남의 변경 → 당겨오기 → 내 수정 → 남의 변경」 묶음)과 「내 마지막 제목·일정이 안내 없이 없어지지 않는다」를 넣었다. 고침을 끄고 씨앗 2000: 합1 → 2 실패, 합2 → 29 실패, **합3 → 통과** (태그 조작이 없어 작은 시험만 지킨다). 기본 40 씨앗에서는 잡는다고 확인하지 않았다.
+
+### 남은 낮음 (고치지 않았다)
+
+| 번호 | 내용 |
+|---|---|
+| 합5 | 하위를 다시 읽는 사이 다른 기기가 영구 삭제하면 낡은 행을 다시 넣을 수 있다. 권장은 `_deletionsMark()` 비교 |
+| 합6 | 기본 횟수의 `plan` 은 꺼진 보호를 다 잡지 못한다 (위) |
+| 합7 | `task_detail_view.dart` 의 `handleEscape` 설명이 `_noticeGone` 위에 있다 |
+| 합8 | 알림 있는 반복 할 일이 아주 많으면 목록의 ⏰ 계산이 느려질 수 있다 (5B) |
+| (합4) | 합1 의 고침으로 닫혔다 |
+
+
+검토 고침 뒤의 검사(2026-12-26): `flutter analyze` 0, `test/data`·`features`·`app`·`architecture`·`core` 3949 통과, `test/core` Chrome 1631 통과, `TZ=America/New_York` 1631 통과.
