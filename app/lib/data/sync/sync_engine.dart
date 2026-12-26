@@ -2384,9 +2384,15 @@ class SyncEngine {
     }
   }
 
-  /// 수정이 서버에 반영됐다: 서버가 돌려준 행(트리거가 올린 version, T7 보정 결과 포함)을 로컬 행에 반영한다.
+  /// 수정이 서버에 반영됐다: 서버가 돌려준 행(트리거가 올린 version, T7 보정 결과 포함)을 로컬 행에 반영하고 그 항목을 뺀다.
   /// 같은 행의 뒤 보류 수정은 기대 version 을 서버 version 으로 올려 충돌 없이 둘 다 반영되게 하고(00 §8.1),
   /// 그 변경을 화면에 다시 입혀 둔다. [mark] 는 보내기 전의 삭제 기록 커서다 (Q151).
+  ///
+  /// 응답을 기다리는 사이 더 새 행(다른 기기의 글)을 당겨왔으면 로컬은 내 값이 덮인 채 version 만 새것이다. 그대로 두면
+  /// 뒤의 저장이 견주지 않고 남의 글을 덮는다 (00 §8.3). 그래서 그보다 앞선 version 을 기대하는 뒤 수정은 응답의 version 으로
+  /// 내려 충돌에서 견주게 하고, 로컬 행은 서버가 확인해 준 행으로 되돌리며 그 표의 당겨오기 커서도 그 행의 때로 되돌려
+  /// 더 새 행을 다시 받는다. 대기열에서 빼는 것도 같은 트랜잭션이다: 사이에 당겨오기가 끼면 이미 보낸 값이 새 행 위에
+  /// 다시 덮인다.
   Future<void> _applyUpdateResult(
     int seq,
     String table,
@@ -2408,16 +2414,41 @@ class SyncEngine {
         ),
       ],
       // 뒤 보류 쓰기의 기대 version 올리기와 행 넣기가 한 트랜잭션이다: 사이에 끼는 지우기·당겨오기가 반쪽만 보지 않는다.
-      also: (_, _) async {
-        await _bumpLaterEdits(seq, table, id, from: sentVersion, to: version);
+      also: (rows, _) async {
+        await _bumpLaterEdits(
+          seq,
+          table,
+          id,
+          from: sentVersion,
+          to: version,
+          lowerAhead: true,
+        );
         await _bumpLaterRpcs(seq, table, id, version);
         if (table == 'tasks') {
           await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
         }
+        final local = await _store.getRow(table, id);
+        final row = rows.single.row;
+        if (local != null && row != null && _versionOf(local) > version) {
+          await _store.putRow(table, row); // 뒤의 보류 변경은 바로 이어서 다시 입힌다
+          await _rewindCursor(table, row['changed_at']);
+        }
+        await _store.removeQueueEntry(seq);
       },
     );
     if (!stored) {
       throw const RemoteException.network('stale server row');
+    }
+  }
+
+  /// 다음 당겨오기가 [changedAt] 뒤의 행을 다시 받게 커서를 되돌린다 (커서가 이미 지나간 행은 다시 오지 않는다).
+  /// 트랜잭션 안에서 부른다: 그때 돌던 당겨오기는 커서가 바뀐 것을 보고 다시 읽는다 (00 §8.2).
+  Future<void> _rewindCursor(String table, Object? changedAt) async {
+    final cursor = await _store.cursor(table);
+    if (cursor != null &&
+        changedAt is String &&
+        compareTimestamps(changedAt, cursor) < 0) {
+      await _store.setCursor(table, changedAt);
     }
   }
 

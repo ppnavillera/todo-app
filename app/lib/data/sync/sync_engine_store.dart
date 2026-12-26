@@ -266,16 +266,20 @@ extension SyncEngineTrashVersions on SyncEngine {
   }
 
   /// [afterSeq] 뒤의 같은 행 수정 가운데 [from] 을 기대하는 것만 [to] 로 올린다. 다른 값을 기대하는 것은 두어
-  /// 충돌에서 견준다 (00 §8.3: 내 쓰기가 올린 만큼만).
+  /// 충돌에서 견준다 (00 §8.3: 내 쓰기가 올린 만큼만). [lowerAhead] 면 [to] 보다 앞선 값을 기대하는 것도 [to] 로 내린다:
+  /// [to] 를 만든 쓰기가 덮인 채 당겨온 행의 version 이라, 그 사이의 남의 변경을 견주지 않게 된다.
   Future<void> _bumpLaterEdits(
     int afterSeq,
     String table,
     String id, {
     required int from,
     required int to,
+    bool lowerAhead = false,
   }) async {
     for (final other in await _laterUpdates(afterSeq, table, id)) {
-      if ((other.payload['expected_version'] as num?)?.toInt() != from) {
+      final expected = (other.payload['expected_version'] as num?)?.toInt();
+      if (expected != from &&
+          !(lowerAhead && expected != null && expected > to)) {
         continue;
       }
       await _store.replaceQueueEntry(
