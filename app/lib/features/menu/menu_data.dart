@@ -319,6 +319,7 @@ class MenuModel extends ChangeNotifier {
       isCollapsed: row['is_collapsed'] == true,
       hasRepeat: _text(row['repeat_rule']).isNotEmpty,
       repeatMark: showsRepeatMark(_text(row['repeat_rule'])),
+      hasReminder: (row['reminders'] as List?)?.isNotEmpty ?? false,
       completedAtWall: _instantWall(row['completed_at']),
     );
   }

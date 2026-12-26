@@ -808,4 +808,58 @@ void main() {
     await closeApp(tester, bed);
     handle.dispose();
   });
+
+  testWidgets('§5.10.1 A28 기간 할 일은 「끝날 때」를 고르면 끝 기준으로 저장한다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
+    await tapName(tester, '알림 없음');
+    await pick(tester, '끝날 때');
+    await tester.tap(find.text('확인'));
+    await settle(tester);
+    await tapName(tester, '저장');
+
+    expect(server(bed)['reminders'], ['TRIGGER;RELATED=END:PT0S']);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.10.3 A50 노트의 ⏰ 는 달력 시트를 열고, 알림을 고르면 날짜와 함께 저장한다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: {'kind': 'note'});
+    await tapName(tester, '알림');
+    expect(find.byType(DateSheet), findsOneWidget);
+    await tapName(tester, '알림 없음');
+    await pick(tester, '당일에 (09:00)');
+    await tester.tap(find.text('확인'));
+    await settle(tester);
+    await tapName(tester, '저장');
+
+    expect(server(bed)['start_local'], '2026-11-10T00:00');
+    expect(server(bed)['reminders'], hasLength(1));
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.10 할 일 상세에는 ⏰ 단추가 없고, 알림이 있으면 날짜 줄과 목록 줄에 보인다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(
+      tester,
+      size: const Size(1400, 900),
+      fields: {
+        ...timed(),
+        'reminders': ['TRIGGER:PT0S'],
+      },
+    );
+
+    expect(semantics('알림'), findsNothing);
+    expect(find.byKey(const Key('detail-alarm')), findsOneWidget);
+    expect(find.byKey(const Key('row-alarm-t1')), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
 }

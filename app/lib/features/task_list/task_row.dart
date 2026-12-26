@@ -195,6 +195,7 @@ class TaskRowTile extends StatelessWidget {
                           ),
                           if (row.dateLabel != null ||
                               (task?.repeatMark ?? false) ||
+                              (task?.hasReminder ?? false) ||
                               (task?.hasContent ?? false) ||
                               row.childCount > 0)
                             Padding(
@@ -277,6 +278,7 @@ class _RightColumn extends StatelessWidget {
             ),
           ),
         if ((task?.repeatMark ?? false) ||
+            (task?.hasReminder ?? false) ||
             (task?.hasContent ?? false) ||
             row.childCount > 0)
           ExcludeSemantics(
@@ -289,6 +291,16 @@ class _RightColumn extends StatelessWidget {
                     padding: const EdgeInsets.only(right: 2),
                     child: const LineIcon(
                       LineGlyph.repeat,
+                      size: 14,
+                      color: Color(0xFF9A9CA6),
+                    ),
+                  ),
+                if (task?.hasReminder ?? false)
+                  Padding(
+                    key: Key('row-alarm-${task!.id}'),
+                    padding: const EdgeInsets.only(right: 2),
+                    child: const LineIcon(
+                      LineGlyph.alarm,
                       size: 14,
                       color: Color(0xFF9A9CA6),
                     ),

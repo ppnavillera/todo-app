@@ -524,6 +524,9 @@ const String menuAttach = '첨부';
 
 /// 첨부 접근성 이름 (계약 3장): 입력 막대 📎 `첨부 추가`, 칸 묶음 `첨부 목록`, 열 수 있는 줄 `첨부 {파일 이름}`, 올리는 중 줄 `첨부 {파일 이름} 올리는 중`.
 const String a11yAttachAdd = '첨부 추가';
+
+/// 노트 상세의 ⏰ 단추.
+const String a11yNoteReminder = '알림';
 const String a11yAttachList = '첨부 목록';
 String a11yAttachItem(String fileName) => '첨부 $fileName';
 String a11yAttachUploading(String fileName) => '첨부 $fileName 올리는 중';

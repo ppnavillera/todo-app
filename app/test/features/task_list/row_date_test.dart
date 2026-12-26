@@ -440,4 +440,34 @@ void main() {
     await closeApp(tester, bed);
     handle.dispose();
   });
+
+  testWidgets('§5.10 A47 빠른 지정 「오늘」은 시각 없는 할 일에 알림을 붙이지 않는다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester);
+    await openPopup(tester);
+    await tapName(tester, '오늘');
+
+    expect(server(bed)['start_local'], '2026-11-10T00:00');
+    expect(server(bed)['reminders'] ?? const [], isEmpty);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.10 A47 빠른 지정 「삭제」(날짜 지우기)는 알림도 지운다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(
+      tester,
+      fields: {
+        ...timed(),
+        'reminders': ['TRIGGER:-PT5M'],
+      },
+    );
+    await openPopup(tester);
+    await tapName(tester, '삭제');
+
+    expect(server(bed)['start_local'], isNull);
+    expect(server(bed)['reminders'], isEmpty);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
 }

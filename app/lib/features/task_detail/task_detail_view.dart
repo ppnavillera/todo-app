@@ -1860,6 +1860,20 @@ class TaskDetailViewState extends State<TaskDetailView>
                   ),
                 ),
               ),
+            // 노트에는 날짜 줄이 없어 ⏰ 가 달력 시트를 연다 (캡처 `15b`: 첨부 뒤, A50 [추정]).
+            if (kind == 'note')
+              Semantics(
+                label: str.a11yNoteReminder,
+                button: true,
+                onTap: () => unawaited(_openDate()),
+                excludeSemantics: true,
+                child: _barButton(
+                  IconButton(
+                    icon: const Icon(Icons.alarm),
+                    onPressed: () => unawaited(_openDate()),
+                  ),
+                ),
+              ),
           ],
         ],
       ),
@@ -2307,14 +2321,33 @@ class TaskDetailViewState extends State<TaskDetailView>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      date ?? str.detailDatePlaceholder,
-                      style: TextStyle(
-                        fontSize: 17,
-                        color: date == null
-                            ? const Color(inputHintColor)
-                            : appPrimaryColor,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            date ?? str.detailDatePlaceholder,
+                            style: TextStyle(
+                              fontSize: 17,
+                              color: date == null
+                                  ? const Color(inputHintColor)
+                                  : appPrimaryColor,
+                            ),
+                          ),
+                        ),
+                        // 알림이 있으면 날짜 뒤에 ⏰ (캡처 `45`).
+                        if (date != null &&
+                            ((task['reminders'] as List?)?.isNotEmpty ?? false))
+                          const Padding(
+                            key: Key('detail-alarm'),
+                            padding: EdgeInsets.only(left: 6),
+                            child: LineIcon(
+                              LineGlyph.alarm,
+                              size: 16,
+                              color: appPrimaryColor,
+                            ),
+                          ),
+                      ],
                     ),
                     if (repeat != null)
                       Row(
