@@ -13,6 +13,9 @@ const String _scheduleBaseKey = 'schedule_base';
 /// 건너뛰기가 바꾼 체크 항목의 고치기 전 값: `[{id, version, before}]`.
 const String _revertItemsKey = 'revert_items';
 
+/// 부모 완료가 로컬에서 함께 닫은 할 일의 그때 version: `{id: version}`.
+const String _closedVersionsKey = 'closed_versions';
+
 /// 일정 저장의 결과.
 enum ScheduleSaveResult {
   /// 로컬에 저장했고 보낼 것이 쌓였다.
@@ -565,7 +568,7 @@ extension SyncEngineRepeatGuard on SyncEngine {
         for (final id in children)
           if (!drop.contains(id)) id,
       ];
-      await _reopenLocally(entry.seq, {
+      await _reopenLocally(payload, {
         for (final id in children)
           if (below.contains(id)) id as String,
       });
@@ -627,17 +630,18 @@ extension SyncEngineRepeatGuard on SyncEngine {
     }
   }
 
-  /// 닫기에서 뺀 자손을 로컬에서 다시 연다: 서버에서 바뀌지 않는 행이라 당겨오기가 덮어 주지 않는다. [seq] 뒤에 내가 그 행을
-  /// 따로 닫거나 연 것이 있으면 그 뜻을 둔다.
-  Future<void> _reopenLocally(int seq, Set<String> ids) async {
-    final later = {
-      for (final other in await _pendingAfter(seq))
-        if (other.payload['name'] == SyncEngine._setStatusRpcName)
-          (other.payload['target'] as Map?)?['id'],
-    };
-    for (final id in ids.difference(later)) {
+  /// 닫기에서 뺀 자손을 로컬에서 다시 연다: 서버에서 바뀌지 않는 행이라 당겨오기가 덮어 주지 않는다. 내가 닫아 둔
+  /// 그대로인 행만 연다(완료 시각이 이 호출의 것이고 version 이 그때 그대로). 그 뒤에 받은 서버의 완료나 내가 다시 한 완료는
+  /// 덮지 않는다(서버에서 바뀐 행은 당겨오기가 맞춘다).
+  Future<void> _reopenLocally(JsonRow payload, Set<String> ids) async {
+    final versions = payload[_closedVersionsKey];
+    final completedAt = (payload['args']! as Map)['p_completed_at'];
+    for (final id in ids) {
       final local = await _store.getRow('tasks', id);
-      if (local != null && local['status'] != 'open') {
+      if (local != null &&
+          versions is Map &&
+          local['version'] == versions[id] &&
+          local['completed_at'] == completedAt) {
         await _store.putRow('tasks', {
           ...local,
           'status': 'open',

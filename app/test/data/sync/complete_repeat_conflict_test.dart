@@ -877,6 +877,133 @@ void main() {
     });
   });
 
+  group('§8.3 로컬을 다시 열 때 서버의 완료를 덮지 않는다 (재12)', () {
+    Future<void> expectGrandchild(String status) async {
+      expect(h.remote.serverTaskById('g')!['status'], status);
+      expect((await h.localTask('g'))!['status'], status);
+      expect(await h.store.queueEntries(), isEmpty);
+    }
+
+    test('§8.3 다른 기기가 아래 할 일을 완료하고 하위에 반복을 켠 경우', () async {
+      await setUpGrandchild();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      h.clock.advance(const Duration(minutes: 1));
+      final g = h.remote.serverTaskById('g')!;
+      g
+        ..['status'] = 'completed'
+        ..['completed_at'] = h.remote.nowText
+        ..['version'] = (g['version']! as int) + 1
+        ..['changed_at'] = h.remote.nowText;
+      h.clock.advance(const Duration(minutes: 1));
+      childBecomesRepeating();
+
+      await reconnectPullingFirst();
+
+      await expectGrandchild('completed');
+      await h.dispose();
+    });
+
+    test('§5.5 A40 이미 완료돼 목록에 없던 하위가 다시 열려 반복이 돼도 그 아래는 닫지 않는다', () async {
+      await setUpGrandchild();
+      final c = h.remote.serverTaskById('c')!;
+      c
+        ..['status'] = 'completed'
+        ..['completed_at'] = h.remote.nowText
+        ..['version'] = (c['version']! as int) + 1
+        ..['changed_at'] = h.remote.nowText;
+      await h.engine.pull();
+      await h.engine.idle();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      h.clock.advance(const Duration(minutes: 1));
+      c
+        ..['status'] = 'open'
+        ..['completed_at'] = null;
+      childBecomesRepeating();
+
+      await reconnectPullingFirst();
+
+      await expectGrandchild('open');
+      await h.dispose();
+    });
+
+    test('§8.3 부모 완료 뒤에 내가 다시 완료해 둔 아래 할 일은 로컬에서 열지 않는다', () async {
+      await setUpGrandchild();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      h.clock.advance(const Duration(minutes: 1));
+      expect(await h.engine.reopenTask('g'), isTrue);
+      await h.engine.completeTask('g');
+      await h.engine.idle();
+      childBecomesRepeating();
+
+      await h.engine.pull();
+      await h.engine.idle();
+
+      expect((await h.localTask('g'))!['status'], 'completed');
+      await reconnect();
+      await expectGrandchild('completed');
+      await h.dispose();
+    });
+
+    test('§8.3 내 완료의 응답을 잃은 뒤 다른 기기가 하위를 다시 열고 반복을 켠 경우', () async {
+      await setUpGrandchild();
+      final setStatus = h.remote.rpcHandlers['set_task_status']!;
+      var lost = false;
+      h.remote.rpcHandlers['set_task_status'] = (args) {
+        final result = setStatus(args);
+        if (!lost) {
+          lost = true;
+          throw const RemoteException.network();
+        }
+        return result;
+      };
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      goOffline();
+      h.clock.advance(const Duration(minutes: 1));
+      h.remote.serverTaskById('c')!
+        ..['status'] = 'open'
+        ..['completed_at'] = null;
+      childBecomesRepeating();
+
+      await reconnectPullingFirst();
+
+      await expectGrandchild('completed');
+      await h.dispose();
+    });
+
+    test('§8.3 앞서 내가 되돌린 아래 할 일은 부모 완료에서 빠지면 열린 채다', () async {
+      await setUpGrandchild();
+      final g = h.remote.serverTaskById('g')!;
+      g
+        ..['status'] = 'completed'
+        ..['completed_at'] = h.remote.nowText
+        ..['version'] = (g['version']! as int) + 1
+        ..['changed_at'] = h.remote.nowText;
+      await h.engine.pull();
+      await h.engine.idle();
+      goOffline();
+      expect(await h.engine.reopenTask('g'), isTrue);
+      await h.engine.idle();
+      h.remote.rejectUpdateFor['c'] = const RemoteException.network();
+      await h.engine.updateTask('c', {'priority': 5});
+      await h.engine.idle();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      childBecomesRepeating();
+
+      await reconnect();
+
+      await expectGrandchild('open');
+      await h.dispose();
+    });
+  });
+
   group('§5.9.7 응답으로 version 만 받은 반복 할 일', () {
     test('§5.9.7 항목 체크 직후 당겨오기가 끊겨도 이어 누른 완료가 시리즈를 닫지 않는다', () async {
       await setUpChecklist();

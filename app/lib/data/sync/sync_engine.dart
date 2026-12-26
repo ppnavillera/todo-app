@@ -742,6 +742,13 @@ class SyncEngine {
         targetId: id,
         goal: const RpcGoal.statusEquals('completed'),
         effect: LocalEffect(updates: updates),
+        extra: {
+          if (childIds.isNotEmpty)
+            _closedVersionsKey: {
+              for (final childId in childIds)
+                childId: byId[childId]?['version'],
+            },
+        },
       );
     });
     if (closed.isNotEmpty) {
