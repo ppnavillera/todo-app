@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/data/local/local_store.dart';
@@ -213,6 +215,69 @@ void main() {
       await plain.engine.idle();
       expect(plain.remote.insertCalls, 1);
       await plain.dispose();
+    });
+  });
+
+  // 숨은 웹 탭은 다시 그려지지 않아 세션이 끝나도 dispose 가 늦는다: 멈춘 엔진이 잠금을 쥐고 있으면 다른 탭이 보내지 못한다.
+  group('§1 · 00 §8.1 Q33 세션이 끝난 엔진(stopSync)은 dispose 전에도 잠금을 놓는다', () {
+    test('Q33 멈춘 탭이 쥐던 잠금을 기다리던 탭이 이어받아 보낸다', () async {
+      first.engine.stopSync();
+      await pumpEventQueue();
+
+      expect(second.engine.hasSendPermission, isTrue);
+      await second.engine.createTask('다른 탭의 글');
+      await pumpEventQueue();
+      await second.engine.idle();
+      expect(first.remote.insertCalls, 1);
+      expect(await first.store.queueEntries(), isEmpty);
+    });
+
+    test('Q33 잠금을 기다리던 중에 멈춘 엔진은 뒤에 잠금이 비어도 가져가지 않는다', () async {
+      second.engine.stopSync();
+      await pumpEventQueue();
+      first.engine.dispose();
+      await pumpEventQueue();
+
+      expect(arbiter.holder(lockName), isNull);
+    });
+
+    test('Q33 시작하자마자 멈춘 엔진은 잠금을 요청하지 않는다', () async {
+      final third = makeTab(
+        first,
+        lock: arbiter.lockFor('todo-send-queue:user-z'),
+      );
+      third.engine.start();
+      third.engine.stopSync();
+      await pumpEventQueue();
+
+      expect(arbiter.requestedNames, isNot(contains('todo-send-queue:user-z')));
+      third.engine.dispose();
+    });
+
+    test('Q33 보내던 중에 멈추면 요청을 끊고 놓는다: 이어받은 탭이 그 항목을 보낸다', () async {
+      final gate = first.remote.insertGate = Completer<void>();
+      await first.engine.createTask('보내던 글');
+      await pumpEventQueue();
+      expect(first.remote.insertCalls, 1);
+      expect(second.engine.hasSendPermission, isFalse);
+      first.remote.insertGate = null;
+
+      first.engine.stopSync();
+      await pumpEventQueue();
+      await second.engine.idle();
+      expect(second.engine.hasSendPermission, isTrue);
+
+      // 끊은 요청은 서버에 닿지 않았다.
+      first.remote.insertErrors.add(const RemoteException.network('closed'));
+      gate.complete();
+      await pumpEventQueue();
+
+      expect(first.remote.insertCalls, 2);
+      expect(
+        first.remote.serverTasks.where((t) => t['title'] == '보내던 글'),
+        hasLength(1),
+      );
+      expect(await first.store.queueEntries(), isEmpty);
     });
   });
 }
