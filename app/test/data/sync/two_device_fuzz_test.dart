@@ -16,12 +16,13 @@ import '../../support/sync_harness.dart';
 /// - 기기가 하나면(`one`) 안내·보관이 하나도 없고 내 마지막 글이 서버의 글이어야 한다.
 ///
 /// 「앞 저장의 응답이 늦는 사이 당겨오기」는 무작위로는 거의 만들어지지 않아 한 묶음 단계로 둔다 (C1).
+/// `reopen` 은 보내기만 막힌 동안 치고, 당겨오고, 앱을 다시 켜고, 모드를 바꾸고, 그 뒤 본문을 더 치는 순서를 몰아서 만든다.
 /// 보통 시험에서는 조금만 돌린다. 넓게 볼 때는 `--dart-define=FUZZ_SEEDS=1500`.
 const _seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 40);
 const _steps = 14;
 
 void main() {
-  for (final mode in ['one', 'text', 'items', 'switch']) {
+  for (final mode in ['one', 'text', 'items', 'switch', 'reopen']) {
     test('§8.3 무작위 순서 · $mode', () async {
       final bad = <int, String>{};
       for (var seed = 0; seed < _seeds; seed++) {
@@ -62,7 +63,11 @@ class _Run {
 
   bool get alone => mode == 'one';
   bool get items => mode == 'items';
-  bool get switching => mode == 'switch';
+  bool get switching => mode == 'switch' || reopen;
+  bool get reopen => mode == 'reopen';
+
+  /// 보내기가 막혀 있다 (`reopen`). 당겨오기는 된다.
+  var blocked = false;
 
   final log = <String>[];
 
@@ -122,7 +127,9 @@ class _Run {
   /// 저장 하나. [screen] 은 치던 칸에 보이던 글(없으면 지금 로컬 행의 것).
   Future<String?> save(String field, {String? screen, String? text}) async {
     final row = await b.h.store.getRow('tasks', 'x');
-    if (row == null || (field == 'content' && row['kind'] != 'text')) {
+    // 본문 칸은 체크리스트에도 있다 (`reopen`).
+    if (row == null ||
+        (field == 'content' && !reopen && row['kind'] != 'text')) {
       return null;
     }
     final seen = screen ?? '${row[field] ?? ''}';
@@ -208,7 +215,79 @@ class _Run {
     }
   }
 
+  /// 모드 전환 단추. 화면에 보이던 글은 본 것이다.
+  Future<void> switchMode() async {
+    final kind = (await b.h.store.getRow('tasks', 'x'))!;
+    shown.add('${kind['content']}');
+    for (final it in await b.h.store.allRows('checklist_items')) {
+      shown.add('${it['title']}');
+    }
+    if (r.nextInt(4) == 0) {
+      b.h.remote.rpcLoseResponses = 1;
+    }
+    log.add('switch ${kind['kind']} lose=${b.h.remote.rpcLoseResponses}');
+    if (kind['kind'] == 'text') {
+      await b.h.engine.switchToChecklist('x');
+    } else {
+      await b.h.engine.switchToText('x');
+    }
+  }
+
+  void block() {
+    b.h.remote.updateErrors.addAll(
+      List.filled(30, const RemoteException.network()),
+    );
+    b.h.remote.rpcErrors.addAll(
+      List.filled(30, const RemoteException.network()),
+    );
+  }
+
+  void unblock() {
+    b.h.remote.updateErrors.clear();
+    b.h.remote.rpcErrors.clear();
+  }
+
+  Future<void> reopenStep() async {
+    if (blocked) {
+      block(); // 남은 횟수를 채운다
+    }
+    switch (r.nextInt(12)) {
+      case 0 || 1:
+        await save('content');
+      case 2 || 3:
+        other('tasks', 'x', 'content');
+      case 4:
+        log.add('pull');
+        await b.h.engine.pull();
+      case 5 || 6:
+        await switchMode();
+      case 7:
+        log.add('보내기 막힘');
+        release();
+        await pumpEventQueue(times: 12);
+        blocked = true;
+        block();
+      case 8:
+        log.add('online');
+        blocked = false;
+        unblock();
+        release();
+        await b.online();
+      case 9:
+        release();
+        await pumpEventQueue(times: 30);
+        await restart();
+      case 10:
+        await lateResponse();
+      case 11:
+        await save('title');
+    }
+  }
+
   Future<void> step() async {
+    if (reopen) {
+      return reopenStep();
+    }
     final kind = await b.h.store.getRow('tasks', 'x');
     switch (r.nextInt(14)) {
       case 0 || 1 || 2:
@@ -306,6 +385,9 @@ class _Run {
           }
           if (row['deleted_at'] == null) {
             history.add(now);
+            if (reopen) {
+              history.addAll(now.split('\n'));
+            }
           }
           server[key] = now;
         }
@@ -315,10 +397,19 @@ class _Run {
         throw const RemoteException.network('lost');
       }
     };
+    if (reopen) {
+      // 늘 보내지 못한 글이 있는 채로 시작한다.
+      blocked = true;
+      block();
+      await save('content');
+    }
     for (var i = 0; i < _steps; i++) {
       await step();
       if (r.nextBool()) {
         await pumpEventQueue(times: r.nextInt(12));
+      }
+      if (reopen) {
+        continue; // 아래의 저절로 생기는 연결·다시 켜기는 `reopenStep` 이 정한다
       }
       if (r.nextInt(4) == 0) {
         log.add('release');
@@ -335,7 +426,8 @@ class _Run {
         await restart();
       }
     }
-    b.h.remote.rpcErrors.clear();
+    blocked = false;
+    unblock();
     b.h.remote.rpcLoseResponses = 0;
     lose = 0;
     release();
