@@ -28,6 +28,10 @@ const String _tagVersionsKey = 'tag_versions';
 /// 올린다. 태그 작업에는 쓰지 않는다: 서버가 어느 할 일을 올렸는지 답에 없어, 남이 먼저 태그를 뗀 할 일의 수정이 내 것으로 보인다.
 const String _sentVersionsKey = 'sent_versions';
 
+/// 완료·되돌리기와 마지막 항목 체크를 누를 때 **화면에 보이던** 할 일의 상태 (Q225). 서버가 그것과 다르면 남이 바꾼 것이라
+/// 내 것으로 덮지 않는다.
+const String _seenStatusKey = 'seen_status';
+
 /// 휴지통 항목에서, 누를 때 화면이 남의 글을 내 글로 덮어 보이던 할 일. [_sentVersionsKey] 로는 올리지 않는다.
 const String _hiddenKey = 'hidden_ids';
 
@@ -687,6 +691,61 @@ extension SyncEngineRepeatGuard on SyncEngine {
       if (dropped) {
         _notice(SyncNoticeKind.changedElsewhere, table: 'tasks', rowId: taskId);
       }
+    }
+    return result;
+  }
+
+  /// 보내기 직전: 마지막 항목 체크(R9)는 할 일의 version 을 받지 않고 닫는다 (§5.5, Q225). 누를 때 본 상태와 서버의 상태가
+  /// 다르면 닫기를 빼고 항목 체크만 보낸다. 읽지 못하면 던져 다시 시도한다. 읽기와 보내기 사이에 바뀌는 틈은 남는다.
+  Future<QueueEntry> _keepOthersStatus(QueueEntry entry) async {
+    final seen = entry.payload[_seenStatusKey];
+    final args = entry.payload['args'];
+    final taskId = entry.payload['task_id'];
+    if (entry.payload['name'] != SyncEngine._checkRpcName ||
+        seen is! String ||
+        args is! Map ||
+        args['p_task_status'] == null ||
+        taskId is! String) {
+      return entry;
+    }
+    final server = await _remote.fetchRow('tasks', taskId);
+    final status = server?['status'];
+    if (status == null || status == seen) {
+      return entry;
+    }
+    // 남이 먼저 완료했으면 닫기를 빼도 누른 것과 같다. 내 앞선 시도가 닫은 것일 수도 있으면 그대로 둔다 (항목 version 이 막는다).
+    final reached = status == args['p_task_status'];
+    if (reached && entry.attempts > 0) {
+      return entry;
+    }
+    var result = entry;
+    await _store.transaction(() async {
+      final open = await _withoutClosing(entry, taskId);
+      if (open == null) {
+        return;
+      }
+      // `attempts` 는 올리기 전 값 그대로 둔다: 0 보다 크면 앞서 보낸 적이 있다는 뜻이다.
+      result = QueueEntry(
+        seq: open.seq,
+        kind: open.kind,
+        rowIds: open.rowIds,
+        payload: open.payload,
+        status: open.status,
+        errorCode: open.errorCode,
+        attempts: entry.attempts,
+      );
+      final local = await _store.getRow('tasks', taskId);
+      if (local != null) {
+        await _store.putRow('tasks', {
+          ...local,
+          'status': status,
+          'completed_at': server!['completed_at'],
+        });
+        await _refetchClosed([taskId]);
+      }
+    });
+    if (!reached) {
+      _notice(SyncNoticeKind.changedElsewhere, table: 'tasks', rowId: taskId);
     }
     return result;
   }

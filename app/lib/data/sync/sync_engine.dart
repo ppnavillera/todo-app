@@ -792,6 +792,7 @@ class SyncEngine {
         goal: const RpcGoal.statusEquals('completed'),
         effect: LocalEffect(updates: updates),
         extra: {
+          _seenStatusKey: row['status'],
           if (childIds.isNotEmpty)
             _closedVersionsKey: {
               for (final child in childIds)
@@ -830,6 +831,7 @@ class SyncEngine {
         ),
         targetTable: 'tasks',
         targetId: id,
+        extra: {_seenStatusKey: row['status']},
         goal: const RpcGoal.statusEquals('open'),
         effect: LocalEffect(
           updates: [
@@ -1837,7 +1839,9 @@ class SyncEngine {
   }
 
   Future<void> _sendRpc(QueueEntry entry, String? mark) async {
-    final open = await _keepReceivedRepeatingOpen(entry);
+    final open = await _keepOthersStatus(
+      await _keepReceivedRepeatingOpen(entry),
+    );
     await _sendWithRpcConflict(open, mark, () async {
       // 반복 할 일을 통째로 닫게 되면 보내지 않고 충돌과 같이 다룬다: 서버 값으로 되돌리고 알린다.
       if (await _wouldCloseSeries(open)) {
@@ -2327,6 +2331,41 @@ class SyncEngine {
     return result;
   }
 
+  /// [afterSeq] 뒤에서 할 일 [id] 의 상태를 **처음** 바꾸는 보류 호출이 누를 때 본 상태와 [server] 의 상태가 다른가: 남이 바꾼
+  /// 것이다. 그 뒤의 호출이 본 상태는 앞의 내 호출이 만든 것이라 견주지 않는다 (「부모 완료 → 하위 되돌리기」의 되돌리기가 본
+  /// 「완료」는 서버에 아직 없다).
+  bool _statusMoved(
+    Iterable<QueueEntry> entries,
+    int afterSeq,
+    String id,
+    Map<Object?, Object?> server,
+  ) {
+    if (!server.containsKey('status')) {
+      return false;
+    }
+    for (final entry in entries) {
+      if (entry.seq <= afterSeq || !entry.isPending || entry.kind != queueRpc) {
+        continue;
+      }
+      final payload = entry.payload;
+      // 부모 완료가 함께 닫는 하위는 누를 때 열려 있었다.
+      if ((payload[_closedVersionsKey] as Map?)?.containsKey(id) == true) {
+        return server['status'] != 'open';
+      }
+      final target = payload['target'];
+      // 항목 체크(R9)는 보지 않는다: 그 응답이 할 일의 새 version 으로 뒤의 것을 다시 올린다. 적어 두지 않은 옛 상태
+      // RPC 는 전처럼 올린다.
+      if (payload['name'] == _setStatusRpcName &&
+          target is Map &&
+          target['table'] == 'tasks' &&
+          target['id'] == id) {
+        final seen = payload[_seenStatusKey];
+        return seen is String && server['status'] != seen;
+      }
+    }
+    return false;
+  }
+
   /// 같은 행을 대상으로 하는 뒤쪽 보류 RPC 들의 기대 version 을 [version] 으로 올린다. 앞의 쓰기(수정·다른 RPC)가 서버에서 version 을
   /// 올렸으므로, 그대로 두면 오프라인에서 쌓인 「완료 → 되돌리기」「수정 → 완료」가 충돌로 읽힌다 (00 §8.1, 4A-2 A46).
   ///
@@ -2347,7 +2386,11 @@ class SyncEngine {
     if (repeating) {
       await _keepLaterRepeatingOpen(afterSeq, id, server);
     }
-    for (final other in await _store.queueEntries()) {
+    final entries = await _store.queueEntries();
+    // 남이 상태를 바꿨으면 뒤의 상태 RPC 를 올리지 않아 충돌로 돌아오게 한다 (Q225).
+    final moved =
+        table == 'tasks' && _statusMoved(entries, afterSeq, id, server);
+    for (final other in entries) {
       if (other.seq <= afterSeq || !other.isPending || other.kind != queueRpc) {
         continue;
       }
@@ -2361,6 +2404,9 @@ class SyncEngine {
           target['id'] == id &&
           args is Map &&
           args.containsKey('p_expected_version')) {
+        if (moved && other.payload['name'] == _setStatusRpcName) {
+          continue;
+        }
         if ((repeating && _closesWholeTask(other.payload)) ||
             (closed && other.payload['name'] == _repeatScopeRpcName)) {
           continue;

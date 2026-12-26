@@ -528,7 +528,11 @@ extension SyncEngineDetail on SyncEngine {
             if (taskChanged) (table: 'tasks', row: newTask),
           ],
         ),
-        extra: {'task_id': taskId, 'task_bump': taskBump},
+        extra: {
+          'task_id': taskId,
+          'task_bump': taskBump,
+          if (complete) _seenStatusKey: task['status'],
+        },
       );
       result = CheckResult(
         changed: true,
