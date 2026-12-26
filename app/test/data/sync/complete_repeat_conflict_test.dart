@@ -1004,6 +1004,96 @@ void main() {
     });
   });
 
+  group('§5.9.7 §8.2 늦게 반영된 당겨오기가 내 완료를 취소하지 않는다 (재13)', () {
+    /// 반복 체크리스트에서 반복을 지우고 [more] 를 한 뒤 마지막 항목을 체크한다. 당겨오기는 `tasks` 를 읽은 뒤 붙잡는다.
+    Future<(Future<void>, Completer<void>)> holdPull({
+      Map<String, Object?>? more,
+    }) async {
+      await setUpChecklist(secondChecked: true);
+      otherWrites(daily);
+      await h.engine.pull();
+      await h.engine.idle();
+      notices.clear();
+      goOffline();
+      await edit(repeatRemoved);
+      if (more != null) {
+        await edit(more);
+      }
+      await check('i1');
+      offline = false;
+      h.remote.rejectUpdateFor.clear();
+      var seenTasks = false;
+      final gate = Completer<void>();
+      h.remote.onFetch = (table) {
+        if (table == 'tasks') {
+          seenTasks = true;
+        } else if (seenTasks && !gate.isCompleted) {
+          h.remote.fetchGate ??= gate;
+        }
+      };
+      final pull = h.engine.pull();
+      await spin();
+      return (pull, gate);
+    }
+
+    Future<void> releasePull(Completer<void> gate) async {
+      h.remote.fetchGate = null;
+      gate.complete();
+      await spin();
+    }
+
+    Future<void> expectCompletedQuietly() async {
+      h.remote.onFetch = null;
+      await reconnect();
+      expect(server()['repeat_rule'], isNull);
+      expect(server()['status'], 'completed');
+      expect((await local())['status'], 'completed');
+      expect(notices, isEmpty);
+      expect(await h.store.queueEntries(), isEmpty);
+    }
+
+    test('§5.9.7 완료를 보내는 중에 옛 반복 행이 반영돼도 안내하지 않는다', () async {
+      final (pull, gate) = await holdPull();
+      final rpc = Completer<void>();
+      h.remote.rpcGate = rpc;
+      h.clock.advance(const Duration(minutes: 5));
+      final flush = h.engine.flush(force: true);
+      await spin();
+      await releasePull(gate);
+      h.remote.rpcGate = null;
+      rpc.complete();
+      await flush;
+      await pull;
+      await h.engine.idle();
+
+      await expectCompletedQuietly();
+      await h.dispose();
+    });
+
+    test('§5.9.7 완료를 보내기 전에 옛 반복 행이 반영돼도 완료한다', () async {
+      final (pull, gate) = await holdPull(more: {'priority': 5});
+      final update = Completer<void>();
+      h.remote.afterUpdate = (_, _) {
+        if (!update.isCompleted) {
+          h.remote.updateGate = update;
+        }
+      };
+      h.clock.advance(const Duration(minutes: 5));
+      final flush = h.engine.flush(force: true);
+      await spin();
+      await releasePull(gate);
+      h.remote.updateGate = null;
+      h.remote.afterUpdate = null;
+      update.complete();
+      await flush;
+      await pull;
+      await h.engine.idle();
+
+      await expectCompletedQuietly();
+      await h.dispose();
+    });
+  });
+
   group('§5.9.7 응답으로 version 만 받은 반복 할 일', () {
     test('§5.9.7 항목 체크 직후 당겨오기가 끊겨도 이어 누른 완료가 시리즈를 닫지 않는다', () async {
       await setUpChecklist();
