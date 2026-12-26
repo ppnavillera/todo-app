@@ -2468,28 +2468,28 @@ class SyncEngine {
       if (child is! String) {
         continue;
       }
-      final pending = [
-        ...await _laterUpdates(entry.seq, table, child),
-        for (final other in await _store.queueEntries())
-          if (other.seq > entry.seq &&
-              other.isPending &&
-              other.kind == queueRpc &&
-              (other.payload['target'] as Map?)?['id'] == child)
-            other,
-      ];
-      final trashed = (await _pendingAfter(entry.seq)).any(
-        (other) =>
-            other.kind == queueTrashTasks &&
-            (other.payload['task_ids']! as List).contains(child),
-      );
-      if (pending.isEmpty && !trashed) {
-        continue;
-      }
       try {
         final row = await _remote.fetchRow(table, child);
         final childVersion = row?['version'];
         if (childVersion is num) {
           await _store.transaction(() async {
+            // 뒤에 선 것이 있는지는 읽은 **뒤에** 본다: 읽는 사이에 누른 되돌리기도 여기에 든다.
+            final later = await _pendingAfter(entry.seq);
+            final waiting = later.any(
+              (other) =>
+                  (other.kind == queueUpdateRow &&
+                      other.payload['table'] == table &&
+                      other.payload['id'] == child) ||
+                  (other.kind == queueRpc &&
+                      (other.payload['target'] as Map?)?['id'] == child) ||
+                  (other.kind == queueTrashTasks &&
+                      (other.payload['task_ids']! as List).contains(child)),
+            );
+            if (!waiting) {
+              // 서버 행을 받는다. version 이 뒤처진 채면 당겨오기 전에 누른 되돌리기가 충돌로 버려진다.
+              await _applyRow(table, row!, later);
+              return;
+            }
             if (await _scheduleMoved(entry.seq, child, row!)) {
               return;
             }
