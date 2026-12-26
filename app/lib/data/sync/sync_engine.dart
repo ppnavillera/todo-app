@@ -246,7 +246,7 @@ class SyncEngine {
     } on Object {
       // 열기 실패는 아래 읽기에서 드러난다. 잠금 없이 계속한다.
     }
-    if (_disposed) {
+    if (_disposed || _stopped) {
       return;
     }
     if (!_store.isPersistent) {
@@ -262,6 +262,10 @@ class SyncEngine {
     _lock.acquire(
       onGranted: () {
         if (_disposed) {
+          return;
+        }
+        if (_stopped) {
+          unawaited(_lock.release()); // 멈춘 뒤에 차례가 왔다
           return;
         }
         _setPermission(true);
@@ -334,13 +338,28 @@ class SyncEngine {
   }
 
   /// 세션이 끝났다(로그아웃·끊김·계정 전환): 더는 보내거나 당겨오지 않는다. 로컬 DB 에 쓰는 것은 [dispose] 까지 된다.
+  /// 보내기 잠금은 [dispose] 를 기다리지 않고 놓는다: 숨은 웹 탭은 다시 그려질 때까지 [dispose] 가 오지 않아, 쥐고 있으면 다른
+  /// 탭이 보내지 못한다 (Q33).
   void stopSync() {
     _stopped = true;
     _collectTask?.cancel();
     _retryTask?.cancel();
     _skipTask?.cancel();
+    _lockCheck?.cancel();
+    _lockCheck = null;
     unawaited(_unsubscribe());
     _remote.close(); // 걸린 요청을 끊는다
+    unawaited(_releaseAfterSending());
+  }
+
+  /// 보내던 요청이 끝난 뒤에 놓는다: 다음 탭이 같은 항목을 겹쳐 보내지 않게.
+  Future<void> _releaseAfterSending() async {
+    try {
+      await _flushing;
+    } on Object {
+      // 보내다 만 항목은 대기열에 남는다.
+    }
+    await _lock.release();
   }
 
   void dispose() {
