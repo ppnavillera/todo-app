@@ -74,6 +74,16 @@
   ```
 - 중간에 멈추면 아침에 `--resume <실행 이름>` 으로 잇는다.
 
+### 빌드한 apk (2026-12-26 18:09~18:10, 코드 `a38c93d`, `app/.env.test` 값)
+
+| 파일 | 쓰임 | SHA-256 |
+|---|---|---|
+| `harness/checks/artifacts/b17-keep/new-debug.apk` | B17 (가), 재검수 4-나·5번 | `ccad10f443a3a05d9227707219a963ada6b13e4a713e103d69e761d648e2aa34` |
+| `harness/checks/artifacts/b17-keep/new-profile.apk` | B17 참고용 2회 | `975379e688c150071b8c48d13a8bae6404ef73eda4c4955d7420b255dc97db4a` |
+| `harness/checks/artifacts/sprint-3C-relay-debug.apk` | **중계용** (3번의 2·3·4). `b17-keep` 것과 섞지 않는다 | `a7788f7f90bda617efe4c89e5a801039a6375d4021f44acc673bd989e5d22342` |
+
+중계 주소(`10.0.2.2:8790`)는 중계용 apk 에만 들어 있는 것을 확인했다.
+
 ## 3. 항목별
 
 아래 번호(0~8)는 처음 쓴 순서다. **실행 순서는 1절 표를 따른다.** 여기의 2번=표의 2, 3번(B17)=표의 4, 4번(재검수)=표의 3·5, 5번(JWT)=표의 6, 6·8번은 미룸.
