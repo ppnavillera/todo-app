@@ -688,7 +688,9 @@ class _PlanRun {
         if (const ['start_local', 'due_local', 'repeat_rule'].contains(field)) {
           // 일정 묶음은 못 본 남의 값을 안내와 함께라도 덮지 않는다 (00 §8.3, A20).
           overwrittenSchedule.add('$key $value → ${now[key]} ($by)');
-        } else if (field == 'title') {
+        } else if (field == 'title' ||
+            (field == 'status' && value == 'abandoned')) {
+          // 못 본 남의 포기를 덮었으면 그 할 일의 안내가 있어야 한다 (00 §8.3, Q225).
           // 알림은 필드 단위로 나중 값이 이긴다 (00 §8.3).
           overwritten.add('$key $value → ${now[key]} ($by)');
         }
@@ -966,7 +968,7 @@ class _PlanRun {
           lose = 1;
         }
       case 10 || 11 when !alone:
-        switch (r.nextInt(6)) {
+        switch (r.nextInt(7)) {
           case 0:
             other(id, {'title': '남${++n}'});
           case 1:
@@ -1002,6 +1004,11 @@ class _PlanRun {
             });
           case 5:
             other(id, {'priority': 5});
+          case 6:
+            // 앱에는 포기를 누르는 화면이 아직 없다 (6단계): 다른 클라이언트의 것이다.
+            if (text(server(id)['repeat_rule']).isEmpty) {
+              other(id, {'status': 'abandoned', 'completed_at': null});
+            }
         }
       case 12:
         log.add('pull');

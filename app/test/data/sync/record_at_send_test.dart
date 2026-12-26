@@ -699,6 +699,13 @@ void main() {
           !shownAtPress!.contains('abandoned')) {
         return '보지 못한 남의 포기가 휴지통으로';
       }
+      // 남의 포기를 보지 못한 채 내 완료·되돌리기가 덮었으면 안내가 있어야 한다 (Q225).
+      if (abandoned &&
+          !shown.contains('abandoned') &&
+          server('k')['status'] != 'abandoned' &&
+          notices.isEmpty) {
+        return '남의 포기를 안내 없이 덮음: ${server('k')['status']}';
+      }
       for (final t in theirs) {
         if (!shown.contains(t) &&
             !'$texts'.contains(t) &&
