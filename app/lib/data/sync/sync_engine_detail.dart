@@ -799,10 +799,12 @@ extension SyncEngineDetail on SyncEngine {
           taskId,
           version.toInt(),
           server: task,
-          // 이 체크가 할 일을 닫았거나 다시 열었으면 지금 상태는 내가 만든 것이다.
+          // 이 체크가 할 일을 닫았거나 다시 열었고 서버의 상태가 그 결과일 때만 내가 만든 것이다. 다르면 그 사이 남이 바꿨다.
           ownStatus:
-              (args is Map && args['p_task_status'] != null) ||
-              entry.payload[_reopensKey] == true,
+              (args is Map &&
+                  args['p_task_status'] != null &&
+                  task['status'] == args['p_task_status']) ||
+              (entry.payload[_reopensKey] == true && task['status'] == 'open'),
         );
       });
     }

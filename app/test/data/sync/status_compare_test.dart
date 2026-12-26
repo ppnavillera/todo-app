@@ -281,6 +281,28 @@ void main() {
       await b.dispose();
     });
 
+    test('§8.3 체크를 풀어 다시 연 뒤 완료, 남이 항목을 풀고 진행률을 바꾼 채 포기', () async {
+      await start(kind: 'checklist');
+      await check('i0');
+      await check('i1');
+      await online();
+      expect(server('x')['status'], 'completed');
+      offline();
+      await b.h.engine.setChecklistItemChecked('i0', checked: false);
+      await idle();
+      await complete('x');
+      // 다른 기기가 다른 항목을 풀어 다시 연 뒤 포기했다. 그래서 내 체크 풀기는 서버의 상태를 바꾸지 않는다.
+      b.other('checklist_items', 'i1', {'is_checked': false});
+      b.other('tasks', 'x', {'status': 'abandoned', 'progress': 0});
+      await online();
+
+      expect(server('x')['status'], 'abandoned');
+      expect((await local('x'))['status'], 'abandoned');
+      expect(b.kinds, isNotEmpty);
+      expect(await b.h.store.queueEntries(), isEmpty);
+      await b.dispose();
+    });
+
     test('§8.3 남이 우선순위만 바꿨다', () async {
       await start();
       offline();
