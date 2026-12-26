@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
@@ -10,6 +12,13 @@ import '../../support/sync_harness.dart';
 
 /// 뒤에 선 완료·삭제를 올릴 때 견주는 version 은 RPC 를 **보내기 시작할 때**의 것이다 (00 §8.3, Q224 합9). 넣을 때 적은 값은
 /// 앞의 내 쓰기나 당겨온 변경을 따라가지 못해, 남의 글이 없는데도 내 완료·삭제가 취소됐다.
+///
+/// 끝의 무작위 둘은 태그 작업·완료·되돌리기·제목 수정 뒤에 하위를 지운다: 내가 보지 못한 남의 제목은 안내 없이 덮이거나
+/// 휴지통으로 가지 않고, 기기가 하나면 삭제가 안내 없이 들어간다. 넓게 볼 때는 `--dart-define=FUZZ_SEEDS=2000`.
+/// 2000씨앗에서 「다른 기기」는 모두 지키고, 「기기 하나」는 16개가 남는다(합9 를 고치기 전 44개): 수정의 응답을 잃은 채 당겨와
+/// 가려짐으로 보이는 것과, 태그 작업 앞의 완료 뒤에 로컬이 잠깐 옛 값인 것이다. 글은 남고 삭제가 취소돼 알린다.
+const _seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 40);
+
 void main() {
   const at = '2026-11-10T08:30:00.000000+00:00';
   late SyncHarness h;
@@ -355,4 +364,169 @@ void main() {
       });
     }
   });
+
+  Future<String?> randomRun(int seed, {required bool alone}) async {
+    final r = Random(seed);
+    final log = <String>[];
+    await tree();
+    var tag = 'a';
+    var tagGone = false;
+    var cut = false;
+    var lostRpc = false;
+    var n = 0;
+    final mine = <String>{};
+    final theirs = <String>{};
+    final shown = <String>{};
+    Set<String>? shownAtPress;
+
+    Future<void> look() async {
+      await idle();
+      shown.add('${(await local('k'))['title']}');
+    }
+
+    Future<void> step() async {
+      switch (r.nextInt(10)) {
+        case 0:
+          cut = !cut;
+          log.add(cut ? '끊김' : '연결');
+          if (cut) {
+            offline();
+          } else {
+            online();
+            await h.engine.flush(force: true);
+          }
+        case 1 when !tagGone:
+          if (r.nextInt(4) == 0) {
+            log.add('태그 지우기');
+            tagGone = true;
+            await h.engine.deleteTag(tag);
+          } else {
+            final next = '$tag+';
+            log.add('태그 이름 $next');
+            await h.engine.renameTag(tag, next);
+            tag = next;
+          }
+        case 2 when shownAtPress == null:
+          final title = '내${++n}';
+          mine.add(title);
+          log.add('제목 $title');
+          await typeTitle('k', title);
+        // 휴지통의 할 일은 다른 기기에도 없다.
+        case 3 when !alone && server('k')['deleted_at'] == null:
+          final title = '남${++n}';
+          theirs.add(title);
+          log.add('남 $title');
+          other('k', {'title': title});
+        case 4:
+          log.add('pull');
+          await pull();
+        case 5 when shownAtPress == null:
+          final open = (await local('k'))['status'] == 'open';
+          log.add(open ? 'k 완료' : 'k 되돌리기');
+          open
+              ? await h.engine.completeTask('k')
+              : await h.engine.reopenTask('k');
+        case 6:
+          final open = (await local('p'))['status'] == 'open';
+          log.add(open ? 'p 완료' : 'p 되돌리기');
+          open
+              ? await h.engine.completeTask('p')
+              : await h.engine.reopenTask('p');
+        case 7:
+          log.add('flush');
+          h.clock.advance(const Duration(minutes: 5));
+          await h.engine.flush(force: true);
+        case 8 when !alone && !cut:
+          log.add('응답 유실');
+          lostRpc = true;
+          h.remote.rpcLoseResponses = 1;
+        case 9:
+          log.add('수정 응답 유실');
+          loseNextUpdateResponse();
+      }
+      await look();
+    }
+
+    Future<void> press() async {
+      await look();
+      shownAtPress = {...shown};
+      log.add('k 삭제');
+      await delete('k');
+    }
+
+    final before = 2 + r.nextInt(8);
+    for (var i = 0; i < before; i++) {
+      await step();
+    }
+    await press();
+    for (var i = 0; i < r.nextInt(4); i++) {
+      await step();
+    }
+    online();
+    h.remote.rpcLoseResponses = 0;
+    await settle();
+
+    String? judge(List<Object?> texts, List<QueueEntry> queue, Object? deleted) {
+      if (queue.any((e) => e.isPending)) {
+        return '대기열 남음';
+      }
+      final title = '${server('k')['title']}';
+      final trashed = server('k')['deleted_at'] != null;
+      if ((deleted != null) != trashed) {
+        return '로컬과 서버 다름: deleted $deleted / $trashed';
+      }
+      if (trashed &&
+          theirs.contains(title) &&
+          !shownAtPress!.contains(title) &&
+          !'$texts'.contains(title)) {
+        return '보지 못한 남의 제목이 휴지통으로: $title';
+      }
+      for (final t in theirs) {
+        if (!shown.contains(t) &&
+            !'$texts'.contains(t) &&
+            title != t &&
+            t == theirs.last) {
+          return '남의 마지막 제목이 없어짐: $t';
+        }
+      }
+      if (alone && (!trashed || notices.isNotEmpty)) {
+        return '거짓 취소: trashed=$trashed 안내=${notices.length} 유실=$lostRpc';
+      }
+      return null;
+    }
+
+    final bad = judge(
+      await held(),
+      await h.store.queueEntries(),
+      (await local('k'))['deleted_at'],
+    );
+    await h.dispose();
+    return bad == null ? null : '$bad\n    ${log.join(' / ')}';
+  }
+
+  for (final alone in [true, false]) {
+    test(
+      '§8.3 무작위 순서 · 태그·완료·삭제 (${alone ? '기기 하나' : '다른 기기'})',
+      () async {
+        final bad = <int, String>{};
+        for (var seed = 0; seed < _seeds; seed++) {
+          try {
+            final result = await randomRun(seed, alone: alone);
+            if (result != null) {
+              bad[seed] = result;
+            }
+          } on Object catch (e) {
+            bad[seed] = '예외: $e';
+          }
+        }
+        expect(
+          bad,
+          isEmpty,
+          reason:
+              '실패 ${bad.length}/$_seeds\n${[for (final e in bad.entries.take(6)) 'seed ${e.key}: ${e.value}'].join('\n')}',
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 5)),
+    );
+  }
 }
