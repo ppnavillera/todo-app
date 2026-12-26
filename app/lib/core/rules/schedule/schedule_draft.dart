@@ -2,11 +2,25 @@
 library;
 
 import '../../clock/time_zones.dart';
+import '../policies/policies.dart';
 import '../quick_date/quick_date.dart';
 import '../recurrence/rebuild_rule.dart';
 import '../recurrence/repeat_end.dart';
 import '../recurrence/repeat_rule.dart';
 import '../time/wall_clock.dart';
+
+/// 날짜가 [from] 에서 [to] 로 바뀌는 **그 순간**의 알림 (5B 계약 A47): 시각이 생기면 기본 알림, 없어지면 종일 기본(없음),
+/// 날짜가 없어지면 없음. 그 밖에는 그대로다. 저장할 때 다시 적용하지 않는다(그 뒤 고른 값을 덮지 않게).
+List<String> _remindersFor(DateSpec from, DateSpec to, List<String> reminders) {
+  bool timed(DateSpec d) => d.start != null && !d.isAllDay;
+  if (to.start == null) {
+    return const [];
+  }
+  if (timed(from) == timed(to)) {
+    return reminders;
+  }
+  return timed(to) ? timedDefaultReminders : allDayDefaultReminders;
+}
 
 class ScheduleDraft {
   /// [rule]·[basis] 는 저장 값(`"0"`·`"1"`·`"2"`) 모양이다.
@@ -62,7 +76,7 @@ class ScheduleDraft {
       _anchorStart,
       _savedRule,
       _savedStart,
-      reminders,
+      _remindersFor(date, next, reminders),
     );
   }
 

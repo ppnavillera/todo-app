@@ -926,10 +926,18 @@ class SyncEngine {
         'expected_version': (row['version'] as num).toInt(),
         'changes': actual,
         'base': base,
-        // 일정 열을 바꾼 수정은 묶음 전체를 견준다 (00 §8.3).
+        // 일정 열을 바꾼 수정은 묶음 전체를 견준다 (00 §8.3). 알림을 바꾸거나 시각이 생기고 없어지면 알림도 함께 (D-76).
         if (table == 'tasks' && actual.keys.any(scheduleBundleColumns.contains))
           _scheduleBaseKey: {
             for (final column in scheduleBundleColumns) column: row[column],
+            if (actual.containsKey('reminders') ||
+                _hasTime({...row, ...actual}) != _hasTime(row))
+              'reminders': row['reminders'],
+          }
+        else if (table == 'tasks' && actual.containsKey('reminders'))
+          _reminderBaseKey: {
+            for (final column in ['start_local', 'is_all_day', 'reminders'])
+              column: row[column],
           },
         'autosave': autosave,
         if (autosave) _runKey: _runs.runId,
@@ -1908,6 +1916,9 @@ class SyncEngine {
               };
               if (!resolution.resend.keys.any(scheduleBundleColumns.contains)) {
                 payload.remove(_scheduleBaseKey);
+              }
+              if (!resolution.resend.containsKey('reminders')) {
+                payload.remove(_reminderBaseKey);
               }
               await _store.replaceQueueEntry(entry.seq, payload: payload);
             }

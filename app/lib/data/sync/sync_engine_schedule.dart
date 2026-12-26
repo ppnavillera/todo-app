@@ -10,6 +10,9 @@ part of 'sync_engine.dart';
 /// 고치기 전 일정 묶음을 담는 `payload` 키.
 const String _scheduleBaseKey = 'schedule_base';
 
+/// 일정 열 없이 알림만 바꾼 `update_row` 가 견줄 것: 고치기 전 `reminders` 와 그때 시각이 있었는지([_hasTime]).
+const String _reminderBaseKey = 'reminder_base';
+
 /// 건너뛰기가 바꾼 체크 항목의 고치기 전 값: `[{id, version, before}]`.
 const String _revertItemsKey = 'revert_items';
 
@@ -42,6 +45,70 @@ bool _isScheduleEdit(QueueEntry entry, String taskId) {
   return entry.kind == queueRpc &&
       payload['name'] == SyncEngine._repeatScopeRpcName &&
       (payload['target'] as Map?)?['id'] == taskId;
+}
+
+/// 내 수정이 [taskId] 의 알림만 바꾼 것인가.
+bool _isReminderEdit(QueueEntry entry, String taskId) =>
+    entry.kind == queueUpdateRow &&
+    entry.payload['table'] == 'tasks' &&
+    entry.payload['id'] == taskId &&
+    entry.payload[_reminderBaseKey] is Map;
+
+bool _hasTime(Map<Object?, Object?> row) =>
+    row['start_local'] != null && row['is_all_day'] != true;
+
+/// 이 수정이 고치기 전에 견준 값.
+JsonRow _editBase(JsonRow payload) => Map<String, Object?>.from(
+  (payload[_scheduleBaseKey] ?? payload[_reminderBaseKey])! as Map,
+);
+
+/// 이 수정이 알림을 함께 견주는가: 알림을 바꿨거나 시각이 생기거나 없어졌다.
+bool _caresReminders(JsonRow payload) =>
+    (payload[_scheduleBaseKey] is Map || payload[_reminderBaseKey] is Map) &&
+    _editBase(payload).containsKey('reminders');
+
+/// 서버 행([server])의 알림이 [edits](내 일정·알림 수정, 보내는 순서)가 아는 것과 다른가. 알림을 견주는 수정이 없으면
+/// false (남의 알림 변경과 내 날짜 옮기기는 둘 다 남는다). 알림만 바꾼 수정은 시각의 있고 없음도 견준다: 남이 시각을
+/// 지웠거나 넣었으면 내 알림을 그 위에 얹지 않는다.
+bool _remindersMoved(JsonRow server, List<JsonRow> edits) {
+  if (!server.containsKey('reminders') || !edits.any(_caresReminders)) {
+    return false;
+  }
+  final values = <Object?>[];
+  final timed = <bool>{};
+  for (final payload in edits) {
+    final before = _editBase(payload);
+    final after = {...before, ..._taskChangesOf(payload)};
+    timed
+      ..add(_hasTime(before))
+      ..add(_hasTime(after));
+    if (before.containsKey('reminders')) {
+      values
+        ..add(before['reminders'])
+        ..add(after['reminders']);
+    }
+  }
+  return !values.any(
+        (value) => sameScheduleValue('reminders', server['reminders'], value),
+      ) ||
+      (edits.any((payload) => payload[_reminderBaseKey] is Map) &&
+          !timed.contains(_hasTime(server)));
+}
+
+/// 서버 행의 일정 묶음이 [edits] 가운데 일정 수정이 아는 것과 다른가.
+bool _bundleMoved(JsonRow server, List<JsonRow> edits) {
+  final scheduled = [
+    for (final payload in edits)
+      if (payload[_reminderBaseKey] is! Map) payload,
+  ];
+  return scheduled.isNotEmpty &&
+      !sameSchedule(server, _editBase(scheduled.first)) &&
+      !scheduled.any(
+        (payload) => sameSchedule(server, {
+          ..._editBase(payload),
+          ..._taskChangesOf(payload),
+        }),
+      );
 }
 
 /// 건너뛰기 호출의 `repeatResult`.
@@ -96,7 +163,17 @@ extension SyncEngineSchedule on SyncEngine {
         result = ScheduleSaveResult.unchanged;
         return;
       }
-      if (!sameSchedule(row, seen)) {
+      // 알림을 바꾸거나 시각이 생기고 없어지는 저장은 알림도 연 순간과 견준다 (D-76).
+      final touchesReminders =
+          changes.containsKey('reminders') ||
+          _hasTime({...seen, ...changes}) != _hasTime(seen);
+      if (!sameSchedule(row, seen) ||
+          (touchesReminders &&
+              !sameScheduleValue(
+                'reminders',
+                row['reminders'],
+                seen['reminders'],
+              ))) {
         result =
             changes.entries.every(
               (e) => _sameColumn(e.key, row[e.key], e.value),
@@ -212,10 +289,10 @@ extension SyncEngineSchedule on SyncEngine {
     return result;
   }
 
-  /// 충돌한 수정([head])과 뒤에 선 일정 수정을 한 번에 판정한다. 트랜잭션 안에서 부른다.
+  /// 충돌한 수정([head])과 뒤에 선 일정·알림 수정을 한 번에 판정한다. 트랜잭션 안에서 부른다.
   ///
-  /// 서버의 묶음이 내가 처음 견준 것이나 내 수정이 만든 것 가운데 하나면 남의 변경이 아니다. 아니면 일정 수정을 모두 버리고
-  /// [resolution] 에 서버가 이긴 것으로 적는다(안내).
+  /// 서버의 값이 내가 처음 견준 것이나 내 수정이 만든 것 가운데 하나면 남의 변경이 아니다. 아니면 수정을 버리고
+  /// [resolution] 에 서버가 이긴 것으로 적는다(안내). 일정 묶음은 같은데 알림만 남의 것이면, 알림을 견주는 첫 수정부터 버린다.
   Future<void> _settleSchedule({
     required int seq,
     required String id,
@@ -225,50 +302,51 @@ extension SyncEngineSchedule on SyncEngine {
   }) async {
     final later = [
       for (final other in await _pendingAfter(seq))
-        if (_isScheduleEdit(other, id)) other,
+        if (_isScheduleEdit(other, id) || _isReminderEdit(other, id)) other,
     ];
-    final headScheduled = head[_scheduleBaseKey] is Map;
-    final scheduled = [
-      if (headScheduled) head,
+    final headEdit =
+        head[_scheduleBaseKey] is Map || head[_reminderBaseKey] is Map;
+    final edits = [
+      if (headEdit) head,
       for (final other in later) other.payload,
     ];
-    if (scheduled.isEmpty) {
+    if (edits.isEmpty) {
       return;
     }
-    JsonRow baseOf(JsonRow payload) =>
-        Map<String, Object?>.from(payload[_scheduleBaseKey]! as Map);
-    final mine = headScheduled
+    final mine = headEdit
         ? {
             for (final entry in (head['changes']! as Map).entries)
               if (_followsSchedule(entry.key as String))
                 entry.key as String: entry.value,
           }
         : const <String, Object?>{};
-    final ownStates = [
-      baseOf(scheduled.first),
-      for (final payload in scheduled)
-        {...baseOf(payload), ..._taskChangesOf(payload)},
-    ];
-    if (ownStates.any((state) => sameSchedule(server, state))) {
-      for (final MapEntry(key: field, value: value) in mine.entries) {
-        resolution.serverWins.remove(field);
-        if (sameScheduleValue(field, server[field], value)) {
-          resolution.resend.remove(field);
-        } else {
-          resolution.resend[field] = value;
-        }
+    final bundleMoved = _bundleMoved(server, edits);
+    final remindersMoved = _remindersMoved(server, edits);
+    if (bundleMoved || (remindersMoved && headEdit && _caresReminders(head))) {
+      for (final field in mine.keys) {
+        resolution.resend.remove(field);
       }
+      resolution.serverWins.add(scheduleBundleColumns.first);
+      await _dropScheduleEdits(later);
       return;
     }
-    for (final field in mine.keys) {
-      resolution.resend.remove(field);
+    if (remindersMoved) {
+      final first = later.indexWhere((e) => _caresReminders(e.payload));
+      resolution.serverWins.add('reminders');
+      await _dropScheduleEdits(later.sublist(first));
     }
-    resolution.serverWins.add(scheduleBundleColumns.first);
-    await _dropScheduleEdits(later);
+    for (final MapEntry(key: field, value: value) in mine.entries) {
+      resolution.serverWins.remove(field);
+      if (sameScheduleValue(field, server[field], value)) {
+        resolution.resend.remove(field);
+      } else {
+        resolution.resend[field] = value;
+      }
+    }
   }
 
-  /// 서버 행([server])의 일정이 [seq] 뒤에 선 내 일정 수정이 아는 것과 다른가. 다르면 그 version 을 뒤의 쓰기에 올려 주지
-  /// 않는다: 올리면 남의 날짜를 견주지 않고 덮는다. 올리지 않은 쓰기는 충돌로 돌아와 [_settleSchedule] 이 가린다.
+  /// 서버 행([server])의 일정·알림이 [seq] 뒤에 선 내 수정이 아는 것과 다른가. 다르면 그 version 을 뒤의 쓰기에 올려 주지
+  /// 않는다: 올리면 남의 날짜·알림을 견주지 않고 덮는다. 올리지 않은 쓰기는 충돌로 돌아와 [_settleSchedule] 이 가린다.
   Future<bool> _scheduleMoved(
     int seq,
     String taskId,
@@ -278,24 +356,12 @@ extension SyncEngineSchedule on SyncEngine {
       return false;
     }
     final row = Map<String, Object?>.from(server);
-    final scheduled = [
+    final edits = [
       for (final other in await _pendingAfter(seq))
-        if (_isScheduleEdit(other, taskId)) other.payload,
+        if (_isScheduleEdit(other, taskId) || _isReminderEdit(other, taskId))
+          other.payload,
     ];
-    if (scheduled.isEmpty) {
-      return false;
-    }
-    final base = Map<String, Object?>.from(
-      scheduled.first[_scheduleBaseKey]! as Map,
-    );
-    final moved =
-        !sameSchedule(row, base) &&
-        !scheduled.any(
-          (payload) => sameSchedule(row, {
-            ...Map<String, Object?>.from(payload[_scheduleBaseKey]! as Map),
-            ..._taskChangesOf(payload),
-          }),
-        );
+    final moved = _bundleMoved(row, edits) || _remindersMoved(row, edits);
     // version 은 올리지 않아도, 다른 행의 닫기에 얹힌 것은 막히지 않는다.
     if (moved && _isRepeating(row)) {
       await _keepLaterRepeatingOpen(seq, taskId, row);
@@ -337,7 +403,9 @@ extension SyncEngineSchedule on SyncEngine {
             'changes': changes,
             'base': Map<String, Object?>.from(payload['base']! as Map)
               ..removeWhere((field, _) => _followsSchedule(field)),
-          }..remove(_scheduleBaseKey),
+          }
+            ..remove(_scheduleBaseKey)
+            ..remove(_reminderBaseKey),
         );
       }
     }
