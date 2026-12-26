@@ -41,6 +41,9 @@ const String _staleSwitchKey = 'stale_content';
 /// 하면 알리지 않는다.
 const String _reportedKey = 'switch_reported';
 
+/// 부모 완료가 로컬에서 함께 닫은 할 일의 그때 version: `{id: version}`.
+const String _closedVersionsKey = 'closed_versions';
+
 /// Postgres 의 RLS 위반 코드. 없어진 목록·부모·그룹을 가리키는 쓰기가 받는다 (`…0003` 의 정책과 `t0_refs`).
 const String _rlsCode = '42501';
 

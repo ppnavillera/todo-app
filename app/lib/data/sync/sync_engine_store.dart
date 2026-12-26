@@ -297,8 +297,13 @@ extension SyncEngineTrashVersions on SyncEngine {
     String id, {
     required int from,
     required int to,
+    required Map<Object?, Object?> server,
   }) async {
     await _bumpLaterEdits(afterSeq, table, id, from: from, to: to);
+    if (table == 'tasks') {
+      // 로컬이 당겨오기로 앞서 있어도 내 쓰기가 올린 것은 기록에 남긴다.
+      await _raiseRecords(id, from, to, server: server);
+    }
     final local = await _store.getRow(table, id);
     if (local != null && _versionOf(local) == from) {
       await _store.putRow(table, {...local, 'version': to});
@@ -424,5 +429,43 @@ extension SyncEngineTrashVersions on SyncEngine {
     if (local != null && _versionOf(local) == from) {
       await _store.putRow('tasks', {...local, 'version': to});
     }
+  }
+
+  /// 내 쓰기가 할 일 [id] 를 [from] 에서 [to] 로 올렸다: 뒤에 선 완료([_closedVersionsKey])가 적어 둔 version 도 올린다. [server] 가 열려 있지 않으면 완료의 기록은 그대로 둔다. 트랜잭션 안에서 부른다.
+  Future<void> _raiseRecords(
+    String id,
+    int from,
+    int to, {
+    Map<Object?, Object?>? server,
+  }) async {
+    final open = (server?['status'] ?? 'open') == 'open';
+    for (final entry in await _store.queueEntries()) {
+      if (!entry.isPending) {
+        continue;
+      }
+      var payload = entry.payload;
+      for (final key in [if (open) _closedVersionsKey]) {
+        final versions = payload[key];
+        if (versions is Map && versions[id] == from) {
+          payload = {
+            ...payload,
+            key: {...Map<String, Object?>.from(versions), id: to},
+          };
+        }
+      }
+      if (!identical(payload, entry.payload)) {
+        await _store.replaceQueueEntry(entry.seq, payload: payload);
+      }
+    }
+  }
+
+  /// 대기열의 [seq] 항목이 지금 적어 둔 할 일 [id] 의 version.
+  Future<int?> _recordedVersion(int seq, String key, String id) async {
+    for (final entry in await _store.queueEntries()) {
+      if (entry.seq == seq) {
+        return ((entry.payload[key] as Map?)?[id] as num?)?.toInt();
+      }
+    }
+    return null;
   }
 }

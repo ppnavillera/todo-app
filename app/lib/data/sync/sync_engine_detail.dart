@@ -745,6 +745,7 @@ extension SyncEngineDetail on SyncEngine {
           taskId,
           from: version.toInt() - bump,
           to: version.toInt(),
+          server: task,
         );
         await _bumpLaterRpcs(entry.seq, 'tasks', taskId, version.toInt());
       });

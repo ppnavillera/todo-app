@@ -762,6 +762,12 @@ class SyncEngine {
         targetId: id,
         goal: const RpcGoal.statusEquals('completed'),
         effect: LocalEffect(updates: updates),
+        extra: {
+          _closedVersionsKey: {
+            for (final child in childIds)
+              if (byId[child] != null) child: byId[child]!['version'],
+          },
+        },
       );
     });
     if (closed.isNotEmpty) {
@@ -2302,9 +2308,19 @@ class SyncEngine {
       final row = ref is Map ? rows['${ref['table']}/${ref['id']}'] : null;
       if (ref is Map && ref['table'] == 'tasks' && row != null) {
         final version = (row['version']! as num).toInt();
+        final childId = ref['id']! as String;
+        // 대상 행은 위에서 올렸다(기록에 없다). 하위는 닫기 전에 적어 둔 값에서 하나 오른 것일 때만 내 것이다.
+        final closedFrom = await _recordedVersion(
+          entry.seq,
+          _closedVersionsKey,
+          childId,
+        );
+        if (closedFrom != version - 1) {
+          continue;
+        }
         await _bumpLaterTrash(
           entry.seq,
-          ref['id']! as String,
+          childId,
           from: version - 1,
           to: version,
         );
@@ -2359,6 +2375,7 @@ class SyncEngine {
           id,
           from: from ?? version - 1,
           to: version,
+          server: task,
         );
       }
       await _bumpLaterRpcs(entry.seq, table, id, version);
@@ -2395,22 +2412,33 @@ class SyncEngine {
         final childVersion = row?['version'];
         if (childVersion is num) {
           await _store.transaction(() async {
-            // 서버는 하위의 version 을 보지 않고 닫는다: 그보다 많이 올랐으면 남의 수정이 섞인 것이다.
-            await _bumpOwnVersion(
+            // 서버는 하위의 version 을 보지 않고 닫는다. 닫기 전에 적어 둔 값에서 하나 오른 것일 때만 내 것이다: 그보다 많이
+            // 올랐으면 남의 수정이 섞인 것이다. 다시 읽은 값에서 1 을 빼는 것으로는 닫은 **뒤의** 수정을 가리지 못한다.
+            final closedFrom = await _recordedVersion(
               entry.seq,
-              table,
+              _closedVersionsKey,
               child,
-              from: childVersion.toInt() - 1,
-              to: childVersion.toInt(),
             );
+            final mine = closedFrom == childVersion.toInt() - 1;
+            if (mine) {
+              await _bumpOwnVersion(
+                entry.seq,
+                table,
+                child,
+                from: childVersion.toInt() - 1,
+                to: childVersion.toInt(),
+                server: row!,
+              );
+            }
             await _bumpLaterRpcs(entry.seq, table, child, childVersion.toInt());
-            // 닫기는 한 번 올린다. 그보다 많이 올랐으면 다른 기기가 고친 것이라 휴지통은 올리지 않는다.
-            await _bumpLaterTrash(
-              entry.seq,
-              child,
-              from: childVersion.toInt() - 1,
-              to: childVersion.toInt(),
-            );
+            if (mine) {
+              await _bumpLaterTrash(
+                entry.seq,
+                child,
+                from: childVersion.toInt() - 1,
+                to: childVersion.toInt(),
+              );
+            }
           });
         }
       } on RemoteException {
@@ -2461,6 +2489,7 @@ class SyncEngine {
         await _bumpLaterRpcs(seq, table, id, version);
         if (table == 'tasks') {
           await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
+          await _raiseRecords(id, sentVersion, version, server: serverRow);
         }
         final local = await _store.getRow(table, id);
         final row = rows.single.row;
