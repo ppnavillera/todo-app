@@ -83,8 +83,13 @@ ScheduleDraft scheduleDraftFromRow(JsonRow row) {
     date: columns.date,
     rule: columns.repeatRule,
     basis: columns.storedBasis,
+    reminders: _remindersOf(row['reminders']),
   );
 }
+
+List<String> _remindersOf(Object? value) => [
+  if (value is List) ...value.whereType<String>(),
+];
 
 /// 할 일의 시간대. 이름이 없거나 모르면 기기 시간대.
 tz.Location _taskZone(String? name, tz.Location deviceZone) {
@@ -166,6 +171,18 @@ JsonRow scheduleChanges(
   final basisChanged = draft.basis != initial.basis;
   final start = draft.date.start;
   final rule = start == null ? null : draft.rule;
+  final reminders = start == null ? const <String>[] : draft.reminders;
+  final reminderChange = sameScheduleValue(
+    'reminders',
+    seen['reminders'],
+    reminders,
+  )
+      ? const <String, Object?>{}
+      : {'reminders': reminders};
+  // 알림만 바꾼 것: 일정 열은 건드리지 않는다 (§5.9.8, `next_occurrence_at` 도 다시 계산해 보내지 않는다).
+  if (!dateChanged && !ruleChanged && !basisChanged) {
+    return reminderChange;
+  }
   final startChanged = start != before.date.start;
 
   // 알림만 바꾼 것이 아니면 제외 날짜를 비운다 (§5.9.8): 날짜·규칙·기준 가운데 하나라도.
@@ -207,15 +224,12 @@ JsonRow scheduleChanges(
     deviceZone: deviceZone,
   );
 
-  final changes = <String, Object?>{
+  return {
     for (final column in scheduleBundleColumns)
       if (!sameScheduleValue(column, seen[column], row[column]))
         column: row[column],
+    ...reminderChange,
   };
-  if (start == null && (seen['reminders'] as List?)?.isNotEmpty == true) {
-    changes['reminders'] = <String>[];
-  }
-  return changes;
 }
 
 bool _isClosed(JsonRow task) => (task['status'] ?? 'open') != 'open';

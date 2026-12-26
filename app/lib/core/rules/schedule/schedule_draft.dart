@@ -10,8 +10,12 @@ import '../time/wall_clock.dart';
 
 class ScheduleDraft {
   /// [rule]·[basis] 는 저장 값(`"0"`·`"1"`·`"2"`) 모양이다.
-  ScheduleDraft({DateSpec date = const DateSpec(), String? rule, String? basis})
-    : this._(date, rule, basis, rule, date.start, rule, date.start);
+  ScheduleDraft({
+    DateSpec date = const DateSpec(),
+    String? rule,
+    String? basis,
+    List<String> reminders = const [],
+  }) : this._(date, rule, basis, rule, date.start, rule, date.start, reminders);
 
   const ScheduleDraft._(
     this.date,
@@ -21,11 +25,15 @@ class ScheduleDraft {
     this._anchorStart,
     this._savedRule,
     this._savedStart,
+    this.reminders,
   );
 
   final DateSpec date;
   final String? rule;
   final String? basis;
+
+  /// 알림(`TRIGGER` 문자열, §5.10.1).
+  final List<String> reminders;
 
   /// 규칙을 정했을 때의 규칙과 시작. 날짜를 옮기면 여기서 다시 만들어, 원래 날로 돌아오면 원래 규칙이 된다.
   final String? _anchorRule;
@@ -54,8 +62,21 @@ class ScheduleDraft {
       _anchorStart,
       _savedRule,
       _savedStart,
+      reminders,
     );
   }
+
+  /// 알림만 바꾼다. 날짜가 없으면 그대로 둔다(부르는 쪽이 먼저 [dated] 한다).
+  ScheduleDraft withReminders(List<String> next) => ScheduleDraft._(
+    date,
+    rule,
+    basis,
+    _anchorRule,
+    _anchorStart,
+    _savedRule,
+    _savedStart,
+    List.unmodifiable(next),
+  );
 
   /// 달력에서 날을 고른다. 시각과 길이는 유지한다 (§5.6 시각 유지 규칙).
   ScheduleDraft pickDay(DateTime day) => withDate(applyDate(date, day));
@@ -95,6 +116,7 @@ class ScheduleDraft {
         date.start,
         _savedRule,
         _savedStart,
+        reminders,
       );
     }
     var dated_ = date.start == null
@@ -112,6 +134,7 @@ class ScheduleDraft {
       dated_.start,
       _savedRule,
       _savedStart,
+      reminders,
     );
   }
 
@@ -130,6 +153,7 @@ class ScheduleDraft {
       _anchorStart,
       _savedRule,
       _savedStart,
+      reminders,
     );
   }
 
@@ -198,11 +222,24 @@ class ScheduleDraft {
       other is ScheduleDraft &&
       other.date == date &&
       other.rule == rule &&
-      other.basis == basis;
+      other.basis == basis &&
+      _sameList(other.reminders, reminders);
+
+  static bool _sameList(List<String> a, List<String> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   @override
-  int get hashCode => Object.hash(date, rule, basis);
+  int get hashCode => Object.hash(date, rule, basis, Object.hashAll(reminders));
 
   @override
-  String toString() => 'ScheduleDraft($date, $rule, $basis)';
+  String toString() => 'ScheduleDraft($date, $rule, $basis, $reminders)';
 }
