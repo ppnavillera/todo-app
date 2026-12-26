@@ -942,7 +942,7 @@ class SyncEngine {
           _scheduleBaseKey: {
             for (final column in scheduleBundleColumns) column: row[column],
             if (actual.containsKey('reminders') ||
-                _hasTime({...row, ...actual}) != _hasTime(row))
+                _movesReminders(row, actual))
               'reminders': row['reminders'],
           }
         else if (table == 'tasks' && actual.containsKey('reminders'))
@@ -1874,8 +1874,9 @@ class SyncEngine {
               resolution: resolution,
             );
             lost = settled.lost;
+            var strippedReminders = false;
             if (table == 'tasks') {
-              await _settleSchedule(
+              strippedReminders = await _settleSchedule(
                 seq: entry.seq,
                 id: id,
                 head: payload,
@@ -1930,6 +1931,9 @@ class SyncEngine {
               }
               if (!resolution.resend.containsKey('reminders')) {
                 payload.remove(_reminderBaseKey);
+              }
+              if (strippedReminders) {
+                payload = _withoutReminders(payload);
               }
               await _store.replaceQueueEntry(entry.seq, payload: payload);
             }

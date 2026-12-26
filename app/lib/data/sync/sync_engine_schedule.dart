@@ -57,6 +57,13 @@ bool _isReminderEdit(QueueEntry entry, String taskId) =>
 bool _hasTime(Map<Object?, Object?> row) =>
     row['start_local'] != null && row['is_all_day'] != true;
 
+/// 시각이 생기거나 없어지거나, 있던 시작이 없어지는가. 그러면 알림이 따라 바뀌므로 알림도 견준다 (§5.10.3, D-76).
+bool _movesReminders(Map<String, Object?> before, Map<String, Object?> changes) {
+  final after = {...before, ...changes};
+  return _hasTime(after) != _hasTime(before) ||
+      (before['start_local'] != null && after['start_local'] == null);
+}
+
 /// 이 수정이 고치기 전에 견준 값.
 JsonRow _editBase(JsonRow payload) => Map<String, Object?>.from(
   (payload[_scheduleBaseKey] ?? payload[_reminderBaseKey])! as Map,
@@ -111,6 +118,13 @@ bool _bundleMoved(JsonRow server, List<JsonRow> edits) {
       );
 }
 
+/// 이 수정이 알림을 더 견주지 않게 한 것. 당겨온 행 위에 다시 입힐 때 옛 알림이 돌아오지 않는다.
+JsonRow _withoutReminders(JsonRow payload) => {
+  ...payload,
+  if (payload[_scheduleBaseKey] case final Map<dynamic, dynamic> base)
+    _scheduleBaseKey: Map<String, Object?>.from(base)..remove('reminders'),
+}..remove(_reminderBaseKey);
+
 /// 건너뛰기 호출의 `repeatResult`.
 Map<String, Object?> _repeatResultOf(JsonRow payload) =>
     Map<String, Object?>.from(
@@ -163,10 +177,9 @@ extension SyncEngineSchedule on SyncEngine {
         result = ScheduleSaveResult.unchanged;
         return;
       }
-      // 알림을 바꾸거나 시각이 생기고 없어지는 저장은 알림도 연 순간과 견준다 (D-76).
+      // 알림을 바꾸거나 시각이 생기고 없어지는(시작이 없어지는) 저장은 알림도 연 순간과 견준다 (D-76).
       final touchesReminders =
-          changes.containsKey('reminders') ||
-          _hasTime({...seen, ...changes}) != _hasTime(seen);
+          changes.containsKey('reminders') || _movesReminders(seen, changes);
       if (!sameSchedule(row, seen) ||
           (touchesReminders &&
               !sameScheduleValue(
@@ -292,8 +305,10 @@ extension SyncEngineSchedule on SyncEngine {
   /// 충돌한 수정([head])과 뒤에 선 일정·알림 수정을 한 번에 판정한다. 트랜잭션 안에서 부른다.
   ///
   /// 서버의 값이 내가 처음 견준 것이나 내 수정이 만든 것 가운데 하나면 남의 변경이 아니다. 아니면 수정을 버리고
-  /// [resolution] 에 서버가 이긴 것으로 적는다(안내). 일정 묶음은 같은데 알림만 남의 것이면, 알림을 견주는 첫 수정부터 버린다.
-  Future<void> _settleSchedule({
+  /// [resolution] 에 서버가 이긴 것으로 적는다(안내). 일정 묶음은 같은데 알림만 남의 것이면 필드 단위다 (00 §8.3):
+  /// 내 `reminders` 만 빼고 날짜 옮기기·건너뛰기는 남긴다. 시각이 생기거나 없어지는 수정과 그 위에 쌓인 것은 통째로
+  /// 버린다. [head] 에서 알림만 뺐으면 true (부르는 쪽이 다시 보낼 때 알림을 견주지 않게).
+  Future<bool> _settleSchedule({
     required int seq,
     required String id,
     required JsonRow head,
@@ -311,7 +326,7 @@ extension SyncEngineSchedule on SyncEngine {
       for (final other in later) other.payload,
     ];
     if (edits.isEmpty) {
-      return;
+      return false;
     }
     final mine = headEdit
         ? {
@@ -319,21 +334,36 @@ extension SyncEngineSchedule on SyncEngine {
               if (_followsSchedule(entry.key as String))
                 entry.key as String: entry.value,
           }
-        : const <String, Object?>{};
+        : <String, Object?>{};
     final bundleMoved = _bundleMoved(server, edits);
     final remindersMoved = _remindersMoved(server, edits);
-    if (bundleMoved || (remindersMoved && headEdit && _caresReminders(head))) {
+    // 통째로 버리기 시작하는 자리 ([edits] 안). 없으면 -1.
+    final cut = !remindersMoved
+        ? -1
+        : edits.indexWhere(
+            (payload) => _movesReminders(
+              _editBase(payload),
+              _taskChangesOf(payload),
+            ),
+          );
+    if (bundleMoved || (cut == 0 && headEdit)) {
       for (final field in mine.keys) {
         resolution.resend.remove(field);
       }
       resolution.serverWins.add(scheduleBundleColumns.first);
       await _dropScheduleEdits(later);
-      return;
+      return false;
     }
+    var stripped = false;
     if (remindersMoved) {
-      final first = later.indexWhere((e) => _caresReminders(e.payload));
+      final offset = headEdit ? 1 : 0;
+      final from = cut < 0 ? later.length : cut - offset;
+      await _dropReminders(later.sublist(0, from));
+      await _dropScheduleEdits(later.sublist(from));
+      stripped = mine.containsKey('reminders');
+      mine.remove('reminders');
+      resolution.resend.remove('reminders');
       resolution.serverWins.add('reminders');
-      await _dropScheduleEdits(later.sublist(first));
     }
     for (final MapEntry(key: field, value: value) in mine.entries) {
       resolution.serverWins.remove(field);
@@ -341,6 +371,32 @@ extension SyncEngineSchedule on SyncEngine {
         resolution.resend.remove(field);
       } else {
         resolution.resend[field] = value;
+      }
+    }
+    return stripped;
+  }
+
+  /// [entries] 에서 알림만 뺀다: 날짜 옮기기·건너뛰기 같은 나머지는 남는다. 바꿀 것이 없어진 수정은 대기열에서 뺀다.
+  Future<void> _dropReminders(List<QueueEntry> entries) async {
+    for (final entry in entries) {
+      if (entry.kind != queueUpdateRow) {
+        continue; // 건너뛰기는 알림을 싣지 않는다.
+      }
+      final payload = entry.payload;
+      final changes = Map<String, Object?>.from(payload['changes']! as Map)
+        ..remove('reminders');
+      if (changes.isEmpty) {
+        await _store.removeQueueEntry(entry.seq);
+      } else {
+        await _store.replaceQueueEntry(
+          entry.seq,
+          payload: _withoutReminders({
+            ...payload,
+            'changes': changes,
+            'base': Map<String, Object?>.from(payload['base']! as Map)
+              ..remove('reminders'),
+          }),
+        );
       }
     }
   }
