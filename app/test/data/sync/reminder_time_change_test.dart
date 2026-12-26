@@ -494,6 +494,107 @@ void main() {
       await expectReminders([half]);
       await h.dispose();
     });
+
+    /// 서버와 로컬의 시작이 [start] 이고 알림은 남의 것이며 한 번 안내했다.
+    Future<void> expectMoved(String start, List<String> theirs) async {
+      expect(server()['start_local'], start, reason: '서버');
+      expect((await local())['start_local'], start, reason: '로컬');
+      expect(notices, hasLength(1));
+      await expectReminders(theirs);
+    }
+
+    test('§8.3 알림을 더한 뒤 날짜를 옮겼고 남이 알림만 바꿨으면 옮긴 날짜는 남는다', () async {
+      await setUpTask(timed, reminders: [onTime]);
+      offline();
+      await save((d) => d.withReminders([onTime, five]));
+      await save((d) => d.pickDay(day(12)));
+      otherWrites({
+        'reminders': [half],
+      });
+
+      await reconnect();
+
+      await expectMoved('2027-03-12T09:00', [half]);
+      await h.dispose();
+    });
+
+    test('§8.3 한 번의 저장에서 날짜와 알림을 바꿨으면 알림만 뺀다', () async {
+      await setUpTask(timed, reminders: [onTime]);
+      offline();
+      await save((d) => d.pickDay(day(12)).withReminders([onTime, five]));
+      otherWrites({
+        'reminders': [half],
+      });
+
+      await reconnect();
+
+      await expectMoved('2027-03-12T09:00', [half]);
+      await h.dispose();
+    });
+
+    test('§8.3 알림 저장 뒤의 건너뛰기는 남이 알림만 바꿨으면 남는다', () async {
+      await setUpTask({...timed, ...daily}, reminders: [onTime]);
+      offline();
+      await save((d) => d.withReminders([onTime, five]));
+      await h.engine.skipRepeat('x', seen: await local(), deviceZone: seoul);
+      await h.engine.idle();
+      otherWrites({
+        'reminders': [half],
+      });
+
+      await reconnect();
+
+      expect(server()['start_local'], startsWith('2027-03-09'));
+      expect(notices, hasLength(1));
+      await expectReminders([half]);
+      await h.dispose();
+    });
+
+    test('§8.3 시각을 지운 저장과 그 뒤의 것만 버리고 앞의 날짜 옮기기는 남긴다', () async {
+      await setUpTask(timed, reminders: [onTime]);
+      offline();
+      await save((d) => d.pickDay(day(12)).withReminders([onTime, five]));
+      await save((d) => wholeDay(d, 12));
+      await save((d) => wholeDay(d, 15));
+      otherWrites({
+        'reminders': [half],
+      });
+
+      await reconnect();
+
+      expect(server()['is_all_day'], false);
+      await expectMoved('2027-03-12T09:00', [half]);
+      await h.dispose();
+    });
+
+    test('§8.3 알림 없는 종일의 날짜를 지운 사이 남이 알림을 더하면 덮지 않고 안내한다', () async {
+      await setUpTask(allDay);
+      offline();
+      await save((d) => ScheduleDraft());
+      otherWrites({
+        'reminders': [dayBefore],
+      });
+
+      await reconnect();
+
+      await expectMoved('2027-03-08T00:00:00', [dayBefore]);
+      await h.dispose();
+    });
+
+    test('§8.3 창을 연 뒤 당겨온 알림을 날짜 지우기로 덮지 않고 안내한다', () async {
+      await setUpTask(allDay);
+      final opened = await local();
+      otherWrites({
+        'reminders': [dayBefore],
+      });
+      await pull();
+
+      final result = await save((d) => ScheduleDraft(), seen: opened);
+
+      expect(result, ScheduleSaveResult.conflict);
+      await expectMoved('2027-03-08T00:00:00', [dayBefore]);
+      await h.dispose();
+    });
   });
 
   group('§8.1 A20 outbox 순서·오프라인·앱 재시작', () {
