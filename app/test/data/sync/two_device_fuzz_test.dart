@@ -28,10 +28,13 @@ import '../../support/sync_harness.dart';
 ///
 /// `plan`·`plan-one` 은 날짜·반복·알림·완료·건너뛰기·하위 할 일이다 (`x` > `c` > `g`, `g` 는 체크리스트):
 /// - 끝나면 대기열이 비고 모든 할 일·항목이 로컬과 서버에서 같아야 한다.
-/// - 내가 보지 못한 남의 값(제목·일정·알림·상태)을 내 쓰기가 덮었으면 안내가 있어야 한다.
+/// - 내가 보지 못한 남의 일정(시작·마감·반복)은 덮지 않는다. 남의 제목을 덮었으면 그 할 일의 안내가 있어야 한다. 알림은
+///   필드 단위로 나중 값이 이긴다 (00 §8.3).
+/// - 내 기기가 반복인 것을 받은 할 일은 그 뒤의 쓰기가 닫지 않는다. 내가 뒤에 켠 반복은 빼고 본다.
+/// - 같은 행의 쓰기가 겹치도록 조작의 3분의 2 는 한 할 일에 몬다. 끊김(대기열에 쌓임)과 늦은 응답을 함께 만든다.
 /// - 기기가 하나면 반복 할 일이 다음 회차 없이 닫히지 않고 (§5.9.7), RPC 응답을 잃은 적이 없으면 안내가 없다. 잃은 뒤의 안내는
 ///   허용한다: 항목 체크(R9)는 목표 상태 판정이 없고, 가짜 서버는 되돌리기가 조상을 열지 않는다.
-/// - 보호를 넓게 볼 때는 `--plain-name plan --dart-define=FUZZ_SEEDS=1000`.
+/// - 보호를 넓게 볼 때는 `--plain-name plan --dart-define=FUZZ_SEEDS=1200`.
 const _seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 40);
 const _steps = 14;
 const _planSteps = 16;
@@ -463,11 +466,33 @@ class _PlanRun {
   /// 내 화면에 한 번이라도 보인 값 (`id/열/값`).
   final shown = <String>{};
   final overwritten = <String>[];
+  final overwrittenSchedule = <String>[];
   final closedSeries = <String>[];
+
+  /// 내 기기가 반복인 것을 이미 받은 할 일. 그 뒤에 보내는 닫기는 빼야 한다.
+  final knownRepeating = <String>{};
+  final closedKnownSeries = <String>[];
   var n = 0;
   var engines = 0;
   var lose = 0;
   var lostRpc = false;
+
+  /// 끊긴 동안에는 모든 쓰기가 실패해 대기열에 쌓인다.
+  var offline = false;
+
+  void goOffline() {
+    log.add('offline');
+    offline = true;
+    for (final id in [...ids, ...items]) {
+      h.remote.rejectUpdateFor[id] = const RemoteException.network();
+    }
+  }
+
+  void reconnect() {
+    offline = false;
+    release();
+    h.remote.rejectUpdateFor.clear();
+  }
 
   static String text(Object? value) =>
       value is List ? value.join(',') : '${value ?? ''}';
@@ -504,6 +529,9 @@ class _PlanRun {
     for (final name in [...h.remote.rpcHandlers.keys]) {
       final handler = h.remote.rpcHandlers[name]!;
       h.remote.rpcHandlers[name] = (args) {
+        if (offline) {
+          throw const RemoteException.network();
+        }
         final was = snapshot();
         final result = handler(args);
         compare(was, '$name ${args['p_task_id'] ?? args['p_item_id']}');
@@ -538,7 +566,11 @@ class _PlanRun {
       final [id, field] = key.split('/');
       if (others[key] == value && !shown.contains('$key/$value')) {
         // 함께 닫기(하위)와 마지막 항목 체크의 닫기는 서버가 version 을 보지 않는다 (§5.5, R9).
-        if (field != 'status') {
+        if (const ['start_local', 'due_local', 'repeat_rule'].contains(field)) {
+          // 일정 묶음은 못 본 남의 값을 안내와 함께라도 덮지 않는다 (00 §8.3, A20).
+          overwrittenSchedule.add('$key $value → ${now[key]} ($by)');
+        } else if (field == 'title') {
+          // 알림은 필드 단위로 나중 값이 이긴다 (00 §8.3).
           overwritten.add('$key $value → ${now[key]} ($by)');
         }
       }
@@ -547,15 +579,27 @@ class _PlanRun {
           now[key] != 'open' &&
           text(server(id)['repeat_rule']).isNotEmpty) {
         closedSeries.add('$id ($by)');
+        if (knownRepeating.contains(id)) {
+          closedKnownSeries.add('$id ($by)');
+        }
       }
     }
   }
 
   Future<void> see() async {
+    // 보낼 것이 남은 할 일의 로컬 반복은 내가 켠 것일 수 있다.
+    final waiting = {
+      for (final e in await h.store.queueEntries()) ...e.rowIds,
+    };
     for (final id in ids) {
       final row = (await h.localTask(id))!;
       for (final field in watched) {
         shown.add('$id/$field/${text(row[field])}');
+      }
+      if (!waiting.contains(id) &&
+          text(row['repeat_rule']).isNotEmpty &&
+          text(server(id)['repeat_rule']).isNotEmpty) {
+        knownRepeating.add(id);
       }
     }
   }
@@ -574,6 +618,9 @@ class _PlanRun {
       }
     }
     log.add('other $id $fields');
+    if (fields.containsKey('repeat_rule')) {
+      knownRepeating.remove(id);
+    }
     _refresh();
   }
 
@@ -659,11 +706,21 @@ class _PlanRun {
     await h.engine.idle();
   }
 
+  /// 조작이 한 할 일에 몰려야 같은 행의 쓰기가 겹친다.
+  late final focus = ids[r.nextInt(3)];
+
   Future<void> step() async {
-    final id = ids[r.nextInt(3)];
+    final id = r.nextInt(3) == 0 ? ids[r.nextInt(3)] : focus;
     final row = (await h.localTask(id))!;
     await see();
-    switch (r.nextInt(16)) {
+    switch (r.nextInt(21)) {
+      case 18 || 19:
+        // 서버는 반영했는데 응답이 늦다: 그 사이의 내 조작과 남의 변경이 응답 뒤에 처리된다.
+        log.add('slow update');
+        h.remote.applyThenHangUpdates = 1;
+      case 20:
+        log.add('response');
+        release();
       case 0 || 1:
         await schedule(id);
       case 2:
@@ -701,13 +758,8 @@ class _PlanRun {
           {'title': mine},
           seen: {'title': row['title']},
         );
-      case 8:
-        log.add('net error');
-        if (r.nextBool()) {
-          h.remote.rpcErrors.add(const RemoteException.network());
-        } else {
-          h.remote.rejectUpdateFor[id] = const RemoteException.network();
-        }
+      case 8 || 16 || 17 when !offline:
+        goOffline();
       case 9:
         if (r.nextBool()) {
           log.add('lose rpc');
@@ -762,8 +814,7 @@ class _PlanRun {
         await moveCursor();
       case 14 || 15:
         log.add('online');
-        release();
-        h.remote.rejectUpdateFor.clear();
+        reconnect();
         await online();
     }
   }
@@ -786,7 +837,7 @@ class _PlanRun {
     h.remote.rpcLoseResponses = 0;
     h.remote.rejectUpdateFor.clear();
     lose = 0;
-    release();
+    reconnect();
     for (var i = 0; i < 3; i++) {
       await online();
       release();
@@ -824,8 +875,17 @@ class _PlanRun {
         return '로컬과 서버 다름: $id/is_checked';
       }
     }
-    if (overwritten.isNotEmpty && notices.isEmpty) {
-      return '남의 값이 안내 없이 덮임: ${overwritten.first}';
+    if (overwrittenSchedule.isNotEmpty) {
+      return '남의 일정이 덮임: ${overwrittenSchedule.first}';
+    }
+    if (closedKnownSeries.isNotEmpty) {
+      return '받은 반복 할 일이 닫힘: ${closedKnownSeries.first}';
+    }
+    for (final entry in overwritten) {
+      final id = entry.split('/').first;
+      if (!notices.any((n) => n.rowId == id)) {
+        return '남의 값이 안내 없이 덮임: $entry';
+      }
     }
     if (alone) {
       if (notices.isNotEmpty && !lostRpc) {
