@@ -442,7 +442,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('§5.11.7 마우스 「삭제」를 누른 채 줄의 할 일이 바뀌면 떼어도 지우지 않고, 다시 누르면 지운다', (
+    testWidgets('§5.11.7 마우스 「삭제」를 누른 채 줄의 할 일이 바뀌면 떼어도 지우지 않고, 손을 멈춘 뒤 다시 누르면 지운다', (
       tester,
     ) async {
       final log = <String>[];
@@ -461,7 +461,13 @@ void main() {
       await mouse.up();
       await tester.pumpAndSettle();
       expect(log, isEmpty);
-      // 마우스는 그 자리에 있으므로 새 할 일의 단추가 보이고, 새로 누른 것은 받는다.
+      // 마우스는 그 자리에 있으므로 새 할 일의 단추가 보인다. 곧바로 누른 것은 두 번 누르기의 뒤 누름일 수 있어 받지 않고,
+      // 손을 멈춘 뒤에 누른 것은 받는다.
+      await mouse.down(at);
+      await mouse.up();
+      await tester.pump();
+      expect(log, isEmpty);
+      await tester.pump(swipeHoverRepressGuard);
       await mouse.down(at);
       await mouse.up();
       await tester.pump();
@@ -671,6 +677,33 @@ void main() {
       await tester.pump(swipeHoverRepressGuard);
       await click(tester, mouse, at);
       expect(log, ['delete:장보기', 'delete:청소']);
+      await tester.pump(swipeHoverRepressGuard);
+    });
+
+    testWidgets('§5.11.7 첫 누름의 누르기와 떼기 사이에 줄이 바뀌어도 두 번째 누름이 새 할 일을 지우지 않는다', (
+      tester,
+    ) async {
+      await pumpList(tester);
+      final mouse = await hover(tester, '장보기');
+      final at = tester.getCenter(_named('장보기 바로 삭제'));
+      await mouse.moveTo(at);
+      await mouse.down(at);
+      await tester.pump(const Duration(milliseconds: 50));
+      // 동기화 등으로 「장보기」가 빠지고 「청소」가 올라온다.
+      tester.widget<SwipeRow>(find.byType(SwipeRow).first).onAction(
+        SwipeButton.pin,
+      );
+      log.clear();
+      await tester.pump();
+      await mouse.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await click(tester, mouse, at);
+      expect(log, isEmpty);
+      // 손을 멈춘 뒤에는 받는다.
+      await tester.pump(swipeHoverRepressGuard);
+      await click(tester, mouse, at);
+      expect(log, ['delete:청소']);
       await tester.pump(swipeHoverRepressGuard);
     });
 

@@ -135,6 +135,9 @@ class _SwipeRowState extends State<SwipeRow> {
   /// 마우스 올림 단추에 손가락·마우스가 닿은 자리. 키보드·보조 기술로 누르면 null.
   Offset? _buttonDownAt;
 
+  /// 닿은 순간의 [_HoverRepress.accept]. 누르기와 떼기 사이에 줄이 바뀌어 누름이 버려져도 다음 누름을 막는다.
+  bool _buttonAccepted = true;
+
   String get _title => widget.title.isEmpty ? str.emptyTitleText : widget.title;
 
   @override
@@ -467,7 +470,7 @@ class _SwipeRowState extends State<SwipeRow> {
     void press() {
       final at = _buttonDownAt;
       _buttonDownAt = null;
-      if (at == null || _HoverRepress.accept(widget.taskId, at)) {
+      if (at == null || _buttonAccepted) {
         _run(button);
       }
     }
@@ -479,7 +482,15 @@ class _SwipeRowState extends State<SwipeRow> {
       onTap: press,
       excludeSemantics: true,
       child: Listener(
-        onPointerDown: (event) => _buttonDownAt = event.position,
+        onPointerDown: (event) {
+          if (event.buttons == kPrimaryButton) {
+            _buttonDownAt = event.position;
+            _buttonAccepted = _HoverRepress.accept(
+              widget.taskId,
+              event.position,
+            );
+          }
+        },
         child: IconButton(
           visualDensity: VisualDensity.compact,
           icon: Icon(look.icon, size: 20, color: look.color),
