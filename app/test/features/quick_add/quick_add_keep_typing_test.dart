@@ -207,6 +207,32 @@ void main() {
     );
   }
 
+  testWidgets('§5.7 한글 조합 중의 Enter: 글 전체를 한 번 보내고 비운 칸에 조합이 남지 않는다', (
+    tester,
+  ) async {
+    final p = await open(tester);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '계란',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 1, end: 2),
+      ),
+    );
+    await tester.pump();
+    await p.enter();
+    await settle(tester);
+    expect(p.calls.map((c) => c.$1), ['계란']);
+    expect(p.text, '');
+    expect(tester.testTextInput.editingState!['text'], '');
+    expect(tester.testTextInput.editingState!['composingBase'], -1);
+    expect(p.field.focusNode!.hasFocus, isTrue);
+    await p.finish();
+    expect(p.text, '');
+    expect(p.calls, hasLength(1));
+    await p.esc();
+    await done(tester);
+  });
+
   testWidgets('§5.7 빈 칸의 Enter 는 전처럼 칸의 포커스를 놓는다', (tester) async {
     final p = await open(tester);
     await p.enter();

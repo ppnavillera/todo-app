@@ -367,6 +367,26 @@ void main() {
       await app.close();
     });
 
+    testWidgets('세션이 끝날 때 열린 창의 글을 창이 닫히기 전에 적는다', (tester) async {
+      final app = await openQuick(tester);
+      await type(app, '치던 글');
+      final session = ProviderScope.containerOf(
+        tester.element(find.byType(FloatingActionButton, skipOffstage: false)),
+      ).read(syncSessionProvider);
+      expect((await tester.runAsync(app.store.drafts))!, isEmpty);
+      session.end();
+      await app.pause();
+      expect(quickAddField, findsOneWidget, reason: '창은 아직 닫히지 않았다');
+      expect((await tester.runAsync(app.store.drafts))!['quick:general'], {
+        'text': '치던 글',
+      });
+      await dieAndRestart(app);
+      await reopenQuick(app);
+      expect(quickText(app), '치던 글');
+      await closePanel(app);
+      await app.close();
+    });
+
     testWidgets('스스로 로그아웃하면 지운다: 늦게 온 실패도 다시 적지 않는다', (tester) async {
       final app = await openQuick(tester);
       await type(app, '치던 글');
