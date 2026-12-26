@@ -592,5 +592,88 @@ void main() {
       await p.esc();
       await done(tester);
     });
+
+    for (final (name, size, resultMode) in <(String, Size, bool)>[
+      ('가운데 대화상자', const Size(1400, 900), false),
+      ('아래 시트', const Size(400, 800), false),
+      ('하위 할 일 창', const Size(1400, 900), true),
+    ]) {
+      testWidgets('보내지 않은 글은 새 창에 있고, 그대로 닫아도 남는다 · $name', (tester) async {
+        final p = await open(tester, size: size, resultMode: resultMode);
+        await p.type('보내지 않은 글');
+        await closeAndReopenAtOnce(p);
+        expect(p.text, '보내지 않은 글');
+        await p.esc();
+        await reopen(tester);
+        expect(p.text, '보내지 않은 글');
+        await p.esc();
+        await done(tester);
+      });
+    }
+
+    testWidgets('새 창에서 더 친 글은 옛 창이 덮지 않는다: 둘이 잇달아 닫혀도 남는다', (tester) async {
+      final p = await open(tester);
+      await p.type('계란');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.tap(find.byKey(_open));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      final fresh = tester.widget<TextField>(quickAddField.last);
+      fresh.controller!.text = '${fresh.controller!.text} 우유';
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(quickAddField, findsNothing);
+      await reopen(tester);
+      expect(p.text, '계란 우유');
+      await p.esc();
+      await done(tester);
+    });
+
+    testWidgets('닫히는 중에 실패한 것은 새 창의 칸에 돌아오고 남는다', (tester) async {
+      final p = await open(tester);
+      await send(p);
+      await p.type('우유');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.tap(find.byKey(_open));
+      await tester.pump();
+      p.pending[0].complete(null);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(p.text, '장보기 우유');
+      await p.esc();
+      await reopen(tester);
+      expect(p.text, '장보기 우유');
+      await p.esc();
+      await done(tester);
+    });
+
+    testWidgets('글을 넘긴 창은 닫히는 동안 다시 적지 않는다 (가려져도)', (tester) async {
+      final kept = <String, Map<String, String>?>{};
+      final drafts = QuickAddDrafts()..save = kept.addAll;
+      final p = await open(tester, drafts: drafts);
+      await p.type('계란');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.tap(find.byKey(_open));
+      await tester.pump();
+      tester.widget<TextField>(quickAddField.last).controller!.clear();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(quickAddField, findsWidgets, reason: '옛 창이 아직 있다');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(kept['general'], isNull);
+      await done(tester);
+    });
   });
 }
