@@ -109,6 +109,9 @@ class SyncEngine {
   /// 첨부 올리는 중 표지·서명 주소 보관 (메모리, 4B-3).
   final _AttachmentState _attachmentState = _AttachmentState();
 
+  /// 이 실행에서 내가 지운 할 일 ([_deletedByMe]). 삭제 충돌·거절로 살아 있는 서버 행이 들어오면 뺀다.
+  final Set<String> _deletedHere = {};
+
   final StreamController<SyncNotice> _notices =
       StreamController<SyncNotice>.broadcast();
   final StreamController<bool> _permissionChanges =
@@ -544,6 +547,7 @@ class SyncEngine {
         }
       }
       final version = (row['version'] as num).toInt();
+      _deletedHere.add(id);
       row['deleted_at'] = _nowText();
       await _store.putRow('tasks', row);
       await _store.enqueue(
@@ -822,7 +826,7 @@ class SyncEngine {
   /// [updateTask] 의 일반형 (모든 사용자 테이블).
   ///
   /// [seen] 은 화면에서 친 글일 때 그 칸이 치기 시작하며 보던 값이다. 로컬 값이 그 값도 새 값도 아니면 그 사이 남이 쓴
-  /// 글을 덮는 것이므로 보관하고 알린다 (00 §8.3, Q210).
+  /// 글을 덮는 것이므로 보관하고 알린다 (00 §8.3, Q210). 저장할 행이 이미 없으면 쓰지 않고 친 글을 보관하고 알린다.
   Future<void> updateRow(
     String table,
     String id,
@@ -831,10 +835,15 @@ class SyncEngine {
     Map<String, Object?>? seen,
   }) async {
     var queued = false;
-    var keptTheirs = false;
+    var held = false;
     await _store.transaction(() async {
       if (seen != null) {
-        keptTheirs = await _holdOverwritten(table, id, changes, seen);
+        final row = await _store.getRow(table, id);
+        if (_isGone(table, row, changes)) {
+          held = await _holdTypedOnGone(table, id, row, changes, seen);
+          return;
+        }
+        held = await _holdOverwritten(table, id, changes, seen);
       }
       queued = await _updateRowInTransaction(
         table,
@@ -843,12 +852,83 @@ class SyncEngine {
         autosave: autosave,
       );
     });
-    if (keptTheirs) {
+    if (held) {
       _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
     }
     if (queued) {
       _afterWrite();
     }
+  }
+
+  /// 화면에서 친 글을 쓸 행이 없는가: 다른 곳에서 영구 삭제됐거나, 지워진 체크 항목이다 (지워진 행의 글은 보이지 않는다).
+  static bool _isGone(
+    String table,
+    JsonRow? row,
+    Map<String, Object?> changes,
+  ) =>
+      _textFieldsOf(table).isNotEmpty &&
+      (row == null ||
+          (table == 'checklist_items' &&
+              row['deleted_at'] != null &&
+              !changes.containsKey('deleted_at')));
+
+  /// [taskId] 가 내가 지워서 지금 없는 할 일인가 (자신이나 함께 휴지통에 간 부모를 내가 지웠다). 그 치던 글은 다른 기기
+  /// 때문에 사라진 것이 아니라 안내하지 않는다 ([_holdTyped]). 살아 있으면 아니다.
+  Future<bool> _deletedByMe(Object? taskId) async {
+    final seen = <String>{};
+    var id = taskId;
+    while (id is String && seen.add(id)) {
+      final row = await _store.getRow('tasks', id);
+      if (row != null && row['deleted_at'] == null) {
+        return false;
+      }
+      if (_deletedHere.contains(id)) {
+        return true;
+      }
+      id = row?['parent_id'];
+    }
+    return false;
+  }
+
+  /// 화면에서 쳤지만 저장할 수 없는 글을 보관한다 (트랜잭션 안에서 부른다). 알려야 하면 true (새로 보관했고 내 삭제가 아님).
+  /// 내가 휴지통으로 보낸 할 일([taskId])의 글은 안내 없이 보관한다: 삭제가 취소되면 할 일은 돌아오고 글만 없어진다.
+  /// 내가 영구 삭제한 것은 보관하지 않는다.
+  Future<bool> _holdTyped(
+    Object? taskId,
+    String table,
+    String id,
+    Map<String, Object?> text,
+  ) async {
+    final mine = await _deletedByMe(taskId);
+    if (mine && await _store.getRow('tasks', taskId! as String) == null) {
+      return false;
+    }
+    final kept = await _holdText(table, id, text);
+    return kept && !mine;
+  }
+
+  /// [_isGone] 인 행에 친 글을 보관한다 (트랜잭션 안에서 부른다). 알려야 하면 true.
+  Future<bool> _holdTypedOnGone(
+    String table,
+    String id,
+    JsonRow? row,
+    Map<String, Object?> changes,
+    Map<String, Object?> seen,
+  ) async {
+    final mine = _textOf(table, id, {
+      for (final field in _textFieldsOf(table))
+        if (changes.containsKey(field) &&
+            !sameText(changes[field], seen[field]) &&
+            !sameText(changes[field], row?[field]))
+          field: changes[field],
+    });
+    return mine != null &&
+        await _holdTyped(
+          table == 'tasks' ? id : row?['task_id'],
+          table,
+          id,
+          mine,
+        );
   }
 
   /// [changes] 가 덮는 남의 글을 보관한다 (트랜잭션 안에서 부른다). 새로 보관했으면 true.
@@ -1088,6 +1168,7 @@ class SyncEngine {
           changed['deleted_at'] = now;
         }
         updates.add((table: 'tasks', row: changed));
+        _deletedHere.add(task['id']! as String);
       }
       await _applyRpcInTransaction(
         Rpc.deleteList(
@@ -1993,6 +2074,21 @@ class SyncEngine {
       server: server,
       fields: fields,
     );
+    // 다른 곳에서 지운 항목: 내 이름을 지워진 행에 붙이면 어디에도 보이지 않는다. 진 글로 다룬다 (00 §8.3).
+    // 내가 함께 지운 항목은 빼고, 서버 제목과 같으면 보관할 것이 없다.
+    final titles = [
+      for (final edit in chain)
+        if (edit.changes.containsKey('title')) edit.changes['title'],
+    ];
+    if (table == 'checklist_items' &&
+        server['deleted_at'] != null &&
+        !chain.any((edit) => edit.changes['deleted_at'] != null) &&
+        titles.isNotEmpty &&
+        !sameText(titles.last, server['title'])) {
+      verdict.kept.remove('title');
+      verdict.overwritten.remove('title');
+      verdict.lost['title'] = titles.last;
+    }
     for (final other in switches) {
       await _store.replaceQueueEntry(
         other.seq,
@@ -2202,6 +2298,7 @@ class SyncEngine {
   }
 
   /// R1 가 성공했다: 서버가 돌려준 대상 행의 version 을 뒤 보류 항목(수정·RPC)의 기대 version 으로 올리고 로컬 행의 version 도 맞춘다.
+  /// 뒤의 **수정**과 로컬 version 은 그 version 이 내 RPC 만큼 오른 것일 때만 올린다 ([_isOwnRpcVersion], 00 §8.3).
   /// 돌려준 값에 행이 없으면(다른 RPC) 아무것도 하지 않는다.
   Future<void> _applyRpcResult(QueueEntry entry, Object? result) async {
     final target = entry.payload['target'];
@@ -2213,20 +2310,25 @@ class SyncEngine {
     final table = target['table']! as String;
     final id = target['id']! as String;
     final version = (task['version']! as num).toInt();
+    final args = entry.payload['args'];
+    final from = args is Map
+        ? (args['p_expected_version'] as num?)?.toInt()
+        : null;
     await _store.transaction(() async {
-      for (final other in await _laterUpdates(entry.seq, table, id)) {
-        await _store.replaceQueueEntry(
-          other.seq,
-          payload: {...other.payload, 'expected_version': version},
+      // 남의 수정이 섞였으면 두어, 뒤의 수정이 충돌에서 견준다.
+      if (from == null ||
+          _isOwnRpcVersion(entry, from, Map<String, Object?>.from(task))) {
+        await _bumpOwnVersion(
+          entry.seq,
+          table,
+          id,
+          from: from ?? version - 1,
+          to: version,
         );
       }
       await _bumpLaterRpcs(entry.seq, table, id, version);
       if (table == 'tasks') {
         await _bumpTrashAfterRpc(entry, id, Map<String, Object?>.from(task));
-      }
-      final local = await _store.getRow(table, id);
-      if (local != null && (local['version'] as num) < version) {
-        await _store.putRow(table, {...local, 'version': version});
       }
     });
     // 같이 닫힌 하위 할 일: 서버가 그 version 도 올렸다. 뒤에 그 행의 보류 쓰기가 있으면(오프라인에서 완료 칸의 체크를 푼 경우 등)
@@ -2258,15 +2360,14 @@ class SyncEngine {
         final childVersion = row?['version'];
         if (childVersion is num) {
           await _store.transaction(() async {
-            for (final other in await _laterUpdates(entry.seq, table, child)) {
-              await _store.replaceQueueEntry(
-                other.seq,
-                payload: {
-                  ...other.payload,
-                  'expected_version': childVersion.toInt(),
-                },
-              );
-            }
+            // 서버는 하위의 version 을 보지 않고 닫는다: 그보다 많이 올랐으면 남의 수정이 섞인 것이다.
+            await _bumpOwnVersion(
+              entry.seq,
+              table,
+              child,
+              from: childVersion.toInt() - 1,
+              to: childVersion.toInt(),
+            );
             await _bumpLaterRpcs(entry.seq, table, child, childVersion.toInt());
             // 닫기는 한 번 올린다. 그보다 많이 올랐으면 다른 기기가 고친 것이라 휴지통은 올리지 않는다.
             await _bumpLaterTrash(
@@ -2283,9 +2384,15 @@ class SyncEngine {
     }
   }
 
-  /// 수정이 서버에 반영됐다: 서버가 돌려준 행(트리거가 올린 version, T7 보정 결과 포함)을 로컬 행에 반영한다.
+  /// 수정이 서버에 반영됐다: 서버가 돌려준 행(트리거가 올린 version, T7 보정 결과 포함)을 로컬 행에 반영하고 그 항목을 뺀다.
   /// 같은 행의 뒤 보류 수정은 기대 version 을 서버 version 으로 올려 충돌 없이 둘 다 반영되게 하고(00 §8.1),
   /// 그 변경을 화면에 다시 입혀 둔다. [mark] 는 보내기 전의 삭제 기록 커서다 (Q151).
+  ///
+  /// 응답을 기다리는 사이 더 새 행(다른 기기의 글)을 당겨왔으면 로컬은 내 값이 덮인 채 version 만 새것이다. 그대로 두면
+  /// 뒤의 저장이 견주지 않고 남의 글을 덮는다 (00 §8.3). 그래서 그보다 앞선 version 을 기대하는 뒤 수정은 응답의 version 으로
+  /// 내려 충돌에서 견주게 하고, 로컬 행은 서버가 확인해 준 행으로 되돌리며 그 표의 당겨오기 커서도 그 행의 때로 되돌려
+  /// 더 새 행을 다시 받는다. 대기열에서 빼는 것도 같은 트랜잭션이다: 사이에 당겨오기가 끼면 이미 보낸 값이 새 행 위에
+  /// 다시 덮인다.
   Future<void> _applyUpdateResult(
     int seq,
     String table,
@@ -2307,21 +2414,41 @@ class SyncEngine {
         ),
       ],
       // 뒤 보류 쓰기의 기대 version 올리기와 행 넣기가 한 트랜잭션이다: 사이에 끼는 지우기·당겨오기가 반쪽만 보지 않는다.
-      also: (_, _) async {
-        for (final other in await _laterUpdates(seq, table, id)) {
-          await _store.replaceQueueEntry(
-            other.seq,
-            payload: {...other.payload, 'expected_version': version},
-          );
-        }
+      also: (rows, _) async {
+        await _bumpLaterEdits(
+          seq,
+          table,
+          id,
+          from: sentVersion,
+          to: version,
+          lowerAhead: true,
+        );
         await _bumpLaterRpcs(seq, table, id, version);
         if (table == 'tasks') {
           await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
         }
+        final local = await _store.getRow(table, id);
+        final row = rows.single.row;
+        if (local != null && row != null && _versionOf(local) > version) {
+          await _store.putRow(table, row); // 뒤의 보류 변경은 바로 이어서 다시 입힌다
+          await _rewindCursor(table, row['changed_at']);
+        }
+        await _store.removeQueueEntry(seq);
       },
     );
     if (!stored) {
       throw const RemoteException.network('stale server row');
+    }
+  }
+
+  /// 다음 당겨오기가 [changedAt] 뒤의 행을 다시 받게 커서를 되돌린다 (커서가 이미 지나간 행은 다시 오지 않는다).
+  /// 트랜잭션 안에서 부른다: 그때 돌던 당겨오기는 커서가 바뀐 것을 보고 다시 읽는다 (00 §8.2).
+  Future<void> _rewindCursor(String table, Object? changedAt) async {
+    final cursor = await _store.cursor(table);
+    if (cursor != null &&
+        changedAt is String &&
+        compareTimestamps(changedAt, cursor) < 0) {
+      await _store.setCursor(table, changedAt);
     }
   }
 
