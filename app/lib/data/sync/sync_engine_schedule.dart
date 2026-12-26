@@ -19,6 +19,12 @@ const String _revertItemsKey = 'revert_items';
 /// 부모 완료가 로컬에서 함께 닫은 할 일의 그때 version: `{id: version}`.
 const String _closedVersionsKey = 'closed_versions';
 
+/// 태그 RPC 를 넣을 때 적어 둔 할 일별 version. 응답 뒤 다시 읽은 version 이 그보다 하나 높을 때만 내 것으로 본다.
+const String _tagVersionsKey = 'tag_versions';
+
+/// 반복 건너뛰기의 응답을 받았다: 대기열에서 빠지기 전의 당겨오기가 다시 덮어 입히지 않는다.
+const String _appliedKey = '_applied';
+
 /// 일정 저장의 결과.
 enum ScheduleSaveResult {
   /// 로컬에 저장했고 보낼 것이 쌓였다.
@@ -508,6 +514,50 @@ extension SyncEngineSchedule on SyncEngine {
     }
   }
 
+  /// 건너뛰기의 응답을 받았다. 이 항목은 더는 로컬에 덮어 입히지 않는다. 응답을 기다리는 사이 더 새 행을 당겨왔으면 로컬은
+  /// 내 날짜가 덮인 채 version 만 새것이다: 수정의 응답([_applyUpdateResult])과 같이 뒤 수정은 응답의 version 으로 내려
+  /// 충돌에서 견주게 하고, 로컬은 응답의 행으로 되돌리며 커서를 되감아 새 행을 다시 받는다. 트랜잭션 안에서 부른다.
+  Future<void> _settleSkipMask(
+    QueueEntry entry,
+    String table,
+    String id,
+    Map<Object?, Object?> task,
+  ) async {
+    await _store.replaceQueueEntry(
+      entry.seq,
+      payload: {...entry.payload, _appliedKey: true},
+    );
+    final server = Map<String, Object?>.from(task);
+    // 덮였던 건너뛰기가 항목의 체크도 되돌렸으면 당겨온 항목도 다시 받는다.
+    if (((entry.payload[_revertItemsKey] as List?) ?? const []).isNotEmpty) {
+      await _rewindCursor('checklist_items', server['changed_at']);
+    }
+    final version = (server['version']! as num).toInt();
+    final local = await _store.getRow(table, id);
+    if (local == null || (local['version']! as num).toInt() <= version) {
+      return;
+    }
+    await _bumpLaterEdits(
+      entry.seq,
+      table,
+      id,
+      from: version,
+      to: version,
+      raise: false,
+      lowerAhead: true,
+    );
+    await _store.putRow(
+      table,
+      _overlayPending(
+        table,
+        server,
+        await _pendingAfter(entry.seq),
+        local: local,
+      ),
+    );
+    await _rewindCursor(table, server['changed_at']);
+  }
+
   /// 건너뛰기가 서버에 반영됐다: 서버가 올린 항목 version 을 뒤에 선 그 항목의 쓰기에도 올린다.
   Future<void> _bumpSkipItems(QueueEntry entry) async {
     await _store.transaction(() async {
@@ -661,6 +711,7 @@ extension SyncEngineRepeatGuard on SyncEngine {
       return null;
     }
     final Map<String, Object?> next;
+    List<String>? rowIds;
     if (payload['name'] == SyncEngine._checkRpcName) {
       final status = args['p_task_status'];
       if (payload['task_id'] != taskId || status == null || status == 'open') {
@@ -696,6 +747,16 @@ extension SyncEngineRepeatGuard on SyncEngine {
         for (final id in children)
           if (below.contains(id)) id as String,
       });
+      // 뺀 할 일은 이 완료가 더는 건드리지 않는다: 대기 항목의 행에서도 빼야 당겨오기가 그 행을 넣는다.
+      final dropped = [
+        for (final id in children)
+          if (drop.contains(id)) id as String,
+      ];
+      rowIds = [
+        for (final id in entry.rowIds)
+          if (!dropped.contains(id)) id,
+      ];
+      await _refetchClosed(dropped);
       final effect = Map<String, Object?>.from(payload['effect']! as Map);
       next = {
         ...payload,
@@ -712,7 +773,7 @@ extension SyncEngineRepeatGuard on SyncEngine {
         },
       };
     }
-    await _store.replaceQueueEntry(entry.seq, payload: next);
+    await _store.replaceQueueEntry(entry.seq, payload: next, rowIds: rowIds);
     return (await _store.queueEntries()).firstWhere((e) => e.seq == entry.seq);
   }
 
@@ -751,6 +812,18 @@ extension SyncEngineRepeatGuard on SyncEngine {
         return false;
       }
       id = parent;
+    }
+  }
+
+  /// 닫기에서 뺀 할 일을 다음 당겨오기가 다시 받게 커서를 되돌린다. 아래 [_reopenLocally] 는 내가 닫은 그대로인 행만 여는데,
+  /// 그 전의 내 쓰기(완료 → 되돌리기 등)의 응답이 로컬을 앞 값에 둘 수 있고, 대기 중에 지나간 당겨오기는 그 행을 다시 주지
+  /// 않아 이 기기에서만 완료로 남는다. 트랜잭션 안에서 부른다.
+  Future<void> _refetchClosed(Iterable<String> ids) async {
+    for (final id in ids) {
+      final local = await _store.getRow('tasks', id);
+      if (local != null) {
+        await _rewindCursor('tasks', local['changed_at']);
+      }
     }
   }
 

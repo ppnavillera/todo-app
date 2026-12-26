@@ -116,6 +116,9 @@ class SyncEngine {
   /// 첨부 올리는 중 표지·서명 주소 보관 (메모리, 4B-3).
   final _AttachmentState _attachmentState = _AttachmentState();
 
+  /// 이 실행에서 내가 지운 할 일 ([_deletedByMe]). 삭제 충돌·거절로 살아 있는 서버 행이 들어오면 뺀다.
+  final Set<String> _deletedHere = {};
+
   final StreamController<SyncNotice> _notices =
       StreamController<SyncNotice>.broadcast();
   final StreamController<bool> _permissionChanges =
@@ -180,6 +183,9 @@ class SyncEngine {
 
   bool _foreground = false;
   bool _disposed = false;
+
+  /// [stopSync] 를 불렀다.
+  bool _stopped = false;
   SignalSubscription? _subscription;
   ScheduledTask? _collectTask;
   ScheduledTask? _retryTask;
@@ -247,7 +253,7 @@ class SyncEngine {
     } on Object {
       // 열기 실패는 아래 읽기에서 드러난다. 잠금 없이 계속한다.
     }
-    if (_disposed) {
+    if (_disposed || _stopped) {
       return;
     }
     if (!_store.isPersistent) {
@@ -263,6 +269,10 @@ class SyncEngine {
     _lock.acquire(
       onGranted: () {
         if (_disposed) {
+          return;
+        }
+        if (_stopped) {
+          unawaited(_lock.release()); // 멈춘 뒤에 차례가 왔다
           return;
         }
         _setPermission(true);
@@ -334,6 +344,31 @@ class SyncEngine {
     unawaited(pull());
   }
 
+  /// 세션이 끝났다(로그아웃·끊김·계정 전환): 더는 보내거나 당겨오지 않는다. 로컬 DB 에 쓰는 것은 [dispose] 까지 된다.
+  /// 보내기 잠금은 [dispose] 를 기다리지 않고 놓는다: 숨은 웹 탭은 다시 그려질 때까지 [dispose] 가 오지 않아, 쥐고 있으면 다른
+  /// 탭이 보내지 못한다 (Q33).
+  void stopSync() {
+    _stopped = true;
+    _collectTask?.cancel();
+    _retryTask?.cancel();
+    _skipTask?.cancel();
+    _lockCheck?.cancel();
+    _lockCheck = null;
+    unawaited(_unsubscribe());
+    _remote.close(); // 걸린 요청을 끊는다
+    unawaited(_releaseAfterSending());
+  }
+
+  /// 보내던 요청이 끝난 뒤에 놓는다: 다음 탭이 같은 항목을 겹쳐 보내지 않게.
+  Future<void> _releaseAfterSending() async {
+    try {
+      await _flushing;
+    } on Object {
+      // 보내다 만 항목은 대기열에 남는다.
+    }
+    await _lock.release();
+  }
+
   void dispose() {
     _disposed = true;
     _settleFirstPull(false);
@@ -361,7 +396,7 @@ class SyncEngine {
   // ── 실시간 신호 (00 §8.1) ─────────────────────────────────────────
 
   void _subscribe() {
-    if (_subscription != null || !_foreground || _disposed) {
+    if (_subscription != null || !_foreground || _disposed || _stopped) {
       return;
     }
     _subscription = _remote.subscribeSignals(
@@ -554,6 +589,7 @@ class SyncEngine {
         }
       }
       final version = (row['version'] as num).toInt();
+      _deletedHere.add(id);
       row['deleted_at'] = _nowText();
       await _store.putRow('tasks', row);
       await _store.enqueue(
@@ -856,7 +892,7 @@ class SyncEngine {
   /// [updateTask] 의 일반형 (모든 사용자 테이블).
   ///
   /// [seen] 은 화면에서 친 글일 때 그 칸이 치기 시작하며 보던 값이다. 로컬 값이 그 값도 새 값도 아니면 그 사이 남이 쓴
-  /// 글을 덮는 것이므로 보관하고 알린다 (00 §8.3, Q210).
+  /// 글을 덮는 것이므로 보관하고 알린다 (00 §8.3, Q210). 저장할 행이 이미 없으면 쓰지 않고 친 글을 보관하고 알린다.
   Future<void> updateRow(
     String table,
     String id,
@@ -865,10 +901,15 @@ class SyncEngine {
     Map<String, Object?>? seen,
   }) async {
     var queued = false;
-    var keptTheirs = false;
+    var held = false;
     await _store.transaction(() async {
       if (seen != null) {
-        keptTheirs = await _holdOverwritten(table, id, changes, seen);
+        final row = await _store.getRow(table, id);
+        if (_isGone(table, row, changes)) {
+          held = await _holdTypedOnGone(table, id, row, changes, seen);
+          return;
+        }
+        held = await _holdOverwritten(table, id, changes, seen);
       }
       queued = await _updateRowInTransaction(
         table,
@@ -877,12 +918,83 @@ class SyncEngine {
         autosave: autosave,
       );
     });
-    if (keptTheirs) {
+    if (held) {
       _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
     }
     if (queued) {
       _afterWrite();
     }
+  }
+
+  /// 화면에서 친 글을 쓸 행이 없는가: 다른 곳에서 영구 삭제됐거나, 지워진 체크 항목이다 (지워진 행의 글은 보이지 않는다).
+  static bool _isGone(
+    String table,
+    JsonRow? row,
+    Map<String, Object?> changes,
+  ) =>
+      _textFieldsOf(table).isNotEmpty &&
+      (row == null ||
+          (table == 'checklist_items' &&
+              row['deleted_at'] != null &&
+              !changes.containsKey('deleted_at')));
+
+  /// [taskId] 가 내가 지워서 지금 없는 할 일인가 (자신이나 함께 휴지통에 간 부모를 내가 지웠다). 그 치던 글은 다른 기기
+  /// 때문에 사라진 것이 아니라 안내하지 않는다 ([_holdTyped]). 살아 있으면 아니다.
+  Future<bool> _deletedByMe(Object? taskId) async {
+    final seen = <String>{};
+    var id = taskId;
+    while (id is String && seen.add(id)) {
+      final row = await _store.getRow('tasks', id);
+      if (row != null && row['deleted_at'] == null) {
+        return false;
+      }
+      if (_deletedHere.contains(id)) {
+        return true;
+      }
+      id = row?['parent_id'];
+    }
+    return false;
+  }
+
+  /// 화면에서 쳤지만 저장할 수 없는 글을 보관한다 (트랜잭션 안에서 부른다). 알려야 하면 true (새로 보관했고 내 삭제가 아님).
+  /// 내가 휴지통으로 보낸 할 일([taskId])의 글은 안내 없이 보관한다: 삭제가 취소되면 할 일은 돌아오고 글만 없어진다.
+  /// 내가 영구 삭제한 것은 보관하지 않는다.
+  Future<bool> _holdTyped(
+    Object? taskId,
+    String table,
+    String id,
+    Map<String, Object?> text,
+  ) async {
+    final mine = await _deletedByMe(taskId);
+    if (mine && await _store.getRow('tasks', taskId! as String) == null) {
+      return false;
+    }
+    final kept = await _holdText(table, id, text);
+    return kept && !mine;
+  }
+
+  /// [_isGone] 인 행에 친 글을 보관한다 (트랜잭션 안에서 부른다). 알려야 하면 true.
+  Future<bool> _holdTypedOnGone(
+    String table,
+    String id,
+    JsonRow? row,
+    Map<String, Object?> changes,
+    Map<String, Object?> seen,
+  ) async {
+    final mine = _textOf(table, id, {
+      for (final field in _textFieldsOf(table))
+        if (changes.containsKey(field) &&
+            !sameText(changes[field], seen[field]) &&
+            !sameText(changes[field], row?[field]))
+          field: changes[field],
+    });
+    return mine != null &&
+        await _holdTyped(
+          table == 'tasks' ? id : row?['task_id'],
+          table,
+          id,
+          mine,
+        );
   }
 
   /// [changes] 가 덮는 남의 글을 보관한다 (트랜잭션 안에서 부른다). 새로 보관했으면 true.
@@ -1135,6 +1247,7 @@ class SyncEngine {
           changed['deleted_at'] = now;
         }
         updates.add((table: 'tasks', row: changed));
+        _deletedHere.add(task['id']! as String);
       }
       await _applyRpcInTransaction(
         Rpc.deleteList(
@@ -1199,6 +1312,13 @@ class SyncEngine {
         targetTable: 'tags',
         targetId: keyOf('tags', tag),
         effect: LocalEffect(updates: updates),
+        extra: {
+          _tagVersionsKey: {
+            for (final update in updates)
+              if (update.table == 'tasks')
+                update.row['id']! as String: update.row['version'],
+          },
+        },
       );
       renamed = tag;
     });
@@ -1262,6 +1382,13 @@ class SyncEngine {
           updates: updates,
           deletes: [(table: 'tags', id: keyOf('tags', tag))],
         ),
+        extra: {
+          _tagVersionsKey: {
+            for (final update in updates)
+              if (update.table == 'tasks')
+                update.row['id']! as String: update.row['version'],
+          },
+        },
       );
       deleted = tag;
     });
@@ -1469,7 +1596,7 @@ class SyncEngine {
   /// 일시 오류로 멈춰 재시도 시간이 예약돼 있으면 새 쓰기가 불러도 그 시간 전에는 다시 보내지 않는다.
   /// [force] 는 재시도 시간·앱 시작·앞으로 옴·네트워크 복구에서 쓴다 (예약을 취소하고 바로 보낸다).
   Future<void> flush({bool force = false}) {
-    if (!_permission) {
+    if (!_permission || _stopped) {
       return Future<void>.value();
     }
     if (force) {
@@ -1527,7 +1654,7 @@ class SyncEngine {
     final skippedRows = <String>{};
     ({int seq, String error})? confirmed;
     await _cleanupFailed(); // 3C 전의 `failed` 항목 (계약 2.6)
-    while (!_disposed && _permission) {
+    while (!_disposed && !_stopped && _permission) {
       // 남은 행을 향한 쓰기를 치우는 것과 다음 항목을 고르는 것을 한 트랜잭션으로 한다: 그 사이에 화면이 넣은 남은 행의
       // 수정이 서버로 나가지 않게.
       final next = await _store.transaction(() async {
@@ -1640,7 +1767,7 @@ class SyncEngine {
       _skipTask = null;
       return;
     }
-    if (_disposed || (_skipTask?.isActive ?? false)) {
+    if (_disposed || _stopped || (_skipTask?.isActive ?? false)) {
       return;
     }
     _skipTask = _scheduler.after(
@@ -1762,7 +1889,7 @@ class SyncEngine {
       errorCodeOf(e) == ErrorCode.versionConflict;
 
   void _scheduleRetry() {
-    if (_disposed || (_retryTask?.isActive ?? false)) {
+    if (_disposed || _stopped || (_retryTask?.isActive ?? false)) {
       return;
     }
     _retryTask = _scheduler.after(
@@ -2082,6 +2209,21 @@ class SyncEngine {
       server: server,
       fields: fields,
     );
+    // 다른 곳에서 지운 항목: 내 이름을 지워진 행에 붙이면 어디에도 보이지 않는다. 진 글로 다룬다 (00 §8.3).
+    // 내가 함께 지운 항목은 빼고, 서버 제목과 같으면 보관할 것이 없다.
+    final titles = [
+      for (final edit in chain)
+        if (edit.changes.containsKey('title')) edit.changes['title'],
+    ];
+    if (table == 'checklist_items' &&
+        server['deleted_at'] != null &&
+        !chain.any((edit) => edit.changes['deleted_at'] != null) &&
+        titles.isNotEmpty &&
+        !sameText(titles.last, server['title'])) {
+      verdict.kept.remove('title');
+      verdict.overwritten.remove('title');
+      verdict.lost['title'] = titles.last;
+    }
     for (final other in switches) {
       await _store.replaceQueueEntry(
         other.seq,
@@ -2315,6 +2457,7 @@ class SyncEngine {
   }
 
   /// R1 가 성공했다: 서버가 돌려준 대상 행의 version 을 뒤 보류 항목(수정·RPC)의 기대 version 으로 올리고 로컬 행의 version 도 맞춘다.
+  /// 뒤의 **수정**과 로컬 version 은 그 version 이 내 RPC 만큼 오른 것일 때만 올린다 ([_isOwnRpcVersion], 00 §8.3).
   /// 돌려준 값에 행이 없으면(다른 RPC) 아무것도 하지 않는다.
   Future<void> _applyRpcResult(QueueEntry entry, Object? result) async {
     final target = entry.payload['target'];
@@ -2326,15 +2469,28 @@ class SyncEngine {
     final table = target['table']! as String;
     final id = target['id']! as String;
     final version = (task['version']! as num).toInt();
+    final args = entry.payload['args'];
+    final from = args is Map
+        ? (args['p_expected_version'] as num?)?.toInt()
+        : null;
     await _store.transaction(() async {
+      if (entry.payload['name'] == _repeatScopeRpcName) {
+        await _settleSkipMask(entry, table, id, task);
+      }
       // 다시 보낸 R10 은 지금 행을 돌려준다: 남이 일정을 바꿨으면 뒤의 일정 수정이 그것과 견주게 둔다.
       if (table == 'tasks' && await _scheduleMoved(entry.seq, id, task)) {
         return;
       }
-      for (final other in await _laterUpdates(entry.seq, table, id)) {
-        await _store.replaceQueueEntry(
-          other.seq,
-          payload: {...other.payload, 'expected_version': version},
+      // 남의 수정이 섞였으면 두어, 뒤의 수정이 충돌에서 견준다.
+      if (from == null ||
+          _isOwnRpcVersion(entry, from, Map<String, Object?>.from(task))) {
+        await _bumpOwnVersion(
+          entry.seq,
+          table,
+          id,
+          from: from ?? version - 1,
+          to: version,
+          server: task,
         );
       }
       await _bumpLaterRpcs(
@@ -2347,12 +2503,6 @@ class SyncEngine {
       if (table == 'tasks') {
         await _bumpTrashAfterRpc(entry, id, Map<String, Object?>.from(task));
       }
-      final local = await _store.getRow(table, id);
-      if (local != null &&
-          (local['version'] as num) < version &&
-          !_repeatNotReceived(table, local, task)) {
-        await _raiseLocalVersion(table, local, version, server: task);
-      }
     });
     // 같이 닫힌 하위 할 일: 서버가 그 version 도 올렸다. 뒤에 그 행의 보류 쓰기가 있으면(오프라인에서 완료 칸의 체크를 푼 경우 등)
     // 새 version 을 다시 읽어 맞춘다. 읽기가 실패하면 그대로 두고, 그 쓰기가 충돌로 돌아오면 충돌 처리가 맡는다.
@@ -2361,38 +2511,47 @@ class SyncEngine {
       if (child is! String) {
         continue;
       }
-      final pending = [
-        ...await _laterUpdates(entry.seq, table, child),
-        for (final other in await _store.queueEntries())
-          if (other.seq > entry.seq &&
-              other.isPending &&
-              other.kind == queueRpc &&
-              (other.payload['target'] as Map?)?['id'] == child)
-            other,
-      ];
-      final trashed = (await _pendingAfter(entry.seq)).any(
-        (other) =>
-            other.kind == queueTrashTasks &&
-            (other.payload['task_ids']! as List).contains(child),
-      );
-      if (pending.isEmpty && !trashed) {
-        continue;
-      }
       try {
         final row = await _remote.fetchRow(table, child);
         final childVersion = row?['version'];
         if (childVersion is num) {
           await _store.transaction(() async {
+            // 뒤에 선 것이 있는지는 읽은 **뒤에** 본다: 읽는 사이에 누른 되돌리기도 여기에 든다.
+            final later = await _pendingAfter(entry.seq);
+            final waiting = later.any(
+              (other) =>
+                  (other.kind == queueUpdateRow &&
+                      other.payload['table'] == table &&
+                      other.payload['id'] == child) ||
+                  (other.kind == queueRpc &&
+                      (other.payload['target'] as Map?)?['id'] == child) ||
+                  (other.kind == queueTrashTasks &&
+                      (other.payload['task_ids']! as List).contains(child)),
+            );
+            if (!waiting) {
+              // 서버 행을 받는다. version 이 뒤처진 채면 당겨오기 전에 누른 되돌리기가 충돌로 버려진다.
+              await _applyRow(table, row!, later);
+              return;
+            }
             if (await _scheduleMoved(entry.seq, child, row!)) {
               return;
             }
-            for (final other in await _laterUpdates(entry.seq, table, child)) {
-              await _store.replaceQueueEntry(
-                other.seq,
-                payload: {
-                  ...other.payload,
-                  'expected_version': childVersion.toInt(),
-                },
+            // 서버는 하위의 version 을 보지 않고 닫는다. 닫기 전에 적어 둔 값에서 하나 오른 것일 때만 내 것이다: 그보다 많이
+            // 올랐으면 남의 수정이 섞인 것이다. 다시 읽은 값에서 1 을 빼는 것으로는 닫은 **뒤의** 수정을 가리지 못한다.
+            final closedFrom = await _recordedVersion(
+              entry.seq,
+              _closedVersionsKey,
+              child,
+            );
+            final mine = closedFrom == childVersion.toInt() - 1;
+            if (mine) {
+              await _bumpOwnVersion(
+                entry.seq,
+                table,
+                child,
+                from: childVersion.toInt() - 1,
+                to: childVersion.toInt(),
+                server: row,
               );
             }
             await _bumpLaterRpcs(
@@ -2402,13 +2561,14 @@ class SyncEngine {
               childVersion.toInt(),
               server: row,
             );
-            // 닫기는 한 번 올린다. 그보다 많이 올랐으면 다른 기기가 고친 것이라 휴지통은 올리지 않는다.
-            await _bumpLaterTrash(
-              entry.seq,
-              child,
-              from: childVersion.toInt() - 1,
-              to: childVersion.toInt(),
-            );
+            if (mine) {
+              await _bumpLaterTrash(
+                entry.seq,
+                child,
+                from: childVersion.toInt() - 1,
+                to: childVersion.toInt(),
+              );
+            }
           });
         }
       } on RemoteException {
@@ -2417,9 +2577,15 @@ class SyncEngine {
     }
   }
 
-  /// 수정이 서버에 반영됐다: 서버가 돌려준 행(트리거가 올린 version, T7 보정 결과 포함)을 로컬 행에 반영한다.
+  /// 수정이 서버에 반영됐다: 서버가 돌려준 행(트리거가 올린 version, T7 보정 결과 포함)을 로컬 행에 반영하고 그 항목을 뺀다.
   /// 같은 행의 뒤 보류 수정은 기대 version 을 서버 version 으로 올려 충돌 없이 둘 다 반영되게 하고(00 §8.1),
   /// 그 변경을 화면에 다시 입혀 둔다. [mark] 는 보내기 전의 삭제 기록 커서다 (Q151).
+  ///
+  /// 응답을 기다리는 사이 더 새 행(다른 기기의 글)을 당겨왔으면 로컬은 내 값이 덮인 채 version 만 새것이다. 그대로 두면
+  /// 뒤의 저장이 견주지 않고 남의 글을 덮는다 (00 §8.3). 그래서 그보다 앞선 version 을 기대하는 뒤 수정은 응답의 version 으로
+  /// 내려 충돌에서 견주게 하고, 로컬 행은 서버가 확인해 준 행으로 되돌리며 그 표의 당겨오기 커서도 그 행의 때로 되돌려
+  /// 더 새 행을 다시 받는다. 대기열에서 빼는 것도 같은 트랜잭션이다: 사이에 당겨오기가 끼면 이미 보낸 값이 새 행 위에
+  /// 다시 덮인다.
   Future<void> _applyUpdateResult(
     int seq,
     String table,
@@ -2442,35 +2608,59 @@ class SyncEngine {
       ],
       // 뒤 보류 쓰기의 기대 version 올리기와 행 넣기가 한 트랜잭션이다: 사이에 끼는 지우기·당겨오기가 반쪽만 보지 않는다.
       also: (rows, _) async {
-        final stored = rows.single.row;
-        if (table == 'tasks' &&
-            stored != null &&
-            await _scheduleMoved(seq, id, stored)) {
-          return;
-        }
-        for (final other in await _laterUpdates(seq, table, id)) {
-          await _store.replaceQueueEntry(
-            other.seq,
-            payload: {...other.payload, 'expected_version': version},
-          );
-        }
-        await _bumpLaterRpcs(
+        final row = rows.single.row;
+        // 응답에 남의 일정이 섞였으면 올리지 않는다(뒤의 일정 수정이 충돌에서 견준다). 앞선 값 내리기, 로컬 되돌리기,
+        // 대기열에서 빼기는 그래도 한다.
+        final moved =
+            table == 'tasks' &&
+            row != null &&
+            await _scheduleMoved(seq, id, row);
+        await _bumpLaterEdits(
           seq,
           table,
           id,
-          version,
-          server: stored ?? serverRow,
+          from: sentVersion,
+          to: version,
+          raise: !moved,
+          lowerAhead: true,
         );
-        if (table == 'tasks') {
-          await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
+        if (!moved) {
+          await _bumpLaterRpcs(
+            seq,
+            table,
+            id,
+            version,
+            server: row ?? serverRow,
+          );
+          if (table == 'tasks') {
+            await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
+            await _raiseRecords(id, sentVersion, version, server: row);
+          }
+          if (table == 'checklist_items') {
+            await _bumpReverts(seq, id, sentVersion, version);
+          }
         }
-        if (table == 'checklist_items') {
-          await _bumpReverts(seq, id, sentVersion, version);
+        final local = await _store.getRow(table, id);
+        if (local != null && row != null && _versionOf(local) > version) {
+          await _store.putRow(table, row); // 뒤의 보류 변경은 바로 이어서 다시 입힌다
+          await _rewindCursor(table, row['changed_at']);
         }
+        await _store.removeQueueEntry(seq);
       },
     );
     if (!stored) {
       throw const RemoteException.network('stale server row');
+    }
+  }
+
+  /// 다음 당겨오기가 [changedAt] 뒤의 행을 다시 받게 커서를 되돌린다 (커서가 이미 지나간 행은 다시 오지 않는다).
+  /// 트랜잭션 안에서 부른다: 그때 돌던 당겨오기는 커서가 바뀐 것을 보고 다시 읽는다 (00 §8.2).
+  Future<void> _rewindCursor(String table, Object? changedAt) async {
+    final cursor = await _store.cursor(table);
+    if (cursor != null &&
+        changedAt is String &&
+        compareTimestamps(changedAt, cursor) < 0) {
+      await _store.setCursor(table, changedAt);
     }
   }
 
@@ -2759,6 +2949,9 @@ class SyncEngine {
 
   /// 변경분을 당겨온다. 이미 돌고 있으면 끝난 뒤 한 번 더 한다. 실패하면 로컬도 커서도 바꾸지 않고 재시도를 예약한다.
   Future<void> pull() {
+    if (_stopped) {
+      return Future<void>.value();
+    }
     final running = _pulling;
     if (running != null) {
       _pullAgain = true;
@@ -2803,7 +2996,7 @@ class SyncEngine {
       // 남은 할 일이 담긴 목록이 다른 곳에서 지워지거나 보관됐을 수 있다 (C3).
       // 당겨오기를 붙잡지 않는다. 남은 것이 있으면 보내기를 돌려 거기서 옮긴다.
       unawaited(_flushIfKept());
-    } while (_pullAgain && !_disposed);
+    } while (_pullAgain && !_disposed && !_stopped);
   }
 
   Future<void> _pullOnce() async {
@@ -2882,7 +3075,10 @@ class SyncEngine {
           final next = advanceCursor(from[table], [
             for (final row in rows) row['changed_at']! as String,
           ]);
-          if (next != null && next != cursors[table]) {
+          // 행을 넣다가 커서를 되돌렸으면([_refetchClosed]) 그대로 둔다: 덮으면 다시 받지 않는다.
+          if (next != null &&
+              next != cursors[table] &&
+              await _store.cursor(table) == cursors[table]) {
             await _store.setCursor(table, next);
           }
         }
@@ -3025,7 +3221,8 @@ class SyncEngine {
           }
         }
       } else if (entry.kind == queueRpc &&
-          entry.payload['name'] == _repeatScopeRpcName) {
+          entry.payload['name'] == _repeatScopeRpcName &&
+          entry.payload[_appliedKey] != true) {
         final patch = _repeatResultOf(entry.payload);
         if (table == 'tasks' &&
             (entry.payload['target']! as Map)['id'] == key) {

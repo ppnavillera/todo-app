@@ -10,5 +10,7 @@ Route<void> settingsRoute(SyncSession session) => MaterialPageRoute<void>(
     backgroundSync: session.backgroundSync,
     pro: session.pro,
     onSetPro: (pro) => session.engine.setPlan(pro: pro),
+    onUserLogout: session.eraseTypedText,
+    onLogoutFailed: session.logoutFailed,
   ),
 );

@@ -134,7 +134,7 @@ class AppTestBed {
       auth: auth,
       openSession: (userId) {
         openSessionCalls++;
-        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: journalStorage, readTimeZoneName: readTimeZoneName);
+        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: openJournal?.call() ?? journalStorage, readTimeZoneName: readTimeZoneName);
       },
     );
   }
@@ -145,6 +145,9 @@ class AppTestBed {
   /// 웹의 치던 글 기록 (Q176). 기본은 없다(안드로이드와 같다). 앱을 열기 전에 넣는다.
   JournalStorage? journalStorage;
 
+  /// 묶음을 열 때마다 새 기록 장치를 만든다 (웹은 묶음마다 새 페이지 ID). 다시 로그인하는 시험에서 쓴다.
+  JournalStorage Function()? openJournal;
+
   /// 첨부 플랫폼 포트의 가짜 (4B-3): 고르기 호출·열린 주소를 시험이 본다.
   final FakeFilePicker filePicker = FakeFilePicker();
   final FakeLinkOpener linkOpener = FakeLinkOpener();
@@ -153,7 +156,8 @@ class AppTestBed {
   int openSessionCalls = 0;
 
   final FakeAuthService auth;
-  final SyncHarness harness;
+  /// 다시 로그인하는 시험은 새 묶음을 열기 전에 바꾼다 (앞 묶음이 엔진과 로컬 DB 를 닫는다).
+  SyncHarness harness;
   late final AppServices services;
 }
 

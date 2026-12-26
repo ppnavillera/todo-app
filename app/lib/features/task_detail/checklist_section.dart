@@ -72,10 +72,10 @@ class ChecklistDrafts {
       if (blanks || _titles[id]!.text.trim().isNotEmpty) id: ?take(id),
   };
 
-  void forget(String id) {
+  /// 칸이 없어졌다. 치던 글은 상세가 먼저 꺼내 보관하고, 웹 기록은 그 저장·보관이 끝난 뒤에 지운다 (여기서 지우지 않는다).
+  void release(String id) {
     _titles.remove(id);
     shown.remove(id);
-    journal?.drop(itemSlot(id));
   }
 }
 
@@ -169,7 +169,7 @@ class _ChecklistSectionState extends State<ChecklistSection> {
         _controllers.remove(id)!.dispose();
         _focus.remove(id)!.dispose();
         _rowTitles.remove(id);
-        widget.drafts.forget(id);
+        widget.drafts.release(id);
       }
     }
     for (final item in widget.items) {

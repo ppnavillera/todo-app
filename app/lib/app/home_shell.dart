@@ -108,6 +108,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         }
       },
       onOpenSettings: () => _openSettings(closeDrawer: !wide),
+      draftOf: _session.draft,
     );
   }
 

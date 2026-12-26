@@ -7,6 +7,7 @@ import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/schedule/schedule_save.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
+import 'package:todo_app/data/sync/sync_notice.dart';
 
 import '../../support/detail_engine.dart';
 import '../../support/rows.dart';
@@ -446,6 +447,52 @@ void main() {
     await replayAndExpectOpen();
   });
 
+  // 다음 당겨오기가 서버 행을 다시 주기 전(끊긴 채)에도 닫기를 뺀 그 자리에서 다시 열려 보인다: 완료의 기록이 내 쓰기를
+  // 따라 올라가 있어야 한다.
+
+  Future<void> expectOpenBeforeNextPull() async {
+    childBecomesRepeating();
+    offline = false;
+    holdCompletion = true;
+    h.remote.rejectUpdateFor.clear();
+    await h.engine.flush(force: true); // 앞의 쓰기는 들어가고, 반복을 알아 닫기를 뺀 완료는 끊긴다
+    await h.engine.idle();
+
+    expect((await local('g'))['status'], 'open');
+    expect((await local('c'))['status'], 'open');
+    await h.dispose();
+  }
+
+  test('P4 §5.9.7 항목 체크(R9) 뒤 닫기를 빼면 다음 당겨오기 전에도 g 가 열려 보인다', () async {
+    await checklist();
+    goOffline();
+    await h.engine.setChecklistItemChecked('gi1', checked: true);
+    await completeX();
+
+    await expectOpenBeforeNextPull();
+  });
+
+  test('P10 §5.9.7 태그 이름 바꾸기(R12) 뒤 닫기를 빼면 다음 당겨오기 전에도 g 가 열려 보인다', () async {
+    await setUpTree(
+      before: {
+        'tags': ['집'],
+      },
+      prepare: () => h.remote.tables['tags']!.add(
+        tableRow(
+          'tags',
+          'tag1',
+          changedAt: '2026-11-10T08:30:00.000000+00:00',
+          extra: {'name': '집'},
+        ),
+      ),
+    );
+    goOffline();
+    await h.engine.renameTag('집', '우리집');
+    await completeX();
+
+    await expectOpenBeforeNextPull();
+  });
+
   test('§5.9.7 로컬과 같은 version 의 반복 행을 받아도 뒤의 닫기를 뺀다 (재19)', () async {
     await setUpTree();
     goOffline();
@@ -461,6 +508,181 @@ void main() {
     final completion = (await h.store.queueEntries()).single;
     expect((completion.payload['args']! as Map)['p_completed_child_ids'], isNull);
     expect((await local('c'))['status'], 'open');
+    await h.dispose();
+  });
+
+  // ── 재20·재21 (`review-5a-wire.md` 재확인 6): 앞의 쓰기가 둘 이상이거나, 응답에 남의 값이 섞인 경우 ──
+
+  const done = <String, Object?>{
+    'status': 'completed',
+    'completed_at': '2026-11-10T08:00:00.000000+00:00',
+  };
+
+  test('재21 §5.9.7 g 완료 → g 되돌리기 → x 완료', () async {
+    await setUpTree();
+    goOffline();
+    await h.engine.completeTask('g');
+    h.clock.advance(const Duration(seconds: 1));
+    await h.engine.reopenTask('g');
+    await completeX();
+
+    await replayAndExpectOpen();
+  });
+
+  test('재21 §5.9.7 당겨오기가 g 를 지나간 뒤에 반복을 알아도 g 는 다시 열린다', () async {
+    await setUpTree();
+    goOffline();
+    await h.engine.completeTask('g');
+    h.clock.advance(const Duration(seconds: 1));
+    await h.engine.reopenTask('g');
+    await completeX();
+    offline = false;
+    holdCompletion = true;
+    h.remote.rejectUpdateFor.clear();
+    await send();
+    await moveCursor(); // `g` 는 완료가 대기 중이라 넣지 않고 커서만 지나간다
+    childBecomesRepeating();
+    await moveCursor();
+    holdCompletion = false;
+    await send();
+    await moveCursor();
+
+    expect(await h.store.queueEntries(), isEmpty);
+    expect(server('g')['status'], 'open');
+    expect((await local('g'))['status'], 'open', reason: '로컬');
+    await h.dispose();
+  });
+
+  test('재21 §5.9.7 완료된 g 의 제목 수정 → 되돌리기 → x 완료', () async {
+    await setUpTree(before: done);
+    goOffline();
+    await h.engine.updateTask('g', {'title': '새'});
+    await h.engine.reopenTask('g');
+    await completeX();
+
+    await replayAndExpectOpen();
+  });
+
+  test('재21 §5.9.7 마지막 항목 체크(g 완료) → 체크 해제(다시 열림) → x 완료', () async {
+    await checklist();
+    goOffline();
+    await h.engine.setChecklistItemChecked('gi1', checked: true);
+    await h.engine.setChecklistItemChecked('gi2', checked: true);
+    h.clock.advance(const Duration(seconds: 1));
+    await h.engine.setChecklistItemChecked('gi2', checked: false);
+    expect((await local('g'))['status'], 'open');
+    await completeX();
+
+    await replayAndExpectOpen();
+  });
+
+  test('재21 §5.9.7 x 완료 → x·c·g 되돌리기 → x 다시 완료 (완료 기록 둘)', () async {
+    await setUpTree();
+    goOffline();
+    await completeX();
+    h.clock.advance(const Duration(seconds: 1));
+    await h.engine.reopenTask('x');
+    await h.engine.reopenTask('c');
+    await h.engine.reopenTask('g');
+    await completeX();
+
+    await replayAndExpectOpen();
+  });
+
+  test('재21 §5.9.7 기록을 올린 뒤 다른 기기가 g 를 완료하면 그 완료는 남는다', () async {
+    await checklist();
+    goOffline();
+    await h.engine.setChecklistItemChecked('gi1', checked: true);
+    await completeX();
+    offline = false;
+    holdCompletion = true;
+    h.remote.rejectUpdateFor.clear();
+    await send();
+    serverEdit(h, 'tasks', 'g', {
+      'status': 'completed',
+      'completed_at': '2026-11-10T09:30:00.000000+00:00',
+    });
+    childBecomesRepeating();
+    await moveCursor();
+    holdCompletion = false;
+    await send();
+    await moveCursor();
+
+    expect(server('g')['status'], 'completed');
+    expect((await local('g'))['status'], 'completed');
+    expect((await local('g'))['completed_at'], server('g')['completed_at']);
+    await h.dispose();
+  });
+
+  /// `g` 의 항목 체크는 들어가고 `x` 의 완료는 끊긴 채, 다른 기기가 `g` 의 제목을 바꿨다. 이어서 여기서 제목을 고친다:
+  /// 남의 제목을 보지 못한 채 고친 것이면 서버의 남의 제목이 남고 안내해야 한다.
+  Future<void> editAfterOthersTitle({
+    required bool repeat,
+    required bool editWhileHeld,
+  }) async {
+    await checklist();
+    goOffline();
+    await h.engine.setChecklistItemChecked('gi1', checked: true);
+    await completeX();
+    serverEdit(h, 'tasks', 'g', {'title': '남의 제목'});
+    if (repeat) childBecomesRepeating();
+    offline = false;
+    holdCompletion = true;
+    h.remote.rejectUpdateFor.clear();
+    await send();
+    await moveCursor();
+    if (!editWhileHeld) {
+      holdCompletion = false;
+      await send();
+      await moveCursor();
+    }
+    final shown = (await local('g'))['title'];
+    final notices = <SyncNoticeKind>[];
+    final sub = h.engine.notices.listen((n) => notices.add(n.kind));
+    await h.engine.updateTask('g', {'title': '내 제목'});
+    holdCompletion = false;
+    await send();
+    await moveCursor();
+    await send();
+
+    if (shown == '남의 제목') {
+      expect(server('g')['title'], '내 제목');
+    } else {
+      expect(server('g')['title'], '남의 제목', reason: '보지 못한 글을 덮지 않는다');
+      expect(notices, contains(SyncNoticeKind.changedElsewhere));
+    }
+    expect((await local('g'))['title'], server('g')['title']);
+    await sub.cancel();
+    await h.dispose();
+  }
+
+  test(
+    '재20 00 §8.3 남의 제목이 섞인 R9 응답 뒤에 고쳐도 말없이 덮지 않는다 (반복)',
+    () => editAfterOthersTitle(repeat: true, editWhileHeld: false),
+  );
+
+  test(
+    '재20 00 §8.3 완료가 대기 중일 때 고쳐도 말없이 덮지 않는다',
+    () => editAfterOthersTitle(repeat: false, editWhileHeld: true),
+  );
+
+  test('재20 00 §8.3 남의 제목이 섞인 R9 응답 뒤에는 로컬 제목도 서버와 같아진다', () async {
+    await checklist();
+    goOffline();
+    await h.engine.setChecklistItemChecked('gi1', checked: true);
+    await completeX();
+    serverEdit(h, 'tasks', 'g', {'title': '남의 제목'});
+    childBecomesRepeating();
+    offline = false;
+    holdCompletion = true;
+    h.remote.rejectUpdateFor.clear();
+    await send();
+    await moveCursor();
+    holdCompletion = false;
+    await send();
+    await moveCursor();
+
+    expect((await local('g'))['title'], server('g')['title']);
     await h.dispose();
   });
 }

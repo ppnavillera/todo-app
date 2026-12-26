@@ -14,6 +14,7 @@ import 'app_services.dart';
 import 'app_theme.dart';
 import 'auth_gate.dart';
 import 'auth_link_state.dart';
+import 'session_routes.dart';
 
 /// 앱 뿌리. 라우팅(go_router)·반응형 틀은 4단계에서 붙인다.
 ///
@@ -46,6 +47,7 @@ class _TodoAppState extends State<TodoApp> {
   /// 정식 앱(`services` 있음)의 재설정 링크 결과. 0단계 확인 화면 컨트롤러([_controller])는 `/dev` 용으로 따로 둔다.
   AuthLinkState? _link;
   final _resetRoutes = _ResetRouteTracker();
+  final _sessionRoutes = SessionRoutes(keepAbove: devPath);
 
   @override
   void initState() {
@@ -90,7 +92,11 @@ class _TodoAppState extends State<TodoApp> {
       if (!mounted || controller == null || controller.pageOpen) {
         return;
       }
-      _navigatorKey.currentState?.push(MaterialPageRoute<void>(builder: (_) => AuthProbePage(controller: controller)));
+      _navigatorKey.currentState?.push(
+        MaterialPageRoute<void>(
+          builder: (_) => AuthProbePage(controller: controller),
+        ),
+      );
     });
     WidgetsBinding.instance.scheduleFrame();
   }
@@ -112,16 +118,23 @@ class _TodoAppState extends State<TodoApp> {
       final formal = widget.services != null;
       return MaterialPageRoute<void>(
         settings: settings,
-        builder: (_) => formal ? const ResetPasswordScreen() : AuthProbePage(controller: _controller),
+        builder: (_) => formal
+            ? const ResetPasswordScreen()
+            : AuthProbePage(controller: _controller),
       );
     }
     if (path == devPath) {
-      return MaterialPageRoute<void>(settings: settings, builder: (_) => ProbeHomePage(authController: _controller));
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => ProbeHomePage(authController: _controller),
+      );
     }
     return null;
   }
 
-  Widget _home() => widget.services == null ? ProbeHomePage(authController: _controller) : const AuthGate();
+  Widget _home() => widget.services == null
+      ? ProbeHomePage(authController: _controller)
+      : AuthGate(routes: _sessionRoutes);
 
   @override
   Widget build(BuildContext context) {
@@ -129,11 +142,12 @@ class _TodoAppState extends State<TodoApp> {
       title: '할일앱',
       debugShowCheckedModeBanner: false, // 4A-1 단계 0: 디버그 띠 끔
       navigatorKey: _navigatorKey,
-      navigatorObservers: [_resetRoutes],
+      navigatorObservers: [_resetRoutes, _sessionRoutes],
       theme: buildAppTheme(),
       home: _home(),
       onGenerateRoute: _onGenerateRoute,
-      onUnknownRoute: (settings) => MaterialPageRoute<void>(settings: settings, builder: (_) => _home()),
+      onUnknownRoute: (settings) =>
+          MaterialPageRoute<void>(settings: settings, builder: (_) => _home()),
     );
     final services = widget.services;
     if (services == null) {
@@ -161,12 +175,16 @@ class _ProbeAuthLinkEvents implements AuthLinkEvents {
   @override
   Stream<AuthLinkEvent> get events => _auth.events.expand(_convert);
 
-  static Iterable<AuthLinkEvent> _convert(ProbeAuthEvent event) => switch (event) {
-    ProbeSignedIn() => const <AuthLinkEvent>[],
-    ProbeSignedOut() => const [AuthLinkSignedOut()],
-    ProbePasswordRecovery() || ProbeCodeExchangeSucceeded() => const [AuthLinkRecoveryCaught()],
-    ProbeCodeExchangeFailed(:final message) => [AuthLinkCodeFailed(message)],
-  };
+  static Iterable<AuthLinkEvent> _convert(ProbeAuthEvent event) =>
+      switch (event) {
+        ProbeSignedIn() => const <AuthLinkEvent>[],
+        ProbeSignedOut() => const [AuthLinkSignedOut()],
+        ProbePasswordRecovery() ||
+        ProbeCodeExchangeSucceeded() => const [AuthLinkRecoveryCaught()],
+        ProbeCodeExchangeFailed(:final message) => [
+          AuthLinkCodeFailed(message),
+        ],
+      };
 }
 
 /// `/reset-password` 경로가 열려 있는지 센다 (웹은 처음 주소로 이미 열려 있을 수 있어, 링크 결과가 와도 또 열지 않으려고).
@@ -175,7 +193,8 @@ class _ResetRouteTracker extends NavigatorObserver {
 
   bool get isOpen => _open > 0;
 
-  static bool _isReset(Route<dynamic>? route) => Uri.tryParse(route?.settings.name ?? '')?.path == resetPasswordPath;
+  static bool _isReset(Route<dynamic>? route) =>
+      Uri.tryParse(route?.settings.name ?? '')?.path == resetPasswordPath;
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
