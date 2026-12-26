@@ -1094,6 +1094,103 @@ void main() {
     });
   });
 
+  group('§5.9.7 §8.3 닫기를 뺀 뒤의 대기열 (재14)', () {
+    test('§8.3 반복 지우기가 거절돼 체크의 닫기를 빼도 뒤의 삭제는 들어간다', () async {
+      await setUpChecklist(secondChecked: true);
+      otherWrites(daily);
+      await h.engine.pull();
+      await h.engine.idle();
+      goOffline();
+      await edit(repeatRemoved);
+      await check('i1');
+      await h.engine.deleteTask('x');
+      await h.engine.idle();
+      offline = false;
+      h.remote.rejectUpdateFor['x'] = const RemoteException(
+        status: 400,
+        message: 'VALIDATION',
+      );
+      for (var i = 0; i < 3; i++) {
+        h.clock.advance(const Duration(minutes: 5));
+        await h.engine.flush(force: true);
+        await h.engine.idle();
+      }
+
+      await reconnect();
+
+      expect(server()['status'], 'open');
+      expect(server()['deleted_at'], isNotNull);
+      expect((await local())['deleted_at'], isNotNull);
+      expect(await h.store.queueEntries(), isEmpty);
+      await h.dispose();
+    });
+
+    test('§5.9.7 전환의 본문 비우기가 남의 본문·반복과 부딪히면 뒤의 마지막 항목 체크는 닫지 않는다', () async {
+      await setUpTask({'content': '가'});
+      h.remote.installChecklistRpcs();
+      final switchMode = h.remote.rpcHandlers['switch_task_to_checklist']!;
+      var first = true;
+      h.remote.rpcHandlers['switch_task_to_checklist'] = (args) {
+        if (offline) {
+          throw const RemoteException.network();
+        }
+        final result = switchMode(args)! as Map<String, Object?>;
+        if (!first) {
+          return result;
+        }
+        first = false;
+        final answered = {
+          ...result,
+          'task': Map<String, Object?>.from(server()),
+        };
+        // 전환 직후, 본문을 비우기 전에 다른 기기가 본문을 쓰고 반복을 켰다.
+        otherWrites({...daily, 'content': '남의 본문'});
+        return answered;
+      };
+      final checkItem = h.remote.rpcHandlers['set_checklist_item_checked']!;
+      var holdCheck = true;
+      h.remote.rpcHandlers['set_checklist_item_checked'] = (args) {
+        if (offline || holdCheck) {
+          throw const RemoteException.network();
+        }
+        return checkItem(args);
+      };
+      goOffline();
+      await h.engine.switchToChecklist('x');
+      await h.engine.idle();
+      for (final item in await h.store.allRows('checklist_items')) {
+        await check(item['id']! as String);
+      }
+      // 닫은 뒤의 날짜 수정이 로컬에서 반복을 가린다: 전환의 응답에서 본 서버 행만이 알려 준다.
+      await edit({
+        'start_local': '2027-03-20T09:00:00',
+        'due_local': '2027-03-20T11:00:00',
+        'time_zone': 'Asia/Seoul',
+      });
+      offline = false;
+      h.remote.rejectUpdateFor.clear();
+
+      // 당겨오기 없이 보내기만 한다(당겨오기도 반복을 알려 주므로 끊는다). 체크는 끊겨 대기열에 남는다.
+      h.remote.fetchErrors.addAll(
+        List.filled(20, const RemoteException.network()),
+      );
+      h.clock.advance(const Duration(minutes: 5));
+      await h.engine.flush(force: true);
+      await h.engine.idle();
+
+      final left = (await h.store.queueEntries()).singleWhere(
+        (e) => e.payload['name'] == 'set_checklist_item_checked',
+      );
+      expect((left.payload['args']! as Map)['p_task_status'], isNull);
+
+      holdCheck = false;
+      h.remote.fetchErrors.clear();
+      await reconnect();
+      await expectStillRepeating();
+      await h.dispose();
+    });
+  });
+
   group('§5.9.7 응답으로 version 만 받은 반복 할 일', () {
     test('§5.9.7 항목 체크 직후 당겨오기가 끊겨도 이어 누른 완료가 시리즈를 닫지 않는다', () async {
       await setUpChecklist();
