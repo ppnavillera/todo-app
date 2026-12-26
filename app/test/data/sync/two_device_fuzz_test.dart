@@ -31,7 +31,8 @@ import '../../support/sync_harness.dart';
 /// - 내가 보지 못한 남의 일정(시작·마감·반복)은 덮지 않는다. 남의 제목을 덮었으면 그 할 일의 안내가 있어야 한다. 알림은
 ///   필드 단위로 나중 값이 이긴다 (00 §8.3).
 /// - 내 기기가 반복인 것을 받은 할 일은 그 뒤의 쓰기가 닫지 않는다. 내가 뒤에 켠 반복은 빼고 본다.
-/// - 같은 행의 쓰기가 겹치도록 조작의 3분의 2 는 한 할 일에 몬다. 끊김(대기열에 쌓임)과 늦은 응답을 함께 만든다.
+/// - 같은 행의 쓰기가 겹치도록 조작의 3분의 2 는 한 할 일에 몬다. 끊김(대기열에 쌓임)과 늦은 응답(수정·RPC)을 함께 만든다.
+/// - 내가 마지막으로 고친 제목·일정은 서버에 들어간 적이 있거나, 보관됐거나, 그 할 일의 안내가 있어야 한다.
 /// - 기기가 하나면 반복 할 일이 다음 회차 없이 닫히지 않고 (§5.9.7), RPC 응답을 잃은 적이 없으면 안내가 없다. 잃은 뒤의 안내는
 ///   허용한다: 항목 체크(R9)는 목표 상태 판정이 없고, 가짜 서버는 되돌리기가 조상을 열지 않는다.
 /// - 보호를 넓게 볼 때는 `--plain-name plan --dart-define=FUZZ_SEEDS=1200`.
@@ -472,6 +473,22 @@ class _PlanRun {
   /// 내 기기가 반복인 것을 이미 받은 할 일. 그 뒤에 보내는 닫기는 빼야 한다.
   final knownRepeating = <String>{};
   final closedKnownSeries = <String>[];
+
+  /// 내가 마지막으로 고친 제목·일정 (`id/열` → 값)과 서버에 한 번이라도 들어간 값 (`id/열/값`).
+  final mine = <String, String>{};
+  final reached = <String>{};
+
+  static String minute(Object? value) {
+    final text = '${value ?? ''}';
+    return text.length > 16 ? text.substring(0, 16) : text;
+  }
+
+  void noteReached() {
+    for (final id in ids) {
+      reached.add('$id/title/${server(id)['title']}');
+      reached.add('$id/start_local/${minute(server(id)['start_local'])}');
+    }
+  }
   var n = 0;
   var engines = 0;
   var lose = 0;
@@ -558,6 +575,7 @@ class _PlanRun {
   };
 
   void compare(Map<String, String> before, String by) {
+    noteReached();
     final now = snapshot();
     for (final MapEntry(:key, :value) in before.entries) {
       if (now[key] == value) {
@@ -644,6 +662,10 @@ class _PlanRun {
 
   Future<void> schedule(String id) async {
     final row = (await h.localTask(id))!;
+    // 고치기 시작할 때의 값은 화면에 보인 것이다.
+    for (final field in watched) {
+      shown.add('$id/$field/${text(row[field])}');
+    }
     var draft = scheduleDraftFromRow(row);
     final today = DateTime.utc(2026, 11, 10);
     final day = DateTime.utc(2026, 11, 11 + r.nextInt(8));
@@ -663,6 +685,7 @@ class _PlanRun {
         draft = ScheduleDraft();
     }
     log.add('schedule $id ${draft.date.start}');
+    final before = minute(row['start_local']);
     await h.engine.saveSchedule(
       id,
       seen: row,
@@ -670,6 +693,10 @@ class _PlanRun {
       appZoneName: 'Asia/Seoul',
       deviceZone: tz.getLocation('Asia/Seoul'),
     );
+    final saved = minute((await h.localTask(id))!['start_local']);
+    if (saved != before && saved.isNotEmpty) {
+      mine['$id/start_local'] = saved;
+    }
   }
 
   Future<void> restart() async {
@@ -691,6 +718,7 @@ class _PlanRun {
 
   void release() {
     h.remote.applyThenHangUpdates = 0;
+    h.remote.applyThenHangRpcs = 0;
     for (final c in h.remote.hung) {
       if (!c.isCompleted) {
         c.complete();
@@ -709,11 +737,74 @@ class _PlanRun {
   /// 조작이 한 할 일에 몰려야 같은 행의 쓰기가 겹친다.
   late final focus = ids[r.nextInt(3)];
 
+  /// 무작위 낱개 조작으로는 드문 순서를 한 묶음으로 만든다: RPC 는 들어갔는데 응답이 늦고, 남의 변경을 당겨온 뒤 내가
+  /// 고치고, 남이 또 고친 다음에 응답이 온다.
+  Future<void> lateRpc(String id) async {
+    final row = (await h.localTask(id))!;
+    release();
+    await h.engine.idle();
+    h.remote.applyThenHangRpcs = 1;
+    var target = id;
+    if (text(row['repeat_rule']).isNotEmpty && r.nextBool()) {
+      log.add('late skip $id');
+      mine.remove('$id/start_local');
+      await h.engine.skipRepeat(
+        id,
+        seen: row,
+        deviceZone: tz.getLocation('Asia/Seoul'),
+      );
+    } else {
+      // 닫힌 하위의 되돌리기가 아니라 부모 완료의 응답을 늦춘다.
+      target = ids[ids.indexOf(id) + r.nextInt(ids.length - ids.indexOf(id))];
+      final open = row['status'] == 'open';
+      log.add('late ${open ? 'complete' : 'reopen'} $id');
+      await (open ? h.engine.completeTask(id) : h.engine.reopenTask(id));
+    }
+    await pumpEventQueue();
+    void theirs() => other(
+      target,
+      r.nextBool()
+          ? {'title': '남${++n}'}
+          : {
+              'start_local': '2026-11-${20 + r.nextInt(8)}T00:00:00',
+              'due_local': null,
+              'is_all_day': true,
+            },
+    );
+    if (!alone && r.nextBool()) {
+      theirs();
+    }
+    h.clock.advance(const Duration(seconds: 1));
+    await h.engine.pull();
+    await see();
+    if (r.nextBool()) {
+      final typed = '내${++n}';
+      log.add('title $target $typed');
+      mine['$target/title'] = typed;
+      final seen = (await h.localTask(target))!['title'];
+      await h.engine.updateTask(target, {'title': typed}, seen: {'title': seen});
+    } else {
+      await schedule(target);
+    }
+    await pumpEventQueue();
+    if (!alone && r.nextBool()) {
+      theirs();
+    }
+    release();
+    await pumpEventQueue();
+  }
+
   Future<void> step() async {
     final id = r.nextInt(3) == 0 ? ids[r.nextInt(3)] : focus;
     final row = (await h.localTask(id))!;
     await see();
-    switch (r.nextInt(21)) {
+    switch (r.nextInt(25)) {
+      case 23 || 24 when !offline:
+        await lateRpc(id);
+      case 21 || 22:
+        // RPC 는 들어갔는데 응답이 늦다: 그 사이의 당겨오기·내 저장·남의 변경이 응답보다 먼저다.
+        log.add('slow rpc');
+        h.remote.applyThenHangRpcs = 1;
       case 18 || 19:
         // 서버는 반영했는데 응답이 늦다: 그 사이의 내 조작과 남의 변경이 응답 뒤에 처리된다.
         log.add('slow update');
@@ -725,6 +816,7 @@ class _PlanRun {
         await schedule(id);
       case 2:
         log.add('skip $id');
+        mine.remove('$id/start_local'); // 건너뛰기가 내 날짜를 옮긴다
         await h.engine.skipRepeat(
           id,
           seen: row,
@@ -751,11 +843,12 @@ class _PlanRun {
         log.add('reminders $id $value');
         await h.engine.updateTask(id, {'reminders': value});
       case 7:
-        final mine = '내${++n}';
-        log.add('title $id $mine');
+        final typed = '내${++n}';
+        log.add('title $id $typed');
+        mine['$id/title'] = typed;
         await h.engine.updateTask(
           id,
-          {'title': mine},
+          {'title': typed},
           seen: {'title': row['title']},
         );
       case 8 || 16 || 17 when !offline:
@@ -885,6 +978,18 @@ class _PlanRun {
       final id = entry.split('/').first;
       if (!notices.any((n) => n.rowId == id)) {
         return '남의 값이 안내 없이 덮임: $entry';
+      }
+    }
+    final held = [
+      for (final e in await h.store.queueEntries())
+        if (e.status == queueHeld) '${e.payload['held']}',
+    ].join();
+    for (final MapEntry(:key, :value) in mine.entries) {
+      final [id, _] = key.split('/');
+      if (!reached.contains('$key/$value') &&
+          !held.contains(value) &&
+          !notices.any((n) => n.rowId == id)) {
+        return '내 값이 안내 없이 없어짐: $key $value';
       }
     }
     if (alone) {
