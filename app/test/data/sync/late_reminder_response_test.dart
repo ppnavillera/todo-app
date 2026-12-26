@@ -4,8 +4,8 @@ import 'package:todo_app/core/clock/time_zone_database.dart';
 import 'package:todo_app/core/rules/quick_date/quick_date.dart';
 import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
 import 'package:todo_app/data/remote/remote.dart';
-import 'package:todo_app/data/sync/sync_engine.dart';
 import 'package:todo_app/data/schedule/schedule_save.dart';
+import 'package:todo_app/data/sync/sync_engine.dart';
 import 'package:todo_app/data/sync/sync_notice.dart';
 
 import '../../support/detail_engine.dart';
