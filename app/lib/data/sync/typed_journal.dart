@@ -113,6 +113,9 @@ class TypedJournal {
   bool get _writable =>
       !_closed && _enabled() && _generationOf(userId) == _generation;
 
+  /// 이 장치를 연 뒤 이 계정의 기록이 지워졌다(다른 탭에서 로그아웃했거나 다른 계정이 들어왔다).
+  bool get erasedSinceOpened => _generationOf(userId) != _generation;
+
   TaskJournal forTask(String taskId) => TaskJournal._(this, taskId);
 
   // ── 적기 ────────────────────────────────────────────────────────

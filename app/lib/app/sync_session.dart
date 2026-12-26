@@ -11,6 +11,7 @@ import '../data/sync/typed_replay.dart';
 import '../platform/background_sync/background_sync_api.dart';
 import '../platform/files/file_picker_port.dart';
 import '../platform/links/link_opener_port.dart';
+import 'unsaved_texts.dart';
 
 /// 로그인한 사용자 한 명의 로컬 DB·동기화 엔진 묶음. 로그아웃되거나 다른 사용자로 바뀌면 닫는다 (Q32).
 class SyncSession {
@@ -57,11 +58,19 @@ class SyncSession {
   /// 화면이 지연 뒤 할 일(상세의 자동 저장 예약)을 맡기는 실행기. 테스트는 가짜 예약 실행기를 넣는다.
   final Scheduler scheduler;
 
-  /// 빠른 추가 입력 보관 (앱이 켜져 있는 동안만, 한 사용자의 묶음에 딸린다: 로그아웃하면 사라진다, §5.7 [추정], H-i).
-  final QuickAddDrafts quickAddDrafts = QuickAddDrafts();
+  /// 아직 저장하지 않은 글 (빠른 추가·저장 단추가 있는 창·더하지 못한 「항목 추가」, 메모리). 같은 계정으로 다시 로그인하면 앞
+  /// 묶음의 것을 넘겨받는다: `AuthGate` 가 [start] 전에 넣는다.
+  UnsavedTexts unsaved = UnsavedTexts();
 
-  /// 상세를 닫으며 항목으로 더하지 못한 「항목 추가」 줄의 글 (할 일 ID → 글, 앱이 켜져 있는 동안만). 다시 열면 칸에 남아 있다 (S18·P3).
-  final Map<String, String> checklistAddDrafts = {};
+  /// 빠른 추가 입력 보관 (§5.7 [추정], H-i).
+  QuickAddDrafts get quickAddDrafts => unsaved.quickAdd;
+
+  /// 상세를 닫으며 항목으로 더하지 못한 「항목 추가」 줄의 글 (할 일 ID → 글). 다시 열면 칸에 남아 있다 (S18·P3).
+  Map<String, String> get checklistAddDrafts => unsaved.checklistAdd;
+
+  /// 저장 단추가 있는 창의 글 칸 [key].
+  DraftSlot draft(String key) =>
+      DraftSlot(unsaved.windows, key, ending: () => _ending);
 
   late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(
     engine,
@@ -123,16 +132,75 @@ class SyncSession {
 
   bool _closed = false;
 
-  /// 사용자가 로그아웃을 눌렀다: 이 계정의 치던 글 기록을 지운다 (사람 결정 2026-12-26). 세션이 끊긴 것만으로는 지우지 않는다.
-  void eraseTypedText() => journal?.eraseForLogout();
+  bool _ending = false;
+
+  /// [end] 를 불렀다: 열린 창은 닫히며 글을 맡기고, 저장은 [trackClosing] 으로 알린다.
+  bool get ending => _ending;
+
+  bool _loggedOut = false;
+
+  final _written = Completer<void>();
+
+  /// [dispose] 에서 닫히는 화면이 맡긴 저장이 모두 끝났다. 다음 묶음은 이 뒤에 연다.
+  Future<void> get written => _written.future;
+  final Set<Future<void> Function()> _endHooks = {};
+  final List<Future<void>> _closing = [];
+
+  /// 세션이 끝날 때 치던 글을 로컬에 내릴 화면이 걸어 둔다.
+  void addEndHook(Future<void> Function() hook) => _endHooks.add(hook);
+
+  void removeEndHook(Future<void> Function() hook) => _endHooks.remove(hook);
+
+  /// [dispose] 는 [work] 가 끝난 뒤에 DB 를 닫는다.
+  void trackClosing(Future<void> work) =>
+      _closing.add(work.catchError((Object _) {}));
+
+  /// 사용자가 로그아웃을 눌렀다: 이 계정의 치던 글 기록과 저장 전 글을 지운다 (사람 결정 2026-12-26). 세션이 끊긴 것만으로는
+  /// 지우지 않는다.
+  void eraseTypedText() {
+    _loggedOut = true;
+    journal?.eraseForLogout();
+  }
+
+  /// 로그아웃이 실패해 로그인한 채 남았다: 뒤에 세션이 끊기면 저장 전 글을 넘긴다.
+  void logoutFailed() => _loggedOut = false;
+
+  /// 로그아웃·세션 끊김·계정 전환. 창을 닫기 **전에** 부른다: 동기화를 멈추고(다음 사람의 세션으로 보내지 않게) 열린 화면의 글을
+  /// 로컬 DB 에 내리기 시작한다. 돌려주는 값은 같은 계정이 다시 들어올 때 넘길 저장 전 글이다. 스스로 로그아웃했으면(이 탭이든
+  /// 다른 탭이든) null.
+  UnsavedTexts? end() {
+    _ending = true;
+    _closed = true;
+    engine.stopSync();
+    for (final hook in [..._endHooks]) {
+      trackClosing(hook());
+    }
+    final journal = this.journal;
+    if (_loggedOut || (journal?.erasedSinceOpened ?? false)) {
+      return null;
+    }
+    // 웹: 치던 「항목 추가」 글은 기록 장치가 갖고 있다가 다시 넣는다. 두 곳에서 되살리면 항목과 칸에 두 번 생긴다.
+    return journal != null && store.isPersistent
+        ? unsaved.withoutChecklistAdd()
+        : unsaved;
+  }
 
   Future<void> dispose() async {
-    // 로그아웃·세션 끊김·계정 전환: 치던 글 기록은 더 적지 않고 잠금만 놓는다.
     _closed = true;
-    journal?.close();
     if (_started) {
       _lifecycle.detach();
     }
+    // 같은 프레임에서 닫히는 화면들이 저장을 맡긴 뒤에 이어 가고, 그 저장이 끝난 뒤에 기록의 잠금을 놓고 DB 를 닫는다.
+    do {
+      await Future<void>.value();
+      final pending = [..._closing];
+      _closing.clear();
+      await Future.wait(pending);
+    } while (_closing.isNotEmpty);
+    if (!_written.isCompleted) {
+      _written.complete();
+    }
+    journal?.close(); // 더 적지 않고 잠금만 놓는다 (기록은 남긴다)
     await _recovery?.cancel();
     unawaited(backgroundSync?.stop());
     engine.dispose();

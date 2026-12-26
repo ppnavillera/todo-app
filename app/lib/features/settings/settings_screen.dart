@@ -13,12 +13,20 @@ import 'logout.dart';
 /// 메뉴 머리의 톱니에서 연다(메뉴는 단계 3 — 그 전에는 기본함 화면 머리의 임시 아이콘). 이 화면은 기본함 화면 밖의 경로에 열리므로
 /// 주기 동기화 핸들은 연 쪽이 넘겨 준다.
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key, this.backgroundSync, this.onUserLogout});
+  const SettingsScreen({
+    super.key,
+    this.backgroundSync,
+    this.onUserLogout,
+    this.onLogoutFailed,
+  });
 
   final BackgroundSync? backgroundSync;
 
   /// 로그아웃을 눌렀다 (`logOut`).
   final void Function()? onUserLogout;
+
+  /// 로그아웃이 실패했다.
+  final void Function()? onLogoutFailed;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -38,7 +46,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _error = null;
     });
     try {
-      await logOut(auth: ref.read(appServicesProvider).auth, backgroundSync: widget.backgroundSync, onUserLogout: widget.onUserLogout);
+      await logOut(auth: ref.read(appServicesProvider).auth, backgroundSync: widget.backgroundSync, onUserLogout: widget.onUserLogout, onLogoutFailed: widget.onLogoutFailed);
       // 인증 상태 변화로 첫 화면(로그인)이 바뀌어 있다. 이 화면 위에 쌓인 경로를 걷어 낸다.
       navigator.popUntil((route) => route.isFirst);
     } on AuthFailure catch (e) {

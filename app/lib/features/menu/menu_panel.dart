@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
+import '../../app/unsaved_texts.dart';
 import '../../core/errors/error_messages.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
@@ -28,7 +29,11 @@ class MenuPanel extends StatefulWidget {
     required this.onSelect,
     required this.onOpenSettings,
     this.toastSaveFailedNotice = false,
+    this.draftOf,
   });
+
+  /// 세션이 끊길 때 이름 창·목록 편집의 글을 맡기는 곳.
+  final DraftSlot Function(String key)? draftOf;
 
   final MenuModel model;
   final SyncEngine engine;
@@ -166,6 +171,7 @@ class _MenuPanelState extends State<MenuPanel> {
           engine: widget.engine,
           store: widget.model.store,
           listId: target.id,
+          draftOf: widget.draftOf,
         );
       case _ItemAction.archive:
         await _archive(target);
@@ -221,6 +227,7 @@ class _MenuPanelState extends State<MenuPanel> {
         context,
         title: str.folderRenameTitle,
         initial: current,
+        draft: widget.draftOf?.call('folder-rename:${target.id}'),
       );
       if (name != null && name.trim().isNotEmpty && mounted) {
         await widget.engine.renameListGroup(target.id!, name);
@@ -232,6 +239,7 @@ class _MenuPanelState extends State<MenuPanel> {
         context,
         title: str.tagRenameTitle,
         initial: current,
+        draft: widget.draftOf?.call('tag-rename:$current'),
         validate: (text) =>
             checkTagName(text, existing, selfName: current) ==
                 TagNameCheck.duplicate
@@ -256,6 +264,7 @@ class _MenuPanelState extends State<MenuPanel> {
         context,
         engine: widget.engine,
         store: widget.model.store,
+        draftOf: widget.draftOf,
       );
       return;
     }
@@ -263,6 +272,7 @@ class _MenuPanelState extends State<MenuPanel> {
     final name = await showNameDialog(
       context,
       title: str.newTagDialogTitle,
+      draft: widget.draftOf?.call('tag-add'),
       // 앞뒤 공백을 지우고 대소문자만 다른 이름은 막는다: 창을 닫지 않고 안내를 보이며 서버·로컬에 만들지 않는다 (A32).
       validate: (text) => checkTagName(text, existing) == TagNameCheck.duplicate
           ? str.tagDuplicateNotice

@@ -176,6 +176,9 @@ class SyncEngine {
 
   bool _foreground = false;
   bool _disposed = false;
+
+  /// [stopSync] 를 불렀다.
+  bool _stopped = false;
   SignalSubscription? _subscription;
   ScheduledTask? _collectTask;
   ScheduledTask? _retryTask;
@@ -330,6 +333,16 @@ class SyncEngine {
     unawaited(pull());
   }
 
+  /// 세션이 끝났다(로그아웃·끊김·계정 전환): 더는 보내거나 당겨오지 않는다. 로컬 DB 에 쓰는 것은 [dispose] 까지 된다.
+  void stopSync() {
+    _stopped = true;
+    _collectTask?.cancel();
+    _retryTask?.cancel();
+    _skipTask?.cancel();
+    unawaited(_unsubscribe());
+    _remote.close(); // 걸린 요청을 끊는다
+  }
+
   void dispose() {
     _disposed = true;
     _settleFirstPull(false);
@@ -357,7 +370,7 @@ class SyncEngine {
   // ── 실시간 신호 (00 §8.1) ─────────────────────────────────────────
 
   void _subscribe() {
-    if (_subscription != null || !_foreground || _disposed) {
+    if (_subscription != null || !_foreground || _disposed || _stopped) {
       return;
     }
     _subscription = _remote.subscribeSignals(
@@ -1503,7 +1516,7 @@ class SyncEngine {
   /// 일시 오류로 멈춰 재시도 시간이 예약돼 있으면 새 쓰기가 불러도 그 시간 전에는 다시 보내지 않는다.
   /// [force] 는 재시도 시간·앱 시작·앞으로 옴·네트워크 복구에서 쓴다 (예약을 취소하고 바로 보낸다).
   Future<void> flush({bool force = false}) {
-    if (!_permission) {
+    if (!_permission || _stopped) {
       return Future<void>.value();
     }
     if (force) {
@@ -1561,7 +1574,7 @@ class SyncEngine {
     final skippedRows = <String>{};
     ({int seq, String error})? confirmed;
     await _cleanupFailed(); // 3C 전의 `failed` 항목 (계약 2.6)
-    while (!_disposed && _permission) {
+    while (!_disposed && !_stopped && _permission) {
       // 남은 행을 향한 쓰기를 치우는 것과 다음 항목을 고르는 것을 한 트랜잭션으로 한다: 그 사이에 화면이 넣은 남은 행의
       // 수정이 서버로 나가지 않게.
       final next = await _store.transaction(() async {
@@ -1674,7 +1687,7 @@ class SyncEngine {
       _skipTask = null;
       return;
     }
-    if (_disposed || (_skipTask?.isActive ?? false)) {
+    if (_disposed || _stopped || (_skipTask?.isActive ?? false)) {
       return;
     }
     _skipTask = _scheduler.after(
@@ -1783,7 +1796,7 @@ class SyncEngine {
       errorCodeOf(e) == ErrorCode.versionConflict;
 
   void _scheduleRetry() {
-    if (_disposed || (_retryTask?.isActive ?? false)) {
+    if (_disposed || _stopped || (_retryTask?.isActive ?? false)) {
       return;
     }
     _retryTask = _scheduler.after(
@@ -2713,6 +2726,9 @@ class SyncEngine {
 
   /// 변경분을 당겨온다. 이미 돌고 있으면 끝난 뒤 한 번 더 한다. 실패하면 로컬도 커서도 바꾸지 않고 재시도를 예약한다.
   Future<void> pull() {
+    if (_stopped) {
+      return Future<void>.value();
+    }
     final running = _pulling;
     if (running != null) {
       _pullAgain = true;
@@ -2757,7 +2773,7 @@ class SyncEngine {
       // 남은 할 일이 담긴 목록이 다른 곳에서 지워지거나 보관됐을 수 있다 (C3).
       // 당겨오기를 붙잡지 않는다. 남은 것이 있으면 보내기를 돌려 거기서 옮긴다.
       unawaited(_flushIfKept());
-    } while (_pullAgain && !_disposed);
+    } while (_pullAgain && !_disposed && !_stopped);
   }
 
   Future<void> _pullOnce() async {

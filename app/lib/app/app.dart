@@ -14,6 +14,7 @@ import 'app_services.dart';
 import 'app_theme.dart';
 import 'auth_gate.dart';
 import 'auth_link_state.dart';
+import 'session_routes.dart';
 
 /// 앱 뿌리. 라우팅(go_router)·반응형 틀은 4단계에서 붙인다.
 ///
@@ -46,6 +47,7 @@ class _TodoAppState extends State<TodoApp> {
   /// 정식 앱(`services` 있음)의 재설정 링크 결과. 0단계 확인 화면 컨트롤러([_controller])는 `/dev` 용으로 따로 둔다.
   AuthLinkState? _link;
   final _resetRoutes = _ResetRouteTracker();
+  final _sessionRoutes = SessionRoutes(keepAbove: devPath);
 
   @override
   void initState() {
@@ -132,7 +134,7 @@ class _TodoAppState extends State<TodoApp> {
 
   Widget _home() => widget.services == null
       ? ProbeHomePage(authController: _controller)
-      : const AuthGate();
+      : AuthGate(routes: _sessionRoutes);
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +142,7 @@ class _TodoAppState extends State<TodoApp> {
       title: '할일앱',
       debugShowCheckedModeBanner: false, // 4A-1 단계 0: 디버그 띠 끔
       navigatorKey: _navigatorKey,
-      navigatorObservers: [_resetRoutes],
+      navigatorObservers: [_resetRoutes, _sessionRoutes],
       theme: buildAppTheme(),
       home: _home(),
       onGenerateRoute: _onGenerateRoute,

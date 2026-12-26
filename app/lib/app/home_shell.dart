@@ -65,6 +65,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         builder: (_) => SettingsScreen(
           backgroundSync: _session.backgroundSync,
           onUserLogout: _session.eraseTypedText,
+          onLogoutFailed: _session.logoutFailed,
         ),
       ),
     );
@@ -114,6 +115,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         }
       },
       onOpenSettings: () => _openSettings(closeDrawer: !wide),
+      draftOf: _session.draft,
     );
   }
 

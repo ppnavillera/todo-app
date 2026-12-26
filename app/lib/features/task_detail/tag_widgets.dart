@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_theme.dart';
 import '../../app/layout.dart';
 import '../../app/screen_strings.dart' as str;
+import '../../app/unsaved_texts.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
@@ -163,17 +164,33 @@ Future<List<String>?> showTagDialog(
   BuildContext context, {
   required LocalStore store,
   required List<String> attached,
+  DraftSlot? draft,
+  DraftSlot? addedDraft,
 }) => showDialog<List<String>>(
   context: context,
   barrierColor: popupScrimColor,
-  builder: (_) => _TagDialog(store: store, attached: attached),
+  builder: (_) => _TagDialog(
+    store: store,
+    attached: attached,
+    draft: draft,
+    addedDraft: addedDraft,
+  ),
 );
 
 class _TagDialog extends StatefulWidget {
-  const _TagDialog({required this.store, required this.attached});
+  const _TagDialog({
+    required this.store,
+    required this.attached,
+    required this.draft,
+    required this.addedDraft,
+  });
 
   final LocalStore store;
   final List<String> attached;
+
+  /// 세션이 끊길 때 맡기는 곳: 새 이름 칸의 글, Enter 로 더해 둔 새 이름들(줄바꿈으로 잇는다).
+  final DraftSlot? draft;
+  final DraftSlot? addedDraft;
 
   @override
   State<_TagDialog> createState() => _TagDialogState();
@@ -187,7 +204,23 @@ class _TagDialogState extends State<_TagDialog> {
   final List<String> _added = [];
 
   @override
+  void initState() {
+    super.initState();
+    _name.text = widget.draft?.take() ?? '';
+    for (final name in widget.addedDraft?.take()?.split('\n') ?? <String>[]) {
+      _added.add(name);
+      if (!_isChecked(name)) {
+        _checked.add(name);
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    if (widget.draft case final draft? when draft.ending) {
+      draft.keep(_name.text);
+      widget.addedDraft?.keep(_added.where(_isChecked).join('\n'));
+    }
     _name.dispose();
     super.dispose();
   }

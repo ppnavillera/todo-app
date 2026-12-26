@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/screen_strings.dart' as str;
+import '../../app/unsaved_texts.dart';
 import '../common/name_text_field.dart';
 
 /// 「추가」 → 「새로 만들기」에서 고르는 것 (계약 단계 3, Q-a (가)). 폴더·필터 같은 나머지는 4A-2 이후.
@@ -56,17 +57,23 @@ class _AddMenuDialogState extends State<_AddMenuDialog> {
 }
 
 /// 이름 한 칸만 받는 작은 창 (Q-a (가)). 저장하면 입력한 글을 돌려주고 취소하면 null. 공백뿐이면 저장하지 않고 창을 둔다.
+/// [draft] 는 세션이 끊겨 닫힐 때 칸의 글을 맡기는 곳이다: 다시 열면 [initial] 대신 그 글이 보인다.
 /// [initial] 은 이름 바꾸기에서 처음 채워 둘 글. [validate] 가 안내 글을 돌려주면(예: 이미 있는 태그 이름) 창을 닫지 않고 그 글을 보인다.
 Future<String?> showNameDialog(
   BuildContext context, {
   required String title,
   String initial = '',
   String? Function(String text)? validate,
+  DraftSlot? draft,
 }) {
   return showDialog<String>(
     context: context,
-    builder: (_) =>
-        _NameDialog(title: title, initial: initial, validate: validate),
+    builder: (_) => _NameDialog(
+      title: title,
+      initial: initial,
+      validate: validate,
+      draft: draft,
+    ),
   );
 }
 
@@ -75,11 +82,13 @@ class _NameDialog extends StatefulWidget {
     required this.title,
     required this.initial,
     required this.validate,
+    required this.draft,
   });
 
   final String title;
   final String initial;
   final String? Function(String text)? validate;
+  final DraftSlot? draft;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
@@ -87,12 +96,15 @@ class _NameDialog extends StatefulWidget {
 
 class _NameDialogState extends State<_NameDialog> {
   late final TextEditingController _controller = TextEditingController(
-    text: widget.initial,
+    text: widget.draft?.take() ?? widget.initial,
   );
   String? _error;
 
   @override
   void dispose() {
+    if (widget.draft case final draft? when draft.ending) {
+      draft.keep(_controller.text, initial: widget.initial);
+    }
     _controller.dispose();
     super.dispose();
   }

@@ -21,6 +21,7 @@ import '../../app/layout.dart'
         isWideLayout;
 import '../../app/screen_strings.dart' as str;
 import '../../app/sync_session.dart';
+import '../../app/unsaved_texts.dart';
 import '../../core/clock/scheduler.dart';
 import '../../core/errors/error_messages.dart';
 import '../../core/rules/autosave/autosave.dart';
@@ -214,6 +215,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.session.engine.addInputFlusher(_flushForJudgment);
+    widget.session.addEndHook(_flushForSessionEnd);
     _titleFocus.addListener(_onTitleFocus);
     _bodyFocus.addListener(_onBodyFocus);
     _autosave = _makeAutosave(widget.taskId, '', '');
@@ -229,6 +231,17 @@ class TaskDetailViewState extends State<TaskDetailView>
     await _lastSave;
     return _drafts.add.trim().isNotEmpty;
   }
+
+  /// 세션이 끝난다: 닫을 때처럼 치던 제목·본문·항목을 로컬에 내린다. 태그 칸의 글은 저장하는 칸이 아니라 맡겨 둔다.
+  Future<void> _flushForSessionEnd() async {
+    if (_tagOpen) {
+      _tagDraft.keep(_tagText.text);
+    }
+    _autosave.flushNow();
+    await Future.wait([_lastSave, _flushItems()]);
+  }
+
+  DraftSlot get _tagDraft => widget.session.draft('tag-input:$_boundId');
 
   /// 앱이 가려지면(hidden·paused, 웹은 탭 숨김) 치던 제목·본문·항목 제목을 내보내고 「항목 추가」 줄의 글은 항목으로 더한다: 그대로
   /// 종료되면 닫는 길을 지나지 않는다 (S18·P3, 사람 결정 2026-12-24). 알림창·권한 창(inactive)에는 하지 않는다.
@@ -256,6 +269,7 @@ class TaskDetailViewState extends State<TaskDetailView>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.session.engine.removeInputFlusher(_flushForJudgment);
+    widget.session.removeEndHook(_flushForSessionEnd);
     _leaveAll();
     _toastTimer?.cancel();
     _tagFocusTimer?.cancel();
@@ -414,7 +428,11 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (parked.isNotEmpty) {
       chain = chain.then((_) => engine.resendKept(parked));
     }
-    unawaited(chain);
+    if (widget.session.ending) {
+      widget.session.trackClosing(chain);
+    } else {
+      unawaited(chain);
+    }
   }
 
   /// 화면 기록에 쌓여 있던(저장은 들어갈 때 끝난) 새로 만든 행: [after] 가 끝난 뒤 지금 저장된 글이 비었고 딸린 행이 없으면 정리한다.
@@ -1352,6 +1370,8 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (!_tagOpen) {
       return;
     }
+    // 세션이 끊길 때 맡긴 글.
+    _tagText.text = _tagDraft.take() ?? '';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _tagOpen) {
         _tagFocusTimer = returnFocusToTextField(
@@ -1372,6 +1392,8 @@ class TaskDetailViewState extends State<TaskDetailView>
       context,
       store: widget.session.store,
       attached: before,
+      draft: widget.session.draft('tag-dialog:$_boundId'),
+      addedDraft: widget.session.draft('tag-dialog-added:$_boundId'),
     );
     if (picked == null || !mounted) {
       return;

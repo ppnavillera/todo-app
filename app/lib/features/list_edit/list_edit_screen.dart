@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_theme.dart';
 import '../../app/layout.dart';
 import '../../app/screen_strings.dart' as str;
+import '../../app/unsaved_texts.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
@@ -21,8 +22,14 @@ Future<void> showListEditor(
   required SyncEngine engine,
   required LocalStore store,
   String? listId,
+  DraftSlot Function(String key)? draftOf,
 }) {
-  final screen = ListEditScreen(engine: engine, store: store, listId: listId);
+  final screen = ListEditScreen(
+    engine: engine,
+    store: store,
+    listId: listId,
+    draftOf: draftOf,
+  );
   if (MediaQuery.sizeOf(context).width >= wideLayoutMinWidth) {
     return showDialog<void>(
       context: context,
@@ -48,11 +55,15 @@ class ListEditScreen extends StatefulWidget {
     required this.engine,
     required this.store,
     this.listId,
+    this.draftOf,
   });
 
   final SyncEngine engine;
   final LocalStore store;
   final String? listId;
+
+  /// 세션이 끊길 때 이름 칸의 글(과 「폴더 추가」 창의 글)을 맡기는 곳.
+  final DraftSlot Function(String key)? draftOf;
 
   @override
   State<ListEditScreen> createState() => _ListEditScreenState();
@@ -75,12 +86,19 @@ class _ListEditScreenState extends State<ListEditScreen> {
 
   bool get _isEdit => widget.listId != null;
 
+  late final DraftSlot? _draft = widget.draftOf?.call(
+    widget.listId == null ? 'list-add' : 'list-edit:${widget.listId}',
+  );
+
   @override
   void initState() {
     super.initState();
     _name.addListener(() => setState(() {}));
     _expanded =
         _isEdit; // 편집 화면은 「폴더」·「스마트 목록에 표시」 줄이 처음부터 펼쳐져 있다 (`21-list-edit`).
+    if (!_isEdit) {
+      _name.text = _draft?.take() ?? '';
+    }
     unawaited(_load());
   }
 
@@ -90,6 +108,10 @@ class _ListEditScreenState extends State<ListEditScreen> {
       final row = await widget.store.getRow('lists', id);
       if (row != null && mounted) {
         _take(row);
+        final kept = _draft?.take();
+        if (kept != null) {
+          _name.text = kept;
+        }
         _rows = widget.store.watchRows('lists').listen((rows) {
           final next = rows.where((r) => r['id'] == id).firstOrNull;
           if (next != null && mounted) {
@@ -125,6 +147,9 @@ class _ListEditScreenState extends State<ListEditScreen> {
 
   @override
   void dispose() {
+    if (_draft case final draft? when draft.ending) {
+      draft.keep(_name.text, initial: _initialName);
+    }
     unawaited(_rows?.cancel());
     _name.dispose();
     super.dispose();
@@ -168,6 +193,7 @@ class _ListEditScreenState extends State<ListEditScreen> {
       engine: widget.engine,
       store: widget.store,
       selectedId: _groupId,
+      nameDraft: widget.draftOf?.call('folder-add'),
     );
     if (pick != null && mounted) {
       setState(() => _groupId = pick.id);
