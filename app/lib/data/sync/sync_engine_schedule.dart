@@ -32,6 +32,9 @@ const String _sentVersionsKey = 'sent_versions';
 /// 내 것으로 덮지 않는다.
 const String _seenStatusKey = 'seen_status';
 
+/// 완료한 할 일의 항목 체크를 풀어 할 일이 다시 열리는 항목 체크(R9)에 적는다.
+const String _reopensKey = 'reopens_task';
+
 /// 휴지통 항목에서, 누를 때 화면이 남의 글을 내 글로 덮어 보이던 할 일. [_sentVersionsKey] 로는 올리지 않는다.
 const String _hiddenKey = 'hidden_ids';
 

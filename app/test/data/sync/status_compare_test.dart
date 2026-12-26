@@ -312,6 +312,81 @@ void main() {
     });
   });
 
+  // 누를 때 화면의 상태가 낡을 수 있다 (보류 중인 상태 호출이 화면에서 잠깐 빠진 사이). 내 상태 호출이 들어가면 그 뒤의
+  // 것이 견줄 상태는 내가 만든 그 상태다 (두 기기 무작위 「one」이 찾은 것).
+  group('§8.3 Q225 내가 바꾼 상태는 남의 변경이 아니다', () {
+    Future<void> expectQuiet(String id, String status) async {
+      await expectStatus(id, status, noticed: false);
+      await b.dispose();
+    }
+
+    Future<void> completedAndSynced({
+      String kind = 'text',
+      bool child = false,
+    }) async {
+      await start(kind: kind, child: child);
+      await complete(child ? 'k' : 'x');
+      await online();
+      expect(server(child ? 'k' : 'x')['status'], 'completed');
+    }
+
+    test('§8.3 되돌리기가 빠져 보인 사이에 또 되돌리고 완료', () async {
+      await completedAndSynced();
+      offline();
+      await reopen('x');
+      await title('x', '내 제목');
+      // 화면이 다시 「완료」로 보인다.
+      final row = (await local('x'));
+      await b.h.store.putRow('tasks', {...row, 'status': 'completed'});
+      await reopen('x');
+      await complete('x');
+      await online();
+
+      await expectQuiet('x', 'completed');
+    });
+
+    test('§5.5 되돌리고 완료한 뒤 체크를 풀어 다시 열고 완료', () async {
+      await start(kind: 'checklist');
+      await check('i0');
+      await check('i1');
+      await online();
+      offline();
+      await reopen('x');
+      await complete('x');
+      await b.h.engine.setChecklistItemChecked('i0', checked: false);
+      await idle();
+      await title('x', '내 제목');
+      await complete('x');
+      await online();
+
+      await expectQuiet('x', 'completed');
+    });
+
+    test('§5.5 되돌린 뒤 항목을 모두 체크해 닫고 또 되돌림', () async {
+      await start(kind: 'checklist');
+      offline();
+      await complete('x');
+      await reopen('x');
+      await check('i0');
+      await check('i1');
+      await reopen('x');
+      await online();
+
+      await expectQuiet('x', 'open');
+    });
+
+    test('§8.3 하위를 되돌리고 부모를 완료한 뒤 하위를 또 되돌림', () async {
+      await completedAndSynced(child: true);
+      offline();
+      await reopen('k');
+      await complete('x');
+      await reopen('k');
+      await online();
+
+      await expectQuiet('k', 'open');
+    });
+  });
+
   group('§5.5 Q225 마지막 항목 체크로 닫히는 길', () {
     Future<void> checkAll() async {
       offline();

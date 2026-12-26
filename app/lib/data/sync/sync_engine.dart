@@ -2379,6 +2379,7 @@ class SyncEngine {
     String id,
     int version, {
     required Map<Object?, Object?> server,
+    bool ownStatus = false,
   }) async {
     final repeating = table == 'tasks' && _isRepeating(server);
     // 닫힌 할 일에 건너뛰기를 올려 주면 완료된 채 날짜가 옮겨진다: 올리지 않아 충돌로 돌아오게 한다.
@@ -2389,7 +2390,12 @@ class SyncEngine {
     final entries = await _store.queueEntries();
     // 남이 상태를 바꿨으면 뒤의 상태 RPC 를 올리지 않아 충돌로 돌아오게 한다 (Q225).
     final moved =
-        table == 'tasks' && _statusMoved(entries, afterSeq, id, server);
+        !ownStatus &&
+        table == 'tasks' &&
+        _statusMoved(entries, afterSeq, id, server);
+    // 내 상태 호출이 들어간 직후의 상태는 내가 만든 것이다: 뒤의 첫 상태 호출이 견줄 상태를 그것으로 바꾼다. 누를 때
+    // 화면의 상태는 낡았을 수 있어(보류 중인 되돌리기가 화면에서 잠깐 빠진 사이의 누름) 그대로 두면 거짓 취소된다.
+    var rebase = ownStatus && server.containsKey('status');
     for (final other in entries) {
       if (other.seq <= afterSeq || !other.isPending || other.kind != queueRpc) {
         continue;
@@ -2411,10 +2417,15 @@ class SyncEngine {
             (closed && other.payload['name'] == _repeatScopeRpcName)) {
           continue;
         }
+        final rebased = rebase && other.payload['name'] == _setStatusRpcName;
+        if (rebased) {
+          rebase = false;
+        }
         await _store.replaceQueueEntry(
           other.seq,
           payload: {
             ...other.payload,
+            if (rebased) _seenStatusKey: server['status'],
             'args': {
               ...Map<String, Object?>.from(args),
               'p_expected_version': version,
@@ -2560,6 +2571,10 @@ class SyncEngine {
         id,
         version,
         server: Map<String, Object?>.from(task),
+        ownStatus:
+            entry.payload['name'] == _setStatusRpcName &&
+            (from == null ||
+                _isOwnRpcVersion(entry, from, Map<String, Object?>.from(task))),
       );
       if (table == 'tasks') {
         await _bumpTrashAfterRpc(entry, id, Map<String, Object?>.from(task));
@@ -2621,6 +2636,14 @@ class SyncEngine {
               child,
               childVersion.toInt(),
               server: row,
+              // 닫았다고 돌려준 하위의 상태는 내가 만든 것이다. 그 뒤 남이 바꿨으면 version 이 둘 올라 아래에 걸리지 않는다.
+              ownStatus:
+                  await _recordedVersion(
+                    entry.seq,
+                    _closedVersionsKey,
+                    child,
+                  ) ==
+                  childVersion.toInt() - 1,
             );
             // 보낸 때의 값에서 하나 올랐으면 그 사이 남의 수정이 없다: 뒤의 삭제는 그대로 들어간다.
             if (mine ||

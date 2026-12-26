@@ -532,6 +532,7 @@ extension SyncEngineDetail on SyncEngine {
           'task_id': taskId,
           'task_bump': taskBump,
           if (complete) _seenStatusKey: task['status'],
+          if (reopen) _reopensKey: true,
         },
       );
       result = CheckResult(
@@ -791,12 +792,17 @@ extension SyncEngineDetail on SyncEngine {
           to: version.toInt(),
           server: task,
         );
+        final args = entry.payload['args'];
         await _bumpLaterRpcs(
           entry.seq,
           'tasks',
           taskId,
           version.toInt(),
           server: task,
+          // 이 체크가 할 일을 닫았거나 다시 열었으면 지금 상태는 내가 만든 것이다.
+          ownStatus:
+              (args is Map && args['p_task_status'] != null) ||
+              entry.payload[_reopensKey] == true,
         );
       });
     }
