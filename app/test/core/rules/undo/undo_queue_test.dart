@@ -399,6 +399,40 @@ void main() {
       expect(h.confirmed, isEmpty);
     });
 
+    test('§5.11.7 6A D5 지난 묶음을 확정하는 중에 치우면 새 삭제를 받지 않는다', () {
+      late final _Harness h;
+      final calls = <String>[];
+      h = _Harness(
+        confirm: (batch) {
+          calls.add(batch.rowIds.single);
+          h.queue.dispose();
+        },
+      );
+      h.delete('a');
+      h.clock.advance(undoNoticeDuration);
+      expect(h.queue.delete(PendingDelete(rowIds: ['b'])), isFalse);
+      expect(h.queue.hiddenIds, isNot(contains('b')));
+      expect(h.queue.undoTarget, isNull);
+      h.wait(10000);
+      expect(calls, ['a']);
+    });
+
+    test('§5.11.7 치운(dispose) 뒤의 완료는 ↶ 가 가리키지 않는다', () {
+      final h = _Harness();
+      h.queue.dispose();
+      h.queue.applied(_complete('a'));
+      expect(h.queue.undoTarget, isNull);
+    });
+
+    test('§5.11.7 지난 묶음을 확정하는 중에 치우면 완료도 ↶ 가 가리키지 않는다', () {
+      late final _Harness h;
+      h = _Harness(confirm: (_) => h.queue.dispose());
+      h.delete('a');
+      h.clock.advance(undoNoticeDuration);
+      h.queue.applied(_complete('b'));
+      expect(h.queue.undoTarget, isNull);
+    });
+
     test('§5.11.7 confirm 이 바로 목록을 다시 보였다고 알려도 지난 묶음을 한 번씩만 확정한다', () {
       late final _Harness h;
       final calls = <String>[];

@@ -172,6 +172,10 @@ class UndoQueue {
       return false;
     }
     _expire();
+    // 지난 묶음을 확정하는 안에서 치웠을 수 있다.
+    if (_disposed) {
+      return false;
+    }
     final hidden = hiddenIds;
     if (batch.rootIds.every(hidden.contains)) {
       return false;
@@ -190,8 +194,12 @@ class UndoQueue {
   }
 
   /// 이미 저장한 완료·포기 등을 ↶ 가 가리키게 한다 (결A1·A2). 앞의 삭제 묶음은 자기 시간에 확정한다.
+  /// [dispose] 뒤에는 아무것도 하지 않는다.
   void applied(AppliedChange change) {
     _expire();
+    if (_disposed) {
+      return;
+    }
     _point(change);
     _targetTask = _scheduler.after(_duration, () {
       if (identical(_target, change)) {
