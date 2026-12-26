@@ -430,13 +430,73 @@ void main() {
   });
 
   group('§1 Q176 계정과 탭', () {
-    test('§1 로그아웃하면 그 계정의 기록을 지우고 더 적지 않는다', () async {
+    Iterable<String> records() =>
+        disk.data.keys.where((key) => key.startsWith('todo.typed.v1|'));
+
+    test('§1 스스로 로그아웃하면 그 계정의 기록을 모두 지운다', () async {
+      final journal = await start();
+      journal.forTask('x').typeAdd('빵');
+      journalFor(disk.open()).forTask('x').typeAdd('잼');
+      journal.eraseForLogout();
+      expect(records(), isEmpty);
+    });
+
+    test('§5.2 세션이 닫히면(close) 기록은 남고 더 적지 않으며 잠금을 놓는다', () async {
       final journal = await start();
       final task = journal.forTask('x')..typeAdd('빵');
       journal.close();
-      expect(disk.data, isEmpty);
-      task.typeAdd('잼');
-      expect(disk.data, isEmpty);
+      expect(records(), hasLength(1));
+      task
+        ..typeAdd('빵 둘')
+        ..type('title', '새 제목', base: '제목');
+      expect(records(), hasLength(1));
+      expect(disk.data.values.single, contains('"빵"'));
+      expect(disk.alive, isNot(contains(dead.pageId)));
+    });
+
+    test('§5.2 닫힌 뒤에도 저장이 끝난 글의 기록은 지운다 (두 번 반영하지 않게)', () async {
+      final journal = await start();
+      final task = journal.forTask('x')
+        ..type('title', '새 제목', base: '제목')
+        ..type('item:i1', '두유', base: '우유')
+        ..typeAdd('빵');
+      final addId = task.takeAdd();
+      task.submitted('title', '새 제목');
+      journal.close();
+      task
+        ..saved('title', '새 제목')
+        ..saved('item:i1', '두유')
+        ..added(addId);
+      expect(records(), isEmpty);
+    });
+
+    test('§8.1 탭 1 에서 로그아웃하면 탭 2 는 지운 뒤에 기록을 다시 쓰지 않는다', () async {
+      final journal = await start();
+      final second = journalFor(disk.open()).forTask('x')
+        ..type('title', '탭 2 제목', base: '제목')
+        ..typeAdd('탭 2 항목');
+      journal.eraseForLogout();
+      expect(records(), isEmpty);
+      second
+        ..submitted('title', '탭 2 제목')
+        ..saved('title', '다른 값')
+        ..type('title', '탭 2 제목 더', base: '제목')
+        ..typeAdd('탭 2 항목 더')
+        ..type('item:i1', '두유', base: '우유');
+      expect(records(), isEmpty);
+      // 다시 로그인한 묶음은 적는다.
+      journalFor(disk.open()).forTask('x').typeAdd('새 글');
+      expect(records(), hasLength(1));
+    });
+
+    test('§1 다른 계정으로 들어오면 그 전에 열린 앞 계정의 장치도 다시 적지 않는다', () async {
+      final journal = await start();
+      final task = journal.forTask('x')..type('title', '새 제목', base: '제목');
+      journalFor(disk.open(), user: 'user-b').eraseOtherUsers();
+      task
+        ..submitted('title', '새 제목')
+        ..type('title', '새 제목 더', base: '제목');
+      expect(records(), isEmpty);
     });
 
     test('§1 다른 계정의 기록은 저장하지 않고, 계정을 바꾸면 지운다', () async {
@@ -453,7 +513,7 @@ void main() {
       expect(await h.store.queueEntries(), isEmpty);
       expect(addDrafts, isEmpty);
       other.eraseOtherUsers();
-      expect(disk.data, isEmpty);
+      expect(records(), isEmpty);
     });
 
     test('§8.1 살아 있는 다른 탭의 글은 건드리지 않는다', () async {

@@ -45,6 +45,9 @@ class FakeJournalStorage implements JournalStorage {
   void remove(String key) => disk.data.remove(key);
 
   @override
+  void release() => disk.alive.remove(pageId);
+
+  @override
   Future<void> whenGone(String pageId, Future<void> Function() action) async {
     if (!disk.alive.contains(pageId)) {
       await action();
