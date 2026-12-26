@@ -207,6 +207,15 @@ void main() {
     );
   }
 
+  testWidgets('§5.7 빈 칸의 Enter 는 전처럼 칸의 포커스를 놓는다', (tester) async {
+    final p = await open(tester);
+    await p.enter();
+    await settle(tester);
+    expect(p.field.focusNode!.hasFocus, isFalse);
+    expect(p.calls, isEmpty);
+    await done(tester);
+  });
+
   testWidgets('§5.7 Q230 저장 중에 Enter 를 또 쳐도 할 일은 하나다', (tester) async {
     final p = await open(tester);
     await send(p);
