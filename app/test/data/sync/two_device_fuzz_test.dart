@@ -1,11 +1,19 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:todo_app/core/clock/time_zone_database.dart';
+import 'package:todo_app/core/rules/quick_date/quick_date.dart';
+import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/data/schedule/schedule_save.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
+import 'package:todo_app/data/sync/sync_notice.dart';
 
 import '../../support/conflict_steps.dart';
+import '../../support/detail_engine.dart';
+import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
 
 /// 두 기기 무작위 순서 시험 (00 §8.3). 씨앗이 고정이라 같은 순서가 늘 되풀이된다. 사전 검토(3C Q210 수정 확인)의 도구를 옮긴 것.
@@ -17,17 +25,29 @@ import '../../support/sync_harness.dart';
 ///
 /// 「앞 저장의 응답이 늦는 사이 당겨오기」는 무작위로는 거의 만들어지지 않아 한 묶음 단계로 둔다 (C1).
 /// 보통 시험에서는 조금만 돌린다. 넓게 볼 때는 `--dart-define=FUZZ_SEEDS=1500`.
+///
+/// `plan`·`plan-one` 은 날짜·반복·알림·완료·건너뛰기·하위 할 일이다 (`x` > `c` > `g`, `g` 는 체크리스트):
+/// - 끝나면 대기열이 비고 모든 할 일·항목이 로컬과 서버에서 같아야 한다.
+/// - 내가 보지 못한 남의 값(제목·일정·알림·상태)을 내 쓰기가 덮었으면 안내가 있어야 한다.
+/// - 기기가 하나면 반복 할 일이 다음 회차 없이 닫히지 않고 (§5.9.7), RPC 응답을 잃은 적이 없으면 안내가 없다. 잃은 뒤의 안내는
+///   허용한다: 항목 체크(R9)는 목표 상태 판정이 없고, 가짜 서버는 되돌리기가 조상을 열지 않는다.
+/// - 보호를 넓게 볼 때는 `--plain-name plan --dart-define=FUZZ_SEEDS=1000`.
 const _seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 40);
 const _steps = 14;
+const _planSteps = 16;
 
 void main() {
-  for (final mode in ['one', 'text', 'items', 'switch']) {
-    test('§8.3 무작위 순서 · $mode', () async {
+  setUpAll(ensureTimeZoneDatabase);
+
+  for (final mode in ['one', 'text', 'items', 'switch', 'plan-one', 'plan']) {
+    test('§8.3·§5.9 무작위 순서 · $mode', () async {
       final bad = <int, String>{};
       for (var seed = 0; seed < _seeds; seed++) {
         String? result;
         try {
-          result = await _Run(seed, mode).run();
+          result = mode.startsWith('plan')
+              ? await _PlanRun(seed, alone: mode == 'plan-one').run()
+              : await _Run(seed, mode).run();
         } on Object catch (e) {
           result = '예외: $e';
         }
@@ -46,7 +66,7 @@ void main() {
         bad,
         isEmpty,
         reason:
-            '실패 ${bad.length}/$_seeds $byKind\n${[for (final e in shortest.take(4)) 'seed ${e.key}: ${e.value}'].join('\n')}',
+            '실패 ${bad.length}/$_seeds $byKind\n${[for (final e in shortest.take(int.fromEnvironment('FUZZ_SHOW', defaultValue: 4))) 'seed ${e.key}: ${e.value}'].join('\n')}',
       );
     }, timeout: const Timeout(Duration(minutes: 5)));
   }
@@ -406,6 +426,413 @@ class _Run {
         if (row['deleted_at'] == null && row[field] != e.value) {
           return '내 마지막 글이 짐: ${e.value} server=${row[field]}';
         }
+      }
+    }
+    return null;
+  }
+}
+
+/// 일정·완료·건너뛰기·하위 할 일의 무작위 순서.
+class _PlanRun {
+  _PlanRun(this.seed, {required this.alone}) : r = Random(seed);
+
+  static const ids = ['x', 'c', 'g'];
+  static const items = ['gi1', 'gi2'];
+
+  /// 남의 값을 덮었는지 보는 열.
+  static const watched = [
+    'title',
+    'status',
+    'start_local',
+    'due_local',
+    'repeat_rule',
+    'reminders',
+  ];
+  static const daily = 'RRULE:FREQ=DAILY;INTERVAL=1';
+
+  final int seed;
+  final bool alone;
+  final Random r;
+  late SyncHarness h;
+  final notices = <SyncNotice>[];
+  final log = <String>[];
+
+  /// 남이 마지막으로 쓴 값 (`id/열` → 값). 내 쓰기가 덮으면 빠진다.
+  final others = <String, String>{};
+
+  /// 내 화면에 한 번이라도 보인 값 (`id/열/값`).
+  final shown = <String>{};
+  final overwritten = <String>[];
+  final closedSeries = <String>[];
+  var n = 0;
+  var engines = 0;
+  var lose = 0;
+  var lostRpc = false;
+
+  static String text(Object? value) =>
+      value is List ? value.join(',') : '${value ?? ''}';
+
+  Map<String, Object?> server(String id) => h.remote.serverTaskById(id)!;
+
+  Future<void> start() async {
+    h = await detailEngineHarness();
+    h.remote.installRepeatScope();
+    for (final (id, parent) in [('x', null), ('c', 'x'), ('g', 'c')]) {
+      h.remote.addTask({
+        ...serverTask(id: id, changedAt: ConflictBed.at, title: id),
+        'content': '',
+        'kind': id == 'g' ? 'checklist' : 'text',
+        'parent_id': parent,
+        'status': 'open',
+        'completed_at': null,
+        'progress': 0,
+        'start_local': null,
+        'due_local': null,
+        'is_all_day': false,
+        'repeat_rule': null,
+        'reminders': <String>[],
+        'ex_dates': <String>[],
+      });
+    }
+    await h.engine.pull();
+    await h.engine.idle();
+    await addServerItem(h, 'gi1', 'g', order: 1);
+    await addServerItem(h, 'gi2', 'g', order: 2);
+    h.engine.notices.listen(notices.add);
+    // 내 쓰기가 서버에 들어갈 때마다 앞뒤를 견준다.
+    var before = snapshot();
+    for (final name in [...h.remote.rpcHandlers.keys]) {
+      final handler = h.remote.rpcHandlers[name]!;
+      h.remote.rpcHandlers[name] = (args) {
+        final was = snapshot();
+        final result = handler(args);
+        compare(was, '$name ${args['p_task_id'] ?? args['p_item_id']}');
+        before = snapshot();
+        return result;
+      };
+    }
+    h.remote.afterUpdate = (table, row) {
+      compare(before, 'update ${row['id']}');
+      before = snapshot();
+      if (lose > 0) {
+        lose--;
+        throw const RemoteException.network('lost');
+      }
+    };
+    _refresh = () => before = snapshot();
+  }
+
+  late void Function() _refresh;
+
+  Map<String, String> snapshot() => {
+    for (final id in ids)
+      for (final field in watched) '$id/$field': text(server(id)[field]),
+  };
+
+  void compare(Map<String, String> before, String by) {
+    final now = snapshot();
+    for (final MapEntry(:key, :value) in before.entries) {
+      if (now[key] == value) {
+        continue;
+      }
+      final [id, field] = key.split('/');
+      if (others[key] == value && !shown.contains('$key/$value')) {
+        // 함께 닫기(하위)와 마지막 항목 체크의 닫기는 서버가 version 을 보지 않는다 (§5.5, R9).
+        if (field != 'status') {
+          overwritten.add('$key $value → ${now[key]} ($by)');
+        }
+      }
+      others.remove(key);
+      if (field == 'status' &&
+          now[key] != 'open' &&
+          text(server(id)['repeat_rule']).isNotEmpty) {
+        closedSeries.add('$id ($by)');
+      }
+    }
+  }
+
+  Future<void> see() async {
+    for (final id in ids) {
+      final row = (await h.localTask(id))!;
+      for (final field in watched) {
+        shown.add('$id/$field/${text(row[field])}');
+      }
+    }
+  }
+
+  /// 다른 기기가 [id] 를 고친다.
+  void other(String id, Map<String, Object?> fields) {
+    h.clock.advance(const Duration(seconds: 1));
+    final row = server(id);
+    row
+      ..addAll(fields)
+      ..['version'] = (row['version']! as int) + 1
+      ..['changed_at'] = h.remote.nowText;
+    for (final field in watched) {
+      if (fields.containsKey(field)) {
+        others['$id/$field'] = text(row[field]);
+      }
+    }
+    log.add('other $id $fields');
+    _refresh();
+  }
+
+  /// 다른 할 일이 바뀌어 당겨오기 커서가 지나간다.
+  Future<void> moveCursor() async {
+    h.clock.advance(const Duration(minutes: 10));
+    final dummy = h.remote.serverTaskById('zz');
+    if (dummy == null) {
+      h.remote.addTask({
+        ...serverTask(id: 'zz', changedAt: h.remote.nowText, title: '다른 것'),
+        'status': 'open',
+      });
+    } else {
+      dummy
+        ..['version'] = (dummy['version']! as int) + 1
+        ..['changed_at'] = h.remote.nowText;
+    }
+    log.add('cursor');
+    await h.engine.pull();
+  }
+
+  Future<void> schedule(String id) async {
+    final row = (await h.localTask(id))!;
+    var draft = scheduleDraftFromRow(row);
+    final today = DateTime.utc(2026, 11, 10);
+    final day = DateTime.utc(2026, 11, 11 + r.nextInt(8));
+    switch (r.nextInt(5)) {
+      case 0 || 1:
+        draft = draft.withDate(
+          DateSpec(
+            start: r.nextBool() ? day : day.add(const Duration(hours: 9)),
+            isAllDay: false,
+          ),
+        );
+      case 2:
+        draft = draft.withRepeat(daily, 'preset', today: today);
+      case 3:
+        draft = draft.withRepeat(null, null, today: today);
+      case 4:
+        draft = ScheduleDraft();
+    }
+    log.add('schedule $id ${draft.date.start}');
+    await h.engine.saveSchedule(
+      id,
+      seen: row,
+      draft: draft,
+      appZoneName: 'Asia/Seoul',
+      deviceZone: tz.getLocation('Asia/Seoul'),
+    );
+  }
+
+  Future<void> restart() async {
+    log.add('restart');
+    final old = h;
+    old.engine.dispose();
+    final round = ++engines;
+    var made = 0;
+    h = SyncHarness.create(
+      store: old.store,
+      remote: old.remote,
+      clock: old.clock,
+      newId: () => 'r$round-${++made}',
+    );
+    h.engine.notices.listen(notices.add);
+    release();
+    await pumpEventQueue();
+  }
+
+  void release() {
+    h.remote.applyThenHangUpdates = 0;
+    for (final c in h.remote.hung) {
+      if (!c.isCompleted) {
+        c.complete();
+      }
+    }
+  }
+
+  Future<void> online() async {
+    h.clock.advance(const Duration(minutes: 5));
+    await h.engine.flush(force: true);
+    await h.engine.idle();
+    await h.engine.pull();
+    await h.engine.idle();
+  }
+
+  Future<void> step() async {
+    final id = ids[r.nextInt(3)];
+    final row = (await h.localTask(id))!;
+    await see();
+    switch (r.nextInt(16)) {
+      case 0 || 1:
+        await schedule(id);
+      case 2:
+        log.add('skip $id');
+        await h.engine.skipRepeat(
+          id,
+          seen: row,
+          deviceZone: tz.getLocation('Asia/Seoul'),
+        );
+      case 3 || 4:
+        if (row['status'] == 'open') {
+          log.add('complete $id');
+          await h.engine.completeTask(id);
+        } else {
+          log.add('reopen $id');
+          await h.engine.reopenTask(id);
+        }
+      case 5:
+        final item = items[r.nextInt(2)];
+        final now = (await h.store.getRow('checklist_items', item))!;
+        log.add('check $item ${now['is_checked'] != true}');
+        await h.engine.setChecklistItemChecked(
+          item,
+          checked: now['is_checked'] != true,
+        );
+      case 6:
+        final value = r.nextBool() ? <String>[] : ['TRIGGER:-PT${++n}M'];
+        log.add('reminders $id $value');
+        await h.engine.updateTask(id, {'reminders': value});
+      case 7:
+        final mine = '내${++n}';
+        log.add('title $id $mine');
+        await h.engine.updateTask(
+          id,
+          {'title': mine},
+          seen: {'title': row['title']},
+        );
+      case 8:
+        log.add('net error');
+        if (r.nextBool()) {
+          h.remote.rpcErrors.add(const RemoteException.network());
+        } else {
+          h.remote.rejectUpdateFor[id] = const RemoteException.network();
+        }
+      case 9:
+        if (r.nextBool()) {
+          log.add('lose rpc');
+          h.remote.rpcLoseResponses = 1;
+          lostRpc = true;
+        } else {
+          log.add('lose update');
+          lose = 1;
+        }
+      case 10 || 11 when !alone:
+        switch (r.nextInt(6)) {
+          case 0:
+            other(id, {'title': '남${++n}'});
+          case 1:
+            final day = 20 + r.nextInt(8);
+            other(id, {
+              'start_local': '2026-11-${day}T00:00:00',
+              'due_local': null,
+              'is_all_day': true,
+            });
+          case 2:
+            final on = text(server(id)['repeat_rule']).isEmpty;
+            if (on && server(id)['status'] == 'open') {
+              other(id, {
+                'start_local': '2026-11-12T09:00:00',
+                'repeat_rule': daily,
+                'repeat_basis': 'preset',
+                'repeat_first_date': '2026-11-12T09:00:00',
+              });
+            } else {
+              other(id, {'repeat_rule': null, 'repeat_basis': null});
+            }
+          case 3:
+            final open = server(id)['status'] == 'open';
+            if (!open || text(server(id)['repeat_rule']).isEmpty) {
+              other(id, {
+                'status': open ? 'completed' : 'open',
+                'completed_at': open ? h.remote.nowText : null,
+              });
+            }
+          case 4:
+            other(id, {
+              'reminders': ['TRIGGER:-P${++n}D'],
+            });
+          case 5:
+            other(id, {'priority': 5});
+        }
+      case 12:
+        log.add('pull');
+        await h.engine.pull();
+      case 13:
+        await moveCursor();
+      case 14 || 15:
+        log.add('online');
+        release();
+        h.remote.rejectUpdateFor.clear();
+        await online();
+    }
+  }
+
+  Future<String?> run() async {
+    await start();
+    for (var i = 0; i < _planSteps; i++) {
+      await step();
+      if (r.nextBool()) {
+        await pumpEventQueue(times: r.nextInt(12));
+      }
+      await see();
+      if (r.nextInt(14) == 0) {
+        release();
+        await h.engine.idle();
+        await restart();
+      }
+    }
+    h.remote.rpcErrors.clear();
+    h.remote.rpcLoseResponses = 0;
+    h.remote.rejectUpdateFor.clear();
+    lose = 0;
+    release();
+    for (var i = 0; i < 3; i++) {
+      await online();
+      release();
+    }
+    await moveCursor();
+    await online();
+    final bad = await judge();
+    await h.dispose();
+    return bad == null ? null : '$bad\n    ${log.join(' / ')}';
+  }
+
+  Future<String?> judge() async {
+    final pending = [
+      for (final e in await h.store.queueEntries())
+        if (e.isPending) e.payload['name'] ?? e.kind,
+    ];
+    if (pending.isNotEmpty) {
+      return '대기열 남음: $pending';
+    }
+    for (final id in ids) {
+      final local = (await h.localTask(id))!;
+      for (final field in [...watched, 'is_all_day']) {
+        final a = local[field], b = server(id)[field];
+        if (field == 'start_local' || field == 'due_local'
+            ? !sameScheduleValue(field, a, b)
+            : text(a) != text(b)) {
+          return '로컬과 서버 다름: $id/$field $a / $b';
+        }
+      }
+    }
+    for (final id in items) {
+      final local = (await h.store.getRow('checklist_items', id))!;
+      final remote = h.remote.serverRow('checklist_items', id)!;
+      if (local['is_checked'] != remote['is_checked']) {
+        return '로컬과 서버 다름: $id/is_checked';
+      }
+    }
+    if (overwritten.isNotEmpty && notices.isEmpty) {
+      return '남의 값이 안내 없이 덮임: ${overwritten.first}';
+    }
+    if (alone) {
+      if (notices.isNotEmpty && !lostRpc) {
+        return '거짓 안내: ${[for (final e in notices) e.kind]}';
+      }
+      if (closedSeries.isNotEmpty) {
+        return '반복 할 일이 닫힘: ${closedSeries.first}';
       }
     }
     return null;
