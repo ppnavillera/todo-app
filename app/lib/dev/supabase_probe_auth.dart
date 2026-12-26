@@ -9,20 +9,26 @@ import 'dart:async';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../platform/auth_redirect/auth_redirect.dart';
 import 'auth_probe_auth.dart';
 
 class SupabaseProbeAuth implements ProbeAuth {
   SupabaseProbeAuth._();
 
   /// `--dart-define` 로 받은 URL·anon 키로 SDK 를 초기화한다. 키를 소스에 적지 않는다.
-  static Future<SupabaseProbeAuth> initialize({required String url, required String anonKey}) async {
+  static Future<SupabaseProbeAuth> initialize({
+    required String url,
+    required String anonKey,
+  }) async {
     final probe = SupabaseProbeAuth._();
     await Supabase.initialize(
       url: url,
       publishableKey: anonKey,
       // SDK 디버그 로그에 링크 주소(코드 포함)가 찍히지 않게 끈다 (CLAUDE.md §7, 계약 A11 f).
       debug: false,
-      authOptions: FlutterAuthClientOptions(detectSessionInUriPredicate: probe._isAuthLink),
+      authOptions: FlutterAuthClientOptions(
+        detectSessionInUriPredicate: probe._isAuthLink,
+      ),
     );
     probe._listen();
     return probe;
@@ -40,14 +46,7 @@ class SupabaseProbeAuth implements ProbeAuth {
   /// SDK 가 링크를 처리하기 직전에 부른다. 처음 웹 주소는 `initialize` 안에서 처리되므로
   /// 이 시점에 이미 상태 변화를 듣기 시작해 둬야 결과를 놓치지 않는다.
   bool _isAuthLink(Uri uri) {
-    final fragment = <String, String>{};
-    try {
-      fragment.addAll(Uri.splitQueryString(uri.fragment));
-    } on FormatException {
-      // 조각이 질의 형식이 아니면 무시한다.
-    }
-    bool has(String key) => uri.queryParameters.containsKey(key) || fragment.containsKey(key);
-    final isAuth = has('access_token') || has('code') || has('error') || has('error_code') || has('error_description');
+    final isAuth = isResetPasswordLink(uri);
     if (isAuth) {
       _linkPending = true;
       _listen();
@@ -94,13 +93,15 @@ class SupabaseProbeAuth implements ProbeAuth {
     _live.add(event);
   }
 
-  static String _messageOf(Object error) => error is AuthException ? error.message : error.toString();
+  static String _messageOf(Object error) =>
+      error is AuthException ? error.message : error.toString();
 
   @override
   String? get currentUserEmail => _auth.currentUser?.email;
 
   @override
-  Stream<ProbeAuthEvent> get events => Stream<ProbeAuthEvent>.multi((controller) {
+  Stream<ProbeAuthEvent> get events =>
+      Stream<ProbeAuthEvent>.multi((controller) {
         for (final past in _linkResults) {
           controller.add(past);
         }
@@ -116,7 +117,10 @@ class SupabaseProbeAuth implements ProbeAuth {
   Future<void> signOut() => _guard(() => _auth.signOut());
 
   @override
-  Future<void> requestPasswordReset({required String email, required String redirectTo}) =>
+  Future<void> requestPasswordReset({
+    required String email,
+    required String redirectTo,
+  }) =>
       _guard(() => _auth.resetPasswordForEmail(email, redirectTo: redirectTo));
 
   Future<void> _guard(Future<void> Function() call) async {
