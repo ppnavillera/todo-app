@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/core/rules/quick_add/draft.dart';
+import 'package:todo_app/core/rules/quick_add/returned_text.dart';
 
 /// 빠른 추가 입력 보관 (spec §5.7·F2 4, Q119 (4), H-i, 4B-2 A20).
 void main() {
@@ -76,6 +77,15 @@ void main() {
         ..giveBack(key, '장보기')
         ..giveBack(key, '세탁소');
       expect(drafts.restore(key), '장보기 세탁소 우체국');
+    });
+
+    test('지난 실행의 글은 맨 앞이다: 먼저 돌아온 실패보다 앞이고, 뒤의 실패는 그 뒤다', () {
+      final returned = ReturnedText();
+      var text = returned.merge('우유', '친 글');
+      text = returned.prepend('계란', text);
+      expect(text, '계란 우유 친 글');
+      expect(returned.merge('빵', text), '계란 우유 빵 친 글');
+      expect(ReturnedText().prepend('계란', ''), '계란');
     });
 
     test('돌려놓은 글을 다시 보냈으면 순서 기록을 새로 시작한다', () {
