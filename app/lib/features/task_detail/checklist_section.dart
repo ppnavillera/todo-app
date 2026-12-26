@@ -18,6 +18,9 @@ class ChecklistDrafts {
   /// 「항목 추가」 줄에 치던 글.
   String add;
 
+  /// 닫는 길·가려짐·모드 전환이 치던 글을 꺼내 간 횟수. Enter 로 보낸 글이 끝날 때 그 칸 앞에 그대로 있는지 본다.
+  int flushes = 0;
+
   void typeAdd(String text) {
     add = text;
     journal?.typeAdd(text);
@@ -104,7 +107,8 @@ class ChecklistSection extends StatefulWidget {
   final void Function(String id, bool checked) onToggle;
   final void Function(String id, String title, String seen) onRename;
 
-  /// 항목 추가: 넣었으면 true (입력 칸을 비운다), 막혔으면 false (글을 그대로 둔다).
+  /// 항목 추가: 넣었거나 보관했으면 true (입력 칸을 비운다), 아니면 false. 넣지 못한 글을 [ChecklistDrafts] 에 돌려놓는
+  /// 것은 받는 쪽이 한다: 그 사이 이 칸이 없어질 수 있다.
   final Future<bool> Function(String title) onAdd;
   final TextInputFormatter formatter;
 
@@ -218,9 +222,13 @@ class _ChecklistSectionState extends State<ChecklistSection> {
     }
     final drafts = widget.drafts;
     drafts.add = ''; // 더하는 동안 상세가 닫혀도 두 번 더하지 않는다
-    final added = await widget.onAdd(trimmed);
-    if (!added && drafts.add.isEmpty) {
-      drafts.add = text;
+    var added = false;
+    try {
+      added = await widget.onAdd(trimmed);
+    } on Object {
+      if (drafts.add.isEmpty) {
+        drafts.add = text; // 받는 쪽이 돌려놓지 못했다
+      }
     }
     // 그 사이 다른 할 일로 바뀌었으면 이 칸은 없다. 다음 글을 치기 시작했으면 지우지 않는다.
     if (added && mounted && drafts.add.isEmpty) {

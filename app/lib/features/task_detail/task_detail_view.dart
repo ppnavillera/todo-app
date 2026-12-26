@@ -228,7 +228,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       return false;
     }
     _autosave.flushNow();
-    await _lastSave;
+    await Future.wait([_lastSave, _itemWrites]);
     return _drafts.add.trim().isNotEmpty;
   }
 
@@ -522,12 +522,13 @@ class TaskDetailViewState extends State<TaskDetailView>
   }
 
   /// 치던 항목 제목과 「항목 추가」 줄을 저장한다 (S18·P3). 꺼내는 것은 부르는 즉시이고 넣기가 끝나면 끝난다.
-  /// 「항목 추가」 글이 한도에 걸리면 안내를 띄우고 글을 남긴 뒤 false. 편집이 막혔거나 항목·할 일이 더는 받지 못하면
-  /// (지워짐·글 모드) 저장하지 않고 보관한다 (00 §8.3).
+  /// 편집이 막혔거나 항목·할 일이 더는 받지 못하면 (지워짐·글 모드) 저장하지 않고 보관한다 (00 §8.3).
+  /// 앞서 Enter 로 보내 아직 끝나지 않은 더하기도 기다린다. 「항목 추가」 글이 칸에 남았으면(한도·저장소 오류) false.
   /// [blanks] 가 거짓이면(앱이 가려짐) 비운 제목은 두고 보낸다: 다시 치려던 항목이 지워지지 않게.
   Future<bool> _flushItems({bool blanks = true}) {
     final id = _boundId;
     final drafts = _drafts;
+    drafts.flushes += 1;
     final renames = drafts.takeAll(blanks: blanks);
     final blocked = _block != EditBlock.none;
     final live = {for (final item in _items) item['id']};
@@ -554,46 +555,128 @@ class TaskDetailViewState extends State<TaskDetailView>
           }
           drafts.journal?.saved(itemSlot(itemId), draft.text);
         }
-        if (add.trim().isEmpty) {
-          return true;
-        }
-        var result = AddItemResult.notAllowed;
-        if (!blocked) {
-          (result, _) = await session.engine.addChecklistItem(
-            id,
-            add,
-            id: addId,
-          );
-        }
-        if (result == AddItemResult.added) {
-          drafts.journal?.added(addId);
-          return true;
-        }
-        if (result != AddItemResult.limitReached) {
-          // 글 모드·휴지통·보관·영구 삭제라 더할 수 없다: 칸이 보이지 않거나 쓸 수 없으므로 보관한다.
-          await session.engine.keepTypedItem(id, add, itemId: addId);
-          drafts.journal?.added(addId);
-          return true;
-        }
-        drafts.journal?.addFailed(addId);
-        // 글을 잃지 않는다: 지금 칸이면 칸에(그 사이 새로 친 글이 없을 때), 이미 떠났으면 다시 열 때 칸에.
-        if (identical(drafts, _drafts) && mounted) {
-          if (drafts.add.isEmpty) {
-            drafts.replaceAdd(add);
-          }
-        } else {
-          session.checklistAddDrafts[id] = add;
-        }
-        session.engine.noticeChecklistLimit();
-        return false;
       } on Object {
-        drafts.journal?.addFailed(addId);
-        session.checklistAddDrafts[id] = add; // 저장소 오류: 닫는 길을 막지 않는다
-        return true;
+        // 저장소 오류: 닫는 길을 막지 않는다. 아래의 새 항목은 따로 더한다.
       }
+      if (add.trim().isEmpty) {
+        return drafts.add.trim().isEmpty;
+      }
+      return _sendAdd(id, drafts, add, addId, blocked: blocked);
     }();
     _itemWrites = done;
     return done;
+  }
+
+  /// 「항목 추가」 글 하나를 더한다. Enter 와 닫는 길·가려짐이 같이 쓴다 (S18·P3). 어떻게 끝나든 글은 남는다: 더했거나,
+  /// 그 할 일의 칸에 있거나(한도·저장소 오류), 보관함에 있다(글 모드·휴지통·보관·영구 삭제). 상세를 떠났어도 같다.
+  ///
+  /// [enterFlushes] 는 Enter 로 보낸 때의 `drafts.flushes` 다(칸에 글이 그대로 있다). 닫는 길은 칸을 비우고 와서 null.
+  /// 돌려주는 값: 칸의 글을 치워도 되면(더했거나 보관했다) true. 던지지 않는다.
+  Future<bool> _sendAdd(
+    String taskId,
+    ChecklistDrafts drafts,
+    String text,
+    String? addId, {
+    required bool blocked,
+    int? enterFlushes,
+  }) async {
+    // Enter 를 친 칸 앞에 그대로 있다: 그 뒤에 닫는 길·가려짐을 지나지 않았다.
+    bool staying() =>
+        enterFlushes != null &&
+        drafts.flushes == enterFlushes &&
+        mounted &&
+        identical(drafts, _drafts);
+    final session = widget.session;
+    Future<void> giveBack() => _returnTyped(
+      taskId,
+      drafts,
+      text,
+      addId,
+      fieldKept: enterFlushes != null,
+    );
+    try {
+      var result = AddItemResult.notAllowed;
+      if (!blocked) {
+        (result, _) = await session.engine.addChecklistItem(
+          taskId,
+          text,
+          id: addId,
+        );
+      }
+      if (result == AddItemResult.added) {
+        drafts.journal?.added(addId);
+        return true;
+      }
+      if (result == AddItemResult.limitReached) {
+        drafts.journal?.addFailed(addId);
+        final stayed = staying();
+        await giveBack();
+        if (!stayed) {
+          session.engine.noticeChecklistLimit();
+          return false;
+        }
+        final notice = await _checklistLimitText();
+        if (staying()) {
+          _showToast(notice);
+        }
+        return false;
+      }
+      if (staying()) {
+        // 칸에 그대로 둔다: 닫을 때 보관한다.
+        drafts.journal?.addFailed(addId);
+        await giveBack();
+        return false;
+      }
+      // 글 모드·휴지통·보관·영구 삭제라 더할 수 없다: 칸이 보이지 않거나 쓸 수 없으므로 보관한다.
+      await session.engine.keepTypedItem(taskId, text, itemId: addId);
+      drafts.journal?.added(addId);
+      return true;
+    } on Object {
+      drafts.journal?.addFailed(addId);
+      final stayed = staying();
+      try {
+        await giveBack();
+      } on Object {
+        // 보관도 못 한다: 웹 기록이 남는다.
+      }
+      if (stayed) {
+        _showToast(str.saveFailedNotice);
+      }
+      return false;
+    }
+  }
+
+  /// 더하지 못한 「항목 추가」 글을 돌려놓는다: 그 할 일을 보고 있으면 빈 칸에, 떠났으면 다시 열 때의 칸에. 그 자리에 이미
+  /// 다른 글이 있으면 보관한다(00 §8.3): 어느 쪽도 덮지 않는다. [fieldKept] 는 [from] 의 칸을 비우지 않고 보낸 길이다:
+  /// 그 칸의 다른 글은 이어 친 것이라 그대로 둔다. 칸에 넣는 것은 부르는 즉시 한다.
+  Future<void> _returnTyped(
+    String taskId,
+    ChecklistDrafts from,
+    String text,
+    String? addId, {
+    required bool fieldKept,
+  }) async {
+    if (mounted && _boundId == taskId) {
+      if (_drafts.add.trim().isEmpty) {
+        _drafts.replaceAdd(text);
+        return;
+      }
+      if (fieldKept && identical(from, _drafts) ||
+          _drafts.add.trim() == text.trim()) {
+        return;
+      }
+    } else {
+      final kept = widget.session.checklistAddDrafts[taskId];
+      if (kept == null || kept.trim().isEmpty) {
+        widget.session.checklistAddDrafts[taskId] = text;
+        return;
+      }
+      if (kept.trim() == text.trim()) {
+        return;
+      }
+    }
+    await widget.session.engine.keepTypedItem(taskId, text, itemId: addId);
+    from.journal?.added(addId);
   }
 
   /// 내용 자리의 마지막 높이 (낮은 모양에서 커서를 따라 스크롤하는 데만 쓴다).
@@ -1892,29 +1975,32 @@ class TaskDetailViewState extends State<TaskDetailView>
     );
   }
 
-  Future<bool> _addItem(String title) async {
+  /// 「항목 추가」 줄의 Enter. 상세를 떠나는 길이 기다리도록 항목 쓰기의 순서에 잇는다.
+  Future<bool> _addItem(String title) {
+    final drafts = _drafts;
     if (guardEdit()) {
-      return false;
+      if (drafts.add.trim().isEmpty) {
+        drafts.add = title; // 칸에 있는 글을 닫을 때 보관하게
+      }
+      return Future<bool>.value(false);
     }
-    final journal = _drafts.journal;
-    final addId = journal?.takeAdd();
-    final (result, _) = await widget.session.engine.addChecklistItem(
-      _boundId,
-      title,
-      id: addId,
-    );
-    if (result == AddItemResult.added) {
-      journal?.added(addId);
-    } else {
-      journal?.addFailed(addId);
-    }
-    if (!mounted) {
-      return false;
-    }
-    if (result == AddItemResult.limitReached) {
-      _showToast(await _checklistLimitText());
-    }
-    return result == AddItemResult.added;
+    final taskId = _boundId;
+    final addId = drafts.journal?.takeAdd();
+    final flushes = drafts.flushes;
+    final previous = _itemWrites;
+    final done = () async {
+      await previous;
+      return _sendAdd(
+        taskId,
+        drafts,
+        title,
+        addId,
+        blocked: false,
+        enterFlushes: flushes,
+      );
+    }();
+    _itemWrites = done;
+    return done;
   }
 
   /// 항목 칸에서 Enter 를 치거나 벗어났다. 편집이 막혔으면 저장하지 않고 친 글을 보관한다 (00 §8.3): 글은 이미 칸에서
