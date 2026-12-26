@@ -1692,6 +1692,7 @@ class SyncEngine {
         );
       }
       await _sendRpcBody(open, mark);
+      return null;
     });
   }
 
