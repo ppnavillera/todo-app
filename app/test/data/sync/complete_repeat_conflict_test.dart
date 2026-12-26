@@ -621,6 +621,45 @@ void main() {
     });
   });
 
+  group('§5.9.7 §8.3 닫은 뒤에 고친 날짜가 당겨온 반복을 가리지 않는다 (재4)', () {
+    const moved = <String, Object?>{
+      'start_local': '2027-03-20T09:00:00',
+      'due_local': '2027-03-20T11:00:00',
+      'time_zone': 'Asia/Seoul',
+    };
+
+    test('§5.9.7 마지막 항목 체크 뒤 날짜를 고쳐도 시리즈를 닫지 않는다', () async {
+      await setUpChecklist(secondChecked: true);
+      goOffline();
+      await check('i1');
+      expect((await local())['status'], 'completed');
+      await edit(moved);
+      otherWrites(daily);
+
+      await reconnectPullingFirst();
+
+      await expectStillRepeating();
+      expect(h.remote.serverRow('checklist_items', 'i1')!['is_checked'], true);
+      await h.dispose();
+    });
+
+    test('§5.9.7 부모 완료 뒤 닫힌 하위의 날짜를 고쳐도 하위 시리즈를 닫지 않는다', () async {
+      await setUpChild();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      h.remote.rejectUpdateFor['c'] = const RemoteException.network();
+      await h.engine.updateTask('c', moved);
+      await h.engine.idle();
+      childBecomesRepeating();
+
+      await reconnectPullingFirst();
+
+      await expectChildStillRepeating();
+      await h.dispose();
+    });
+  });
+
   group('§5.9.7 응답으로 version 만 받은 반복 할 일', () {
     test('§5.9.7 항목 체크 직후 당겨오기가 끊겨도 이어 누른 완료가 시리즈를 닫지 않는다', () async {
       await setUpChecklist();

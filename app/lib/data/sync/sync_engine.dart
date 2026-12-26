@@ -2917,6 +2917,13 @@ class SyncEngine {
         return;
       }
     }
+    // 보류 중인 일정 수정을 덮어 입히면 반복인 것이 가려진다: 받은 서버 행을 보고 뒤의 닫기를 먼저 뺀다 (§5.9.7).
+    if (table == 'tasks' &&
+        _isRepeating(server) &&
+        (server['status'] ?? 'open') == 'open' &&
+        pending.any((entry) => entry.kind == queueRpc)) {
+      await _keepLaterRepeatingOpen(0, key, server);
+    }
     final local = await _store.getRow(table, key);
     if (local == null) {
       await _store.putRow(table, _overlayPending(table, server, pending));
