@@ -273,5 +273,48 @@ void main() {
       await expectSettled(b);
       await b.dispose();
     });
+
+    // 합친 뒤의 겹침(E2 × 5A 일정 묶음): 이 순서의 뒤 수정에는 「이미 알렸다」가 적혀, 진 글이 새로 보관되지 않고 글 필드만
+    // 졌으면 안내를 생략한다. 뒤에 고친 날짜가 남의 날짜에 졌으면 생략하면 안 된다.
+    test('뒤에 고친 날짜가 남이 바꾼 날짜에 지면 안내가 하나 더 있다', () async {
+      Future<ConflictBed> run(Map<String, Object?> theirs) async {
+        final b = await switchedThenPulled(edited: false);
+        await b.h.engine.updateTask('x', {
+          'due_local': '2027-03-12T00:00',
+          'is_all_day': true,
+          'is_floating': false,
+          'time_zone': 'Asia/Seoul',
+        });
+        await pumpEventQueue(times: 10);
+        b.other('tasks', 'x', theirs);
+        await reconnect(b);
+        expect(b.serverValue('tasks', 'x', 'content'), '내 4');
+        expect(
+          (await b.h.localTask('x'))!['due_local'],
+          b.serverValue('tasks', 'x', 'due_local'),
+        );
+        await expectSettled(b);
+        return b;
+      }
+
+      // 남이 날짜가 아닌 것을 바꾸면 내 날짜가 들어가고, 안내는 취소된 전환의 것 하나다.
+      final other = await run({'priority': 2});
+      expect(other.serverValue('tasks', 'x', 'due_local'), '2027-03-12T00:00');
+      expect(other.notices, hasLength(1));
+      await other.dispose();
+
+      final date = await run({
+        'due_local': '2027-03-20T00:00:00',
+        'is_all_day': true,
+        'is_floating': false,
+        'time_zone': 'Asia/Seoul',
+      });
+      expect(
+        date.serverValue('tasks', 'x', 'due_local'),
+        '2027-03-20T00:00:00',
+      );
+      expect(date.notices, hasLength(2));
+      await date.dispose();
+    });
   });
 }

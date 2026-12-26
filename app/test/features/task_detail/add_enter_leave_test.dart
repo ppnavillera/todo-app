@@ -11,6 +11,7 @@ import 'package:todo_app/data/local/drift_local_store.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_notice.dart';
+import 'package:todo_app/features/quick_date/date_sheet.dart';
 import 'package:todo_app/features/task_detail/checklist_section.dart';
 
 import '../../support/app_harness.dart';
@@ -486,6 +487,47 @@ void main() {
         expect(app.fieldText, typed);
         await app.close();
       });
+    }
+
+    // 합친 뒤의 겹침(E1 × 5A 날짜 창): 날짜 창이 열린 채 할 일이 영구 삭제되면 상세가 그 창까지 닫는다. 그때 더하던
+    // 글은 보관해야 한다 (00 §8.3).
+    for (final web in [false, true]) {
+      for (final (frame, size) in [
+        ('아래 시트', const Size(500, 900)),
+        ('가운데 팝업', const Size(800, 900)),
+        ('오른쪽 패널', const Size(1400, 900)),
+      ]) {
+        testWidgets(
+          '00 §8.3 Enter 로 더하는 중 날짜 창이 열린 채 영구 삭제되면 글을 보관한다 · $frame · ${web ? '웹' : '안드로이드'}',
+          (tester) async {
+            final app = App(tester, web: web);
+            await app.start(size: size);
+            await app.type(typed);
+            final gate = app.arm(Why.ok);
+            await app.enter();
+            await tester.ensureVisible(semantics(str.detailDatePlaceholder));
+            await tester.pump(const Duration(milliseconds: 500));
+            await tester.tap(semantics(str.detailDatePlaceholder));
+            await settle(tester);
+            await tester.pump(const Duration(milliseconds: 500));
+            await settle(tester);
+            expect(find.byType(DateSheet), findsOneWidget);
+
+            await tester.runAsync(() => app.store.deleteRow('tasks', 'c1'));
+            await settle(tester);
+            await tester.pump(const Duration(milliseconds: 500));
+            await settle(tester);
+            gate.complete();
+            await app.pause();
+
+            expect(tester.takeException(), isNull);
+            final end = await app.counts();
+            expect((rows: end.rows, held: end.held), (rows: 0, held: 1));
+            expect(app.notices, isNotEmpty);
+            await app.close();
+          },
+        );
+      }
     }
 
     testWidgets('onAdd 가 예외를 던져도 친 글을 내버리지 않는다', (tester) async {
