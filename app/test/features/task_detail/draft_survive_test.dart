@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app.dart';
 import 'package:todo_app/app/app_services.dart';
 import 'package:todo_app/data/local/app_database.dart';
+import 'package:todo_app/features/task_detail/task_detail_view.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
@@ -195,6 +198,45 @@ void main() {
     });
   });
 
+  testWidgets('§5.5 E5 앱이 살아 있을 때 다시 열어도 칸에 있고 한도를 알린다', (tester) async {
+    final app = await start(tester, items: 19);
+    await app.type('계란');
+    await pressEscape(tester);
+    await app.pause();
+    await reopenList(app);
+    expect(app.fieldText, '계란');
+    // 떠날 때의 안내(목록 화면)와 따로, 다시 연 상세에서 알린다.
+    expect(
+      find.descendant(of: find.byType(TaskDetailView), matching: notice()),
+      findsOneWidget,
+    );
+    await app.close();
+  });
+
+  testWidgets('§5.5 당겨오기처럼 DB 를 잡은 트랜잭션이 있어도 친 글이 칸에 들어가고 보낸 것은 저장된다', (
+    tester,
+  ) async {
+    final app = await start(tester);
+    await app.type('계란');
+    final hold = Completer<void>();
+    unawaited(app.store.transaction(() => hold.future));
+    await tester.pump();
+    await app.enter();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '우유',
+        selection: TextSelection.collapsed(offset: 2),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 3));
+    expect(app.fieldText, '우유');
+    hold.complete();
+    await app.pause();
+    expect(app.fieldText, '우유');
+    expect(await titles(app), ['항목0', '항목1', '계란']);
+    await app.close();
+  });
+
   testWidgets('§5.5 더해진 글은 되살리지 않는다 (두 번 생기지 않는다)', (tester) async {
     final app = await start(tester);
     await app.type('계란');
@@ -268,6 +310,21 @@ void main() {
         await app.close();
       });
     }
+
+    testWidgets('보내는 중인 글이 치던 글 안에 들어 있어도 둘 다 남는다', (tester) async {
+      final app = await openQuick(tester);
+      await type(app, '우유');
+      app.arm(Why.ok); // 풀지 않는다
+      await sendQuickAdd(tester);
+      await type(app, '우유 두 팩');
+      await hide(app);
+      await app.pause();
+      await dieAndRestart(app);
+      await reopenQuick(app);
+      expect(quickText(app), '우유 우유 두 팩');
+      await closePanel(app);
+      await app.close();
+    });
 
     testWidgets('만들어진 글과 지운 글은 되살리지 않는다', (tester) async {
       final app = await openQuick(tester);

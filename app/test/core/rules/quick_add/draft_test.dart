@@ -91,8 +91,15 @@ void main() {
     test('창이 열려 있으면 보관함이 아니라 그 창이 받는다', () {
       final drafts = QuickAddDrafts();
       final got = <String>[];
-      void receive(String failed, Object? schedule, Object? origin) =>
-          got.add(failed);
+      ({String text, QuickAddOrigin? origin}) receive(
+        String failed,
+        Object? schedule,
+        Object? origin,
+      ) {
+        got.add(failed);
+        return (text: failed, origin: null);
+      }
+
       drafts.listen(key, receive);
       drafts.giveBack(key, '장보기');
       expect(got, ['장보기']);
@@ -101,6 +108,23 @@ void main() {
         ..unlisten(key, receive)
         ..giveBack(key, '세탁소');
       expect(drafts.restore(key), '세탁소');
+    });
+
+    test('보내기와 돌려놓기는 칸의 줄과 「만드는 중」 줄을 한 번에 적는다', () {
+      final saved = <Map<String, Object?>>[];
+      final drafts = QuickAddDrafts()..save = saved.add;
+      final ticket = drafts.detached(key, '우유');
+      drafts.giveBack(key, '우유', ticket: ticket);
+      expect(saved, [
+        {
+          ticket: {'text': '우유'},
+          'general': null,
+        },
+        {
+          'general': {'text': '우유'},
+          ticket: null,
+        },
+      ]);
     });
   });
 }

@@ -136,14 +136,17 @@ class MemoryLocalStore implements LocalStore {
   final Map<String, JsonRow> _drafts = {};
 
   @override
-  Future<void> putDraft(String key, JsonRow payload) async {
-    _drafts
-      ..remove(key)
-      ..[key] = Map.of(payload);
+  Future<void> applyDrafts({
+    Map<String, JsonRow> put = const {},
+    Iterable<String> remove = const [],
+  }) async {
+    for (final key in [...remove, ...put.keys]) {
+      _drafts.remove(key);
+    }
+    _drafts.addAll({
+      for (final entry in put.entries) entry.key: Map.of(entry.value),
+    });
   }
-
-  @override
-  Future<void> removeDraft(String key) async => _drafts.remove(key);
 
   @override
   Future<Map<String, JsonRow>> drafts() async => Map.of(_drafts);

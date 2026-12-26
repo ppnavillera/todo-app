@@ -29,15 +29,23 @@ void main() {
   }
 
   test('§5.5 저장 전 글은 쓰기 대기열에 나오지 않고 보류 중인 행도 만들지 않는다', () async {
-    await store.putDraft('add:t1', {'text': '계란'});
+    await store.applyDrafts(
+      put: {
+        'add:t1': {'text': '계란'},
+      },
+    );
     expect(await store.queueEntries(), isEmpty);
     expect(await store.pendingRowIds(), isEmpty);
     expect(await visibleSyncError(store), isNull);
-    await store.putDraft('add:t1', {'text': '우유'});
+    await store.applyDrafts(
+      put: {
+        'add:t1': {'text': '우유'},
+      },
+    );
     expect(await store.drafts(), {
       'add:t1': {'text': '우유'},
     });
-    await store.removeDraft('add:t1');
+    await store.applyDrafts(remove: ['add:t1']);
     expect(await store.drafts(), isEmpty);
   });
 
@@ -70,17 +78,29 @@ void main() {
     expect(await store.drafts(), isEmpty);
   });
 
-  test('§5.5 칸의 줄에 이미 합친 글은 두 번 넣지 않는다 (지우기 전에 꺼진 때)', () async {
-    rows().sendingItem('t1', 'a', '계란');
+  test('§5.5 「더하는 중」의 글이 칸의 글 안에 들어 있어도 따로 남긴다', () async {
+    rows()
+      ..sendingItem('t1', 'a', '우유')
+      ..itemField('t1', '우유 두 팩');
+    expect((await loaded()).checklistAdd, {'t1': '우유 우유 두 팩'});
+  });
+
+  test('§5.5 돌려놓기는 칸의 줄 쓰기와 「더하는 중」 지우기가 함께다', () async {
+    rows()
+      ..sendingItem('t1', 'a', '계란')
+      ..itemReturned('t1', 'a', '계란 우유');
     await Future.wait(writes);
-    await store.putDraft('add:t1', {'text': '계란 우유'});
-    expect((await loaded()).checklistAdd, {'t1': '계란 우유'});
+    expect(await store.drafts(), {
+      'add:t1': {'text': '계란 우유'},
+    });
   });
 
   test('§5.7 같은 실행에서 넘겨받은 글이 적어 둔 것보다 먼저다', () async {
     rows()
       ..itemField('t1', '적어 둔 글')
-      ..quick('general', {'text': '적어 둔 글'});
+      ..quick({
+        'general': {'text': '적어 둔 글'},
+      });
     final memory = UnsavedTexts()
       ..checklistAdd['t1'] = '새 글'
       ..quickAdd.keep(QuickAddDraftKey.general, '새 글');
@@ -90,7 +110,9 @@ void main() {
   });
 
   test('§5.5 Q235 하위 할 일 창의 글은 부모와 함께 되살린다', () async {
-    rows().quick('subtask', {'text': '우유', 'parent': 'p1', 'title': '장보기'});
+    rows().quick({
+      'subtask': {'text': '우유', 'parent': 'p1', 'title': '장보기'},
+    });
     final texts = await loaded();
     expect(texts.quickAdd.restore(QuickAddDraftKey.subtask), '우유');
     expect(texts.quickAdd.restoreOrigin(QuickAddDraftKey.subtask), (
@@ -120,7 +142,11 @@ void main() {
       ..sendingItem('t1', 'a', '우유');
     await Future.wait(writes);
     expect(await store.drafts(), isEmpty);
-    await store.putDraft('add:t1', {'text': '계란'});
+    await store.applyDrafts(
+      put: {
+        'add:t1': {'text': '계란'},
+      },
+    );
     final texts = UnsavedTexts();
     await r.load(texts);
     expect(texts.checklistAdd, isEmpty);
