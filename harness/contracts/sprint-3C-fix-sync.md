@@ -931,13 +931,15 @@ apk 는 검사용 프로젝트를 가리키므로 B17 도 그 접속이 돌아�
 
 ## C1·A6 고침 — 결과 (2026-12-26, 판정 전)
 
-근거: `harness/reviews/review-3C-q210.md` 「수정 확인」의 C1, 2절의 A6 (사람 승인). 통과 선언이 아니다. 커밋: `315f4fa`·`dc83119`(C1), `c31cadf`·`4c4ecdb`(A6).
+근거: `harness/reviews/review-3C-q210.md` 「수정 확인」의 C1, 2절의 A6 (사람 승인). 통과 선언이 아니다. 커밋: `315f4fa`·`dc83119`(C1), `c31cadf`·`4c4ecdb`(A6)와 A6 의 「서버 값」 시험 `test(3C)` 하나.
 
 ### 고친 것
 
 - **C1**: 더 새 행을 당겨온 뒤에 친 뒤 수정은 기대 version 을 응답의 version 으로 내려 충돌에서 견준다. 로컬 행은 서버가 확인해 준 행으로 되돌리고 그 표의 당겨오기 커서를 그 행의 때로 되돌린다(응답 뒤·당겨오기 전에 친 글도 견줌, 지나간 행도 다시 받음). 성공한 수정은 같은 트랜잭션에서 대기열에서 뺀다.
 - **C1 의 결과**: 할 일 제목·본문(자동 저장)은 「가」. **체크 항목 이름은 서버 값 + 내 이름 보관·안내**다(자동 저장이 아니다. 항목의 「가」는 Q215, 스프린트 6). 목록 이름·우선순위 등 글이 아닌 칸은 서버 값 + 안내(00 §8.3)다. 전에는 내 값이 안내 없이 덮었다.
 - **A6**: 지우는 때는 「스스로 로그아웃」(설정의 단추, 끊기 **전에**)과 「다른 계정의 묶음 시작」(다시 보내기 전에)뿐이다. 세션 닫기는 쓰기를 멈추고 잠금만 놓는다. 저장이 끝난 글의 기록은 닫은 뒤에도 지운다(두 번 반영하지 않게). 지울 때 저장소의 계정별 「지움 세대」(`todo.typed.gen|사용자`, 글 없음)를 올려 그 전에 열린 기록 장치가 다시 적지 못한다. 웹 기록 장치는 묶음마다 새 ID·잠금이다.
+- 놓는 것은 **기록 장치의 잠금**이다. 실행 표지(`todo-run:`, `run_presence`)는 페이지가 계속 쥔다: 「자기 기록을 건너뜀」은 기록 잠금만으로 풀리고, 탭을 끄지 않았으니 같은 탭 재로그인은 「앱을 켠 동안」(00 §8.3)이다. 그래서 끊긴 사이 남이 같은 칸을 고쳤으면 같은 탭은 내 글(남의 글 보관·안내 1), 새 실행은 서버 값(내 글 보관·안내 1)이다(시험).
+- 다른 응답 길: RPC(완료·체크·전환)는 결과를 당겨온 행 위에 덧입히지 않아 뒤 수정의 `base` 가 실제 값이다(체크·완료 시험은 고치기 전에도 통과). `sync_engine_kept.dart` 의 `_sendRebuilt`(429행 근처)는 수정 응답을 버리지만 그 항목이 「넣기」라 `_overlayPending` 이 덧입히지 않는다(코드 읽기). 항목 추가의 늦은 응답도 같다(시험).
 
 ### 시험 (`app/test/`)
 
@@ -946,7 +948,7 @@ apk 는 검사용 프로젝트를 가리키므로 B17 도 그 접속이 돌아�
 | `data/sync/late_response_test.dart` | `c1-before.log`: 17 중 8 실패 |
 | `data/sync/two_device_fuzz_test.dart` (고정 씨앗 40 × 4) | `c1-fuzz-before.log`: 두 기기 세 방식에서 「남의 글이 안내 없이 덮임」 8·10·8, 기기 하나 0. 고친 뒤 0 (1500 × 4 도 0, `c1-fuzz-1500.log`) |
 | `features/task_detail/late_response_screen_test.dart` | `c1-screen-before.log`: 실패 |
-| `features/task_detail/typed_journal_session_test.dart` | `a6-before.log`: 7 중 4 실패 |
+| `features/task_detail/typed_journal_session_test.dart` | `a6-before.log`: 10 중 4 실패. 「서버 값」 3건은 옛 코드에서도 통과한다(지켜지는지 보는 시험) |
 | `data/sync/typed_journal_test.dart`, `platform/typed_journal/` | 새 API 라 옛 코드에서는 컴파일되지 않는다 |
 
 - `c1-no-rewind.log`: 커서 되돌리기를 뺀 코드를 두 시험이 잡는 것.
@@ -954,7 +956,7 @@ apk 는 검사용 프로젝트를 가리키므로 B17 도 그 접속이 돌아�
 
 ### 돌린 것
 
-`flutter analyze` 0 · `flutter test` 3423 · `TZ=America/New_York` 3423 · Chrome(`test/core` + `typed_journal`·`run_presence`·`kept_resend`·`queued_conflict` 웹) 1471 (`…fix4-analyze/-vm/-vm-ny/-chrome.log`).
+`flutter analyze` 0 · `flutter test` 3426 · `TZ=America/New_York` 3426 · Chrome(`test/core` + `typed_journal`·`run_presence`·`kept_resend`·`queued_conflict` 웹) 1471 (`…fix4-analyze/-vm/-vm-ny/-chrome.log`).
 
 **돌리지 않음**: `run-all.sh`·`sync-acceptance`, 브라우저 안전 확인, 웹·apk 빌드, 에뮬레이터, 검사용 서버 접속, push. **앱 코드가 바뀌었으므로 B17 apk·SHA 를 다시 만들어야 한다.**
 
