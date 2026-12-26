@@ -214,11 +214,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   }
 
   /// 빠른 추가에서 한 건 저장한다. 만든 ID, 빈 입력·공백만이면 만들지 않고 null (Q34), 기본함 행이 아직 없으면 글을 두고 null.
-  Future<String?> _add(
-    String text,
-    LocalList? inbox,
-    QuickAddDate date,
-  ) async {
+  Future<String?> _add(String text, LocalList? inbox, QuickAddDate date) async {
     if (inbox == null) {
       return null; // 받은편지함이 아직 로컬에 없으면 입력한 글을 지우지 않고 기다린다
     }
@@ -891,9 +887,7 @@ class _TaskList extends ConsumerWidget {
               }
             },
             onBlockedComplete: onBlockedComplete,
-            onDate: onDate == null
-                ? null
-                : (row) => onDate!(row.task!.id),
+            onDate: onDate == null ? null : (row) => onDate!(row.task!.id),
             onOpen: onOpen == null
                 ? null
                 : (row) {
