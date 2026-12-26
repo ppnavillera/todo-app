@@ -125,7 +125,6 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  // 좁은 화면의 상세 시트는 세션이 끊겨도 로그인 화면 위에 남는다(이번에 고친 것이 아니다). 닫고 다시 로그인한다.
   for (final (name, size) in const [
     ('넓은 화면', Size(1400, 900)),
     ('좁은 화면', Size(500, 900)),
@@ -148,15 +147,8 @@ void main() {
       await settle(tester, rounds: 12);
       await tester.pump(const Duration(seconds: 6));
       await settle(tester);
-      final navigator = tester.state<NavigatorState>(
-        find.byType(Navigator).first,
-      );
-      navigator.popUntil((route) => route.isFirst);
-      await settle(tester, rounds: 12);
       await tester.pump(const Duration(seconds: 1));
-      if (size.width >= 1200) {
-        expect(records(), isEmpty, reason: '로컬에 저장된 글의 기록은 지운다');
-      }
+      expect(records(), isEmpty, reason: '로컬에 저장된 글의 기록은 지운다');
 
       final notices = await signInAgain(tester, bed);
       expect(serverItems(bed), ['우유', '빵', '달걀 한 판']);
