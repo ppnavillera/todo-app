@@ -772,6 +772,28 @@ void main() {
       await h.dispose();
     });
 
+    test('00 §8.3 A18c 오프라인에서 항목 제목 수정·건너뛰기·체크면 체크가 남고 안내가 없다', () async {
+      await setUpTask(daily(), items: twoItems());
+      offline = true;
+      h.remote.rejectUpdateFor['i2'] = const RemoteException.network();
+      await h.engine.renameChecklistItem('i2', '새 제목');
+      await skip();
+      await h.engine.setChecklistItemChecked('i2', checked: true);
+      await h.engine.idle();
+
+      await reconnect();
+
+      expect(serverItem('i2')['title'], '새 제목');
+      expect(serverItem('i2')['is_checked'], true);
+      expect(
+        (await h.store.getRow('checklist_items', 'i2'))!['is_checked'],
+        true,
+      );
+      expect(notices, isEmpty);
+      expect(await h.store.queueEntries(), isEmpty);
+      await h.dispose();
+    });
+
     test('§8.3 화면을 연 뒤 일정이 바뀌었으면 건너뛰지 않고 안내한다', () async {
       await setUpTask(daily());
       final opened = await local();

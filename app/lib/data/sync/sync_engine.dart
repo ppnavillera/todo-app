@@ -2421,6 +2421,9 @@ class SyncEngine {
         if (table == 'tasks') {
           await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
         }
+        if (table == 'checklist_items') {
+          await _bumpReverts(seq, id, sentVersion, version);
+        }
       },
     );
     if (!stored) {
