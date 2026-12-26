@@ -688,6 +688,95 @@ void main() {
     });
   });
 
+  group('§5.9.7 §8.3 내가 닫은 뒤 켠 반복은 닫기를 막지 않는다 (재6)', () {
+    test('§5.9.7 완료한 뒤 내가 반복을 켜면 완료는 그대로 간다', () async {
+      await setUpTask();
+      goOffline();
+      await complete();
+      await edit(daily);
+
+      await reconnect();
+
+      expect(server()['status'], 'completed');
+      expect(server()['repeat_rule'], 'RRULE:FREQ=DAILY;INTERVAL=1');
+      expect((await local())['status'], 'completed');
+      expect(notices, isEmpty);
+      expect(await h.store.queueEntries(), isEmpty);
+      await h.dispose();
+    });
+
+    test('§5.9.7 §5.5 부모를 완료한 뒤 하위에 내가 반복을 켜도 하위의 완료는 간다', () async {
+      await setUpChild();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      h.remote.rejectUpdateFor['c'] = const RemoteException.network();
+      await h.engine.updateTask('c', daily);
+      await h.engine.idle();
+
+      await reconnect();
+
+      expect(h.remote.serverTaskById('c')!['status'], 'completed');
+      expect((await h.localTask('c'))!['status'], 'completed');
+      expect(notices, isEmpty);
+      expect(await h.store.queueEntries(), isEmpty);
+      await h.dispose();
+    });
+
+    test('§8.3 반복 하위를 뺀 부모 완료의 응답을 잃고 다시 보내도 안내는 하위 것뿐이다', () async {
+      await setUpChild();
+      final setStatus = h.remote.rpcHandlers['set_task_status']!;
+      var lost = false;
+      h.remote.rpcHandlers['set_task_status'] = (args) {
+        final result = setStatus(args);
+        if (!lost) {
+          lost = true;
+          throw const RemoteException.network(); // 반영됐고 응답만 잃었다
+        }
+        return result;
+      };
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      childBecomesRepeating();
+
+      await reconnectPullingFirst();
+
+      await expectChildStillRepeating();
+      expect(notices.map((n) => n.rowId), everyElement('c'));
+      await h.dispose();
+    });
+
+    test('§5.9.7 되돌리기 응답으로 version 만 받은 반복 할 일을 이어 눌러도 닫지 않는다', () async {
+      await setUpTask({'status': 'completed'});
+      final setStatus = h.remote.rpcHandlers['set_task_status']!;
+      var first = true;
+      h.remote.rpcHandlers['set_task_status'] = (args) {
+        final result = setStatus(args)! as Map<String, Object?>;
+        if (!first) {
+          return result;
+        }
+        first = false;
+        otherWrites(daily); // 내가 되돌린 직후 다른 기기가 반복을 켰다
+        return {...result, 'task': Map<String, Object?>.from(server())};
+      };
+      h.remote.fetchErrors.addAll(
+        List.filled(20, const RemoteException.network()),
+      );
+      expect(await h.engine.reopenTask('x'), isTrue);
+      await h.engine.idle();
+      expect((await local())['repeat_rule'], isNull, reason: '아직 받지 못했다');
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      h.remote.fetchErrors.clear();
+
+      await reconnect();
+
+      await expectStillRepeating();
+      await h.dispose();
+    });
+  });
+
   group('§5.9.7 응답으로 version 만 받은 반복 할 일', () {
     test('§5.9.7 항목 체크 직후 당겨오기가 끊겨도 이어 누른 완료가 시리즈를 닫지 않는다', () async {
       await setUpChecklist();
