@@ -1101,7 +1101,8 @@ class TaskDetailViewState extends State<TaskDetailView>
   }
 
   /// 날짜 줄의 첫 줄: 오늘·내일은 「오늘, 12월 9일」, 다음 주는 「다음 일, 12월 27일」, 그 밖은 「12월 9일」. 시각이 있으면 뒤에
-  /// 「, 오후 4:00」 (§5.11.2, 캡처 `45`·`62b`). 날짜가 없으면 null.
+  /// 「, 오후 4:00」 (§5.11.2, 캡처 `45`·`62b`). 시작과 끝이 다르면 둘을 함께 보인다(「오전 9:00 - 오전 11:00」, 「3월 8일 - 3월 10일」
+  /// [추정]). 날짜가 없으면 null.
   String? _dateText(JsonRow task) {
     DateTime? wall(Object? v) {
       if (v is! String) {
@@ -1121,15 +1122,35 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (day == null) {
       return null;
     }
-    final today = widget.session.timeZones.today;
-    var text = dayLabelOf(day, today: today, texts: rowDateTexts);
-    if (day == today || day == addDays(today, 1)) {
-      text = str.detailDateWithDay(text, day.month, day.day);
-    } else if (isNextWeek(day, today: today)) {
-      text = str.detailDateNextWeek(day.weekday, day.month, day.day);
+    final range = rowRangeOf(start: start, due: due, isAllDay: allDay);
+    if (range == null) {
+      final time = rowTimeOf(start: start, due: due, isAllDay: allDay);
+      return time == null
+          ? _dayText(day)
+          : '${_dayText(day)}, ${timeText(time)}';
     }
-    final time = rowTimeOf(start: start, due: due, isAllDay: allDay);
-    return time == null ? text : '$text, ${timeText(time)}';
+    const to = detailDateRangeSeparator;
+    if (allDay) {
+      return '${_dayText(range.start)}$to${_dayText(range.end)}';
+    }
+    final first = startOfDay(range.start);
+    final last = startOfDay(range.end);
+    final head = '${_dayText(first)}, ${timeText(range.start)}';
+    return first == last
+        ? '$head$to${timeText(range.end)}'
+        : '$head$to${_dayText(last)}, ${timeText(range.end)}';
+  }
+
+  /// 날짜 줄의 날 하나.
+  String _dayText(DateTime day) {
+    final today = widget.session.timeZones.today;
+    final text = dayLabelOf(day, today: today, texts: rowDateTexts);
+    if (day == today || day == addDays(today, 1)) {
+      return str.detailDateWithDay(text, day.month, day.day);
+    }
+    return isNextWeek(day, today: today)
+        ? str.detailDateNextWeek(day.weekday, day.month, day.day)
+        : text;
   }
 
   @override

@@ -73,6 +73,23 @@ DateTime? rowTimeOf({DateTime? start, DateTime? due, required bool isAllDay}) {
   return due != null && startOfDay(due) == day ? due : start;
 }
 
+/// 상세 날짜 줄이 시작과 끝을 함께 보일 범위 (§5.11.2 [추정]). 끝이 시작과 같게 보이면 null.
+/// 종일은 날(마지막 날은 [rowDateOf]), 시각이 있으면 시각까지 견준다.
+({DateTime start, DateTime end})? rowRangeOf({
+  DateTime? start,
+  DateTime? due,
+  required bool isAllDay,
+}) {
+  if (start == null || due == null) {
+    return null;
+  }
+  final from = isAllDay ? startOfDay(start) : start;
+  final to = isAllDay
+      ? rowDateOf(start: start, due: due, isAllDay: true)!
+      : due;
+  return to.isAfter(from) ? (start: from, end: to) : null;
+}
+
 /// [day] 가 [today] 의 다음 주인가 (상세 날짜 줄의 「다음 {요일}」, §5.11.2).
 bool isNextWeek(
   DateTime day, {

@@ -293,4 +293,39 @@ void main() {
       expect(isTodayOrTomorrow(day(-1), today: today), isFalse);
     });
   });
+
+  group('§5.11.2 [추정] 상세 날짜 줄의 기간', () {
+    DateTime at(int d, [int h = 0]) => DateTime.utc(2027, 3, d, h);
+
+    test('§5.11.2 시각 있는 범위는 시작과 끝 시각이다', () {
+      expect(rowRangeOf(start: at(8, 9), due: at(8, 11), isAllDay: false), (
+        start: at(8, 9),
+        end: at(8, 11),
+      ));
+    });
+
+    test('§5.11.2 여러 날 종일의 끝은 마지막 날이다', () {
+      expect(rowRangeOf(start: at(8), due: at(11), isAllDay: true), (
+        start: at(8),
+        end: at(10),
+      ));
+    });
+
+    test('§5.11.2 한쪽이 없거나 하루·같은 시각·거꾸로면 범위가 아니다', () {
+      for (final (start, due, allDay) in [
+        (at(8), null, true),
+        (null, at(8, 9), false),
+        (at(8), at(9), true),
+        (at(8), at(8), true),
+        (at(8, 9), at(8, 9), false),
+        (at(8, 11), at(8, 9), false),
+      ]) {
+        expect(
+          rowRangeOf(start: start, due: due, isAllDay: allDay),
+          isNull,
+          reason: '$start $due $allDay',
+        );
+      }
+    });
+  });
 }

@@ -47,6 +47,58 @@ void main() {
     await closeApp(tester, bed);
   });
 
+  for (final (name, fields, line) in const [
+    (
+      '같은 날의 시각 범위',
+      {
+        'start_local': '2026-11-10T09:00:00',
+        'due_local': '2026-11-10T11:00:00',
+        'is_all_day': false,
+      },
+      '오늘, 11월 10일, 오전 9:00 - 오전 11:00',
+    ),
+    (
+      '여러 날 종일 (마감은 마지막 날 다음 날 0시)',
+      {
+        'start_local': '2027-03-08T00:00:00',
+        'due_local': '2027-03-11T00:00:00',
+      },
+      '3월 8일 - 3월 10일',
+    ),
+    (
+      '하루 종일 하루',
+      {
+        'start_local': '2027-03-08T00:00:00',
+        'due_local': '2027-03-09T00:00:00',
+      },
+      '3월 8일',
+    ),
+    (
+      '여러 날의 시각 범위',
+      {
+        'start_local': '2027-03-08T09:00:00',
+        'due_local': '2027-03-10T11:00:00',
+        'is_all_day': false,
+      },
+      '3월 8일, 오전 9:00 - 3월 10일, 오전 11:00',
+    ),
+    (
+      '시작과 마감이 같은 시각',
+      {
+        'start_local': '2027-03-08T09:00:00',
+        'due_local': '2027-03-08T09:00:00',
+        'is_all_day': false,
+      },
+      '3월 8일, 오전 9:00',
+    ),
+  ]) {
+    testWidgets('§5.11.2 기간 표시 $name: 「$line」', (tester) async {
+      final bed = await open(tester, fields);
+      expect(semantics('날짜 $line'), findsOneWidget);
+      await closeApp(tester, bed);
+    });
+  }
+
   testWidgets('§5.9.3 횟수 반복은 둘째 줄에 「매일,5회 후」', (tester) async {
     final bed = await open(tester, {
       'start_local': '2026-11-10T16:00:00',

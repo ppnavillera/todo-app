@@ -546,6 +546,10 @@ const int rowDateOverdueColor = 0xFFE13E39;
 /// 거짓이면 오늘에서 7~13일 뒤. 원본에서 본 것은 목요일에 연 그다음 일요일 한 경우(`62b`)뿐이다.
 const bool detailNextWeekIsCalendarWeek = true;
 
+/// §5.11.2 상세의 날짜 줄에서 시작과 끝 사이에 넣는 글자 [추정] (2026-12-26 사람 결정: 「오전 9:00 - 오전 11:00」, 「3월 8일 - 3월 10일」).
+/// 원본의 기간 표시는 보지 못했다. 목록 행은 기간을 보이지 않는다.
+const String detailDateRangeSeparator = ' - ';
+
 // ── 34. 완료 칸·오늘 목록 기본값 (spec.md §5.11.10, §5.11.2, Q87) ────
 
 /// §5.11.10 완료 항목 보이기의 기본값 = 보이기 — [미확인]. spec §7.4 의 `user_settings.data.showCompleted` 키는 있고 기본값이 없다 (원본 ⋮ 메뉴가 「완료된 할일 숨기기」). Q87 (1), 4A 임시.
