@@ -30,17 +30,30 @@ class DraftRows {
   /// 스스로 로그아웃했다: 지웠고, 늦게 온 실패가 다시 적지 않는다.
   bool _erased = false;
 
+  /// [load] 가 읽는 동안의 쓰기 (줄 → 마지막 값, null 이면 지움). 읽기 전에 쓰면 지난 실행의 줄을 지우거나 덮는다.
+  Map<String, JsonRow?>? _held;
+
   void _write(Future<void> Function() write) {
     if (enabled && !_erased) {
       track(Future<void>.sync(write));
     }
   }
 
-  /// [put] 을 적고 [remove] 를 지운다. 한 번에 된다.
+  /// [put] 을 적고 [remove] 를 지운다. 한 번에 된다. 읽는 중이면 모아 두었다가 [load] 가 읽은 것과 합쳐 적는다.
   void _apply({
     Map<String, JsonRow> put = const {},
-    List<String> remove = const [],
-  }) => _write(() => _store.applyDrafts(put: put, remove: remove));
+    Iterable<String> remove = const [],
+  }) {
+    final held = _held;
+    if (held == null) {
+      _write(() => _store.applyDrafts(put: put, remove: remove));
+      return;
+    }
+    for (final key in remove) {
+      held[key] = null;
+    }
+    held.addAll(put);
+  }
 
   static String _addKey(String taskId) => 'add:$taskId';
   static String _sendKey(String taskId, String addId) =>
@@ -115,82 +128,135 @@ class DraftRows {
   /// 로그아웃이 실패해 로그인한 채 남았다.
   void resume() => _erased = false;
 
-  /// 적어 둔 글을 [into] 에 되살린다. 같은 실행에서 넘겨받은 글이 있으면 그것이 먼저다. 돌려주는 값은 한도 때문에 남았던
-  /// 글이 있는 할 일들이다. [discard] 면 되살리지 않고 지운다 (그 사이 다른 계정이 들어왔다).
+  /// 적어 둔 글을 [into] 에 되살린다. [discard] 면 되살리지 않고 지운다 (그 사이 다른 계정이 들어왔다). 돌려주는 값은 한도
+  /// 때문에 남았던 글이 있는 할 일들이다.
+  ///
+  /// 화면은 이 읽기를 기다리지 않고 뜬다. 그래서 읽는 동안의 쓰기는 모아 두고([_held]), 다 읽은 뒤에는 기다림 없이 한 번에
+  /// 합쳐 적고 넘긴다. 부를 때 [into] 에 이미 있던 글은 같은 실행에서 넘겨받은 것이라 그것이 먼저다(적어 둔 줄과 같은 글이라
+  /// 합치면 두 번이 된다). 읽는 동안 친 글은 적어 둔 글 뒤에 둔다.
   Future<Set<String>> load(UnsavedTexts into, {bool discard = false}) async {
     final full = <String>{};
     if (!enabled) {
       return full;
     }
-    final rows = await _store.drafts();
-    if (discard) {
-      await _store.applyDrafts(remove: rows.keys);
-      return full;
-    }
-    // 칸(`add:<id>`·`quick:<칸>`)마다 「보내는 중」의 글을 보낸 순서로 모은다.
-    final sends = <String, List<MapEntry<String, JsonRow>>>{};
-    final fields = <String, JsonRow>{};
-    for (final entry in rows.entries) {
-      final parts = entry.key.split(':');
-      final field = '${parts[0]}:${parts[1]}';
-      if (parts.length > 2) {
-        (sends[field] ??= []).add(entry);
-      } else {
-        fields[field] = entry.value;
-      }
-    }
-    for (final field in {...fields.keys, ...sends.keys}) {
-      final left = fields[field];
-      final leftText = '${left?['text'] ?? ''}';
-      final texts = <String>[];
-      JsonRow? origin = left;
-      for (final send in sends[field] ?? const <MapEntry<String, JsonRow>>[]) {
-        final addId = send.value['add'] as String?;
-        final text = '${send.value['text']}';
-        final added =
-            addId != null &&
-            await _store.getRow('checklist_items', addId) != null;
-        if (!added) {
-          texts.add(text);
-          origin ??= send.value;
+    final had = {
+      for (final key in QuickAddDraftKey.values)
+        if (into.quickAdd.has(key)) 'quick:${key.name}',
+      for (final taskId in into.checklistAdd.keys) _addKey(taskId),
+    };
+    final held = _held = <String, JsonRow?>{};
+    var rows = <String, JsonRow>{};
+    // 「더하는 중」 가운데 이미 항목이 된 것.
+    final added = <String>{};
+    try {
+      rows = await _store.drafts();
+      for (final MapEntry(:key, :value) in rows.entries) {
+        final addId = value['add'];
+        if (addId is String &&
+            await _store.getRow('checklist_items', addId) != null) {
+          added.add(key);
         }
       }
+    } on Object {
+      // 읽지 못한 칸의 줄은 지우지 않는다. 적어 둔 줄은 남아 있다: 다음에 다시 읽는다.
+      _held = null;
+      _apply(
+        put: {
+          for (final MapEntry(:key, :value) in held.entries) key: ?value,
+        },
+      );
+      rethrow;
+    }
+    _held = null;
+    if (_erased) {
+      return full;
+    }
+    if (discard) {
+      _apply(
+        put: {
+          for (final MapEntry(:key, :value) in held.entries) key: ?value,
+        },
+        remove: [
+          ...rows.keys,
+          for (final MapEntry(:key, :value) in held.entries)
+            if (value == null) key,
+        ],
+      );
+      return full;
+    }
+    // 칸(`add:<id>`·`quick:<칸>`)마다 「보내는 중」의 글을 보낸 순서로, 그 뒤에 칸의 글을 모은다.
+    final sends = <String, List<String>>{};
+    final fields = <String, JsonRow>{};
+    for (final MapEntry(:key, :value) in rows.entries) {
+      final parts = key.split(':');
+      final field = '${parts[0]}:${parts[1]}';
+      if (parts.length > 2) {
+        (sends[field] ??= []).add(key);
+      } else {
+        fields[field] = value;
+      }
+    }
+    final composed = <String, JsonRow>{};
+    for (final field in {...fields.keys, ...sends.keys}) {
+      final left = fields[field];
+      JsonRow? base = left;
+      final texts = <String>[];
+      for (final send in sends[field] ?? const <String>[]) {
+        if (!added.contains(send)) {
+          texts.add('${rows[send]!['text']}');
+          base ??= rows[send];
+        }
+      }
+      final leftText = '${left?['text'] ?? ''}';
       if (leftText.isNotEmpty) {
         texts.add(leftText);
       }
       final text = texts.join(' ');
-      // 다음에 또 읽을 때를 위해 칸의 줄 하나로 모은다. 한 번에 옮긴다.
-      final blank = text.trim().isEmpty;
-      await _store.applyDrafts(
-        put: {
-          if (!blank) field: {...?origin, 'text': text}..remove('add'),
-        },
-        remove: [
-          if (blank) field,
-          for (final send
-              in sends[field] ?? const <MapEntry<String, JsonRow>>[])
-            send.key,
-        ],
-      );
-      if (blank) {
+      if (text.trim().isNotEmpty) {
+        composed[field] = {...?base, 'text': text}..remove('add');
+      }
+    }
+    // 다음에 또 읽을 때를 위해 칸의 줄 하나로 모은다. 읽는 동안의 쓰기와 함께 한 번에 옮긴다.
+    final put = {...composed};
+    final remove = {...rows.keys};
+    for (final MapEntry(:key, :value) in held.entries) {
+      final old = composed[key];
+      if (old == null || had.contains(key)) {
+        if (value == null) {
+          put.remove(key);
+          remove.add(key);
+        } else {
+          put[key] = value;
+        }
+      } else if (value != null) {
+        // 지난 글을 보지 못한 채 친 것: 지난 글 뒤에 둔다. 지운 것(value == null)은 지난 글에 닿지 않는다.
+        put[key] = {...value, ...old, 'text': '${old['text']} ${value['text']}'};
+      }
+    }
+    _apply(put: put, remove: remove);
+    for (final MapEntry(key: field, :value) in composed.entries) {
+      if (had.contains(field)) {
         continue;
       }
+      final text = '${value['text']}';
       final [kind, name] = field.split(':');
       if (kind == 'add') {
-        into.checklistAdd.putIfAbsent(name, () => text);
-        if (left?['reason'] == draftReasonLimit) {
+        final typed = into.checklistAdd[name];
+        into.checklistAdd[name] = typed == null ? text : '$text $typed';
+        if (value['reason'] == draftReasonLimit) {
           full.add(name);
         }
       } else {
         final key = QuickAddDraftKey.values.asNameMap()[name];
-        if (key != null && !into.quickAdd.has(key)) {
-          final parentId = origin?['parent'] as String?;
-          into.quickAdd.keep(
+        if (key != null) {
+          final parentId = value['parent'] as String?;
+          // 열린 창이면 칸의 글 앞에, 아니면 보관함의 글 앞에 합친다.
+          into.quickAdd.giveOlder(
             key,
             text,
             origin: parentId == null
                 ? null
-                : (parentId: parentId, title: '${origin?['title'] ?? ''}'),
+                : (parentId: parentId, title: '${value['title'] ?? ''}'),
           );
         }
       }

@@ -8,6 +8,17 @@ class ReturnedText {
   /// 칸의 글을 떼어 보냈다. 앞서 돌려놓은 글은 거기 들어 있으므로 순서 기록을 새로 시작한다.
   void reset() => _head = null;
 
+  /// [older] 는 지금까지의 무엇보다 먼저 친 글(지난 실행에서 적어 둔 것)이다: 맨 앞에 둔다. 그 뒤에 실패한 것은 이 뒤에 온다.
+  String prepend(String older, String current) {
+    final before = _head;
+    _head =
+        before != null &&
+            (current == before || current.startsWith('$before '))
+        ? '$older $before'
+        : older;
+    return current.trim().isEmpty ? older : '$older $current';
+  }
+
   /// 저장하지 못한 [failed] 를 칸의 글 [current] 와 합친 모양.
   String merge(String failed, String current) {
     var head = failed;

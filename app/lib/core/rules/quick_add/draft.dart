@@ -124,9 +124,30 @@ class QuickAddDrafts {
     }
   }
 
+  /// [giveOlder] 가 넣는 중이다.
+  bool _older = false;
+
   /// 보냈으나 저장하지 못한 글 [failed] 를 칸의 글 [current] 와 합친 모양 ([ReturnedText]).
-  String returnedText(QuickAddDraftKey key, String failed, String current) =>
-      (_returned[key] ??= ReturnedText()).merge(failed, current);
+  String returnedText(QuickAddDraftKey key, String failed, String current) {
+    final returned = _returned[key] ??= ReturnedText();
+    return _older
+        ? returned.prepend(failed, current)
+        : returned.merge(failed, current);
+  }
+
+  /// 지난 실행에서 적어 둔 글을 되살린다. [giveBack] 과 같되, 먼저 실패해 돌아온 것이 있어도 그 앞이다.
+  void giveOlder(
+    QuickAddDraftKey key,
+    String text, {
+    QuickAddOrigin? origin,
+  }) {
+    _older = true;
+    try {
+      giveBack(key, text, origin: origin);
+    } finally {
+      _older = false;
+    }
+  }
 
   /// 저장하지 못한 글을 돌려놓는다. 창이 열려 있으면 그 칸에, 닫혀 있으면 보관함에 넣는다.
   /// 날짜는 글과 함께 간다: 그 뒤에 친 글이 없으면 보낸 것의 날짜, 있으면 그 글에 고른 날짜가 먼저다.
