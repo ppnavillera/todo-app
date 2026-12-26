@@ -511,6 +511,42 @@ void main() {
     });
   }
 
+  for (final width in const [500.0, 800.0, 1400.0]) {
+    testWidgets('00 §8.3 재22 폭 $width: ✓ 를 누른 순간 상위와 하위가 함께 삭제돼도 안내가 눈에 보인다', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openDetailApp(
+        tester,
+        size: Size(width, 900),
+        seed: (bed) {
+          bed.readTimeZoneName = () async => 'Asia/Seoul';
+          bed.harness.remote.addTask({
+            ...taskIn('c1', SyncHarness.inboxId, title: '조사', parentId: 't1'),
+            ...timed(),
+          });
+        },
+      );
+      await openRow(tester, '장보기');
+      await tapName(tester, '하위 조사 열기');
+      await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
+      await tapName(tester, '11월 13일');
+      // 화면이 알아채기 전에 ✓ 를 누른다.
+      await tester.runAsync(
+        () => bed.harness.store.deleteRows('tasks', ['c1', 't1']),
+      );
+      await tester.tap(semantics('저장'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+
+      expect(find.text(taskGone), findsOneWidget);
+      expect(find.text(taskGone).hitTestable(), findsOneWidget);
+      await closeApp(tester, bed);
+      handle.dispose();
+    });
+  }
+
   for (final (frame, size) in [
     ('아래 시트', const Size(500, 900)),
     ('오른쪽 패널', const Size(1400, 900)),
