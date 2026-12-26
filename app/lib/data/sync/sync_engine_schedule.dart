@@ -22,6 +22,14 @@ const String _closedVersionsKey = 'closed_versions';
 /// 태그 RPC 를 넣을 때 적어 둔 할 일별 version. 응답 뒤 다시 읽은 version 이 그보다 하나 높을 때만 내 것으로 본다.
 const String _tagVersionsKey = 'tag_versions';
 
+/// RPC 를 **보내기 시작할 때**의 로컬 version (할 일 ID → version, Q224 합9). 넣을 때 적은 [_closedVersionsKey]·[_tagVersionsKey] 는
+/// 앞의 내 쓰기와 당겨온 변경을 따라가지 못해, 남의 글이 없는데도 뒤의 완료·삭제가 취소됐다. 서버가 이번 시도를 반영했다고
+/// 답했을 때만, 뒤에 선 상태 RPC 와 휴지통을 올리는 데에만 쓴다. 글 수정과 로컬 version 은 옛 기록으로만 올린다.
+const String _sentVersionsKey = 'sent_versions';
+
+/// 휴지통 항목에서, 누를 때 화면이 남의 글을 내 글로 덮어 보이던 할 일. [_sentVersionsKey] 로는 올리지 않는다.
+const String _hiddenKey = 'hidden_ids';
+
 /// 반복 건너뛰기의 응답을 받았다: 대기열에서 빠지기 전의 당겨오기가 다시 덮어 입히지 않는다.
 const String _appliedKey = '_applied';
 

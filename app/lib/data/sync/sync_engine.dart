@@ -589,6 +589,7 @@ class SyncEngine {
         }
       }
       final version = (row['version'] as num).toInt();
+      final hidden = _masks(await _store.queueEntries(), id, version);
       _deletedHere.add(id);
       row['deleted_at'] = _nowText();
       await _store.putRow('tasks', row);
@@ -598,6 +599,7 @@ class SyncEngine {
         payload: {
           'task_ids': [id],
           'expected_versions': {id: version},
+          if (hidden) _hiddenKey: [id],
           // 충돌 처리용 (단계 5): 대상 행, 로컬 효과로 바꾼 행, 「이미 목표 상태」 판정 (R4 = 서버 행 deleted_at 이 켜짐).
           'target': {'table': 'tasks', 'id': id},
           'effect': {
@@ -1669,8 +1671,9 @@ class SyncEngine {
             skippedRows.addAll(entry.rowIds);
             continue;
           }
+          final sending = await _recordSentVersions(entry);
           await _store.bumpQueueAttempts(entry.seq);
-          return entry;
+          return sending;
         }
         return null;
       });
@@ -2471,11 +2474,17 @@ class SyncEngine {
   /// R1 가 성공했다: 서버가 돌려준 대상 행의 version 을 뒤 보류 항목(수정·RPC)의 기대 version 으로 올리고 로컬 행의 version 도 맞춘다.
   /// 뒤의 **수정**과 로컬 version 은 그 version 이 내 RPC 만큼 오른 것일 때만 올린다 ([_isOwnRpcVersion], 00 §8.3).
   /// 돌려준 값에 행이 없으면(다른 RPC) 아무것도 하지 않는다.
-  Future<void> _applyRpcResult(QueueEntry entry, Object? result) async {
+  ///
+  /// [confirmed] 가 거짓이면 응답을 잃은 앞선 시도를 나중에 확인한 것이라, 보낸 때의 version([_sentVersionsKey])은 쓰지 않는다.
+  Future<void> _applyRpcResult(
+    QueueEntry entry,
+    Object? result, {
+    bool confirmed = true,
+  }) async {
     final target = entry.payload['target'];
     final task = result is Map ? result['task'] : null;
     if (target is! Map || task is! Map || task['version'] is! num) {
-      await _bumpAfterTagRpc(entry);
+      await _bumpAfterTagRpc(entry, confirmed: confirmed);
       return;
     }
     final table = target['table']! as String;
@@ -2573,12 +2582,16 @@ class SyncEngine {
               childVersion.toInt(),
               server: row,
             );
-            if (mine) {
+            // 보낸 때의 값에서 하나 올랐으면 그 사이 남의 수정이 없다: 뒤의 삭제는 그대로 들어간다.
+            if (mine ||
+                await _recordedVersion(entry.seq, _sentVersionsKey, child) ==
+                    childVersion.toInt() - 1) {
               await _bumpLaterTrash(
                 entry.seq,
                 child,
                 from: childVersion.toInt() - 1,
                 to: childVersion.toInt(),
+                shownOnly: !mine,
               );
             }
           });

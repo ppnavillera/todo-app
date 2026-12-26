@@ -771,7 +771,7 @@ extension SyncEngineReject on SyncEngine {
       }
       // 이름 바꾸기·지우기의 재전송: 대상 ID 의 서버 상태가 이미 그것이면 성공이다.
       if (await _rpcAlreadyDone(entry)) {
-        await _applyRpcResult(entry, null);
+        await _applyRpcResult(entry, null, confirmed: false);
         await _store.removeQueueEntry(entry.seq);
         unawaited(pull()); // 성공한 쓰기다 (00 §8.1 「내 쓰기 뒤」)
         return _Handled.done;

@@ -171,11 +171,14 @@ extension SyncEngineStore on SyncEngine {
 /// (충돌이 되어 삭제가 취소된다).
 extension SyncEngineTrashVersions on SyncEngine {
   /// [afterSeq] 뒤의 휴지통 보내기 가운데 [id] 를 [from] 으로 기대하는 것을 [to] 로 올린다.
+  ///
+  /// [shownOnly] 면 누를 때 남의 글이 가려져 있던 것([_hiddenKey])은 두어 충돌로 돌아오게 한다.
   Future<void> _bumpLaterTrash(
     int afterSeq,
     String id, {
     required int from,
     required int to,
+    bool shownOnly = false,
   }) async {
     if (from == to) {
       return;
@@ -184,7 +187,9 @@ extension SyncEngineTrashVersions on SyncEngine {
       final versions = other.payload['expected_versions'];
       if (other.kind != queueTrashTasks ||
           versions is! Map ||
-          (versions[id] as num?)?.toInt() != from) {
+          (versions[id] as num?)?.toInt() != from ||
+          (shownOnly &&
+              (other.payload[_hiddenKey] as List?)?.contains(id) == true)) {
         continue;
       }
       await _store.replaceQueueEntry(
@@ -338,7 +343,10 @@ extension SyncEngineTrashVersions on SyncEngine {
 
   /// R12 태그 이름 바꾸기·지우기 성공: 붙어 있던 할 일마다 서버 version 이 올랐는데 결과에 실리지 않는다. 뒤에 그 할 일의
   /// 보류 쓰기가 있으면 다시 읽어, 내 태그 작업만 반영된 것으로 보일 때 기대 version 을 올린다. 읽지 못하면 그대로 둔다.
-  Future<void> _bumpAfterTagRpc(QueueEntry entry) async {
+  Future<void> _bumpAfterTagRpc(
+    QueueEntry entry, {
+    required bool confirmed,
+  }) async {
     final name = entry.payload['name'];
     final effect = entry.payload['effect'];
     final args = entry.payload['args'];
@@ -387,8 +395,14 @@ extension SyncEngineTrashVersions on SyncEngine {
       await _store.transaction(() async {
         // 태그 작업은 한 번 올린다. 그보다 많이 올랐으면 남의 수정이 섞인 것이다 (같은 칸은 아래 비교가 가리지 못한다).
         final before = await _recordedVersion(entry.seq, _tagVersionsKey, id);
+        final mine = before == to - 1;
+        // 앞선 시도가 반영된 것이면(응답 유실) 보낸 때의 값으로는 어느 시도의 것인지 모른다.
+        final sentMine =
+            !mine &&
+            confirmed &&
+            await _recordedVersion(entry.seq, _sentVersionsKey, id) == to - 1;
         if (!applied ||
-            before != to - 1 ||
+            (!mine && !sentMine) ||
             !await _sameUserFields(entry.seq, id, fetched, retag: retag)) {
           return;
         }
@@ -398,22 +412,26 @@ extension SyncEngineTrashVersions on SyncEngine {
           from: to - 1,
           to: to,
           server: fetched,
+          sentOnly: sentMine,
         );
       });
     }
   }
 
   /// 할 일 [id] 를 [from] 으로 기대하는 뒤 보류 쓰기(수정·RPC·휴지통)와 로컬 version 을 [to] 로 올린다.
+  /// [sentOnly] 면 상태 RPC 와 휴지통만 올린다 ([_sentVersionsKey]).
   Future<void> _bumpExpected(
     int afterSeq,
     String id, {
     required int from,
     required int to,
     JsonRow? server,
+    bool sentOnly = false,
   }) async {
     for (final other in await _pendingAfter(afterSeq)) {
       final payload = other.payload;
-      if (other.kind == queueUpdateRow &&
+      if (!sentOnly &&
+          other.kind == queueUpdateRow &&
           payload['table'] == 'tasks' &&
           payload['id'] == id &&
           payload['expected_version'] == from) {
@@ -442,7 +460,16 @@ extension SyncEngineTrashVersions on SyncEngine {
         }
       }
     }
-    await _bumpLaterTrash(afterSeq, id, from: from, to: to);
+    await _bumpLaterTrash(
+      afterSeq,
+      id,
+      from: from,
+      to: to,
+      shownOnly: sentOnly,
+    );
+    if (sentOnly) {
+      return;
+    }
     await _raiseRecords(id, from, to, server: server);
     final local = await _store.getRow('tasks', id);
     if (local != null && _versionOf(local) == from) {
@@ -498,6 +525,63 @@ extension SyncEngineTrashVersions on SyncEngine {
         await _store.replaceQueueEntry(entry.seq, payload: payload);
       }
     }
+  }
+
+  /// 화면이 할 일 [id] 의 남의 글을 내 글로 덮어 보이고 있는가: 그 할 일을 향한 보류 수정·RPC 가 로컬 version [local] 보다
+  /// 낮은 것을 기대한다 (그 뒤의 것을 당겨와 그 위에 내 값을 다시 입혔다).
+  bool _masks(Iterable<QueueEntry> entries, String id, int local) =>
+      entries.any((other) {
+        if (!other.isPending) {
+          return false;
+        }
+        final payload = other.payload;
+        Object? expected;
+        if (other.kind == queueUpdateRow) {
+          if (payload['table'] == 'tasks' && payload['id'] == id) {
+            expected = payload['expected_version'];
+          }
+        } else if (other.kind == queueRpc) {
+          final target = payload['target'];
+          final args = payload['args'];
+          if (target is Map &&
+              target['table'] == 'tasks' &&
+              target['id'] == id &&
+              args is Map) {
+            expected = args['p_expected_version'];
+          }
+        }
+        return expected is num && expected < local;
+      });
+
+  /// 보내기 시작하는 [entry] 가 함께 올리는 할 일들의 지금 version 을 적는다 ([_sentVersionsKey]). 시도마다 새로 적는다.
+  /// 남의 글이 가려진 할 일은 넣지 않는다. 트랜잭션 안에서 부른다.
+  Future<QueueEntry> _recordSentVersions(QueueEntry entry) async {
+    if (entry.kind != queueRpc) {
+      return entry;
+    }
+    final ids = {
+      for (final key in [_closedVersionsKey, _tagVersionsKey])
+        ...?(entry.payload[key] as Map?)?.keys.cast<String>(),
+    };
+    if (ids.isEmpty) {
+      return entry;
+    }
+    final others = [
+      for (final other in await _store.queueEntries())
+        if (other.seq != entry.seq) other,
+    ];
+    final sent = <String, int>{};
+    for (final row in await _store.allRows('tasks')) {
+      final id = row['id']! as String;
+      if (ids.contains(id) && !_masks(others, id, _versionOf(row))) {
+        sent[id] = _versionOf(row);
+      }
+    }
+    await _store.replaceQueueEntry(
+      entry.seq,
+      payload: {...entry.payload, _sentVersionsKey: sent},
+    );
+    return (await _store.queueEntries()).firstWhere((e) => e.seq == entry.seq);
   }
 
   /// 대기열의 [seq] 항목이 지금 적어 둔 할 일 [id] 의 version.
