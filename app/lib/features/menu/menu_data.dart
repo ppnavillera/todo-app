@@ -5,12 +5,14 @@ import 'package:flutter/foundation.dart';
 import '../../app/app_time_zones.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/clock/clock.dart';
+import '../../core/clock/device_time_zones.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/recurrence/repeat_end.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
+import '../../data/schedule/reminder_source.dart';
 
 /// 메뉴 줄에 쓰는 특수 목록 이름 (spec §5.11.12, 캡처 `02-menu`).
 const Map<SpecialList, String> menuSmartNames = {
@@ -167,6 +169,14 @@ class MenuModel extends ChangeNotifier {
     final now = clock.now();
     final today =
         timeZones?.today ?? DateTime.utc(now.year, now.month, now.day);
+    final zone =
+        (timeZones?.zones ??
+                deviceTimeZones(null, offsetNow: now.timeZoneOffset))
+            .deviceZone;
+    // 줄의 ⏰ 는 앞으로 울릴 알림이 있을 때만 (캡처 `46`·`34`). 시각이 지나는 것만으로는 다시 그리지 않는다: 다음에 목록을
+    // 만들 때(자료가 바뀜·당겨오기) 사라진다. 「오늘」·날짜 색과 같다.
+    bool rings(JsonRow row) =>
+        rowHasUpcomingReminder(row, now: now, deviceZone: zone);
     return MenuInputs(
       lists: [
         for (final row in _rows['lists'] ?? const <JsonRow>[]) _listOf(row),
@@ -180,7 +190,9 @@ class MenuModel extends ChangeNotifier {
       visibility: _visibilityOf(_rows['user_settings'] ?? const <JsonRow>[]),
       tasks: [
         for (final row in _rows['tasks'] ?? const <JsonRow>[])
-          _held.contains(row['id']) ? _taskOf(row).heldCompleting() : _taskOf(row),
+          _held.contains(row['id'])
+              ? _taskOf(row, rings).heldCompleting()
+              : _taskOf(row, rings),
       ],
       checklistItems: [
         for (final row in _rows['checklist_items'] ?? const <JsonRow>[]) _checklistOf(row),
@@ -284,7 +296,7 @@ class MenuModel extends ChangeNotifier {
     }
   }
 
-  static MenuTaskRow _taskOf(JsonRow row) {
+  static MenuTaskRow _taskOf(JsonRow row, bool Function(JsonRow) rings) {
     final tags = row['tags'];
     return MenuTaskRow(
       id: _text(row['id']),
@@ -319,7 +331,7 @@ class MenuModel extends ChangeNotifier {
       isCollapsed: row['is_collapsed'] == true,
       hasRepeat: _text(row['repeat_rule']).isNotEmpty,
       repeatMark: showsRepeatMark(_text(row['repeat_rule'])),
-      hasReminder: (row['reminders'] as List?)?.isNotEmpty ?? false,
+      hasReminder: rings(row),
       completedAtWall: _instantWall(row['completed_at']),
     );
   }

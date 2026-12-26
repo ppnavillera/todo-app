@@ -32,6 +32,7 @@ import '../../core/rules/recurrence/repeat_rule.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
+import '../../data/schedule/reminder_source.dart';
 import '../../data/schedule/schedule_columns.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
@@ -2276,6 +2277,14 @@ class TaskDetailViewState extends State<TaskDetailView>
     );
   }
 
+  bool _showsAlarm(JsonRow task) => detailReminderMarkNeedsUpcoming
+      ? rowHasUpcomingReminder(
+          task,
+          now: widget.session.clock.now(),
+          deviceZone: widget.session.timeZones.zones.deviceZone,
+        )
+      : (task['reminders'] as List?)?.isNotEmpty ?? false;
+
   Widget _dateRow(JsonRow task, bool isChecklist) {
     final date = _dateText(task);
     final repeat = date == null ? null : _repeatText(task);
@@ -2335,9 +2344,8 @@ class TaskDetailViewState extends State<TaskDetailView>
                             ),
                           ),
                         ),
-                        // 알림이 있으면 날짜 뒤에 ⏰ (캡처 `45`).
-                        if (date != null &&
-                            ((task['reminders'] as List?)?.isNotEmpty ?? false))
+                        // 앞으로 울릴 알림이 있으면 날짜 뒤에 ⏰ (캡처 `45`).
+                        if (date != null && _showsAlarm(task))
                           const Padding(
                             key: Key('detail-alarm'),
                             padding: EdgeInsets.only(left: 6),

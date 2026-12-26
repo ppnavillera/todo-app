@@ -862,4 +862,46 @@ void main() {
     await closeApp(tester, bed);
     handle.dispose();
   });
+
+  testWidgets('§5.10 지난 알림만 남으면 날짜 줄과 목록 줄의 ⏰ 가 없다 (원본 `46`·`34`, 상세는 [추정])', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(
+      tester,
+      size: const Size(1400, 900),
+      fields: {
+        ...timed(),
+        'start_local': '2026-11-09T09:00:00',
+        'due_local': '2026-11-09T11:00:00',
+        'reminders': ['TRIGGER:PT0S'],
+      },
+    );
+
+    expect(find.byKey(const Key('detail-alarm')), findsNothing);
+    expect(find.byKey(const Key('row-alarm-t1')), findsNothing);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.10.5 반복 알림은 시작이 지났어도 다음 회차가 있으면 ⏰ 가 있다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(
+      tester,
+      size: const Size(1400, 900),
+      fields: {
+        ...timed(),
+        'start_local': '2026-11-09T09:00:00',
+        'due_local': '2026-11-09T11:00:00',
+        'repeat_rule': 'RRULE:FREQ=DAILY;INTERVAL=1',
+        'repeat_basis': 'preset',
+        'reminders': ['TRIGGER:PT0S'],
+      },
+    );
+
+    expect(find.byKey(const Key('detail-alarm')), findsOneWidget);
+    expect(find.byKey(const Key('row-alarm-t1')), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
 }

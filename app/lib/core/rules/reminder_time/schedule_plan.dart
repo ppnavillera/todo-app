@@ -144,6 +144,22 @@ List<PlannedReminder> planReminders({
   return sorted.length > maxCount ? sorted.sublist(0, maxCount) : sorted;
 }
 
+/// [now] 뒤에 울릴 알림이 하나라도 있는가 (줄·상세의 ⏰). 판정은 [planReminders] 와 같다: 완료·포기·삭제된 것, 지금이거나
+/// 지난 시각, 기준이 없는 알림(마감 없는 끝 기준)은 울리지 않는다. 계산하지 못한 것도 없음으로 친다.
+bool hasUpcomingReminder(
+  ReminderSource source, {
+  required DateTime now,
+  required tz.Location deviceZone,
+}) => reminderMarkSearchWindows.any(
+  (window) => planReminders(
+    sources: [source],
+    now: now,
+    deviceZone: deviceZone,
+    window: window,
+    maxCount: 1,
+  ).isNotEmpty,
+);
+
 /// 할 일 한 건의 알림을 [planned] 에 더한다.
 void _planSource(
   ReminderSource source,

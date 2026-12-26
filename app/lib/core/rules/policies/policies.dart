@@ -839,6 +839,17 @@ const Duration reminderScheduleWindow = Duration(days: 14);
 /// §5.10.3 (B-flutter §4.1) 한 번에 예약하는 알림의 최대 수 (기기 예약 상한 대비).
 const int reminderScheduleMaxCount = 400;
 
+/// §5.10.3 (새로 정함) 줄·상세의 ⏰ 를 정할 때 「앞으로 울릴 알림」을 찾는 구간. 가까운 구간에서 먼저 보고 없을 때만 넓힌다
+/// (반복 계산이 길어지지 않게). 〔바뀔 수 있음〕
+const List<Duration> reminderMarkSearchWindows = [
+  Duration(days: 400),
+  Duration(days: 36500),
+];
+
+/// §5.10 [추정] 상세 날짜 줄의 ⏰ 도 목록처럼 앞으로 울릴 알림이 있을 때만 보인다. 목록은 원본에서 확인(캡처 `46`·`34`: 울린 뒤
+/// ⏰ 없음, 2026-12-26 사람 결정). 상세의 지난 알림 모습은 원본에서 못 봤다.
+const bool detailReminderMarkNeedsUpcoming = true;
+
 /// §5.10.3 (B-flutter §4.1) 웹이 예약하는 구간: 다음 24시간.
 const Duration reminderWebWindow = Duration(hours: 24);
 

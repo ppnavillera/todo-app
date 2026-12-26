@@ -43,6 +43,97 @@ ReminderSource source(
 );
 
 void main() {
+  forEachZone('§5.10.3·§5.10.5 줄·상세의 ⏰: 앞으로 울릴 알림이 있는가', (zone, zoneName) {
+    bool upcoming(ReminderSource s, {String now = '2027-06-10T07:00'}) =>
+        hasUpcomingReminder(
+          s,
+          now: instantOf(w(now), zone),
+          deviceZone: zone,
+        );
+
+    test('§5.10.3 울릴 시각이 지금 뒤일 때만 있다 (지금과 같으면 지난 것)', () {
+      final s = source('a', timeZone: zoneName);
+      expect(upcoming(s), isTrue);
+      expect(upcoming(s, now: '2027-06-10T09:00'), isFalse);
+      expect(upcoming(s, now: '2027-06-11T07:00'), isFalse);
+    });
+
+    test('§5.10.3 여러 알림 가운데 하나라도 남으면 있다. 아주 먼 알림도 센다', () {
+      final s = source(
+        'a',
+        start: '2030-06-10T09:00',
+        reminders: const ['TRIGGER:-P1D', 'TRIGGER:PT0S'],
+        timeZone: zoneName,
+      );
+      expect(upcoming(s), isTrue);
+      expect(upcoming(s, now: '2030-06-09T10:00'), isTrue);
+      expect(upcoming(s, now: '2030-06-10T10:00'), isFalse);
+    });
+
+    test('§5.10.3 종일 「당일에 (09:00)」은 그날 9시가 지나면 없다', () {
+      final s = source(
+        'a',
+        start: '2027-06-10T00:00',
+        allDay: true,
+        reminders: const ['TRIGGER:P0DT9H0M0S'],
+        timeZone: zoneName,
+      );
+      expect(upcoming(s, now: '2027-06-10T08:59'), isTrue);
+      expect(upcoming(s, now: '2027-06-10T09:00'), isFalse);
+    });
+
+    test('§5.10.4 끝 기준 알림은 끝 시각으로 판정한다', () {
+      final s = source(
+        'a',
+        due: '2027-06-10T11:00',
+        reminders: const ['TRIGGER;RELATED=END:PT0S'],
+        timeZone: zoneName,
+      );
+      expect(upcoming(s, now: '2027-06-10T10:00'), isTrue);
+      expect(upcoming(s, now: '2027-06-10T11:00'), isFalse);
+      expect(
+        upcoming(
+          source(
+            'b',
+            reminders: const ['TRIGGER;RELATED=END:PT0S'],
+            timeZone: zoneName,
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    test('§5.10.5 반복은 지난 시작이어도 다음 회차가 남아 있으면 있다', () {
+      ReminderSource repeat(String rule) => source(
+        'a',
+        start: '2027-06-01T09:00',
+        rule: rule,
+        basis: '2',
+        timeZone: zoneName,
+      );
+      expect(upcoming(repeat('RRULE:FREQ=DAILY;INTERVAL=1')), isTrue);
+      expect(upcoming(repeat('RRULE:FREQ=YEARLY;INTERVAL=4')), isTrue);
+      expect(upcoming(repeat('RRULE:FREQ=DAILY;INTERVAL=1;COUNT=3')), isFalse);
+    });
+
+    test('§5.10.3 완료·포기·삭제·알림 없음·날짜 없음은 없다', () {
+      expect(upcoming(source('a', status: 2)), isFalse);
+      expect(upcoming(source('a', status: -1)), isFalse);
+      expect(upcoming(source('a', deleted: true)), isFalse);
+      expect(upcoming(source('a', reminders: const [])), isFalse);
+      expect(
+        upcoming(
+          const ReminderSource(
+            taskId: 'a',
+            title: 'a',
+            reminders: ['TRIGGER:PT0S'],
+          ),
+        ),
+        isFalse,
+      );
+    });
+  });
+
   forEachZone('§5.10.5·B §4.1 알림 예약 계획', (zone, zoneName) {
     List<PlannedReminder> plan(
       List<ReminderSource> sources, {
