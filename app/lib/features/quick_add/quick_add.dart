@@ -27,6 +27,10 @@ typedef QuickAddFocusReturner =
       required int cursor,
     });
 
+/// 칸의 글 [text] 와 그때 고른 일정 [schedule] 을 저장하고 만든 할 일의 ID 를 돌려준다. 거절·실패면 null.
+typedef QuickAddSubmit =
+    Future<String?> Function(String text, ScheduleDraft? schedule);
+
 /// 날짜 단추의 상태. 고른 일정을 들고 있다가 저장할 때 [onSubmit] 쪽이 읽고, 저장하면 비운다. 저장하지 않고 닫으면 글과 함께 [QuickAddDrafts] 가 보관한다.
 class QuickAddDate {
   QuickAddDate(this.pick);
@@ -50,7 +54,8 @@ class QuickAddDate {
 /// - 넓은 폭: 지금과 같은 `Dialog`(위치·크기 그대로)와 **형제**인 카드를 `Stack` 에 둔다(대화상자 위 왼쪽). 카드가 대화상자의 크기·위치에 영향을 주지 않는다.
 /// `OverlayPortal`·`Overlay.insert` 는 쓰지 않는다(4A-2: 안드로이드 접근성 트리에서 노드가 빠졌다).
 ///
-/// [onSubmit] 은 칸의 글을 저장하고 **만든 할 일의 ID** 를 돌려준다 (빈 제목 거절·저장소 오류면 null — 칸의 글은 그대로 둔다).
+/// [onSubmit] 은 칸의 글과 그때 고른 일정(`date`)을 저장하고 **만든 할 일의 ID** 를 돌려준다 (빈 제목 거절·저장소 오류면 null —
+/// 칸의 글은 그대로 둔다).
 /// 저장하면 창은 열린 채 칸만 비워진다 ([quickAddKeepsOpenAfterSave]). 바깥을 누르거나 Esc 로 닫는다.
 /// [resultMode] 이면(하위 할 일 추가) 저장하는 순간 창이 닫히면서 만든 ID 를 호출한 쪽에 돌려준다.
 ///
@@ -59,7 +64,7 @@ class QuickAddDate {
 Future<String?> showQuickAdd(
   BuildContext context, {
   required bool wide,
-  required Future<String?> Function(String text) onSubmit,
+  required QuickAddSubmit onSubmit,
   required LocalStore store,
   required QuickAddDrafts drafts,
   QuickAddDraftKey draftKey = QuickAddDraftKey.general,
@@ -496,7 +501,7 @@ class _QuickAddPanel extends StatefulWidget {
   });
 
   final QuickAddDate? date;
-  final Future<String?> Function(String text) onSubmit;
+  final QuickAddSubmit onSubmit;
   final LocalStore store;
   final QuickAddDrafts drafts;
   final QuickAddDraftKey draftKey;
@@ -576,7 +581,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
   Future<void> _submit() async {
     final sent = _controller.text;
     final sentDate = widget.date?.chosen;
-    final id = await widget.onSubmit(sent);
+    final id = await widget.onSubmit(sent, sentDate);
     if (id != null) {
       // 저장하면 비운다 (F2 4). 저장하는 사이 닫혔고 맡겨 둔 글이 보낸 것과 다르면 이어 친 것이라 둔다.
       if (mounted || widget.drafts.restore(widget.draftKey) == sent) {

@@ -11,6 +11,7 @@ import '../../app/sync_session.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/quick_add/initial_values.dart';
+import '../../core/rules/schedule/schedule_draft.dart';
 import '../../data/local/local_store.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
@@ -214,7 +215,11 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   }
 
   /// 빠른 추가에서 한 건 저장한다. 만든 ID, 빈 입력·공백만이면 만들지 않고 null (Q34), 기본함 행이 아직 없으면 글을 두고 null.
-  Future<String?> _add(String text, LocalList? inbox, QuickAddDate date) async {
+  Future<String?> _add(
+    String text,
+    LocalList? inbox,
+    ScheduleDraft? schedule,
+  ) async {
     if (inbox == null) {
       return null; // 받은편지함이 아직 로컬에 없으면 입력한 글을 지우지 않고 기다린다
     }
@@ -228,7 +233,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
         ref.read(syncSessionProvider),
         text,
         initial: _initialFor(inbox),
-        schedule: date.chosen,
+        schedule: schedule,
       );
       if (id != null && mounted) {
         _actionFailed.value = false;
@@ -258,7 +263,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
         store: session.store,
         drafts: session.quickAddDrafts,
         date: date,
-        onSubmit: (text) => _add(text, inbox, date),
+        onSubmit: (text, schedule) => _add(text, inbox, schedule),
       ),
     );
   }

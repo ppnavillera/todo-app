@@ -1823,7 +1823,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       draftKey: QuickAddDraftKey.subtask,
       resultMode: true,
       date: date,
-      onSubmit: (text) async {
+      onSubmit: (text, schedule) async {
         try {
           return await createFromQuickAdd(
             session,
@@ -1831,7 +1831,7 @@ class TaskDetailViewState extends State<TaskDetailView>
             initial: QuickAddInitial(listId: listId),
             parentId: parentId,
             sortOrder: order,
-            schedule: date.chosen,
+            schedule: schedule,
           );
         } on Object {
           return null; // 입력한 글은 지우지 않는다
