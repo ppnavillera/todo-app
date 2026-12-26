@@ -425,4 +425,19 @@ void main() {
     await closeApp(tester, bed);
     handle.dispose();
   });
+
+  testWidgets('00 §8.3 빠른 지정 팝업이 열린 사이 할 일이 영구 삭제되면 삭제 안내를 보인다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await openPopup(tester);
+    await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 't1'));
+    await settle(tester);
+    await tapName(tester, '내일');
+    expect(find.text('삭제된 할 일이라 저장하지 못했습니다.').hitTestable(), findsOneWidget);
+    expect(find.text('저장하지 못했습니다'), findsNothing);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
 }

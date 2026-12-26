@@ -10,11 +10,14 @@ import 'package:todo_app/features/task_detail/task_detail_view.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
+import '../../support/menu_steps.dart';
 import '../../support/rows.dart';
+import '../../support/sync_harness.dart';
 
 /// 상세 날짜 줄 → 달력 시트 → 저장 (5A 계약 A11·A20b·A42·A48·A49, spec §5.6, 00 §8.3).
 void main() {
   const changedElsewhere = '다른 기기에서 바뀜';
+  const taskGone = '삭제된 할 일이라 저장하지 못했습니다.';
 
   /// `t1` 「장보기」에 [fields] 를 덮어 둔 앱. 시계는 2026-11-10, 기기 시간대는 서울.
   Future<AppTestBed> openApp(
@@ -410,12 +413,76 @@ void main() {
         expect(frame, isNot('오른쪽 패널'));
       }
       expect(find.byType(DateSheet), findsNothing);
-      expect(find.text('저장하지 못했습니다').hitTestable(), findsOneWidget);
+      expect(find.text(taskGone).hitTestable(), findsOneWidget);
+      expect(find.text('저장하지 못했습니다'), findsNothing);
       expect(bed.harness.remote.updateCalls, isEmpty);
       await closeApp(tester, bed);
       handle.dispose();
     });
   }
+
+  testWidgets('00 §8.3 ✓ 를 누른 순간 할 일이 영구 삭제되면 목록에 안내한다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
+    await tapName(tester, '11월 13일');
+    await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 't1'));
+    await tester.tap(semantics('저장')); // 화면이 다시 그려지기 전
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+
+    expect(find.byType(TaskDetailView), findsNothing);
+    expect(find.text(taskGone).hitTestable(), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('00 §8.3 하위의 날짜 시트가 열린 사이 하위가 영구 삭제되면 돌아온 상세에서 안내한다', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openDetailApp(
+      tester,
+      seed: (bed) {
+        bed.readTimeZoneName = () async => 'Asia/Seoul';
+        bed.harness.remote.addTask({
+          ...taskIn('c1', SyncHarness.inboxId, title: '조사', parentId: 't1'),
+          ...timed(),
+        });
+      },
+    );
+    await openRow(tester, '장보기');
+    await tapName(tester, '하위 조사 열기');
+    await tapName(tester, '날짜 11월 12일, 오전 11:00');
+    await tapName(tester, '11월 13일');
+    await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 'c1'));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    await tapName(tester, '저장');
+
+    expect(find.byType(TaskDetailView), findsOneWidget);
+    expect(find.text(taskGone).hitTestable(), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('00 §8.3 저장할 것이 없는 메뉴만 열려 있으면 영구 삭제에 안내하지 않는다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await tapName(tester, str.a11yDetailMore);
+    await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 't1'));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+
+    expect(find.byType(TaskDetailView), findsNothing);
+    expect(find.text(taskGone), findsNothing);
+    expect(find.text('저장하지 못했습니다'), findsNothing);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
 
   testWidgets('00 §8.3 상세를 닫는 중에 할 일이 영구 삭제돼도 뒤의 목록 화면은 남는다', (tester) async {
     final handle = tester.ensureSemantics();

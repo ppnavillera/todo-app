@@ -63,7 +63,20 @@ Future<_DateSettings> _dateSettings(SyncSession session) async {
   );
 }
 
-/// [draft] 를 저장한다. 저장할 수 없으면 [onFailed].
+/// 저장할 수 없었다: 그 사이 할 일이 영구 삭제됐으면 그 안내를(부른 화면이 사라지는 중이어도 보인다), 아니면 [onFailed].
+Future<void> _reportFailure(
+  SyncSession session,
+  String taskId,
+  VoidCallback onFailed,
+) async {
+  if (await session.store.getRow('tasks', taskId) == null) {
+    session.engine.noticeTaskGone(taskId);
+  } else {
+    onFailed();
+  }
+}
+
+/// [draft] 를 저장한다. 저장할 수 없으면 [_reportFailure].
 Future<void> _saveDraft(
   SyncSession session,
   String taskId, {
@@ -81,12 +94,12 @@ Future<void> _saveDraft(
       deviceZone: session.timeZones.zones.deviceZone,
     );
     if (saved == ScheduleSaveResult.unavailable) {
-      onFailed();
+      await _reportFailure(session, taskId, onFailed);
     } else if (saved == ScheduleSaveResult.saved) {
       onSaved?.call();
     }
   } on Object {
-    onFailed();
+    await _reportFailure(session, taskId, onFailed);
   }
 }
 
@@ -104,10 +117,10 @@ Future<void> _skipRepeat(
       deviceZone: session.timeZones.zones.deviceZone,
     );
     if (result == ScheduleSaveResult.unavailable) {
-      onFailed();
+      await _reportFailure(session, taskId, onFailed);
     }
   } on Object {
-    onFailed();
+    await _reportFailure(session, taskId, onFailed);
   }
 }
 

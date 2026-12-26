@@ -350,12 +350,12 @@ extension SyncEngineDetail on SyncEngine {
   );
 
   /// 고치던 할 일이 없어져(영구 삭제) 고른 것을 저장하지 못했다: 상세가 없어도 목록 화면의 안내 줄에 보인다 (00 §8.3).
-  void noticeTaskGone(String taskId) => _notice(
-    SyncNoticeKind.saveFailed,
-    table: 'tasks',
-    rowId: taskId,
-    code: ErrorCode.notFound.code,
-  );
+  void noticeTaskGone(String taskId) =>
+      _notice(SyncNoticeKind.taskGone, table: 'tasks', rowId: taskId);
+
+  /// 고른 것을 저장하지 못했는데 부른 화면이 이미 없다: 목록 화면의 안내 줄에 보인다.
+  void noticeSaveFailed(String taskId) =>
+      _notice(SyncNoticeKind.saveFailed, table: 'tasks', rowId: taskId);
 
   /// 항목 삭제 표시 (`deleted_at`).
   /// 서버에 간 적 없이 남은 항목은 로컬에서 바로 지운다 (C5).

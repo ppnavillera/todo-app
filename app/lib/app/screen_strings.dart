@@ -146,6 +146,9 @@ const String unpinnedNotice = '고정 취소';
 /// [Q61 임시] 저장 실패 줄과 같은 문구. 값은 서버 거절 문구 표의 「그 밖의 코드」 한 곳(`core/errors/error_messages.dart`)이다.
 const String saveFailedNotice = genericRejectionText;
 
+/// 날짜를 고르는 사이 할 일이 영구 삭제됐다 (새로 정함, 2026-12-26 사람 결정).
+const String taskDeletedSaveFailedNotice = '삭제된 할 일이라 저장하지 못했습니다.';
+
 /// [확인: 원본 문구, Q7] 영구 삭제 확인 (§5.11.8).
 const String permanentDeleteTitle = '영구 삭제';
 const String permanentDeleteTaskBody = '이러한 내용을 영구적으로 삭제하시겠습니까?';

@@ -22,6 +22,7 @@ class SyncNoticeLine extends StatelessWidget {
       future: switch (notice.kind) {
         SyncNoticeKind.changedElsewhere => Future.value('다른 기기에서 바뀜'),
         SyncNoticeKind.movedToInbox => Future.value(str.movedToInboxNotice),
+        SyncNoticeKind.taskGone => Future.value(str.taskDeletedSaveFailedNotice),
         SyncNoticeKind.saveFailed => rejectionTextFor(
           store,
           code: notice.code,

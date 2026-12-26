@@ -652,6 +652,11 @@ class TaskDetailViewState extends State<TaskDetailView>
   /// 이 할 일(또는 그 항목·자손)의 쓰기를 서버가 거절해 로컬이 되돌려졌다 (§7.1, A11): 거절 코드를 문구 표로 바꿔 같은 토스트를 띄운다.
   /// 값은 이미 서버 값으로 돌아갔다.
   void _onNotice(SyncNotice notice) {
+    // 하위의 날짜를 고르는 사이 하위가 없어지면 이 상세는 이미 바로 앞 할 일이다: 대상을 가리지 않는다.
+    if (notice.kind == SyncNoticeKind.taskGone) {
+      _showToast(str.taskDeletedSaveFailedNotice);
+      return;
+    }
     final rowId = notice.rowId;
     final mine =
         rowId == _boundId ||
@@ -720,7 +725,10 @@ class TaskDetailViewState extends State<TaskDetailView>
                 return; // 이미 닫히는 중이다: 닫을 것이 없다 (아래 [popUntil] 은 없는 경로를 찾아 화면까지 닫는다)
               }
               Navigator.of(context).popUntil((r) => r == route);
-              widget.session.engine.noticeTaskGone(_boundId);
+              // 저장할 것이 있던 창(날짜 시트)일 때만 알린다.
+              if (_datePicking) {
+                widget.session.engine.noticeTaskGone(_boundId);
+              }
             }
             widget.onClose();
           }
@@ -1046,6 +1054,9 @@ class TaskDetailViewState extends State<TaskDetailView>
             : SyncNoticeLine(notice: value, store: widget.session.store),
       );
 
+  /// 날짜 시트를 열어 고르는 중이다.
+  bool _datePicking = false;
+
   /// 달력 시트를 열고 고른 일정을 저장한다 (순서는 `quick_date/schedule_actions.dart`).
   Future<void> _openDate() async {
     if (_task == null || guardEdit()) {
@@ -1053,6 +1064,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
     final id = _boundId;
     final engine = widget.session.engine;
+    _datePicking = true;
     await editScheduleWithSheet(
       context,
       widget.session,
@@ -1065,7 +1077,7 @@ class TaskDetailViewState extends State<TaskDetailView>
         if (mounted) {
           _showToast(str.saveFailedNotice);
         } else {
-          engine.noticeTaskGone(id); // 상세(패널)가 먼저 사라졌다
+          engine.noticeSaveFailed(id); // 상세(패널)가 먼저 사라졌다
         }
       },
       // 방금 저장한 것도 돌아간 것처럼 읽히지 않게 지난 안내를 지운다.
@@ -1075,6 +1087,7 @@ class TaskDetailViewState extends State<TaskDetailView>
         }
       },
     );
+    _datePicking = false;
   }
 
   // ── 그리기 ─────────────────────────────────────────────────────
