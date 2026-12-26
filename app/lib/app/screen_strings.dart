@@ -352,6 +352,10 @@ String a11yDetailProgress(int percent) => '진행률 $percent%';
 /// [임시, Q84·Q109] 제목이 빈 할 일 행의 글자(저장되는 값이 아니라 보이는 글자).
 const String emptyTitleText = '제목 없음';
 
+/// (새로 정함, Q228, 사람 결정 2026-12-26) 하위 할 일 창에 다른 부모에게 치던 글이 되살아났을 때의 한 줄. 원본 문구가 없다.
+String quickAddFromOtherParent(String title) =>
+    '「${title.trim().isEmpty ? emptyTitleText : title}」에 추가하려던 글입니다.';
+
 /// [확인: 원본 화면 `13-detail-checklist`] 날짜가 없을 때의 연한 안내와 본문 칸의 안내.
 const String detailDatePlaceholder = '날짜 및 주의사항';
 

@@ -1823,6 +1823,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       draftKey: QuickAddDraftKey.subtask,
       resultMode: true,
       date: date,
+      origin: (parentId: parentId, title: (_task?['title'] as String?) ?? ''),
       onSubmit: (text, schedule) async {
         try {
           return await createFromQuickAdd(

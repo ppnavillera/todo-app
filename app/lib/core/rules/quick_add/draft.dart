@@ -10,22 +10,50 @@ import '../schedule/schedule_draft.dart';
 /// 입력을 보관하는 열쇠: 일반 빠른 추가와 하위 할 일 전용 팝업은 섞이지 않는다 (§5.7 「결과는 요청 키로 …」).
 enum QuickAddDraftKey { general, subtask }
 
+/// 하위 할 일 창의 글이 어느 부모에게 치던 것인지. 다른 부모에서 열릴 때 그 제목을 알린다 (Q228, 사람 결정 2026-12-26).
+typedef QuickAddOrigin = ({String parentId, String title});
+
+/// 열려 있는 창이 저장하지 못한 글을 돌려받는다.
+typedef QuickAddReceiver =
+    void Function(
+      String failed,
+      ScheduleDraft? schedule,
+      QuickAddOrigin? origin,
+    );
+
 class QuickAddDrafts {
   /// 보관 범위는 `quickAddDraftScope`(`policies.dart`, `app-session`) 하나뿐이라 따로 받지 않는다: 이 모듈은 앱이 켜져 있는 동안만 메모리에 둔다.
   QuickAddDrafts();
 
   final Map<QuickAddDraftKey, String> _drafts = {};
   final Map<QuickAddDraftKey, ScheduleDraft> _schedules = {};
+  final Map<QuickAddDraftKey, QuickAddOrigin> _origins = {};
+
+  /// 저장하지 못해 칸 앞에 돌려놓은 글 (보낸 순서를 지키는 데 쓴다).
+  final Map<QuickAddDraftKey, String> _returned = {};
+  final Map<QuickAddDraftKey, QuickAddReceiver> _receivers = {};
 
   /// 아무것도 만들지 않고 닫을 때 부른다: [text] 가 비어 있지 않으면 고른 날짜·반복([schedule])과 함께 보관하고(사람 결정 2026-12-26),
   /// 비면(공백만 포함) 그 키의 보관을 지운다.
-  void keep(QuickAddDraftKey key, String text, {ScheduleDraft? schedule}) {
-    clear(key);
-    if (text.trim().isNotEmpty) {
-      _drafts[key] = text;
-      if (schedule != null) {
-        _schedules[key] = schedule;
-      }
+  void keep(
+    QuickAddDraftKey key,
+    String text, {
+    ScheduleDraft? schedule,
+    QuickAddOrigin? origin,
+  }) {
+    _drafts.remove(key);
+    _schedules.remove(key);
+    _origins.remove(key);
+    if (text.trim().isEmpty) {
+      _returned.remove(key);
+      return;
+    }
+    _drafts[key] = text;
+    if (schedule != null) {
+      _schedules[key] = schedule;
+    }
+    if (origin != null) {
+      _origins[key] = origin;
     }
   }
 
@@ -35,10 +63,62 @@ class QuickAddDrafts {
   /// 글과 함께 보관한 날짜·반복. 고른 적이 없으면 null.
   ScheduleDraft? restoreSchedule(QuickAddDraftKey key) => _schedules[key];
 
+  /// 보관한 글이 치던 하위 할 일의 부모. 일반 빠른 추가면 null.
+  QuickAddOrigin? restoreOrigin(QuickAddDraftKey key) => _origins[key];
+
   /// 저장하면 비운다.
-  void clear(QuickAddDraftKey key) {
-    _drafts.remove(key);
-    _schedules.remove(key);
+  void clear(QuickAddDraftKey key) => keep(key, '');
+
+  /// 칸의 글을 떼어 보냈다. 앞서 돌려놓은 글은 여기에 들어 있으므로 순서 기록을 새로 시작한다.
+  void detached(QuickAddDraftKey key) => _returned.remove(key);
+
+  /// 보냈으나 저장하지 못한 글 [failed] 를 칸의 글 [current] 와 합친 모양. 둘 다 남긴다: 「보낸 글 + 공백 + 그 뒤에 친 글」이고,
+  /// 여럿이 차례로 실패하면 보낸 순서대로 앞에 쌓인다 (Q230).
+  String returnedText(QuickAddDraftKey key, String failed, String current) {
+    var head = failed;
+    var rest = current;
+    final before = _returned[key];
+    if (before != null &&
+        (current == before || current.startsWith('$before '))) {
+      head = '$before $failed';
+      rest = current == before ? '' : current.substring(before.length + 1);
+    }
+    _returned[key] = head;
+    return rest.trim().isEmpty ? head : '$head $rest';
+  }
+
+  /// 저장하지 못한 글을 돌려놓는다. 창이 열려 있으면 그 칸에, 닫혀 있으면 보관함에 넣는다.
+  /// 날짜는 글과 함께 간다: 그 뒤에 친 글이 없으면 보낸 것의 날짜, 있으면 그 글에 고른 날짜가 먼저다.
+  void giveBack(
+    QuickAddDraftKey key,
+    String failed, {
+    ScheduleDraft? schedule,
+    QuickAddOrigin? origin,
+  }) {
+    final receiver = _receivers[key];
+    if (receiver != null) {
+      receiver(failed, schedule, origin);
+      return;
+    }
+    final current = restore(key);
+    keep(
+      key,
+      returnedText(key, failed, current),
+      schedule: current.isEmpty
+          ? schedule ?? _schedules[key]
+          : _schedules[key] ?? schedule,
+      origin: origin ?? _origins[key],
+    );
+  }
+
+  /// 열린 창이 돌려받겠다고 알린다. 닫을 때 [unlisten].
+  void listen(QuickAddDraftKey key, QuickAddReceiver receiver) =>
+      _receivers[key] = receiver;
+
+  void unlisten(QuickAddDraftKey key, QuickAddReceiver receiver) {
+    if (_receivers[key] == receiver) {
+      _receivers.remove(key);
+    }
   }
 
   bool has(QuickAddDraftKey key) => _drafts.containsKey(key);

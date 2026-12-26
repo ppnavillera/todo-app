@@ -54,13 +54,17 @@ class QuickAddDate {
 /// - 넓은 폭: 지금과 같은 `Dialog`(위치·크기 그대로)와 **형제**인 카드를 `Stack` 에 둔다(대화상자 위 왼쪽). 카드가 대화상자의 크기·위치에 영향을 주지 않는다.
 /// `OverlayPortal`·`Overlay.insert` 는 쓰지 않는다(4A-2: 안드로이드 접근성 트리에서 노드가 빠졌다).
 ///
-/// [onSubmit] 은 칸의 글과 그때 고른 일정(`date`)을 저장하고 **만든 할 일의 ID** 를 돌려준다 (빈 제목 거절·저장소 오류면 null —
-/// 칸의 글은 그대로 둔다).
-/// 저장하면 창은 열린 채 칸만 비워진다 ([quickAddKeepsOpenAfterSave]). 바깥을 누르거나 Esc 로 닫는다.
-/// [resultMode] 이면(하위 할 일 추가) 저장하는 순간 창이 닫히면서 만든 ID 를 호출한 쪽에 돌려준다.
+/// [onSubmit] 은 보낸 글과 그때 고른 일정(`date`)을 저장하고 **만든 할 일의 ID** 를 돌려준다 (빈 제목 거절·저장소 오류면 null).
 ///
-/// 입력 보관(ITEM-161, H-i): 아무것도 만들지 않고 닫으면 칸의 글(과 고른 날짜·반복)을 [drafts] 의 [draftKey] 칸에 두었다가 다시 열 때 되살린다. 저장하면 비운다.
-/// 닫기 전까지 칸의 글을 만지는 곳은 이 창뿐이다. [focusReturner] 는 시험이 바꿔 끼우는 자리다(기본값 = 실제 구현).
+/// 저장을 기다리는 사이에도 칸은 이어 칠 수 있다 (Q228·Q230). 보내는 순간 글과 날짜를 함께 떼어 칸을 비우고, 저장하지 못하면 둘을 돌려놓는다
+/// ([QuickAddDrafts.giveBack]). 공백뿐이면 아무것도 하지 않는다.
+/// 저장하면 창은 열린 채다 ([quickAddKeepsOpenAfterSave]). 바깥을 누르거나 Esc 로 닫는다.
+/// [resultMode] 이면(하위 할 일 추가) 하나만 만들고, 저장되면 창이 닫히면서 만든 ID 를 호출한 쪽에 돌려준다. 위에 날짜 창이 있으면 그것이
+/// 닫힌 뒤에 닫는다.
+///
+/// 입력 보관(ITEM-161, H-i): 닫을 때 칸에 남은 글(과 고른 날짜·반복)을 [drafts] 의 [draftKey] 칸에 두었다가 다시 열 때 되살린다.
+/// [origin] 은 하위 할 일 창의 부모다. 다른 부모에게 치던 글이 되살아나면 그 제목을 알리는 줄을 보인다.
+/// [focusReturner] 는 시험이 바꿔 끼우는 자리다(기본값 = 실제 구현).
 Future<String?> showQuickAdd(
   BuildContext context, {
   required bool wide,
@@ -71,6 +75,7 @@ Future<String?> showQuickAdd(
   bool resultMode = false,
   QuickAddFocusReturner focusReturner = returnFocusToTextField,
   QuickAddDate? date,
+  QuickAddOrigin? origin,
 }) {
   Widget panel(_CandidateState candidates) => _QuickAddPanel(
     onSubmit: onSubmit,
@@ -81,6 +86,7 @@ Future<String?> showQuickAdd(
     candidates: candidates,
     focusReturner: focusReturner,
     date: date,
+    origin: origin,
   );
   if (wide) {
     return showDialog<String?>(
@@ -498,9 +504,11 @@ class _QuickAddPanel extends StatefulWidget {
     required this.candidates,
     required this.focusReturner,
     required this.date,
+    required this.origin,
   });
 
   final QuickAddDate? date;
+  final QuickAddOrigin? origin;
   final QuickAddSubmit onSubmit;
   final LocalStore store;
   final QuickAddDrafts drafts;
@@ -520,8 +528,22 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
   StreamSubscription<List<JsonRow>>? _tagSubscription;
   List<JsonRow> _tagRows = const [];
 
-  /// 만들어서 닫혔다: 닫을 때 글을 보관하지 않는다.
-  bool _done = false;
+  /// 저장을 기다리는 보내기의 수.
+  int _sending = 0;
+
+  /// 하위 창: 저장은 끝났는데 위에 날짜 창이 있어 닫기를 미룬 ID.
+  String? _closeAfterSheet;
+
+  /// 다른 부모에게 치던 글이 칸에 있으면 그 부모와 그 글.
+  QuickAddOrigin? _from;
+  String _fromText = '';
+  bool _noteShown = false;
+
+  /// 칸에 다른 부모에게 치던 글이 그대로 들어 있다.
+  bool get _fromOther =>
+      _from != null &&
+      _from!.parentId != widget.origin?.parentId &&
+      _controller.text.contains(_fromText);
 
   @override
   void initState() {
@@ -534,6 +556,14 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
         selection: TextSelection.collapsed(offset: restored.length),
       ),
     );
+    final from = widget.drafts.restoreOrigin(widget.draftKey);
+    if (from != null && restored.isNotEmpty) {
+      _from = from;
+      _fromText = restored;
+    }
+    _noteShown = _fromOther;
+    _controller.addListener(_updateNote);
+    widget.drafts.listen(widget.draftKey, _takeBack);
     // 「#」 후보 카드는 패널 밖(시트 위)에 그려지므로 후보 계산은 입력 칸의 주인인 여기서 하고 결과만 카드에 넘긴다.
     widget.candidates.onPick = _pickCandidate;
     _controller.addListener(_recomputeCandidates);
@@ -560,56 +590,116 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
     widget.candidates.update(names.isEmpty ? null : token, names);
   }
 
+  void _updateNote() {
+    if (mounted && _noteShown != _fromOther) {
+      setState(() => _noteShown = _fromOther);
+    }
+  }
+
+  /// 저장하지 못한 글을 칸에 돌려놓는다. 저장을 기다리는 사이 친 글은 그 뒤에 둔다.
+  void _takeBack(
+    String failed,
+    ScheduleDraft? schedule,
+    QuickAddOrigin? origin,
+  ) {
+    final current = _controller.text;
+    final text = widget.drafts.returnedText(widget.draftKey, failed, current);
+    final date = widget.date;
+    if (date != null) {
+      date.chosen = current.trim().isEmpty
+          ? schedule ?? date.chosen
+          : date.chosen ?? schedule;
+    }
+    if (origin != null) {
+      _from = origin;
+      _fromText = failed;
+    }
+    _controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    if (mounted) {
+      setState(() {}); // 날짜 단추의 색
+    }
+  }
+
   @override
   void dispose() {
+    widget.drafts.unlisten(widget.draftKey, _takeBack);
     _refocusTimer?.cancel();
     unawaited(_tagSubscription?.cancel());
     _controller.removeListener(_recomputeCandidates);
-    if (!_done) {
-      // 글이 비어 있으면 보관을 지운다.
-      widget.drafts.keep(
-        widget.draftKey,
-        _controller.text,
-        schedule: widget.date?.chosen,
-      );
-    }
+    _controller.removeListener(_updateNote);
+    // 남은 글을 보관한다. 비어 있으면 보관을 지운다. 보낸 글은 이미 칸에서 뗐다.
+    widget.drafts.keep(
+      widget.draftKey,
+      _controller.text,
+      schedule: widget.date?.chosen,
+      origin: _from != null && _controller.text.contains(_fromText)
+          ? _from
+          : widget.origin,
+    );
     _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
+    if (widget.resultMode && _sending > 0) {
+      return; // 하위 창은 하나만 만든다. 그 뒤에 친 글은 칸에 둔다
+    }
     final sent = _controller.text;
-    final sentDate = widget.date?.chosen;
-    final id = await widget.onSubmit(sent, sentDate);
-    if (id != null) {
-      // 저장하면 비운다 (F2 4). 저장하는 사이 닫혔고 맡겨 둔 글이 보낸 것과 다르면 이어 친 것이라 둔다.
-      if (mounted || widget.drafts.restore(widget.draftKey) == sent) {
-        widget.drafts.clear(widget.draftKey);
-      }
-      // 날짜는 보낸 것일 때만 비운다: 저장하는 사이 고른 다음 할 일의 날짜는 남긴다.
-      if (identical(widget.date?.chosen, sentDate)) {
-        widget.date?.chosen = null;
-      }
-      if (mounted) {
-        setState(() {}); // 날짜 단추의 색
+    if (quickInputBlockBlankTitle && sent.trim().isEmpty) {
+      return;
+    }
+    // 보내는 순간 글과 날짜를 함께 뗀다: 저장을 기다리는 사이 친 글·고른 날짜와 섞이지 않는다.
+    final schedule = widget.date?.chosen;
+    widget.date?.chosen = null;
+    widget.drafts.detached(widget.draftKey);
+    _controller.clear();
+    setState(() {}); // 날짜 단추의 색
+    _sending++;
+    String? id;
+    try {
+      id = await widget.onSubmit(sent, schedule);
+    } finally {
+      _sending--;
+      if (id == null) {
+        widget.drafts.giveBack(
+          widget.draftKey,
+          sent,
+          schedule: schedule,
+          origin: widget.origin,
+        );
       }
     }
     if (!mounted || id == null) {
       return;
     }
-    if (widget.resultMode) {
-      _done = true;
-      Navigator.of(context).pop(id);
-    } else if (quickAddKeepsOpenAfterSave) {
-      if (_controller.text == sent) {
-        _controller.clear(); // 저장하는 사이 친 글은 지우지 않는다
-      }
+    if (widget.resultMode || !quickAddKeepsOpenAfterSave) {
+      _close(widget.resultMode ? id : null);
+    } else if (ModalRoute.of(context)?.isCurrent ?? true) {
       _focus.requestFocus();
-    } else {
-      _done = true;
-      Navigator.of(context).pop();
     }
+  }
+
+  /// 창을 닫는다. 이미 닫히는 중이면 아무것도 하지 않고, 위에 다른 화면이 있으면 [_pickDate] 가 돌아온 뒤에 닫는다.
+  void _close(String? id) {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) {
+      return;
+    }
+    if (!route.isCurrent) {
+      _closeAfterSheet = id;
+      return;
+    }
+    Navigator.of(context).pop(id);
+  }
+
+  void _send() {
+    unawaited(_submit());
+    // 웹 접근성 모드에서는 단추가 입력 요소의 포커스를 가져간다 (도구 줄의 다른 단추와 같다).
+    _returnFocusToField(-1);
   }
 
   /// 날짜 단추: 달력 시트를 열고 고른 것을 담아 둔다.
@@ -625,6 +715,12 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
     }
     if (picked != null) {
       setState(() => date.chosen = picked);
+    }
+    final closing = _closeAfterSheet;
+    if (closing != null) {
+      _closeAfterSheet = null;
+      _close(closing);
+      return;
     }
     _returnFocusToField(cursor);
   }
@@ -675,6 +771,19 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_noteShown)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  str.quickAddFromOtherParent(_from!.title),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(quickAddHintColor),
+                    fontSize: 13,
+                  ),
+                ),
+              ),
             Semantics(
               label: str.a11yNewTaskTitle,
               child: TextField(
@@ -682,6 +791,8 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
                 focusNode: _focus,
                 autofocus: true,
                 textInputAction: TextInputAction.done,
+                // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 저장을 기다리는 사이 친 글자가 갈 곳이 없어진다 (Q230). 조합만 끝낸다.
+                onEditingComplete: _controller.clearComposing,
                 onSubmitted: (_) => unawaited(_submit()),
                 // 힌트 글자는 접근성 이름에 섞이지 않게 뺀다 (이름은 `새 할 일 제목` 그대로).
                 decoration: const InputDecoration(
@@ -731,26 +842,28 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
                   ),
                 ),
                 const Spacer(),
-                Semantics(
-                  label: str.a11yTaskAdd,
-                  button: true,
-                  onTap: () => unawaited(_submit()),
-                  excludeSemantics: true,
-                  child: IconButton.filled(
-                    onPressed: () => unawaited(_submit()),
-                    icon: const Icon(Icons.arrow_upward),
-                    // 원본 캡처 `11` 의 가로로 긴 알약 (필수 수정 6). 눌리는 자리는 48 높이까지 그대로 둔다.
-                    style: IconButton.styleFrom(
-                      fixedSize: const Size(
-                        quickAddSendButtonWidth,
-                        quickAddSendButtonHeight,
+                TextFieldTapRegion(
+                  child: Semantics(
+                    label: str.a11yTaskAdd,
+                    button: true,
+                    onTap: _send,
+                    excludeSemantics: true,
+                    child: IconButton.filled(
+                      onPressed: _send,
+                      icon: const Icon(Icons.arrow_upward),
+                      // 원본 캡처 `11` 의 가로로 긴 알약 (필수 수정 6). 눌리는 자리는 48 높이까지 그대로 둔다.
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size(
+                          quickAddSendButtonWidth,
+                          quickAddSendButtonHeight,
+                        ),
+                        minimumSize: const Size(
+                          quickAddSendButtonWidth,
+                          quickAddSendButtonHeight,
+                        ),
+                        padding: EdgeInsets.zero,
+                        shape: const StadiumBorder(),
                       ),
-                      minimumSize: const Size(
-                        quickAddSendButtonWidth,
-                        quickAddSendButtonHeight,
-                      ),
-                      padding: EdgeInsets.zero,
-                      shape: const StadiumBorder(),
                     ),
                   ),
                 ),
