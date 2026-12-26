@@ -426,6 +426,28 @@ void main() {
       });
     }
 
+    test('§8.3 부모 완료가 들어간 직후 남이 하위를 포기: 내 되돌리기가 덮지 않는다', () async {
+      await start(child: true);
+      offline();
+      await complete('x');
+      await reopen('k');
+      var abandoned = false;
+      // 서버가 하위를 닫고 답한 뒤, 앱이 하위 행을 읽기 전이다.
+      final close = b.h.remote.rpcHandlers['set_task_status']!;
+      b.h.remote.rpcHandlers['set_task_status'] = (args) {
+        final result = close(args);
+        if (!abandoned && server('k')['status'] == 'completed') {
+          abandoned = true;
+          abandon('k');
+        }
+        return result;
+      };
+      await online();
+
+      expect(abandoned, isTrue);
+      await expectStatus('k', 'abandoned', noticed: true);
+      await b.dispose();
+    });
   });
 
   group('§5.5 Q225 마지막 항목 체크로 닫히는 길', () {
