@@ -547,7 +547,9 @@ extension SyncEngineRepeatGuard on SyncEngine {
       };
     } else {
       final children = args['p_completed_child_ids'];
-      if (children is! List) {
+      // 그 할 일 자신의 완료는 여기서 손대지 않는다: 충돌로 돌아오거나 [_wouldCloseSeries] 가 막는다.
+      if (children is! List ||
+          (payload['target'] as Map?)?['id'] == taskId) {
         return null;
       }
       // 반복이 된 할 일의 아래도 닫지 않는다 (§5.5, A40).

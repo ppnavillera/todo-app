@@ -69,7 +69,13 @@ Future<void> _reportFailure(
   String taskId,
   VoidCallback onFailed,
 ) async {
-  if (await session.store.getRow('tasks', taskId) == null) {
+  var gone = false;
+  try {
+    gone = await session.store.getRow('tasks', taskId) == null;
+  } on Object {
+    // 저장소를 읽지 못해 저장이 실패한 것이다: 일반 안내로 알린다.
+  }
+  if (gone) {
     session.engine.noticeTaskGone(taskId);
   } else {
     onFailed();
