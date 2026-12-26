@@ -320,6 +320,10 @@ main(`85827c5`)은 같은 자리에 「**내가 올린 만큼일 때만** 올린
 | `delete_list`, `put_pins`, `set_plan`, `purge_tasks` | version 처리 없음 | `delete_list` 는 삭제 표시·부모만 | 올리지 않음 | 덮이지 않음 | 시험 없음 (올리는 코드가 없다) |
 | 수정(`update_row`)의 응답 | `_applyUpdateResult` | 예 | 보낸 version + 1, 앞서 있으면 내림 | main 의 C1 이 막음 | 있던 시험 |
 | 충돌 응답 (`_handleRpcConflict`) | 서버 행으로 복원 | 예 (건너뛰기) | 응답만 잃은 때 기대 version + 1 | 덮이지 않음 | 「끊긴 채 건너뛴 뒤…」 2건 |
+| 할 일·행 넣기 (`insert_task`, `insert_row`) | 응답을 쓰지 않음 | 아니오 (덮어 입히지 않음) | 올리지 않음 | 덮이지 않음 (합11, 코드로 확인) | 시험 없음 |
+| 정렬·고정 등의 upsert, 행 지우기 | 응답을 쓰지 않음 | 정렬 값만 | 올리지 않음 | 덮이지 않음 (합11, 코드로 확인) | 시험 없음 |
+| 남은 것의 다시 넣기 (`_sendRebuilt`) | 서버 행을 먼저 읽음 | 아니오 | version 이 1 일 때만 내 값을 보내고 아니면 서버 값을 둠. 올리지 않음 | 덮이지 않음 (합11, 코드로 확인) | 있던 시험 |
+| 알림 저장 (5B, 수정의 응답) | `_applyUpdateResult` | 예 | 수정의 응답과 같음 | 덮이지 않음 | `late_reminder_response_test` |
 
 표에서 합1~합3 밖에 새로 덮이는 곳은 찾지 못했다. 모두 가짜 서버로 본 것이다.
 
@@ -339,3 +343,12 @@ main(`85827c5`)은 같은 자리에 「**내가 올린 만큼일 때만** 올린
 
 
 검토 고침 뒤의 검사(2026-12-26): `flutter analyze` 0, `test/data`·`features`·`app`·`architecture`·`core` 3949 통과, `test/core` Chrome 1631 통과, `TZ=America/New_York` 1631 통과.
+
+## main 으로 옮기기 전에 풀 것
+
+| 번호 | 내용 |
+|---|---|
+| 합9 | 합2·합3 의 고침(적어 둔 version + 1 일 때만 올림)이 뒤에 선 완료·삭제를 「다른 기기에서 바뀜」과 함께 취소하는 경우가 있다. 다른 기기가 없어도 난다. 안내는 뜨고 할 일과 글은 남는다. `harness/reviews/review-merge-main.md` 합9. **합2·합3 을 main 에 옮기기 전에 먼저 푼다** |
+
+합5~합10 과 재낮1~3 은 고치지 않았다.
+
