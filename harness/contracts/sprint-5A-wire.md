@@ -227,3 +227,56 @@ main(`85827c5`)은 같은 자리에 「**내가 올린 만큼일 때만** 올린
 | P10·P11 | `_bumpExpected` | 변경 없음 | `from` 일 때만, 기록을 함께 | 5A 그대로 |
 
 합칠 때 조심할 것: 5A 의 「일정이 남의 것이면 바로 나간다」를 P1 에 그대로 두면 main 이 그 자리에 옮긴 **대기열에서 빼기**까지 건너뛰어 같은 수정이 다시 나간다.
+
+## main 을 합친 결과 (2026-12-26)
+
+로컬 main `85827c5` 를 `cd91c4a` 로 합쳤다. push 하지 않았고 `sprint-5b-wire` 에는 아직 합치지 않았다.
+
+| 충돌 | 푼 것 |
+|---|---|
+| `sync_engine.dart` | 일정·반복 확인(5A) 다음에 「내가 올린 만큼」(main). 수정 응답에서 일정이 남의 것이면 올리기만 건너뛰고 대기열 빼기·되돌리기는 한다 (`_bumpLaterEdits(raise:)`) |
+| `sync_engine_detail.dart` | R9 의 할 일: 일정 확인 → `_bumpOwnVersion` → `_bumpLaterRpcs(server:)` |
+| `sync_engine_store.dart` | `_bumpOwnVersion` 이 서버 행을 받아, 반복을 아직 모르면 로컬을 올리지 않고 완료의 기록을 함께 올린다 |
+| `home_shell.dart`, `settings_route.dart` | main 의 `settingsRoute` 를 쓰고 `onUserLogout`·`onLogoutFailed` 를 넘긴다 |
+| `sync_session.dart`, `settings_screen.dart`, `app_harness.dart` | 양쪽의 import·생성자 인자를 모두 둠 |
+
+### 표의 줄마다 있는 시험
+
+보호를 하나씩 끄고 `test/data`·`test/features/task_detail` 를 돌려 확인했다.
+
+| 번호 | main 의 보호를 지키는 시험 | 5A 의 보호를 지키는 시험 |
+|---|---|---|
+| P1·P13 | `§8.3 무작위 순서 · text·items·switch`, `§8.3 응답 뒤 다음 당겨오기 전에 친 글…`, `§8.3 Q212 ②…` | `merged_guard_test` 「수정의 응답에 남의 일정이 섞이면…」, `§8.3 A18c …`(건너뛰기 항목) |
+| P2·P3 | `§8.3 지워진 체크 항목의 이름 저장…` | `schedule_conflict_test` 「§8.3 일정 열 묶음」 |
+| P4·P4' | `§8.3 A1 체크 항목 완료(R9) 뒤의 할 일 저장…` | `merged_guard_test` 「항목 체크(R9)의 응답에 남의 일정…」, `closed_record_bump_test` 「P4 … 다음 당겨오기 전에도」 |
+| P5·P12 | 합치며 바뀌지 않음 (있던 시험) | 해당 없음 |
+| P6·P8·P9 | `§8.3 A5 체크리스트 전환의 응답을 잃은 뒤…`, `§7.7 §8.3 다시 보낸 완료 RPC…` | `§5.9.7 되돌리기 응답으로 version 만 받은 반복 할 일…`, `§5.9.7 §8.3 … 선 건너뛰기도 … 버리고 안내한다`, `closed_record_bump_test`. **P6 의 일정 확인만 끄면 실패하는 시험이 없다**: main 의 조건이 먼저 막는다 |
+| P7 | `§8.3 Q212 ② … 함께 닫힌 하위의 뒤 본문 저장` | `closed_child_version_test`. **P7 의 일정 확인만 끄면 실패하는 시험이 없다**: main 의 `childVersion - 1` 조건이 먼저 막는다 |
+| P8' | 합치며 바뀌지 않음 | 있던 5A 시험 |
+| P10·P11 | 합치며 바뀌지 않음 | `closed_record_bump_test` 「P10 … 다음 당겨오기 전에도」와 있던 P 줄 |
+
+### 재20·재21·재22
+
+| 번호 | 합치기 전 (`062a429`) | 합친 직후 | 지금 |
+|---|---|---|---|
+| 재20 (남이 제목을 바꾼 뒤의 수정) | 3건 실패 | 통과 (main 의 「내가 올린 만큼」으로 닫힘) | 시험만 남김 |
+| 재21 (닫기에서 뺀 하위가 이 기기에만 완료) | 2건 실패 | 2건 실패 | `2b09c23` 로 고침 |
+| 재22 (함께 삭제 때 안내가 안 보임) | 폭 500·800 실패 | 같음 | `2b09c23` 로 고침 |
+
+### 두 기기 무작위 시험
+
+`plan`(두 기기)·`plan-one`(한 기기)을 더했다. 기본 40 씨앗, 12초쯤. 씨앗은 고정이다.
+
+- 여기서 찾아 고친 것: 부모 완료가 함께 닫은 하위의 version 을 받지 않아, 당겨오기 전에 누른 하위 되돌리기가 충돌로 버려졌다 (`41bdbdd`, `closed_child_version_test`). main 에도 있던 동작이다.
+- 끈 보호와 실패: 일정 묶음 병합(`_settleSchedule`) → 「남의 일정이 덮임」 6/1200. 위의 하위 version 받기 → 「거짓 안내」 1/400. main 의 「내가 올린 만큼」 세 가지 → 같은 파일의 `text`·`items`·`switch` 가 실패한다.
+- **`plan` 이 잡지 못하는 것**: `_scheduleMoved`, 반복 닫기 빼기(`_withoutClosing`·`_keepLaterRepeatingOpen`), 완료의 기록, 건너뛰기의 닫힘 확인. 이것들은 위 표의 작은 시험이 지킨다. 여러 조작이 정해진 순서로 겹쳐야 해서 무작위로는 드물다.
+
+### 남은 것
+
+| 무엇 | 심각도 | 내용 |
+|---|---|---|
+| 응답을 잃은 RPC 의 거짓 안내 | 낮음 | 항목 체크(R9)는 「이미 목표 상태」 판정이 없어, 서버가 받았는데 응답만 잃으면 다시 보낼 때 「다른 기기에서 바뀌었습니다」가 뜬다. 내 값은 들어가 있다. `plan-one` 은 잃은 적이 있으면 안내를 허용한다. 가짜 서버로만 확인했다 |
+| 5B 에 합칠 때 | | 세션 끝 시험에 알림 창 2개(선택·사용자 설정)를 더한다. 버리는 복사본에서 시험 삼아 합쳐 충돌이 없고 `test/data`·`features`·`app`·`architecture`·`core` 4001건과 알림 창 2개가 통과했다 |
+| 반복을 모르고 보낸 닫기 (낮5) | 낮음 | 그대로. 스프린트 6 |
+
+마지막 검사(2026-12-26): `flutter analyze` 0, `test/data`·`features`·`app`·`architecture`·`core` 3932 통과, `test/core` Chrome 1631 통과, `TZ=America/New_York` 1631 통과. 서버·브라우저·기기에서는 확인하지 않았다.
