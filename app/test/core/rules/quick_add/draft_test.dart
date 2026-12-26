@@ -60,4 +60,47 @@ void main() {
   test('§5.7 새 보관소(앱을 다시 불러온 것)는 비어 있다', () {
     expect(QuickAddDrafts().restore(QuickAddDraftKey.general), '');
   });
+
+  group('§5.7 Q230 저장하지 못한 글을 돌려놓는다', () {
+    const key = QuickAddDraftKey.general;
+
+    test('친 글이 없으면 보낸 글 그대로, 있으면 「보낸 글 + 공백 + 친 글」', () {
+      expect(QuickAddDrafts().returnedText(key, '장보기', ''), '장보기');
+      expect(QuickAddDrafts().returnedText(key, '장보기', '  '), '장보기');
+      expect(QuickAddDrafts().returnedText(key, '장보기', '세탁소'), '장보기 세탁소');
+    });
+
+    test('차례로 실패한 것은 보낸 순서로 앞에 쌓인다', () {
+      final drafts = QuickAddDrafts()..keep(key, '우체국');
+      drafts
+        ..giveBack(key, '장보기')
+        ..giveBack(key, '세탁소');
+      expect(drafts.restore(key), '장보기 세탁소 우체국');
+    });
+
+    test('돌려놓은 글을 다시 보냈으면 순서 기록을 새로 시작한다', () {
+      final drafts = QuickAddDrafts()..giveBack(key, '장보기');
+      drafts
+        ..detached(key)
+        ..keep(key, '')
+        ..keep(key, '장보기')
+        ..giveBack(key, '장보기 하나');
+      expect(drafts.restore(key), '장보기 하나 장보기');
+    });
+
+    test('창이 열려 있으면 보관함이 아니라 그 창이 받는다', () {
+      final drafts = QuickAddDrafts();
+      final got = <String>[];
+      void receive(String failed, Object? schedule, Object? origin) =>
+          got.add(failed);
+      drafts.listen(key, receive);
+      drafts.giveBack(key, '장보기');
+      expect(got, ['장보기']);
+      expect(drafts.restore(key), '');
+      drafts
+        ..unlisten(key, receive)
+        ..giveBack(key, '세탁소');
+      expect(drafts.restore(key), '세탁소');
+    });
+  });
 }

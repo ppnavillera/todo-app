@@ -189,6 +189,37 @@ void main() {
     );
   }
 
+  testWidgets(
+    '§5.5 Q228 한 부모에서 치던 글이 다른 부모의 「하위 할일 추가」 칸에 되살아나면 어느 부모의 것인지 알린다',
+    (tester) async {
+      final bed = await openDetailApp(
+        tester,
+        size: const Size(1400, 900),
+        seed: (bed) => seedChain(bed, 2),
+      );
+      final note = find.text('「단계0」에 추가하려던 글입니다.');
+      Future<void> closePanel() async {
+        await closeQuickAddWithEsc(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        await settle(tester);
+      }
+
+      await openRow(tester, '단계0');
+      await tapAt(tester, semantics('하위 할일 추가'));
+      await tester.enterText(qaField(), '우유 사기');
+      await closePanel();
+      await tapAt(tester, semantics('하위 할일 추가'));
+      expect(note, findsNothing, reason: '같은 부모');
+      await closePanel();
+      await descendTo(tester, 1);
+      await tapAt(tester, semantics('하위 할일 추가'));
+      expect(tester.widget<TextField>(qaField()).controller!.text, '우유 사기');
+      expect(note, findsOneWidget);
+      await closePanel();
+      await closeApp(tester, bed);
+    },
+  );
+
   testWidgets('§5.5 A23 노트의 ⋮ 시트에는 「하위 할일 추가」 줄이 없다', (tester) async {
     final bed = await openDetailApp(tester);
     await openRow(tester, '메모');

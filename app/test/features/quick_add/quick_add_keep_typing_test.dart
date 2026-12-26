@@ -1,0 +1,541 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/core/rules/quick_add/draft.dart';
+import 'package:todo_app/core/rules/quick_date/quick_date.dart';
+import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
+import 'package:todo_app/features/quick_add/quick_add.dart';
+import 'package:todo_app/features/quick_date/date_sheet.dart';
+
+import '../../support/app_harness.dart';
+import '../../support/memory_local_store.dart';
+import '../../support/menu_steps.dart';
+import '../../support/quick_add_steps.dart';
+
+/// 저장이 끝나기 전에 이어 친 글 (spec §5.7·§5.5, Q228·Q230, 3C 재검수 G1·G3). 저장이 몇 초 늦어도(큰 당겨오기 중) 친 글은
+/// 칸에 들어가고, 보낸 것·이어 친 것·고른 날짜가 섞이거나 없어지지 않는다.
+///
+/// 글은 `enterText` 로 넣지 않는다: 칸을 다시 누르고 글을 통째로 바꿔, 포커스가 빠진 것과 보낸 글 뒤에 붙는 것을 가린다.
+/// 입력 연결이 살아 있는 칸에 지금 글 뒤로 덧붙인다 ([Panel.type]).
+class Panel {
+  Panel(this.tester, this.drafts, this.date);
+
+  final WidgetTester tester;
+  final QuickAddDrafts drafts;
+  final QuickAddDate date;
+
+  /// 저장으로 넘어온 것.
+  final calls = <(String, ScheduleDraft?)>[];
+  final pending = <Completer<String?>>[];
+
+  /// 다음에 열 때의 하위 할 일 창의 부모.
+  QuickAddOrigin? origin;
+
+  /// 창이 닫히며 돌려준 값.
+  String? result;
+  bool closed = false;
+
+  Future<String?> submit(String text, ScheduleDraft? schedule) {
+    calls.add((text, schedule));
+    final done = Completer<String?>();
+    pending.add(done);
+    return done.future;
+  }
+
+  TextField get field => tester.widget<TextField>(quickAddField);
+
+  String get text => field.controller!.text;
+
+  /// 자판으로 [more] 를 친다. 포커스가 없으면 글자는 갈 곳이 없다.
+  Future<void> type(String more) async {
+    if (quickAddField.evaluate().isEmpty || !field.focusNode!.hasFocus) {
+      return;
+    }
+    final next = field.controller!.text + more;
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      ),
+    );
+    await tester.pump();
+  }
+
+  Future<void> enter() async {
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+  }
+
+  /// [n] 번째 저장이 끝난다.
+  Future<void> finish([int n = 0, String? id = 'id']) async {
+    pending[n].complete(id);
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+  }
+
+  Future<void> esc() async {
+    await closeQuickAddWithEsc(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+  }
+}
+
+const Key _open = Key('open-quick-add');
+
+ScheduleDraft day(int d) =>
+    ScheduleDraft(date: DateSpec(start: DateTime(2026, 11, d), isAllDay: true));
+
+Future<Panel> open(
+  WidgetTester tester, {
+  Size size = const Size(1400, 900),
+  bool resultMode = false,
+  Future<ScheduleDraft?> Function(BuildContext context)? pick,
+  QuickAddDrafts? drafts,
+  QuickAddOrigin? origin,
+}) async {
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  final panel = Panel(
+    tester,
+    drafts ?? QuickAddDrafts(),
+    QuickAddDate((context, _) async => pick?.call(context)),
+  )..origin = origin;
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            key: _open,
+            onPressed: () async {
+              panel.closed = false;
+              panel.result = await showQuickAdd(
+                context,
+                wide: size.width >= 600,
+                store: MemoryLocalStore(),
+                drafts: panel.drafts,
+                draftKey: resultMode
+                    ? QuickAddDraftKey.subtask
+                    : QuickAddDraftKey.general,
+                resultMode: resultMode,
+                date: panel.date,
+                origin: panel.origin,
+                onSubmit: panel.submit,
+              );
+              panel.closed = true;
+            },
+            child: const Text('열기'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await reopen(tester);
+  return panel;
+}
+
+Future<void> tapOn(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.tap(finder);
+  await settle(tester);
+  await tester.pump(const Duration(milliseconds: 500));
+  await settle(tester);
+}
+
+Finder inSheet(String name) => find.descendant(
+  of: find.byType(DateSheet),
+  matching: find.bySemanticsLabel(name),
+);
+
+Future<void> reopen(WidgetTester tester) async {
+  await tester.tap(find.byKey(_open));
+  await settle(tester);
+  await tester.pump(const Duration(milliseconds: 500));
+  await settle(tester);
+}
+
+Future<void> done(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await settle(tester, rounds: 8);
+}
+
+/// 「장보기」를 친다 (칸은 열릴 때 포커스를 가진다).
+Future<void> send(Panel p, {bool button = false}) async {
+  await p.type('장보기');
+  if (button) {
+    await p.tester.tap(quickAddSend);
+    await p.tester.pump();
+  } else {
+    await p.enter();
+  }
+  await settle(p.tester);
+}
+
+void main() {
+  for (final button in [false, true]) {
+    testWidgets(
+      '§5.7 Q230 저장 중에도 칸의 포커스와 입력 연결이 그대로다 · ${button ? '보내기 단추' : 'Enter'}',
+      (tester) async {
+        final p = await open(tester);
+        await send(p, button: button);
+        expect(p.calls.map((c) => c.$1), ['장보기']);
+        expect(p.field.focusNode!.hasFocus, isTrue);
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+        await p.finish();
+        await done(tester);
+      },
+    );
+
+    testWidgets(
+      '§5.7 Q230 저장이 늦는 사이 친 다음 글만 칸에 남는다 · ${button ? '보내기 단추' : 'Enter'}',
+      (tester) async {
+        final p = await open(tester);
+        await send(p, button: button);
+        await p.type('세');
+        await tester.pump(const Duration(seconds: 3));
+        await p.type('탁소');
+        expect(p.text, '세탁소');
+        await p.finish();
+        expect(p.text, '세탁소');
+        expect(p.field.focusNode!.hasFocus, isTrue);
+        await done(tester);
+      },
+    );
+  }
+
+  testWidgets('§5.7 Q230 저장 중에 Enter 를 또 쳐도 할 일은 하나다', (tester) async {
+    final p = await open(tester);
+    await send(p);
+    await p.enter();
+    await settle(tester);
+    await p.finish();
+    expect(p.calls, hasLength(1));
+    await done(tester);
+  });
+
+  testWidgets('§5.7 Q230 저장 중에 다음 글과 Enter: 둘이 차례로, 섞이지 않는다', (tester) async {
+    final p = await open(tester);
+    await send(p);
+    await p.type('세탁소');
+    await p.enter();
+    await settle(tester);
+    await p.finish(0);
+    await p.finish(1);
+    expect(p.calls.map((c) => c.$1), ['장보기', '세탁소']);
+    expect(p.text, '');
+    await done(tester);
+  });
+
+  group('§5.7 저장이 늦게 실패하면 친 글이 모두 남는다', () {
+    for (final more in [false, true]) {
+      final want = more ? '장보기 세탁소' : '장보기';
+
+      testWidgets('창이 열려 있음 · ${more ? '이어 친 글 있음' : '이어 친 글 없음'}', (
+        tester,
+      ) async {
+        final p = await open(tester);
+        p.date.chosen = day(11);
+        await send(p);
+        if (more) {
+          await p.type('세탁소');
+        }
+        await p.finish(0, null);
+        expect(p.text, want);
+        expect(p.date.chosen?.date.start, DateTime(2026, 11, 11));
+        await done(tester);
+      });
+
+      testWidgets('창을 닫은 뒤 · ${more ? '이어 친 글 있음' : '이어 친 글 없음'}', (
+        tester,
+      ) async {
+        final p = await open(tester);
+        p.date.chosen = day(11);
+        await send(p);
+        if (more) {
+          await p.type('세탁소');
+        }
+        await p.esc();
+        await p.finish(0, null);
+        expect(p.drafts.restore(QuickAddDraftKey.general), want);
+        expect(
+          p.drafts.restoreSchedule(QuickAddDraftKey.general)?.date.start,
+          DateTime(2026, 11, 11),
+        );
+        await done(tester);
+      });
+
+      testWidgets('닫고 다시 연 뒤 · ${more ? '이어 친 글 있음' : '이어 친 글 없음'}', (
+        tester,
+      ) async {
+        final p = await open(tester);
+        await send(p);
+        await p.esc();
+        await reopen(tester);
+        if (more) {
+          await p.type('세탁소');
+        }
+        await p.finish(0, null);
+        expect(p.text, want);
+        await p.esc();
+        expect(p.drafts.restore(QuickAddDraftKey.general), want);
+        await done(tester);
+      });
+    }
+
+    testWidgets('차례로 보낸 둘이 모두 실패하면 보낸 순서로 남고, 그 뒤에 치던 글이 온다', (tester) async {
+      final p = await open(tester);
+      await send(p);
+      await p.type('세탁소');
+      await p.enter();
+      await settle(tester);
+      await p.type('우체국');
+      await p.finish(0, null);
+      await p.finish(1, null);
+      expect(p.text, '장보기 세탁소 우체국');
+      await done(tester);
+    });
+  });
+
+  group('§5.7 날짜는 글과 함께 간다 (merge-5b-check 1번)', () {
+    testWidgets('날짜가 다른 둘을 저장 중에 이어 보내면 각자의 날짜로 저장된다', (tester) async {
+      final p = await open(tester);
+      p.date.chosen = day(11);
+      await send(p);
+      expect(p.date.chosen, isNull);
+      p.date.chosen = day(12);
+      await p.type('세탁소');
+      await p.enter();
+      await settle(tester);
+      await p.finish(0);
+      await p.finish(1);
+      expect([for (final c in p.calls) c.$2?.date.start?.day], [11, 12]);
+      await done(tester);
+    });
+
+    testWidgets('날짜를 고른 뒤 보내고 이어 보내면 둘째는 날짜가 없다', (tester) async {
+      final p = await open(tester);
+      p.date.chosen = day(11);
+      await send(p);
+      await p.type('세탁소');
+      await p.enter();
+      await settle(tester);
+      await p.finish(0);
+      await p.finish(1);
+      expect([for (final c in p.calls) c.$2?.date.start?.day], [11, null]);
+      await done(tester);
+    });
+
+    testWidgets('저장 전에 닫으면 다시 열 때 다음 글만 있고 앞의 날짜는 없다', (tester) async {
+      final p = await open(tester);
+      p.date.chosen = day(11);
+      await send(p);
+      await p.type('세탁소');
+      await p.esc();
+      await p.finish();
+      expect(p.drafts.restore(QuickAddDraftKey.general), '세탁소');
+      expect(p.drafts.restoreSchedule(QuickAddDraftKey.general), isNull);
+      await done(tester);
+    });
+
+    testWidgets('저장 중에 고른 다음 날짜는 저장이 끝나도 남는다', (tester) async {
+      final p = await open(tester);
+      p.date.chosen = day(11);
+      await send(p);
+      p.date.chosen = day(12);
+      await p.finish();
+      expect(p.date.chosen?.date.start?.day, 12);
+      await done(tester);
+    });
+  });
+
+  group('§5.5 Q228 하위 할 일 창', () {
+    for (final (name, size) in [
+      ('아래 시트', const Size(500, 900)),
+      ('가운데 대화상자', const Size(1400, 900)),
+    ]) {
+      testWidgets('저장 중 친 글은 창이 닫힌 뒤 보관함에 있다 · $name', (tester) async {
+        final p = await open(tester, size: size, resultMode: true);
+        await send(p);
+        await p.type('세탁소');
+        await p.finish();
+        expect(p.closed, isTrue);
+        expect(p.result, 'id');
+        expect(p.calls, hasLength(1));
+        expect(p.drafts.restore(QuickAddDraftKey.subtask), '세탁소');
+        await done(tester);
+      });
+    }
+
+    testWidgets('저장 중에 Enter 를 또 쳐도 둘째를 만들지 않고 글이 남는다', (tester) async {
+      final p = await open(tester, resultMode: true);
+      await send(p);
+      await p.type('세탁소');
+      await p.enter();
+      await settle(tester);
+      expect(p.calls, hasLength(1));
+      expect(p.text, '세탁소');
+      await p.finish();
+      expect(p.drafts.restore(QuickAddDraftKey.subtask), '세탁소');
+      await done(tester);
+    });
+
+    testWidgets('저장 중에 연 날짜 창은 저장이 끝나도 닫히지 않고, 닫은 뒤에 하위 창이 닫힌다', (
+      tester,
+    ) async {
+      final p = await open(
+        tester,
+        resultMode: true,
+        pick: (context) => showDialog<ScheduleDraft>(
+          context: context,
+          builder: (context) => AlertDialog(
+            content: TextButton(
+              onPressed: () => Navigator.of(context).pop(day(12)),
+              child: const Text('고르기'),
+            ),
+          ),
+        ),
+      );
+      await send(p);
+      await tester.tap(semantics('날짜'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
+      await p.finish();
+      expect(find.text('고르기'), findsOneWidget);
+      expect(p.closed, isFalse);
+      await tester.tap(find.text('고르기'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
+      expect(p.closed, isTrue);
+      expect(p.result, 'id');
+      await done(tester);
+    });
+
+    testWidgets('창을 닫는 중에 저장이 끝나도 아래 화면은 남는다', (tester) async {
+      final p = await open(tester, resultMode: true);
+      await send(p);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump(const Duration(milliseconds: 30)); // 닫히는 중
+      p.pending[0].complete('id');
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(find.byKey(_open), findsOneWidget);
+      expect(quickAddField, findsNothing);
+      expect(tester.takeException(), isNull);
+      await done(tester);
+    });
+  });
+
+  group('§5.5 Q228 되살아난 글이 어느 부모의 것인지 알린다', () {
+    const a = (parentId: 'a', title: '이사 준비');
+    const b = (parentId: 'b', title: '');
+    final note = find.text('「이사 준비」에 추가하려던 글입니다.');
+
+    Future<Panel> openA(WidgetTester tester) =>
+        open(tester, resultMode: true, origin: a);
+
+    Future<void> openUnder(Panel p, QuickAddOrigin origin) async {
+      p.origin = origin;
+      await reopen(p.tester);
+    }
+
+    testWidgets('저장 중에 친 글: 다른 부모에서는 줄이 보이고 같은 부모에서는 없다', (tester) async {
+      final p = await openA(tester);
+      await send(p);
+      await p.type('세탁소');
+      await p.finish();
+      await openUnder(p, a);
+      expect(p.text, '세탁소');
+      expect(note, findsNothing);
+      await p.esc();
+      await openUnder(p, b);
+      expect(p.text, '세탁소');
+      expect(note, findsOneWidget);
+      await p.esc();
+      await done(tester);
+    });
+
+    testWidgets('보지 않고 닫아도 부모는 처음 것으로 남는다', (tester) async {
+      final p = await openA(tester);
+      await p.type('세탁소');
+      await p.esc();
+      await openUnder(p, b);
+      await p.type(' 하나');
+      await p.esc();
+      await openUnder(p, b);
+      expect(note, findsOneWidget);
+      await p.esc();
+      await done(tester);
+    });
+
+    testWidgets('글을 지우거나 보내면 줄이 사라지고 그 뒤의 글은 지금 부모의 것이다', (tester) async {
+      final p = await openA(tester);
+      await p.type('세탁소');
+      await p.esc();
+      await openUnder(p, b);
+      expect(note, findsOneWidget);
+      await p.enter();
+      await settle(tester);
+      expect(note, findsNothing);
+      await p.type('새 글');
+      await p.finish();
+      await openUnder(p, b);
+      expect(p.text, '새 글');
+      expect(note, findsNothing);
+      await p.esc();
+      await done(tester);
+    });
+
+    testWidgets('보낸 것이 실패해 다른 부모의 창에 돌아와도 줄이 보인다', (tester) async {
+      final p = await openA(tester);
+      await send(p);
+      await p.esc();
+      await openUnder(p, b);
+      await p.finish(0, null);
+      expect(p.text, '장보기');
+      expect(note, findsOneWidget);
+      await p.esc();
+      await done(tester);
+    });
+  });
+
+  group('§5.7 연달아 보낸 둘은 보낸 순서로 만든다', () {
+    testWidgets('날짜 있는 첫째가 시간대 읽기를 기다려도 날짜 없는 둘째가 앞지르지 않는다', (tester) async {
+      final handle = tester.ensureSemantics();
+      final zone = Completer<String?>();
+      final bed = await openMenuApp(
+        tester,
+        size: const Size(1400, 900),
+        readTimeZoneName: () => zone.future,
+      );
+      await openQuickAdd(tester);
+      await tapOn(tester, semantics('날짜'));
+      await tapOn(tester, inSheet('내일'));
+      await tapOn(tester, inSheet('저장'));
+      expect(find.byType(DateSheet), findsNothing);
+      await typeAndSend(tester, '첫째');
+      await typeAndSend(tester, '둘째');
+      zone.complete('Asia/Seoul');
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester, rounds: 12);
+      expect(
+        [
+          for (final row in bed.harness.remote.insertedPayloads)
+            (row['title'], row['start_local']),
+        ],
+        [('첫째', '2026-11-11T00:00'), ('둘째', null)],
+      );
+      await closeQuickAddWithEsc(tester);
+      await tester.pump(const Duration(seconds: 1));
+      await closeApp(tester, bed);
+      handle.dispose();
+    });
+  });
+}
