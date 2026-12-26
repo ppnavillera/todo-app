@@ -24,6 +24,7 @@ void main() {
     bool fromQuickAdd = false,
     Size size = const Size(420, 900),
     Clock? clock,
+    List<DateTime> exDates = const [],
   }) {
     final zones = testZones();
     return openFrom<DateSheetResult>(
@@ -36,6 +37,7 @@ void main() {
         pro: pro,
         onOpenSettings: () => settingsOpened++,
         fromQuickAdd: fromQuickAdd,
+        exDates: exDates,
       ),
       size: size,
     );
@@ -92,6 +94,27 @@ void main() {
       expect(saved(results), initial);
       semantics.dispose();
     });
+  });
+
+  testWidgets('§5.9.8 반복 기준만 바꿔도 옅은 회차가 제외 날짜를 무시한다', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await open(
+      tester,
+      initial: ScheduleDraft(
+        date: DateSpec(start: d(2026, 12, 24), isAllDay: true),
+        rule: 'RRULE:FREQ=DAILY',
+        basis: '0',
+      ),
+      exDates: [d(2026, 12, 26)],
+    );
+    expect(find.bySemanticsLabel('12월 26일'), findsOneWidget);
+    final repeatRow = find.bySemanticsLabel(RegExp('^반복 (?!종료|지우기)'));
+    await tester.ensureVisible(repeatRow);
+    await tester.tap(repeatRow);
+    await tester.pumpAndSettle();
+    await press(tester, '매일'); // 규칙은 그대로고 기준만 바뀐다
+    expect(find.bySemanticsLabel('12월 26일, 반복 예정'), findsOneWidget);
+    semantics.dispose();
   });
 
   group('§5.9.2 완료한 회차가 있는 「특정 날짜」', () {
