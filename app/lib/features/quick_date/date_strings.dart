@@ -33,6 +33,8 @@ String clockText(int minuteOfDay) =>
     '${(minuteOfDay ~/ 60).toString().padLeft(2, '0')}:${(minuteOfDay % 60).toString().padLeft(2, '0')}';
 
 const String timeRow = '시간';
+const String reminderRow = '알림';
+const String clearReminders = '알림 지우기';
 const String repeatRow = '반복';
 const String repeatEndRow = '반복 종료';
 const String noneValue = '없음';

@@ -655,6 +655,17 @@ class SyncEngine {
     (data) => data['quickDate'] = {..._asMap(data['quickDate']), 'mode': mode},
   );
 
+  /// 최근 사용 알림 (`user_settings.data.recentReminders`, §7.4). 다른 쪽(종일·시간 지정) 목록은 그대로 둔다.
+  Future<void> setRecentReminders({
+    required bool isAllDay,
+    required List<String> reminders,
+  }) => _changeUserSettingsData(
+    (data) => data['recentReminders'] = {
+      ..._asMap(data['recentReminders']),
+      isAllDay ? 'allDay' : 'timed': reminders,
+    },
+  );
+
   /// 로컬 `user_settings` 행(사용자당 한 행)의 `data` 를 복사해 [change] 로 고친 뒤 한 번 쓴다. 행이 아직 없으면 새로 넣는다.
   Future<void> _changeUserSettingsData(
     void Function(Map<String, Object?> data) change,

@@ -172,12 +172,12 @@ void main() {
   });
 
   group('§5.6 달력 시트', () {
-    testWidgets('§5.6 날짜 없이 ✓ 면 오늘 종일, 삭제 단추와 알림 줄은 없다', (tester) async {
+    testWidgets('§5.6 날짜 없이 ✓ 면 오늘 종일, 삭제 단추는 없고 「알림」 줄은 「없음」이다', (tester) async {
       final semantics = tester.ensureSemantics();
       final results = await open(tester);
       expect(find.text('12월'), findsOneWidget);
       expect(find.bySemanticsLabel('날짜 삭제'), findsNothing);
-      expect(find.text('알림'), findsNothing);
+      expect(find.bySemanticsLabel('알림 없음'), findsOneWidget);
       await press(tester, '저장');
       expect(
         saved(results).date,

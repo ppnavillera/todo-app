@@ -63,7 +63,7 @@ Future<String?> createFromQuickAdd(
           now: session.clock.now(),
           deviceZone: session.timeZones.zones.deviceZone,
         );
-  return session.engine.createTask(
+  final created = await session.engine.createTask(
     parsed.title,
     listId: initial.listId,
     atTop: sortOrder == null && atTop,
@@ -78,4 +78,8 @@ Future<String?> createFromQuickAdd(
     schedule: picked,
     revertOnReject: parentId != null,
   );
+  if (created != null && schedule != null) {
+    await rememberReminders(session, schedule);
+  }
+  return created;
 }

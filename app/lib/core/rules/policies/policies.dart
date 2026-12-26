@@ -852,3 +852,6 @@ const List<String> timedDefaultReminders = ['TRIGGER:PT0S'];
 
 /// spec-ext.md §13.4 종일이 될 때의 알림 — [확인: 원본 화면]. 날짜만 정하면 넣지 않는다. 〔바뀔 수 있음〕
 const List<String> allDayDefaultReminders = [];
+
+/// spec.md §5.10.1 할 일당 알림 수 — [확인]. 평소 값은 서버 `plan_limits` 이고, 아직 당겨오지 못했을 때만 쓴다.
+const ({int free, int pro}) reminderLimitFallback = (free: 2, pro: 5);

@@ -20,6 +20,9 @@ enum LineGlyph {
   repeat,
   repeatEnd,
 
+  /// 알림 시계 (캡처 `30c`·`46`).
+  alarm,
+
   /// 달력 칸 모양. 안의 글은 [LineIcon.text] (날짜 숫자·「Mo」).
   calendarText,
   calendarPick,
@@ -147,6 +150,13 @@ class _LinePainter extends CustomPainter {
           canvas.drawCircle(Offset(x, 12.3), 0.9, fill);
         }
         line(8, 15.5, 16, 15.5);
+      case LineGlyph.alarm:
+        canvas.drawCircle(const Offset(12, 13), 7.5, pen);
+        poly(const [Offset(12, 9), Offset(12, 13), Offset(15, 13)]);
+        line(3, 6.5, 6.5, 3.5);
+        line(17.5, 3.5, 21, 6.5);
+        line(6.8, 18.7, 5, 21);
+        line(17.2, 18.7, 19, 21);
       case LineGlyph.repeat:
         loop();
       case LineGlyph.repeatEnd:

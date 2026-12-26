@@ -11,8 +11,10 @@ import 'package:flutter/material.dart';
 import '../../app/settings_route.dart';
 import '../../app/sync_session.dart';
 import '../../core/rules/list_rules/list_rules.dart';
+import '../../core/rules/policies/policies.dart';
 import '../../core/rules/quick_date/quick_date.dart';
 import '../../core/rules/quick_date/quick_date_popup.dart';
+import '../../core/rules/reminder_time/reminder_recent.dart';
 import '../../core/rules/schedule/schedule_draft.dart';
 import '../../data/remote/remote.dart';
 import '../../data/schedule/schedule_columns.dart';
@@ -25,13 +27,37 @@ import 'quick_date_popup.dart';
 
 /// 날짜 화면이 쓰는 설정 (`user_settings.data`, spec §7.4).
 class _DateSettings {
-  const _DateSettings(this.mode, this.smartTimes, {required this.simpleList});
+  const _DateSettings(
+    this.mode,
+    this.smartTimes, {
+    required this.simpleList,
+    required this.recentReminders,
+    required this.reminderLimits,
+  });
 
   final QuickDateMode mode;
   final SmartTimeSettings smartTimes;
 
   /// 「단순 목록」: 반복 프리셋의 주중·휴일 묶음을 숨긴다 (§5.9.3).
   final bool simpleList;
+  final RecentReminders recentReminders;
+
+  /// 할 일당 알림 수 (무료·Pro).
+  final ({int free, int pro}) reminderLimits;
+}
+
+List<String> _strings(Object? value) => [
+  if (value is List) ...value.whereType<String>(),
+];
+
+RecentReminders _recentOf(Object? data) {
+  final recent = data is Map ? data['recentReminders'] : null;
+  return recent is Map
+      ? RecentReminders(
+          timed: _strings(recent['timed']),
+          allDay: _strings(recent['allDay']),
+        )
+      : const RecentReminders();
 }
 
 Future<_DateSettings> _dateSettings(SyncSession session) async {
@@ -60,7 +86,51 @@ Future<_DateSettings> _dateSettings(SyncSession session) async {
       night: minute('night'),
     ),
     simpleList: map['simpleList'] == true,
+    recentReminders: _recentOf(map),
+    reminderLimits: (
+      free: await _limit(session, 'free') ?? reminderLimitFallback.free,
+      pro: await _limit(session, 'pro') ?? reminderLimitFallback.pro,
+    ),
   );
+}
+
+Future<int?> _limit(SyncSession session, String plan) async {
+  final value = (await session.store.getRow(
+    'plan_limits',
+    plan,
+  ))?['max_reminders'];
+  return value is num ? value.toInt() : null;
+}
+
+/// 저장한 알림에서 새로 고른 것을 최근 사용에 남긴다. 실패해도 저장은 그대로다.
+Future<void> rememberReminders(
+  SyncSession session,
+  ScheduleDraft draft, {
+  List<String> before = const [],
+}) async {
+  final date = draft.date;
+  if (date.start == null) {
+    return;
+  }
+  try {
+    final rows = await session.store.allRows('user_settings');
+    final recent = _recentOf(rows.isEmpty ? null : rows.first['data']);
+    final current = date.isAllDay ? recent.allDay : recent.timed;
+    final next = recentRemindersAfter(
+      current,
+      before: before,
+      after: draft.reminders,
+      isAllDay: date.isAllDay,
+    );
+    if (!identical(next, current)) {
+      await session.engine.setRecentReminders(
+        isAllDay: date.isAllDay,
+        reminders: next,
+      );
+    }
+  } on Object {
+    // 최근 목록일 뿐이다.
+  }
 }
 
 /// 저장할 수 없었다: 그 사이 할 일이 영구 삭제됐으면 [onGone](없으면 목록의 안내 줄, 부른 화면이 사라지는 중이어도 보인다),
@@ -108,6 +178,11 @@ Future<void> _saveDraft(
       await _reportFailure(session, taskId, onFailed, onGone);
     } else if (saved == ScheduleSaveResult.saved) {
       onSaved?.call();
+      await rememberReminders(
+        session,
+        draft,
+        before: scheduleDraftFromRow(seen).reminders,
+      );
     }
   } on Object {
     await _reportFailure(session, taskId, onFailed, onGone);
@@ -175,6 +250,8 @@ Future<void> editScheduleWithSheet(
     exDates: columns.exDates,
     simpleList: settings.simpleList,
     banner: banner,
+    reminderLimits: settings.reminderLimits,
+    recentReminders: settings.recentReminders,
   );
   final draft = switch (result) {
     DateSheetSaved(:final draft) => draft,
@@ -217,6 +294,8 @@ Future<ScheduleDraft?> pickScheduleForNewTask(
     smartTimes: settings.smartTimes,
     simpleList: settings.simpleList,
     fromQuickAdd: true,
+    reminderLimits: settings.reminderLimits,
+    recentReminders: settings.recentReminders,
   );
   return switch (result) {
     DateSheetSaved(:final draft) => draft,

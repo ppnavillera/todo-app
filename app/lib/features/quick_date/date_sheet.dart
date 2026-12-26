@@ -18,9 +18,12 @@ import '../../core/rules/recurrence/custom_draft.dart';
 import '../../core/rules/recurrence/preset.dart';
 import '../../core/rules/recurrence/repeat_end.dart';
 import '../../core/rules/recurrence/repeat_preview.dart';
+import '../../core/rules/reminder_time/reminder_time.dart';
 import '../../core/rules/schedule/duration_fields.dart';
 import '../../core/rules/schedule/schedule_draft.dart';
 import '../../core/rules/time/wall_clock.dart';
+import '../reminder/reminder_picker_dialog.dart';
+import '../reminder/reminder_strings.dart' as rm;
 import '../repeat/repeat_custom_screen.dart';
 import '../repeat/repeat_end_dialog.dart';
 import '../repeat/repeat_preset_dialog.dart';
@@ -83,6 +86,8 @@ Future<DateSheetResult?> showDateSheet(
   bool simpleList = false,
   bool fromQuickAdd = false,
   Widget? banner,
+  ({int free, int pro}) reminderLimits = reminderLimitFallback,
+  RecentReminders recentReminders = const RecentReminders(),
 }) => showModalBottomSheet<DateSheetResult>(
   context: context,
   isScrollControlled: true,
@@ -102,8 +107,18 @@ Future<DateSheetResult?> showDateSheet(
     simpleList: simpleList,
     fromQuickAdd: fromQuickAdd,
     banner: banner,
+    reminderLimits: reminderLimits,
+    recentReminders: recentReminders,
   ),
 );
+
+/// 최근 사용 알림: 시간 지정·종일을 따로 둔다 (§5.10.2).
+class RecentReminders {
+  const RecentReminders({this.timed = const [], this.allDay = const []});
+
+  final List<String> timed;
+  final List<String> allDay;
+}
 
 class DateSheet extends StatefulWidget {
   const DateSheet({
@@ -119,6 +134,8 @@ class DateSheet extends StatefulWidget {
     this.simpleList = false,
     this.fromQuickAdd = false,
     this.banner,
+    this.reminderLimits = reminderLimitFallback,
+    this.recentReminders = const RecentReminders(),
   });
 
   final ScheduleDraft initial;
@@ -136,6 +153,10 @@ class DateSheet extends StatefulWidget {
 
   /// 시트 맨 위에 보일 것. 시트가 가리는 화면의 안내를 부르는 쪽이 넘긴다 (5A 계약 A20b).
   final Widget? banner;
+
+  /// 할 일당 알림 수 (무료·Pro, `plan_limits`).
+  final ({int free, int pro}) reminderLimits;
+  final RecentReminders recentReminders;
 
   @override
   State<DateSheet> createState() => _DateSheetState();
@@ -216,15 +237,21 @@ class _DateSheetState extends State<DateSheet> {
 
   void _close([DateSheetResult? result]) => Navigator.of(context).pop(result);
 
-  void _save() {
-    var draft = _draft;
-    // 「지속 시간」 탭에 보이는 시작~끝을 그대로 돌려준다. 마감이 없는 시간 지정은 탭에서 기본 길이로 보인다.
+  /// 지금 ✓ 를 누르면 저장될 일정. 「지속 시간」 탭에 보이는 시작~끝을 그대로 돌려준다: 마감이 없는 시간 지정은
+  /// 탭에서 기본 길이로 보인다. 알림 줄도 이 값을 보여 준다(시각이 생기면 함께 붙는 알림이 숨지 않게, A47).
+  ScheduleDraft get _resolved {
+    final draft = _draft;
     if (_durationShown && draft.date.due == null) {
       final fields = _fields;
       if (!fields.allDay) {
-        draft = draft.withDate(fields.toDateSpec());
+        return draft.withDate(fields.toDateSpec());
       }
     }
+    return draft;
+  }
+
+  void _save() {
+    final draft = _resolved;
     _close(
       DateSheetSaved(saveWithoutDateUsesToday ? draft.dated(_today) : draft),
     );
@@ -243,6 +270,32 @@ class _DateSheetState extends State<DateSheet> {
       return;
     }
     _enterTime(_draft, minute);
+  }
+
+  /// 「알림」 줄 (S11). 날짜 없는 할 일에서 알림을 고르면 오늘 종일이 된다.
+  Future<void> _pickReminders() async {
+    final base = _resolved;
+    final date = base.date;
+    final timed = date.start != null && !date.isAllDay;
+    final picked = await showReminderPicker(
+      context,
+      isAllDay: !timed,
+      start: date.start ?? _today,
+      due: date.due,
+      current: base.reminders,
+      limit: widget.pro.value
+          ? widget.reminderLimits.pro
+          : widget.reminderLimits.free,
+      proLimit: widget.reminderLimits.pro,
+      now: _wallNow,
+      recent: timed
+          ? widget.recentReminders.timed
+          : widget.recentReminders.allDay,
+    );
+    if (picked == null || !mounted || listEquals(picked, base.reminders)) {
+      return;
+    }
+    _apply(base.dated(_today).withReminders(picked));
   }
 
   Future<void> _pickRepeat() async {
@@ -536,6 +589,7 @@ class _DateSheetState extends State<DateSheet> {
   }
 
   Widget _rows({required bool withTime}) {
+    final resolved = _resolved;
     final date = _draft.date;
     final start = date.start;
     final rule = _draft.rule;
@@ -561,6 +615,24 @@ class _DateSheetState extends State<DateSheet> {
                 clearName: ds.clearTime,
                 onClear: _clearTime,
               ),
+            _row(
+              glyph: LineGlyph.alarm,
+              title: ds.reminderRow,
+              value: resolved.reminders.isEmpty
+                  ? null
+                  : [
+                      for (final trigger in resolved.reminders)
+                        rm.reminderName(
+                          ReminderTrigger.parse(trigger),
+                          isAllDay:
+                              resolved.date.start == null ||
+                              resolved.date.isAllDay,
+                        ),
+                    ].join(', '),
+              onTap: _pickReminders,
+              clearName: ds.clearReminders,
+              onClear: () => _apply(_resolved.withReminders(const [])),
+            ),
             _row(
               glyph: LineGlyph.repeat,
               title: ds.repeatRow,

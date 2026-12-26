@@ -393,34 +393,35 @@ void main() {
     ('가운데 팝업', const Size(800, 900)),
     ('오른쪽 패널', const Size(1400, 900)),
   ]) {
-    testWidgets('00 §8.3 $frame: 날짜 시트가 열린 사이 할 일이 영구 삭제되면 상세가 남지 않고 목록에 안내한다', (
-      tester,
-    ) async {
-      final handle = tester.ensureSemantics();
-      final bed = await openApp(tester, fields: timed(), size: size);
-      await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
-      await tapName(tester, '11월 13일');
-      await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 't1'));
-      await settle(tester);
-      await tester.pump(const Duration(milliseconds: 500));
-      await settle(tester);
+    testWidgets(
+      '00 §8.3 $frame: 날짜 시트가 열린 사이 할 일이 영구 삭제되면 상세가 남지 않고 목록에 안내한다',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final bed = await openApp(tester, fields: timed(), size: size);
+        await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
+        await tapName(tester, '11월 13일');
+        await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 't1'));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        await settle(tester);
 
-      expect(find.byType(TaskDetailView), findsNothing);
-      // 패널은 시트를 남긴다: 저장을 누르면 그때 안내한다. 시트·팝업 위의 시트는 상세와 함께 닫는다.
-      if (find.byType(DateSheet).evaluate().isNotEmpty) {
-        expect(frame, '오른쪽 패널');
-        await tapName(tester, '저장');
-      } else {
-        expect(frame, isNot('오른쪽 패널'));
-      }
-      expect(find.byType(DateSheet), findsNothing);
-      expect(find.text(taskGone), findsOneWidget);
-      expect(find.text(taskGone).hitTestable(), findsOneWidget);
-      expect(find.text('저장하지 못했습니다'), findsNothing);
-      expect(bed.harness.remote.updateCalls, isEmpty);
-      await closeApp(tester, bed);
-      handle.dispose();
-    });
+        expect(find.byType(TaskDetailView), findsNothing);
+        // 패널은 시트를 남긴다: 저장을 누르면 그때 안내한다. 시트·팝업 위의 시트는 상세와 함께 닫는다.
+        if (find.byType(DateSheet).evaluate().isNotEmpty) {
+          expect(frame, '오른쪽 패널');
+          await tapName(tester, '저장');
+        } else {
+          expect(frame, isNot('오른쪽 패널'));
+        }
+        expect(find.byType(DateSheet), findsNothing);
+        expect(find.text(taskGone), findsOneWidget);
+        expect(find.text(taskGone).hitTestable(), findsOneWidget);
+        expect(find.text('저장하지 못했습니다'), findsNothing);
+        expect(bed.harness.remote.updateCalls, isEmpty);
+        await closeApp(tester, bed);
+        handle.dispose();
+      },
+    );
   }
 
   testWidgets('00 §8.3 ✓ 를 누른 순간 할 일이 영구 삭제되면 목록에 안내한다', (tester) async {
@@ -480,7 +481,9 @@ void main() {
   }
 
   for (final width in const [500.0, 800.0, 1400.0]) {
-    testWidgets('00 §8.3 폭 $width: ✓ 를 누른 순간 하위가 삭제돼도 안내가 눈에 보인다', (tester) async {
+    testWidgets('00 §8.3 폭 $width: ✓ 를 누른 순간 하위가 삭제돼도 안내가 눈에 보인다', (
+      tester,
+    ) async {
       final handle = tester.ensureSemantics();
       final bed = await openDetailApp(
         tester,
@@ -677,6 +680,131 @@ void main() {
 
     expect(server(bed)['start_local'], '2026-11-13T09:00');
     expect(server(bed)['due_local'], '2026-11-13T11:00');
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  /// 알림 선택 창의 줄은 이름이 정확한 것을 누른다.
+  Future<void> pick(WidgetTester tester, String name) => tapName(tester, name);
+
+  testWidgets('§5.10.2 「알림」 줄에서 고르고 저장하면 저장되고, ✕ 는 지운다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
+    await tapName(tester, '알림 없음');
+    await pick(tester, '5분 일찍');
+    await tester.tap(find.text('확인'));
+    await settle(tester);
+    expect(semantics('알림 5분 일찍'), findsOneWidget);
+    expect(server(bed)['reminders'], isEmpty, reason: '✓ 전에는 저장하지 않는다');
+    await tapName(tester, '저장');
+    expect(server(bed)['reminders'], ['TRIGGER:-PT5M']);
+    expect(bed.harness.remote.updateCalls.single.changes, {
+      'reminders': ['TRIGGER:-PT5M'],
+    });
+
+    await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
+    await tapName(tester, '알림 지우기');
+    await tapName(tester, '저장');
+    expect(server(bed)['reminders'], isEmpty);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.10 A47 날짜 없는 할 일에서 시각·알림: 알림만 고르면 오늘 종일', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester);
+    await tapName(tester, '날짜 및 주의사항');
+    await tapName(tester, '알림 없음');
+    await pick(tester, '당일에 (09:00)');
+    await tester.tap(find.text('확인'));
+    await settle(tester);
+    await tapName(tester, '저장');
+
+    expect(server(bed)['start_local'], '2026-11-10T00:00');
+    expect(server(bed)['is_all_day'], true);
+    expect(server(bed)['reminders'], hasLength(1));
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.10 A47 「시간 지우기」 는 시트의 알림 줄도 「없음」으로 만든다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(
+      tester,
+      fields: {
+        ...timed(),
+        'reminders': ['TRIGGER:-PT5M'],
+      },
+    );
+    await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
+    expect(semantics('알림 5분 일찍'), findsOneWidget);
+    await tapName(tester, '시간 지우기');
+    expect(semantics('알림 없음'), findsOneWidget);
+    await tapName(tester, '저장');
+    expect(server(bed)['reminders'], isEmpty);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.10.1 무료는 알림 2개까지 — 세 번째는 안내하고 고르지 않는다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(
+      tester,
+      fields: {
+        ...timed(),
+        'reminders': ['TRIGGER:PT0S', 'TRIGGER:-PT5M'],
+      },
+    );
+    await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
+    await tapName(tester, '알림 정각에, 5분 일찍');
+    await pick(tester, '30분 일찍');
+    expect(find.textContaining('알림의 개수 제한'), findsOneWidget);
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.10.2 새로 만든 사용자 알림은 최근 사용에 남는다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, fields: timed());
+    await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
+    await tapName(tester, '알림 없음');
+    await tapName(tester, '사용자 설정');
+    await tester.tap(find.text('완료'));
+    await settle(tester);
+    await tester.tap(find.text('확인'));
+    await settle(tester);
+    await tapName(tester, '저장');
+
+    final reminders = server(bed)['reminders']! as List;
+    expect(reminders, hasLength(1));
+    final rows = await tester.runAsync(
+      () => bed.harness.store.allRows('user_settings'),
+    );
+    expect(
+      ((rows!.single['data']! as Map)['recentReminders'] as Map)['timed'],
+      reminders,
+    );
+    await closeApp(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.10 A47 「지속 시간」 탭에 시각이 보이면 알림 줄도 ✓ 뒤의 값을 보인다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester, plan: 'pro');
+    await tapName(tester, '날짜 및 주의사항');
+    await tapName(tester, '지속 시간');
+    expect(semantics('알림 없음'), findsOneWidget);
+    await tester.ensureVisible(find.byType(Switch));
+    await tester.tap(find.byType(Switch));
+    await settle(tester);
+    expect(semantics('알림 정각에'), findsOneWidget);
+    await tapName(tester, '알림 지우기');
+    expect(semantics('알림 없음'), findsOneWidget);
+    await tapName(tester, '저장');
+
+    expect(server(bed)['is_all_day'], false);
+    expect(server(bed)['reminders'], isEmpty);
     await closeApp(tester, bed);
     handle.dispose();
   });
