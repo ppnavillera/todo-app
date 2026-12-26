@@ -1079,3 +1079,28 @@ FAIL 세 개는 스크립트를 고치지 않고 평가자에게 넘긴다.
 | 두 기기 무작위(씨앗 1500, 새 「다시 켜기 + 모드 전환」 묶음) | `fuzz-before.log` 14 실패 | `fuzz-after.log` 0 |
 
 `flutter analyze` 0 · `flutter test` 3670 (`e2-vm.log`). 평가자의 재현 시험은 고치지 않고 돌렸다(`re2-engine/-fuzz/-switch/-screen/-window.log`, 모두 끝남). `re2_natural` 은 6분 넘게 멈춰 있어 중단했다(`re2-natural.log`, 결과 없음).
+
+## 합2·합3 (2026-12-26 추가 지시, 판정 아님)
+
+다른 창이 `sprint-5a-wire` 에서 찾았고(`harness/reviews/review-merge-main.md`) main `85827c5` 에서도 난다. 고친 예는 그 브랜치의 `11f69c9`. 5A 에만 있는 것(건너뛰기, 일정 확인)은 가져오지 않고, 이름과 모양을 맞춘다.
+
+### 응답이 늦을 수 있는 RPC 와 version 올리기 (고치기 **전** `bdec458` 의 코드를 읽어 적음)
+
+「커밋 때 값」은 RPC 응답에 실린, 서버가 그 호출을 반영하며 계산한 행이다. 늦게 와도 그 뒤의 남의 수정이 섞이지 않는다. 「다시 읽은 값」은 응답 뒤에 따로 읽은 지금 행이라 섞일 수 있다. 「이동」은 RPC 가 아니라 수정(`update_row`)이다. 앱이 부르지 않는 RPC(반복·복원·묶음·집중 기록·요금제)는 넣지 않았다.
+
+| # | RPC 와 올리는 대상 | 올리는 곳 | 값의 출처 | 보낼 때 적어 둔 version 으로 가리는가 | 조치 |
+|---|---|---|---|---|---|
+| 1 | `set_task_status`(완료·되돌리기): 대상 할 일의 뒤 수정·휴지통·로컬 | `_applyRpcResult` | 커밋 때 값 | 가림 (`p_expected_version`, 다시 보낸 것은 +1 만) | 없음 |
+| 2 | 같은 호출: **함께 닫은 하위**의 뒤 수정·휴지통·로컬 | `_applyRpcResult` | 다시 읽은 값 | **안 가림** (다시 읽은 값 − 1) | 고침 (합2) |
+| 3 | 같은 호출, 응답 유실 뒤 충돌: 대상의 뒤 휴지통 | `_bumpTrashAfterLostRpc` | 다시 읽은 값 | 가림 (`p_expected_version` + 1) | 없음 |
+| 4 | 같은 호출, 응답 유실 뒤 충돌: **함께 닫은 하위**의 뒤 휴지통 | `_bumpTrashAfterLostRpc` | 다시 읽은 값 | **안 가림** (다시 읽은 값 − 1) | 고침 (합2 와 같은 모양, 훑어서 찾음) |
+| 5 | `set_checklist_item_checked`: 항목 | `_bumpTo` | 커밋 때 값 | 가림 (서버가 항목의 `p_expected_version` 을 검사) | 없음 |
+| 6 | 같은 호출: 할 일(진행률·완료)의 뒤 수정·로컬·휴지통 | `_applyChecklistCheckedResult` | 커밋 때 값 | 적어 둔 `task_bump` 를 뺀 값을 기대하는 것만 올림. 커밋 때 값이라 적어 둔 version + bump 로 견주는 것과 같음 | 없음 |
+| 7 | 같은 호출, 응답 유실 뒤 충돌: 할 일의 뒤 휴지통 | `_bumpTrashAfterCheck` | 다시 읽은 값 | `task_bump` 와 칸 비교(`_sameUserFields`)로 가림. 적어 둔 version 은 아님 | 없음: 남이 제목·본문을 고치면 칸이 달라 올리지 않음 |
+| 8 | `switch_task_to_checklist`: 대상의 뒤 수정·로컬·휴지통 | `_applyRpcResult` | 커밋 때 값, 다시 보낸 것은 지금 행 | 가림 (`_isOwnRpcVersion`: +1, 본문 비움까지면 +2) | 없음 |
+| 9 | 같은 호출 뒤의 본문 비우기, 남의 본문일 때 | `_sendContentClear` | 응답·지금 행 | 본문을 견줌, 기준은 `p_expected_version` + 1 | E2 에서 고침 |
+| 10 | 같은 호출이 충돌 | `_handleRpcConflict` | 다시 읽은 값 | 올리지 않음 | E2 에서 뒤 본문 수정을 견주게 함 |
+| 11 | `rename_tag`·`delete_tag`: 붙어 있던 할 일의 뒤 수정·RPC·휴지통·로컬 (「이미 됨」 `NOT_FOUND` 길 포함) | `_bumpAfterTagRpc` | 다시 읽은 값 | **안 가림** (다시 읽은 값 − 1, 내가 뒤에 고친 칸은 비교에서 뺌) | 고침 (합3) |
+| 12 | `delete_list`·`trash_tasks`·`purge_tasks` | 없음 | | 올리지 않음 (뒤 쓰기는 충돌로 감) | 없음 |
+| 13 | `put_pins` | 없음 | | version 이 없음 | 없음 |
+| 14 | 위 1·2·6·8·11 의 뒤 **RPC** 기대 version | `_bumpLaterRpcs` 등 | 커밋 때 값·다시 읽은 값 | 안 가리고 넣음 (오프라인의 「완료 → 되돌리기」가 충돌하지 않게, A46) | 고치지 않음: 이 RPC 들은 제목을 쓰지 않고, 본문을 비우는 전환은 본문을 견줌(9). **글은 덮이지 않는다.** 남의 **상태** 변경 위에 내 완료·되돌리기가 올라갈 수는 있다. 5A 의 `11f69c9` 도 그대로 둠 |
