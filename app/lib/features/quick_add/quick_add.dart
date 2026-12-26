@@ -578,6 +578,9 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
     if (id != null) {
       widget.drafts.clear(widget.draftKey); // 저장하면 비운다 (F2 4)
       widget.date?.chosen = null;
+      if (mounted) {
+        setState(() {}); // 날짜 단추의 색
+      }
     }
     if (!mounted || id == null) {
       return;

@@ -207,4 +207,42 @@ void main() {
     await close(tester, bed);
     handle.dispose();
   });
+
+  testWidgets('§5.7 날짜를 골라 저장한 뒤 열린 창의 날짜 단추 색이 돌아온다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester);
+    Color? iconColor() => tester
+        .widget<Icon>(
+          find.descendant(
+            of: find.byType(IconButton),
+            matching: find.byIcon(Icons.calendar_today_outlined),
+          ),
+        )
+        .color;
+    await openSheet(tester);
+    await tapOn(tester, inSheet('내일'));
+    await tapOn(tester, inSheet('저장'));
+    expect(iconColor(), isNotNull);
+    await add(tester, bed);
+    expect(quickAddField, findsOneWidget);
+    expect(iconColor(), isNull);
+    await close(tester, bed);
+    handle.dispose();
+  });
+
+  testWidgets('§5.7 F2 4 글 없이 날짜만 고르고 닫으면 버린다 (사람 결정)', (tester) async {
+    final handle = tester.ensureSemantics();
+    final bed = await openApp(tester);
+    await openSheet(tester);
+    await tapOn(tester, inSheet('내일'));
+    await tapOn(tester, inSheet('저장'));
+    await closeQuickAddWithEsc(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    await openQuickAdd(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect((await add(tester, bed))['start_local'], isNull);
+    await close(tester, bed);
+    handle.dispose();
+  });
 }
