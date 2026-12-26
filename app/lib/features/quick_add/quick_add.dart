@@ -574,10 +574,18 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
   }
 
   Future<void> _submit() async {
-    final id = await widget.onSubmit(_controller.text);
+    final sent = _controller.text;
+    final sentDate = widget.date?.chosen;
+    final id = await widget.onSubmit(sent);
     if (id != null) {
-      widget.drafts.clear(widget.draftKey); // 저장하면 비운다 (F2 4)
-      widget.date?.chosen = null;
+      // 저장하면 비운다 (F2 4). 저장하는 사이 닫혔고 맡겨 둔 글이 보낸 것과 다르면 이어 친 것이라 둔다.
+      if (mounted || widget.drafts.restore(widget.draftKey) == sent) {
+        widget.drafts.clear(widget.draftKey);
+      }
+      // 날짜는 보낸 것일 때만 비운다: 저장하는 사이 고른 다음 할 일의 날짜는 남긴다.
+      if (identical(widget.date?.chosen, sentDate)) {
+        widget.date?.chosen = null;
+      }
       if (mounted) {
         setState(() {}); // 날짜 단추의 색
       }
@@ -589,7 +597,9 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
       _done = true;
       Navigator.of(context).pop(id);
     } else if (quickAddKeepsOpenAfterSave) {
-      _controller.clear();
+      if (_controller.text == sent) {
+        _controller.clear(); // 저장하는 사이 친 글은 지우지 않는다
+      }
       _focus.requestFocus();
     } else {
       _done = true;

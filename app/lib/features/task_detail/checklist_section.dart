@@ -18,6 +18,9 @@ class ChecklistDrafts {
   /// 「항목 추가」 줄에 치던 글.
   String add;
 
+  /// 닫는 길·가려짐·모드 전환이 치던 글을 꺼내 간 횟수. Enter 로 보낸 글이 끝날 때 그 칸 앞에 그대로 있는지 본다.
+  int flushes = 0;
+
   void typeAdd(String text) {
     add = text;
     journal?.typeAdd(text);
@@ -25,6 +28,9 @@ class ChecklistDrafts {
 
   /// 칸이 있으면 등록해 둔다: 상세가 치던 새 항목 글을 꺼내거나 되돌릴 때 칸의 글도 맞춘다.
   void Function(String text)? showAdd;
+
+  /// 칸이 있으면 등록해 둔다: [restore] 가 항목 칸의 글을 맞춘다.
+  void Function(String id, String text)? showTitle;
 
   /// [add] 를 바꾸고 칸에도 보인다.
   void replaceAdd(String text) {
@@ -72,6 +78,15 @@ class ChecklistDrafts {
       if (blanks || _titles[id]!.text.trim().isNotEmpty) id: ?take(id),
   };
 
+  /// 저장하지 못한 고친 제목 [text] 를 되돌려 놓는다: 칸에 보이고, 벗어나거나 닫을 때 다시 저장한다. 그 사이 더 고쳤으면 그대로 둔다.
+  void restore(String id, String text, String base) {
+    if (!_titles.containsKey(id)) {
+      _titles[id] = (base: base, text: text);
+      shown[id] = base;
+      showTitle?.call(id, text);
+    }
+  }
+
   /// 칸이 없어졌다. 치던 글은 상세가 먼저 꺼내 보관하고, 웹 기록은 그 저장·보관이 끝난 뒤에 지운다 (여기서 지우지 않는다).
   void release(String id) {
     _titles.remove(id);
@@ -104,7 +119,8 @@ class ChecklistSection extends StatefulWidget {
   final void Function(String id, bool checked) onToggle;
   final void Function(String id, String title, String seen) onRename;
 
-  /// 항목 추가: 넣었으면 true (입력 칸을 비운다), 막혔으면 false (글을 그대로 둔다).
+  /// 항목 추가: 넣었거나 보관했으면 true (입력 칸을 비운다), 아니면 false. 넣지 못한 글을 [ChecklistDrafts] 에 돌려놓는
+  /// 것은 받는 쪽이 한다: 그 사이 이 칸이 없어질 수 있다.
   final Future<bool> Function(String title) onAdd;
   final TextInputFormatter formatter;
 
@@ -124,32 +140,52 @@ class _ChecklistSectionState extends State<ChecklistSection> {
   @override
   void initState() {
     super.initState();
-    widget.drafts.showAdd = _showAdd;
+    _register(widget.drafts);
     _sync();
   }
 
-  void _showAdd(String text) {
-    _add.value = TextEditingValue(
+  void _register(ChecklistDrafts drafts) {
+    drafts.showAdd = _showAdd;
+    drafts.showTitle = _showTitle;
+  }
+
+  void _unregister(ChecklistDrafts drafts) {
+    if (drafts.showAdd == _showAdd) {
+      drafts.showAdd = null;
+    }
+    if (drafts.showTitle == _showTitle) {
+      drafts.showTitle = null;
+    }
+  }
+
+  static void _show(TextEditingController controller, String text) {
+    controller.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
+  }
+
+  void _showAdd(String text) => _show(_add, text);
+
+  void _showTitle(String id, String text) {
+    if (_controllers[id] case final controller?) {
+      _show(controller, text);
+    }
   }
 
   @override
   void didUpdateWidget(ChecklistSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.drafts != widget.drafts) {
-      oldWidget.drafts.showAdd = null;
-      widget.drafts.showAdd = _showAdd;
+      _unregister(oldWidget.drafts);
+      _register(widget.drafts);
     }
     _sync();
   }
 
   @override
   void dispose() {
-    if (widget.drafts.showAdd == _showAdd) {
-      widget.drafts.showAdd = null;
-    }
+    _unregister(widget.drafts);
     for (final c in _controllers.values) {
       c.dispose();
     }
@@ -190,10 +226,7 @@ class _ChecklistSectionState extends State<ChecklistSection> {
           (title != _rowTitles[id] || !(_focus[id]?.hasFocus ?? false))) {
         widget.drafts.shown[id] = title;
         if (controller.text != title) {
-          controller.value = TextEditingValue(
-            text: title,
-            selection: TextSelection.collapsed(offset: title.length),
-          );
+          _show(controller, title);
         }
       }
       _rowTitles[id] = title;
@@ -218,9 +251,13 @@ class _ChecklistSectionState extends State<ChecklistSection> {
     }
     final drafts = widget.drafts;
     drafts.add = ''; // 더하는 동안 상세가 닫혀도 두 번 더하지 않는다
-    final added = await widget.onAdd(trimmed);
-    if (!added && drafts.add.isEmpty) {
-      drafts.add = text;
+    var added = false;
+    try {
+      added = await widget.onAdd(trimmed);
+    } on Object {
+      if (drafts.add.isEmpty) {
+        drafts.add = text; // 받는 쪽이 돌려놓지 못했다
+      }
     }
     // 그 사이 다른 할 일로 바뀌었으면 이 칸은 없다. 다음 글을 치기 시작했으면 지우지 않는다.
     if (added && mounted && drafts.add.isEmpty) {

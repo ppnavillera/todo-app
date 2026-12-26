@@ -37,6 +37,10 @@ const String _fromContentKey = 'from_content';
 /// 올리면 전환이 남의 본문을 지운다. 충돌로 돌아와 「다른 기기에서 바뀜」으로 끝난다.
 const String _staleSwitchKey = 'stale_content';
 
+/// 위의 전환이 서버를 지나갔을 때 그 뒤의 수정에 적는다. 남의 본문은 앞 충돌이 이미 알렸으니, 이미 보관한 글이 다시 지기만
+/// 하면 알리지 않는다.
+const String _reportedKey = 'switch_reported';
+
 /// Postgres 의 RLS 위반 코드. 없어진 목록·부모·그룹을 가리키는 쓰기가 받는다 (`…0003` 의 정책과 `t0_refs`).
 const String _rlsCode = '42501';
 

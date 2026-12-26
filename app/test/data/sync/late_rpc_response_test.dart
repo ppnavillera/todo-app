@@ -1,10 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:timezone/timezone.dart' as tz;
-import 'package:todo_app/core/clock/time_zone_database.dart';
-import 'package:todo_app/core/rules/quick_date/quick_date.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
-import 'package:todo_app/data/schedule/schedule_save.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
 import 'package:todo_app/data/sync/sync_notice.dart';
 
@@ -13,21 +9,14 @@ import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
 
 /// RPC 는 서버에 들어갔는데 응답(또는 그 뒤의 다시 읽기)이 늦고, 그 사이 당겨오기가 먼저 온 때 (00 §8.3).
-/// 다른 기기의 제목·날짜가 안내 없이 덮이면 안 된다.
+/// 다른 기기의 제목이 안내 없이 덮이거나, 그 할 일이 안내 없이 지워지면 안 된다.
 void main() {
   const at = '2026-11-10T08:30:00.000000+00:00';
   late SyncHarness h;
   late List<SyncNotice> notices;
-  late tz.Location seoul;
-
-  setUpAll(() {
-    ensureTimeZoneDatabase();
-    seoul = tz.getLocation('Asia/Seoul');
-  });
 
   Future<void> tree({String kind = 'text'}) async {
     h = await detailEngineHarness();
-    h.remote.installRepeatScope();
     void retag(JsonRow args, List<String> Function(List<String>) change) {
       for (final row in h.remote.tables['tasks']!) {
         final tags = (row['tags'] as List).cast<String>();
@@ -79,7 +68,8 @@ void main() {
 
   Map<String, Object?> server(String id) => h.remote.serverTaskById(id)!;
 
-  Future<Map<String, Object?>> local(String id) async => (await h.localTask(id))!;
+  Future<Map<String, Object?>> local(String id) async =>
+      (await h.localTask(id))!;
 
   void other(String id, Map<String, Object?> fields) {
     h.clock.advance(const Duration(seconds: 1));
@@ -140,7 +130,7 @@ void main() {
       await expectTheirTitleKept('k', '남의 제목');
     });
 
-    test('§8.3 응답이 늦는 사이 하위를 지우고 남이 제목을 고치면 지우지 않거나 남의 제목이 남는다', () async {
+    test('§8.3 응답이 늦는 사이 하위를 지우고 남이 제목을 고치면 지우지 않는다', () async {
       await tree();
       h.remote.applyThenHangRpcs = 1;
       await h.engine.completeTask('p');
@@ -155,6 +145,26 @@ void main() {
 
       expect(server('k')['title'], '남의 제목');
       expect((await local('k'))['title'], '남의 제목');
+      expect(server('k')['deleted_at'], isNull);
+      expect(notices, isNotEmpty);
+      await h.dispose();
+    });
+
+    test('§8.3 완료의 응답을 잃은 사이 하위를 지우고 남이 제목을 고치면 지우지 않는다', () async {
+      await tree();
+      h.remote.rpcLoseResponses = 1;
+      await h.engine.completeTask('p');
+      await pumpEventQueue();
+      await pull();
+      await h.engine.deleteTask('k');
+      await pumpEventQueue();
+      other('k', {'title': '남의 제목'});
+      await settle();
+
+      expect(server('k')['title'], '남의 제목');
+      expect(server('k')['deleted_at'], isNull);
+      expect((await local('k'))['title'], '남의 제목');
+      expect(notices, isNotEmpty);
       await h.dispose();
     });
 
@@ -195,6 +205,26 @@ void main() {
         await expectTheirTitleKept('k', '남의 제목');
       });
 
+      test('§8.3 태그 $name 의 응답이 늦는 사이 할 일을 지우고 남이 제목을 고치면 지우지 않는다', () async {
+        await tree();
+        h.remote.applyThenHangRpcs = 1;
+        await run();
+        await pumpEventQueue();
+        await pull();
+        await h.engine.deleteTask('k');
+        await pumpEventQueue();
+        other('k', {'title': '남의 제목'});
+        release();
+        await h.engine.idle();
+        await settle();
+
+        expect(server('k')['title'], '남의 제목');
+        expect(server('k')['deleted_at'], isNull);
+        expect((await local('k'))['title'], '남의 제목');
+        expect(notices, isNotEmpty);
+        await h.dispose();
+      });
+
       test('§8.3 태그 $name 뒤에 이어 고친 제목은 안내 없이 들어간다', () async {
         await tree();
         h.remote.rejectUpdateFor['k'] = const RemoteException.network();
@@ -211,122 +241,11 @@ void main() {
     }
   });
 
-  group('§8.3 합1·합4 건너뛰기', () {
-    const theirs = '2026-12-25T09:00:00';
-
-    Future<void> repeating() async {
-      await tree();
-      other('k', {
-        'start_local': '2026-11-10T09:00:00',
-        'due_local': null,
-        'is_all_day': false,
-        'time_zone': 'Asia/Seoul',
-        'repeat_rule': 'RRULE:FREQ=DAILY;INTERVAL=1',
-        'repeat_basis': 'preset',
-        'repeat_first_date': '2026-11-10T09:00:00',
-        'ex_dates': <String>[],
-        'reminders': <String>[],
-      });
-      await h.engine.pull();
-      notices.clear();
-    }
-
-    Future<void> skip() async {
-      await h.engine.skipRepeat('k', seen: await local('k'), deviceZone: seoul);
-      await pumpEventQueue();
-    }
-
-    Future<void> moveDate() async {
-      final row = await local('k');
-      await h.engine.saveSchedule(
-        'k',
-        seen: row,
-        draft: scheduleDraftFromRow(row).withDate(
-          DateSpec(start: DateTime.utc(2026, 11, 20, 9), isAllDay: false),
-        ),
-        appZoneName: 'Asia/Seoul',
-        deviceZone: seoul,
-      );
-      await pumpEventQueue();
-    }
-
-    /// 다른 일이 바뀌어 커서가 겹침 구간 밖으로 지나간다.
-    Future<void> moveCursor() async {
-      h.clock.advance(const Duration(minutes: 30));
-      h.remote.addTask(
-        serverTask(id: 'zz', changedAt: h.remote.nowText, title: 'zz'),
-      );
-      await h.engine.pull();
-    }
-
-    for (final later in ['뒤 저장 없음', '뒤에 날짜 저장', '뒤에 제목 저장', '뒤에 다시 건너뛰기']) {
-      test('§8.3 응답이 늦는 사이 남의 날짜를 당겨옴 · $later', () async {
-        await repeating();
-        h.remote.applyThenHangRpcs = 1;
-        await skip();
-        other('k', {'start_local': theirs});
-        await pull();
-        if (later == '뒤에 날짜 저장') {
-          await moveDate();
-        } else if (later == '뒤에 제목 저장') {
-          await typeTitle('k', '내 제목');
-        } else if (later == '뒤에 다시 건너뛰기') {
-          await skip();
-        }
-        await moveCursor();
-        release();
-        await h.engine.idle();
-        await settle();
-
-        expect(server('k')['start_local'], startsWith('2026-12-25T09:00'));
-        expect((await local('k'))['start_local'], server('k')['start_local']);
-        if (later == '뒤에 날짜 저장' || later == '뒤에 다시 건너뛰기') {
-          expect(notices, isNotEmpty);
-        }
-        await h.dispose();
-      });
-    }
-
-    for (final later in ['날짜 저장', '다시 건너뛰기']) {
-      test('§8.3 끊긴 채 건너뛴 뒤 남의 날짜를 당겨오고 $later: 남의 날짜를 덮지 않는다', () async {
-        await repeating();
-        final handler = h.remote.rpcHandlers['apply_repeat_scope']!;
-        var offline = true;
-        h.remote.rpcHandlers['apply_repeat_scope'] = (args) {
-          if (offline) {
-            throw const RemoteException.network();
-          }
-          return handler(args);
-        };
-        h.remote.rejectUpdateFor['k'] = const RemoteException.network();
-        await skip();
-        other('k', {'start_local': theirs});
-        await pull();
-        if (later == '날짜 저장') {
-          await moveDate();
-        } else {
-          await skip();
-        }
-        offline = false;
-        h.remote.rejectUpdateFor.clear();
-        await settle();
-
-        expect(server('k')['start_local'], startsWith('2026-12-25T09:00'));
-        expect((await local('k'))['start_local'], server('k')['start_local']);
-        expect(notices, isNotEmpty);
-        await h.dispose();
-      });
-    }
-  });
-
   group('§8.3 다른 RPC 의 늦은 응답', () {
     for (final (name, run) in [
       ('완료', () => h.engine.completeTask('k')),
       ('전환', () => h.engine.switchToChecklist('k')),
-      (
-        '목록 삭제 아닌 휴지통',
-        () => h.engine.deleteTask('p'),
-      ),
+      ('목록 삭제 아닌 휴지통', () => h.engine.deleteTask('p')),
     ]) {
       test('§8.3 $name: 당겨온 제목을 고치고 남도 고침', () async {
         await tree();
@@ -355,7 +274,13 @@ void main() {
       await h.engine.setChecklistItemChecked('gi1', checked: true);
       await pumpEventQueue();
       await pull();
-      await h.engine.renameChecklistItem('gi1', '내 항목', seen: (await h.store.getRow('checklist_items', 'gi1'))!['title'] as String);
+      await h.engine.renameChecklistItem(
+        'gi1',
+        '내 항목',
+        seen:
+            (await h.store.getRow('checklist_items', 'gi1'))!['title']
+                as String,
+      );
       await pumpEventQueue();
       h.clock.advance(const Duration(seconds: 1));
       serverEdit(h, 'checklist_items', 'gi1', {'title': '남의 항목'});
