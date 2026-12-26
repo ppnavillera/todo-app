@@ -94,7 +94,8 @@ class QuickAddDrafts {
   /// 칸의 글 [sent] 를 떼어 보냈다. 앞서 돌려놓은 글은 여기에 들어 있으므로 순서 기록을 새로 시작한다. 돌려주는 값은 [done]·
   /// [giveBack] 에 넘길 표다.
   String detached(QuickAddDraftKey key, String sent, {QuickAddOrigin? origin}) {
-    _returned.remove(key);
+    // 보낸 글은 이제 칸의 것이 아니다: 되살린 글이 보관함에 남으면 저장을 기다리는 사이 다시 연 창에 또 보인다.
+    _remember(key, '');
     final ticket = '${key.name}:send:${++_tickets}';
     save?.call({ticket: _row(sent, origin), key.name: null});
     return ticket;
