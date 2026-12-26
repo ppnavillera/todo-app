@@ -2325,7 +2325,7 @@ class SyncEngine {
       if (local != null &&
           (local['version'] as num) < version &&
           !_repeatNotReceived(table, local, task)) {
-        await _store.putRow(table, {...local, 'version': version});
+        await _raiseLocalVersion(table, local, version, server: task);
       }
     });
     // 같이 닫힌 하위 할 일: 서버가 그 version 도 올렸다. 뒤에 그 행의 보류 쓰기가 있으면(오프라인에서 완료 칸의 체크를 푼 경우 등)

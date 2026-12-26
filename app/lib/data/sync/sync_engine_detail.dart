@@ -753,7 +753,7 @@ extension SyncEngineDetail on SyncEngine {
       if (local != null &&
           (local['version'] as num) < version &&
           !_repeatNotReceived(table, local, row)) {
-        await _store.putRow(table, {...local, 'version': version.toInt()});
+        await _raiseLocalVersion(table, local, version.toInt(), server: row);
       }
     });
   }
