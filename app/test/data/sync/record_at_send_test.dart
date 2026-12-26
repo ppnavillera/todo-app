@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -463,6 +464,28 @@ void main() {
       h.remote.applyThenHangRpcs = 1;
       await h.engine.completeTask('p');
       await pumpEventQueue();
+      await h.engine.deleteTask('k');
+      await pumpEventQueue();
+      other('k', {'title': '남의 제목'});
+      for (final hung in h.remote.hung) {
+        hung.complete();
+      }
+      await settle();
+
+      await expectKept();
+    });
+
+    // 응답이 오는 사이 당겨오면 삭제는 닫힌 뒤의 version 을 기대한다. 그 뒤 남이 고치면 다시 읽은 값이 둘 앞서 있다:
+    // 보낸 때의 값과 견주지 않으면 그 삭제를 남의 수정 위로 올린다.
+    test('§8.3 부모 완료의 응답을 기다리는 사이 당겨오고 삭제, 남이 제목을 고침', () async {
+      await tree();
+      h.remote.applyThenHangRpcs = 1;
+      await h.engine.completeTask('p');
+      await pumpEventQueue();
+      h.clock.advance(const Duration(seconds: 1));
+      unawaited(h.engine.pull());
+      await pumpEventQueue();
+      expect((await local('k'))['version'], server('k')['version']);
       await h.engine.deleteTask('k');
       await pumpEventQueue();
       other('k', {'title': '남의 제목'});
