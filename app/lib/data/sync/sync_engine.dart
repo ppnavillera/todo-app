@@ -2435,6 +2435,12 @@ class SyncEngine {
       if (_isStaleSwitch(other, table, id)) {
         break;
       }
+      // 뒤에 선 내 부모 완료가 이 하위를 함께 닫는다: 그 뒤의 호출이 본 상태는 그 완료의 결과라 여기서 바꾸지 않는다.
+      if (table == 'tasks' &&
+          (other.payload[_closedVersionsKey] as Map?)?.containsKey(id) ==
+              true) {
+        rebase = false;
+      }
       final target = other.payload['target'];
       final args = other.payload['args'];
       if (target is Map &&

@@ -409,6 +409,25 @@ void main() {
     });
   });
 
+  group('§8.3 Q225 뒤에 선 부모 완료가 하위를 함께 닫는다', () {
+    for (final kind in ['text', 'checklist']) {
+      test('§8.3 하위 완료 → 되돌리기 → 부모 완료 → 하위 되돌리기 (기기 하나, $kind)', () async {
+        await start(kind: kind, child: true);
+        offline();
+        await complete('k');
+        await reopen('k');
+        await complete('x');
+        await reopen('k');
+        await online();
+
+        expect(server('x')['status'], 'completed');
+        await expectStatus('k', 'open', noticed: false);
+        await b.dispose();
+      });
+    }
+
+  });
+
   group('§5.5 Q225 마지막 항목 체크로 닫히는 길', () {
     Future<void> checkAll() async {
       offline();
