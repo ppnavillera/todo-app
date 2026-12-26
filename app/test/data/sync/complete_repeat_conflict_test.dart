@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
@@ -113,6 +115,13 @@ void main() {
       await h.engine.idle();
       await h.engine.pull();
       await h.engine.idle();
+    }
+  }
+
+  /// 대기 중인 비동기 일을 한동안 흘려보낸다.
+  Future<void> spin() async {
+    for (var i = 0; i < 200; i++) {
+      await Future<void>.delayed(Duration.zero);
     }
   }
 
@@ -773,6 +782,97 @@ void main() {
       await reconnect();
 
       await expectStillRepeating();
+      await h.dispose();
+    });
+  });
+
+  group('§5.9.7 §5.5 반복 할 일 아래의 완료는 그대로다 (재11)', () {
+    /// `r`(매일) > `x` > `c`.
+    Future<void> setUpUnderRepeating() async {
+      await setUpChild();
+      h.remote.addTask({
+        ...h.remote.serverTaskById('x')!,
+        'id': 'r',
+        'title': '반복 부모',
+        ...daily,
+        'changed_at': '2026-11-10T09:00:03.000000+00:00',
+      });
+      server()
+        ..['parent_id'] = 'r'
+        ..['version'] = (server()['version']! as int) + 1
+        ..['changed_at'] = '2026-11-10T09:00:04.000000+00:00';
+      await h.engine.pull();
+      await h.engine.idle();
+      notices.clear();
+    }
+
+    Future<void> expectChildCompleted() async {
+      expect(h.remote.serverTaskById('c')!['status'], 'completed');
+      expect((await h.localTask('c'))!['status'], 'completed');
+      expect(server()['status'], 'completed');
+      expect(notices, isEmpty);
+      expect(await h.store.queueEntries(), isEmpty);
+    }
+
+    test('§5.5 A40 반복 부모를 고친 뒤 하위를 완료하면 그 아래도 완료된다', () async {
+      await setUpUnderRepeating();
+      goOffline();
+      h.remote.rejectUpdateFor['r'] = const RemoteException.network();
+      await h.engine.updateTask('r', {'priority': 5});
+      await h.engine.idle();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+
+      await reconnect();
+
+      await expectChildCompleted();
+      await h.dispose();
+    });
+
+    test('§5.5 A40 다른 기기가 반복 부모의 제목만 바꿔 당겨와도 같다', () async {
+      await setUpUnderRepeating();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      final r = h.remote.serverTaskById('r')!;
+      r
+        ..['title'] = '남의 제목'
+        ..['version'] = (r['version']! as int) + 1
+        ..['changed_at'] = h.remote.nowText;
+
+      await reconnectPullingFirst();
+
+      await expectChildCompleted();
+      await h.dispose();
+    });
+
+    test('§5.5 A40 겹침으로 반복 부모를 다시 받아도 같다', () async {
+      await setUpUnderRepeating();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+
+      await reconnectPullingFirst();
+
+      await expectChildCompleted();
+      await h.dispose();
+    });
+
+    test('§5.5 A40 온라인에서 반복 부모의 수정을 보내는 사이 완료해도 같다', () async {
+      await setUpUnderRepeating();
+      final gate = Completer<void>();
+      h.remote.updateGate = gate;
+      await h.engine.updateTask('r', {'priority': 5});
+      await spin();
+      await h.engine.completeTask('x');
+      await spin();
+      h.remote.updateGate = null;
+      gate.complete();
+      await h.engine.idle();
+
+      await reconnect();
+
+      await expectChildCompleted();
       await h.dispose();
     });
   });

@@ -547,9 +547,12 @@ extension SyncEngineRepeatGuard on SyncEngine {
       };
     } else {
       final children = args['p_completed_child_ids'];
-      // 그 할 일 자신의 완료는 여기서 손대지 않는다: 충돌로 돌아오거나 [_wouldCloseSeries] 가 막는다.
-      if (children is! List ||
-          (payload['target'] as Map?)?['id'] == taskId) {
+      if (children is! List) {
+        return null;
+      }
+      // [taskId] 가 이 완료가 닫는 쪽(그 할 일의 자손)일 때만 뺀다. 조상이 반복인 것은 상관없다.
+      final target = (payload['target']! as Map)['id']! as String;
+      if (!children.contains(taskId) && !await _isUnder(taskId, target)) {
         return null;
       }
       // 반복이 된 할 일의 아래도 닫지 않는다 (§5.5, A40).
@@ -606,6 +609,22 @@ extension SyncEngineRepeatGuard on SyncEngine {
 
     walk(taskId);
     return result;
+  }
+
+  /// 로컬의 부모 연결로 [taskId] 가 [ancestorId] 의 자손인가.
+  Future<bool> _isUnder(String taskId, String ancestorId) async {
+    final seen = {taskId};
+    var id = taskId;
+    while (true) {
+      final parent = (await _store.getRow('tasks', id))?['parent_id'];
+      if (parent == ancestorId) {
+        return true;
+      }
+      if (parent is! String || !seen.add(parent)) {
+        return false;
+      }
+      id = parent;
+    }
   }
 
   /// 닫기에서 뺀 자손을 로컬에서 다시 연다: 서버에서 바뀌지 않는 행이라 당겨오기가 덮어 주지 않는다. [seq] 뒤에 내가 그 행을
