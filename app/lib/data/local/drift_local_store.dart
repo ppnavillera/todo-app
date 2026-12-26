@@ -313,24 +313,27 @@ class DriftLocalStore implements LocalStore {
   );
 
   @override
-  Future<void> putDraft(String key, JsonRow payload) =>
-      _db.transaction(() async {
-        await _deleteDraft(key);
-        await _db.customInsert(
-          'INSERT INTO write_queue (kind, row_ids, payload, status) '
-          'VALUES (?, ?, ?, ?)',
-          variables: [
-            Variable.withString(queueDraft),
-            Variable.withString(jsonEncode([key])),
-            Variable.withString(jsonEncode(payload)),
-            Variable.withString(queueDraft),
-          ],
-          updates: {_db.writeQueue},
-        );
-      });
-
-  @override
-  Future<void> removeDraft(String key) => _deleteDraft(key);
+  Future<void> applyDrafts({
+    Map<String, JsonRow> put = const {},
+    Iterable<String> remove = const [],
+  }) => _db.transaction(() async {
+    for (final key in [...remove, ...put.keys]) {
+      await _deleteDraft(key);
+    }
+    for (final MapEntry(:key, :value) in put.entries) {
+      await _db.customInsert(
+        'INSERT INTO write_queue (kind, row_ids, payload, status) '
+        'VALUES (?, ?, ?, ?)',
+        variables: [
+          Variable.withString(queueDraft),
+          Variable.withString(jsonEncode([key])),
+          Variable.withString(jsonEncode(value)),
+          Variable.withString(queueDraft),
+        ],
+        updates: {_db.writeQueue},
+      );
+    }
+  });
 
   @override
   Future<Map<String, JsonRow>> drafts() async {

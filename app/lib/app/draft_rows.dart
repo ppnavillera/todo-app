@@ -36,37 +36,70 @@ class DraftRows {
     }
   }
 
-  void _put(String key, JsonRow value) =>
-      _write(() => _store.putDraft(key, value));
-
-  void _remove(String key) => _write(() => _store.removeDraft(key));
+  /// [put] 을 적고 [remove] 를 지운다. 한 번에 된다.
+  void _apply({
+    Map<String, JsonRow> put = const {},
+    List<String> remove = const [],
+  }) => _write(() => _store.applyDrafts(put: put, remove: remove));
 
   static String _addKey(String taskId) => 'add:$taskId';
   static String _sendKey(String taskId, String addId) =>
       'add:$taskId:send:$addId';
 
   /// 「항목 추가」 글 [text] 를 [addId] 로 더하기 시작한다. 칸의 글은 이제 이 줄에 있다.
-  void sendingItem(String taskId, String addId, String text) {
-    _put(_sendKey(taskId, addId), {'text': text, 'add': addId});
-    _remove(_addKey(taskId));
-  }
+  void sendingItem(String taskId, String addId, String text) => _apply(
+    put: {
+      _sendKey(taskId, addId): {'text': text, 'add': addId},
+    },
+    remove: [_addKey(taskId)],
+  );
 
-  /// [addId] 의 일이 끝났다: 더했거나, 글을 다른 곳(칸의 줄·보관)에 남겼다. 남긴 뒤에 부른다.
+  /// [addId] 의 일이 끝났다: 더했거나 보관했다.
   void sentItem(String taskId, String addId) =>
-      _remove(_sendKey(taskId, addId));
+      _apply(remove: [_sendKey(taskId, addId)]);
+
+  /// 더하지 못한 [addId] 의 글을 「항목 추가」 칸에 돌려놓았다: 지금 칸의 글 [field] 를 적으면서 「더하는 중」 줄을 지운다.
+  void itemReturned(
+    String taskId,
+    String? addId,
+    String field, {
+    String? reason,
+  }) => _field(
+    taskId,
+    field,
+    reason: reason,
+    remove: [?(addId == null ? null : _sendKey(taskId, addId))],
+  );
 
   /// 「항목 추가」 칸에 남은 글. 비었으면 줄을 지운다.
-  void itemField(String taskId, String text, {String? reason}) {
-    if (text.trim().isEmpty) {
-      _remove(_addKey(taskId));
-    } else {
-      _put(_addKey(taskId), {'text': text, 'reason': ?reason});
-    }
+  void itemField(String taskId, String text, {String? reason}) =>
+      _field(taskId, text, reason: reason);
+
+  void _field(
+    String taskId,
+    String text, {
+    String? reason,
+    List<String> remove = const [],
+  }) {
+    final blank = text.trim().isEmpty;
+    _apply(
+      put: {
+        if (!blank) _addKey(taskId): {'text': text, 'reason': ?reason},
+      },
+      remove: [if (blank) _addKey(taskId), ...remove],
+    );
   }
 
-  /// 빠른 추가의 줄 ([QuickAddDrafts.save]). [value] 가 null 이면 지운다.
-  void quick(String row, Map<String, String>? value) =>
-      value == null ? _remove('quick:$row') : _put('quick:$row', value);
+  /// 빠른 추가의 줄들 ([QuickAddDrafts.save]). 값이 null 인 줄은 지운다.
+  void quick(Map<String, Map<String, String>?> rows) => _apply(
+    put: {
+      for (final MapEntry(:key, :value) in rows.entries) 'quick:$key': ?value,
+    },
+    remove: [
+      for (final MapEntry(:key, :value) in rows.entries)
+        if (value == null) 'quick:$key',
+    ],
+  );
 
   /// 스스로 로그아웃했다.
   void erase() {
@@ -75,9 +108,7 @@ class DraftRows {
     }
     _erased = true;
     track(() async {
-      for (final key in (await _store.drafts()).keys) {
-        await _store.removeDraft(key);
-      }
+      await _store.applyDrafts(remove: (await _store.drafts()).keys);
     }());
   }
 
@@ -93,9 +124,7 @@ class DraftRows {
     }
     final rows = await _store.drafts();
     if (discard) {
-      for (final key in rows.keys) {
-        await _store.removeDraft(key);
-      }
+      await _store.applyDrafts(remove: rows.keys);
       return full;
     }
     // 칸(`add:<id>`·`quick:<칸>`)마다 「보내는 중」의 글을 보낸 순서로 모은다.
@@ -121,8 +150,7 @@ class DraftRows {
         final added =
             addId != null &&
             await _store.getRow('checklist_items', addId) != null;
-        // 칸의 줄에 이미 합쳐 둔 글은 다시 넣지 않는다 (남긴 뒤 지우기 전에 꺼진 때).
-        if (!added && !leftText.contains(text)) {
+        if (!added) {
           texts.add(text);
           origin ??= send.value;
         }
@@ -131,15 +159,22 @@ class DraftRows {
         texts.add(leftText);
       }
       final text = texts.join(' ');
-      // 다음에 또 읽을 때를 위해 칸의 줄 하나로 모은다.
-      for (final send in sends[field] ?? const <MapEntry<String, JsonRow>>[]) {
-        await _store.removeDraft(send.key);
-      }
-      if (text.trim().isEmpty) {
-        await _store.removeDraft(field);
+      // 다음에 또 읽을 때를 위해 칸의 줄 하나로 모은다. 한 번에 옮긴다.
+      final blank = text.trim().isEmpty;
+      await _store.applyDrafts(
+        put: {
+          if (!blank) field: {...?origin, 'text': text}..remove('add'),
+        },
+        remove: [
+          if (blank) field,
+          for (final send
+              in sends[field] ?? const <MapEntry<String, JsonRow>>[])
+            send.key,
+        ],
+      );
+      if (blank) {
         continue;
       }
-      await _store.putDraft(field, {...?origin, 'text': text}..remove('add'));
       final [kind, name] = field.split(':');
       if (kind == 'add') {
         into.checklistAdd.putIfAbsent(name, () => text);

@@ -15,9 +15,9 @@ enum QuickAddDraftKey { general, subtask }
 /// 하위 할 일 창의 글이 어느 부모에게 치던 것인지. 다른 부모에서 열릴 때 그 제목을 알린다 (Q228, 사람 결정 2026-12-26).
 typedef QuickAddOrigin = ({String parentId, String title});
 
-/// 열려 있는 창이 저장하지 못한 글을 돌려받는다.
+/// 열려 있는 창이 저장하지 못한 글을 돌려받는다. 돌려주는 값은 합친 뒤의 칸 글과 그 부모다.
 typedef QuickAddReceiver =
-    void Function(
+    ({String text, QuickAddOrigin? origin}) Function(
       String failed,
       ScheduleDraft? schedule,
       QuickAddOrigin? origin,
@@ -39,9 +39,9 @@ class QuickAddDrafts {
   /// 열린 창이 지금 칸의 글을 적는 함수 ([flushOpen]).
   final Map<QuickAddDraftKey, void Function()> _flushers = {};
 
-  /// 앱이 꺼져도 남아야 하는 글을 적는 곳. [row] 는 칸(`general`·`subtask`)이나 만드는 중(`…:send:<번호>`), [value] 가 null
-  /// 이면 지운다. 없으면 메모리에만 둔다.
-  void Function(String row, Map<String, String>? value)? save;
+  /// 앱이 꺼져도 남아야 하는 글을 적는 곳. 열쇠는 칸(`general`·`subtask`)이나 만드는 중(`…:send:<번호>`), 값이 null 이면
+  /// 지운다. 한 번에 넘긴 것은 한 번에 적는다. 없으면 메모리에만 둔다.
+  void Function(Map<String, Map<String, String>?> rows)? save;
   int _tickets = 0;
 
   /// 아무것도 만들지 않고 닫을 때 부른다: [text] 가 비어 있지 않으면 고른 날짜·반복([schedule])과 함께 보관하고(사람 결정 2026-12-26),
@@ -52,10 +52,20 @@ class QuickAddDrafts {
     ScheduleDraft? schedule,
     QuickAddOrigin? origin,
   }) {
+    _remember(key, text, schedule: schedule, origin: origin);
+    note(key, text, origin: origin);
+  }
+
+  /// [keep] 가운데 메모리에 두는 것.
+  void _remember(
+    QuickAddDraftKey key,
+    String text, {
+    ScheduleDraft? schedule,
+    QuickAddOrigin? origin,
+  }) {
     _drafts.remove(key);
     _schedules.remove(key);
     _origins.remove(key);
-    note(key, text, origin: origin);
     if (text.trim().isEmpty) {
       _returned.remove(key);
       return;
@@ -81,21 +91,24 @@ class QuickAddDrafts {
   /// 저장하면 비운다.
   void clear(QuickAddDraftKey key) => keep(key, '');
 
-  /// 칸의 글 [sent] 를 떼어 보냈다. 앞서 돌려놓은 글은 여기에 들어 있으므로 순서 기록을 새로 시작한다. 돌려주는 값은 [done] 에
-  /// 넘길 표다.
+  /// 칸의 글 [sent] 를 떼어 보냈다. 앞서 돌려놓은 글은 여기에 들어 있으므로 순서 기록을 새로 시작한다. 돌려주는 값은 [done]·
+  /// [giveBack] 에 넘길 표다.
   String detached(QuickAddDraftKey key, String sent, {QuickAddOrigin? origin}) {
     _returned.remove(key);
     final ticket = '${key.name}:send:${++_tickets}';
-    save?.call(ticket, _row(sent, origin));
+    save?.call({ticket: _row(sent, origin), key.name: null});
     return ticket;
   }
 
-  /// 보낸 것의 일이 끝났다: 만들었거나, 글을 돌려놓았다. 돌려놓은 뒤에 부른다.
-  void done(String ticket) => save?.call(ticket, null);
+  /// 보낸 것을 만들었다.
+  void done(String ticket) => save?.call({ticket: null});
 
   /// 보관함은 그대로 두고 [key] 칸의 지금 글만 적는다 (창이 열려 있는 동안).
   void note(QuickAddDraftKey key, String text, {QuickAddOrigin? origin}) =>
-      save?.call(key.name, text.trim().isEmpty ? null : _row(text, origin));
+      save?.call({key.name: _rowOrNull(text, origin)});
+
+  Map<String, String>? _rowOrNull(String text, QuickAddOrigin? origin) =>
+      text.trim().isEmpty ? null : _row(text, origin);
 
   Map<String, String> _row(String text, QuickAddOrigin? origin) => {
     'text': text,
@@ -116,26 +129,33 @@ class QuickAddDrafts {
 
   /// 저장하지 못한 글을 돌려놓는다. 창이 열려 있으면 그 칸에, 닫혀 있으면 보관함에 넣는다.
   /// 날짜는 글과 함께 간다: 그 뒤에 친 글이 없으면 보낸 것의 날짜, 있으면 그 글에 고른 날짜가 먼저다.
+  /// [ticket] 의 줄은 돌려놓은 글을 적는 것과 한 번에 지운다.
   void giveBack(
     QuickAddDraftKey key,
     String failed, {
     ScheduleDraft? schedule,
     QuickAddOrigin? origin,
+    String? ticket,
   }) {
     final receiver = _receivers[key];
+    final String text;
+    final QuickAddOrigin? from;
     if (receiver != null) {
-      receiver(failed, schedule, origin);
-      return;
+      (text: text, origin: from) = receiver(failed, schedule, origin);
+    } else {
+      final current = restore(key);
+      text = returnedText(key, failed, current);
+      from = origin ?? _origins[key];
+      _remember(
+        key,
+        text,
+        schedule: current.isEmpty
+            ? schedule ?? _schedules[key]
+            : _schedules[key] ?? schedule,
+        origin: from,
+      );
     }
-    final current = restore(key);
-    keep(
-      key,
-      returnedText(key, failed, current),
-      schedule: current.isEmpty
-          ? schedule ?? _schedules[key]
-          : _schedules[key] ?? schedule,
-      origin: origin ?? _origins[key],
-    );
+    save?.call({key.name: _rowOrNull(text, from), ?ticket: null});
   }
 
   /// 열린 창이 돌려받겠다고 알린다. 닫을 때 [unlisten].

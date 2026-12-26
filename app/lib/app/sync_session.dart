@@ -92,8 +92,8 @@ class SyncSession {
   Future<void> get draftsLoaded => _draftsLoaded;
   Future<void> _draftsLoaded = Future<void>.value();
 
-  /// 되살린 「항목 추가」 글 가운데 한도 때문에 남았던 것의 할 일. 상세가 한 번 알리고 뺀다.
-  Set<String> restoredFull = {};
+  /// 한도 때문에 「항목 추가」 글이 남은 할 일. 다음에 그 상세를 열 때 한 번 알리고 뺀다.
+  final Set<String> restoredFull = {};
 
   /// 빠른 추가 입력 보관 (§5.7 [추정], H-i).
   QuickAddDrafts get quickAddDrafts => unsaved.quickAdd;
@@ -129,9 +129,8 @@ class SyncSession {
     quickAddDrafts.save = draftRows.quick;
     _draftsLoaded = () async {
       try {
-        restoredFull = await draftRows.load(
-          unsaved,
-          discard: discardSavedDrafts,
+        restoredFull.addAll(
+          await draftRows.load(unsaved, discard: discardSavedDrafts),
         );
       } on Object {
         // 적어 둔 줄은 남아 있다: 다음에 다시 읽는다.

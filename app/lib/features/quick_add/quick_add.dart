@@ -630,8 +630,8 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     }
   }
 
-  /// 저장하지 못한 글을 칸에 돌려놓는다. 저장을 기다리는 사이 친 글은 그 뒤에 둔다.
-  void _takeBack(
+  /// 저장하지 못한 글을 칸에 돌려놓는다. 저장을 기다리는 사이 친 글은 그 뒤에 둔다. 적는 것은 돌려받은 쪽이 한다.
+  ({String text, QuickAddOrigin? origin}) _takeBack(
     String failed,
     ScheduleDraft? schedule,
     QuickAddOrigin? origin,
@@ -652,10 +652,10 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    _saveField();
     if (mounted) {
       setState(() {}); // 날짜 단추의 색
     }
+    return (text: text, origin: _keptOrigin);
   }
 
   @override
@@ -709,9 +709,11 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
           sent,
           schedule: schedule,
           origin: widget.origin,
+          ticket: ticket,
         );
+      } else {
+        widget.drafts.done(ticket);
       }
-      widget.drafts.done(ticket);
     }
     if (!mounted || id == null) {
       return;

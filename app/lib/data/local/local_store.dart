@@ -220,10 +220,12 @@ abstract interface class LocalStore {
   /// 순서 번호 오름차순 전체. 저장 전 글([queueDraft])은 뺀다.
   Future<List<QueueEntry>> queueEntries();
 
-  /// 저장 전 글 [key] 를 [payload] 로 바꿔 둔다. [transaction] 을 거치지 않는다: 보내는 쓰기와 따로 먼저 남긴다.
-  Future<void> putDraft(String key, JsonRow payload);
-
-  Future<void> removeDraft(String key);
+  /// 저장 전 글을 [put] 으로 바꿔 두고 [remove] 를 지운다. **한 번에** 된다: 글을 한 줄에서 다른 줄로 옮기는 사이 앱이 죽어도
+  /// 어느 한쪽에는 남는다. [transaction] 을 거치지 않는다: 보내는 쓰기와 따로 먼저 남긴다.
+  Future<void> applyDrafts({
+    Map<String, JsonRow> put = const {},
+    Iterable<String> remove = const [],
+  });
 
   /// 저장 전 글 모두 (열쇠 → 내용). 넣은 순서다.
   Future<Map<String, JsonRow>> drafts();

@@ -714,6 +714,9 @@ class TaskDetailViewState extends State<TaskDetailView>
       if (result == AddItemResult.limitReached) {
         drafts.journal?.addFailed(addId);
         final stayed = staying();
+        if (!stayed) {
+          session.restoredFull.add(taskId); // 다음에 열 때 까닭을 알린다
+        }
         await giveBack(reason: draftReasonLimit);
         if (!stayed) {
           session.engine.noticeChecklistLimit();
@@ -765,7 +768,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (mounted && _boundId == taskId) {
       final current = _drafts.add.trim();
       if (current == text.trim()) {
-        rows.itemField(taskId, _drafts.add, reason: reason);
+        rows.itemReturned(taskId, addId, _drafts.add, reason: reason);
         return;
       }
       if (current.isEmpty || identical(from, _drafts)) {
@@ -776,18 +779,18 @@ class TaskDetailViewState extends State<TaskDetailView>
           _drafts.journal?.added(addId);
           _drafts.journal?.typeAdd(merged);
         }
-        rows.itemField(taskId, merged, reason: reason);
+        rows.itemReturned(taskId, addId, merged, reason: reason);
         return;
       }
     } else {
       final kept = widget.session.checklistAddDrafts[taskId];
       if (kept == null || kept.trim().isEmpty) {
         widget.session.checklistAddDrafts[taskId] = text;
-        rows.itemField(taskId, text, reason: reason);
+        rows.itemReturned(taskId, addId, text, reason: reason);
         return;
       }
       if (kept.trim() == text.trim()) {
-        rows.itemField(taskId, kept, reason: reason);
+        rows.itemReturned(taskId, addId, kept, reason: reason);
         return;
       }
     }
