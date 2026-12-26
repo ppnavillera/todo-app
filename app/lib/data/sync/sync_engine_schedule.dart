@@ -503,6 +503,29 @@ extension SyncEngineRepeatGuard on SyncEngine {
     return result;
   }
 
+  /// 보내기 직전: [entry] 가 할 일을 통째로 닫는 R1 인데 로컬이 그 할 일을 반복으로 아는가. 앞의 반복 지우기가 거절되면
+  /// version 이 그대로라 서버가 시리즈를 닫는다 (§5.9.7). 뒤에 선 내 수정이 만든 반복은 닫기보다 나중이라 보지 않는다.
+  Future<bool> _wouldCloseSeries(QueueEntry entry) async {
+    final target = entry.payload['target'];
+    if (target is! Map ||
+        entry.payload['args'] is! Map ||
+        !SyncEngine._closesWholeTask(entry.payload)) {
+      return false;
+    }
+    final taskId = target['id']! as String;
+    final local = await _store.getRow('tasks', taskId);
+    if (local == null || !_isRepeating(local)) {
+      return false;
+    }
+    for (final other in await _pendingAfter(entry.seq)) {
+      if (_isScheduleEdit(other, taskId) &&
+          _isRepeating(_taskChangesOf(other.payload))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// RPC 항목 [entry] 에서 [taskId] 를 닫는 부분을 빼고 저장한다. 뺄 것이 없으면 null.
   Future<QueueEntry?> _withoutClosing(QueueEntry entry, String taskId) async {
     final payload = entry.payload;

@@ -1683,7 +1683,16 @@ class SyncEngine {
 
   Future<void> _sendRpc(QueueEntry entry, String? mark) async {
     final open = await _keepReceivedRepeatingOpen(entry);
-    await _sendWithRpcConflict(open, mark, () => _sendRpcBody(open, mark));
+    await _sendWithRpcConflict(open, mark, () async {
+      // 반복 할 일을 통째로 닫게 되면 보내지 않고 충돌과 같이 다룬다: 서버 값으로 되돌리고 알린다.
+      if (await _wouldCloseSeries(open)) {
+        throw RemoteException(
+          status: ErrorCode.versionConflict.httpStatus,
+          message: ErrorCode.versionConflict.code,
+        );
+      }
+      await _sendRpcBody(open, mark);
+    });
   }
 
   /// R7 의 서버 함수 이름 (`Rpc.deleteList`).

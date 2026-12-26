@@ -660,6 +660,34 @@ void main() {
     });
   });
 
+  group('§5.9.7 §7.1 반복 지우기가 거절된 뒤의 완료 (재5)', () {
+    Future<void> reconnectRejecting() async {
+      offline = false;
+      h.remote.rejectUpdateFor['x'] = const RemoteException(
+        status: 400,
+        message: 'VALIDATION',
+      );
+      for (var i = 0; i < 3; i++) {
+        h.clock.advance(const Duration(minutes: 5));
+        await h.engine.flush(force: true);
+        await h.engine.idle();
+      }
+      await reconnect();
+    }
+
+    test('§5.9.7 완료를 보내지 않고 되돌린 뒤 안내한다', () async {
+      await setUpTask(daily);
+      goOffline();
+      await edit(repeatRemoved);
+      await complete();
+
+      await reconnectRejecting();
+
+      await expectStillRepeating();
+      await h.dispose();
+    });
+  });
+
   group('§5.9.7 응답으로 version 만 받은 반복 할 일', () {
     test('§5.9.7 항목 체크 직후 당겨오기가 끊겨도 이어 누른 완료가 시리즈를 닫지 않는다', () async {
       await setUpChecklist();
