@@ -131,7 +131,7 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('§1 Q176 로그아웃하면 기록을 지운다', (tester) async {
+  testWidgets('§1 Q176 세션이 끊길 때 열린 상세의 글은 로컬에 저장하고 그 기록을 지운다', (tester) async {
     final bed = await open(tester);
     await type(tester, itemFields.first, '두유');
     expect(disk.data, isNotEmpty);

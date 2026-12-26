@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/screen_strings.dart' as str;
+import '../../app/unsaved_texts.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
 import '../../data/sync/sync_engine.dart';
@@ -14,11 +15,16 @@ Future<FolderPick?> showFolderPicker(
   required SyncEngine engine,
   required LocalStore store,
   required String? selectedId,
+  DraftSlot? nameDraft,
 }) {
   return showDialog<FolderPick>(
     context: context,
-    builder: (_) =>
-        _FolderPicker(engine: engine, store: store, selectedId: selectedId),
+    builder: (_) => _FolderPicker(
+      engine: engine,
+      store: store,
+      selectedId: selectedId,
+      nameDraft: nameDraft,
+    ),
   );
 }
 
@@ -34,14 +40,22 @@ class _FolderPicker extends StatelessWidget {
     required this.engine,
     required this.store,
     required this.selectedId,
+    required this.nameDraft,
   });
 
   final SyncEngine engine;
   final LocalStore store;
   final String? selectedId;
 
+  /// 「폴더 추가」 창의 이름 (세션이 끊길 때 맡긴다).
+  final DraftSlot? nameDraft;
+
   Future<void> _add(BuildContext context) async {
-    final name = await showNameDialog(context, title: str.folderAddTitle);
+    final name = await showNameDialog(
+      context,
+      title: str.folderAddTitle,
+      draft: nameDraft,
+    );
     if (name == null || name.trim().isEmpty || !context.mounted) {
       return;
     }

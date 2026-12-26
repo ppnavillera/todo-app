@@ -342,6 +342,36 @@ extension SyncEngineDetail on SyncEngine {
     _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
   }
 
+  /// 화면에서 치던 체크 항목 글을 저장할 수 없게 됐다(항목이 지워졌다, 할 일이 글 모드·휴지통·보관·영구 삭제됐다): 보관하고
+  /// 알린다 (00 §8.3, S18·P3). [itemId] 는 고치던 항목(「항목 추가」 글은 그 글의 ID 가 있으면 그것). 빈 글, 그 항목의 지금
+  /// 제목과 같은 글은 보관하지 않는다. 내가 지운 할 일의 글은 [_holdTyped] 를 따른다.
+  Future<void> keepTypedItem(
+    String taskId,
+    String title, {
+    String? itemId,
+  }) async {
+    final text = title.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    final id = itemId ?? _newId();
+    var notify = false;
+    await _store.transaction(() async {
+      final item = await _store.getRow('checklist_items', id);
+      if (item != null && sameText(item['title'], text)) {
+        return;
+      }
+      notify = await _holdTyped(taskId, 'checklist_items', id, {'title': text});
+    });
+    if (notify) {
+      _notice(
+        SyncNoticeKind.changedElsewhere,
+        table: 'checklist_items',
+        rowId: id,
+      );
+    }
+  }
+
   /// 상세를 닫으며 낸 새 항목이 한도에 걸렸다(보내지 않았다): 상세가 없어도 목록 화면의 안내 줄에 한도 안내를 보인다 (S18·P3).
   void noticeChecklistLimit() => _notice(
     SyncNoticeKind.saveFailed,
@@ -693,6 +723,8 @@ extension SyncEngineDetail on SyncEngine {
   }
 
   /// R9 성공: 항목·할 일(`task` 또는 `parentTask`)의 version 을 뒤 보류 쓰기의 기대 version 으로 올린다.
+  /// R9 는 **항목** version 만 견주므로 응답의 할 일에는 남의 수정이 섞일 수 있다: 할 일의 뒤 수정과 로컬 version 은
+  /// 내가 올린 만큼(`task_bump`)일 때만 올린다 (00 §8.3).
   Future<void> _applyChecklistCheckedResult(
     QueueEntry entry,
     Object? result,
@@ -716,12 +748,32 @@ extension SyncEngineDetail on SyncEngine {
         task['id']! as String,
         Map<String, Object?>.from(task),
       );
-      await _bumpTo(
-        entry.seq,
-        'tasks',
-        task['id']! as String,
-        task as Map<Object?, Object?>,
-      );
+      final version = task['version'];
+      if (version is! num) {
+        return;
+      }
+      final taskId = task['id']! as String;
+      final bump = (entry.payload['task_bump'] as num?)?.toInt() ?? 0;
+      await _store.transaction(() async {
+        if (await _scheduleMoved(entry.seq, taskId, task)) {
+          return;
+        }
+        await _bumpOwnVersion(
+          entry.seq,
+          'tasks',
+          taskId,
+          from: version.toInt() - bump,
+          to: version.toInt(),
+          server: task,
+        );
+        await _bumpLaterRpcs(
+          entry.seq,
+          'tasks',
+          taskId,
+          version.toInt(),
+          server: task,
+        );
+      });
     }
   }
 
