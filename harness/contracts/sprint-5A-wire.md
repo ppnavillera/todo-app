@@ -62,6 +62,46 @@
 | 재18 | 낮음 | 날짜를 저장한 순간 하위가 삭제되면, 좁은 화면에서는 상세를 닫기 전까지 안내가 보이지 않는다 | 돌아갈 앞 할 일이 있으면(`_trail`) 상세에 띄운다 |
 | 재19 | 낮음 | 보이는 결과 없음. 낡은 행 검사가 같은 version 의 행까지 막아도 잡는 시험이 없다 | 같은 version 의 행을 보는 시험을 더한다 |
 
+### 내 쓰기가 할 일 version 을 올리는 곳 (재16 을 고치기 전에 적음, 2026-12-26)
+
+부모 완료가 함께 닫은 할 일은 그때의 version 을 대기열의 완료에 `closed_versions` 로 적고, 닫기를 뺄 때 로컬 version 이 그대로일 때만 다시 연다. 완료보다 **앞에 선** 내 쓰기가 version 을 올리면 이 기록도 따라 올라가야 한다.
+
+| 번호 | 쓰기 | 응답 처리 (`app/lib/data/sync/`) | 고치기 전: `closed_versions` 를 함께 올리는가 |
+|---|---|---|---|
+| P1 | 할 일 수정 `update_row` | `_applyUpdateResult` | 올리지 않음 |
+| P2 | 같은 수정이 다른 기기의 변경과 합쳐져 다시 감 | `_sendUpdate` 병합 | 올리지 않음 (남의 것이 섞여 로컬 행이 서버 값이 된다. 그대로 둔다) |
+| P3 | 같은 수정의 응답 유실 (`myOwn`) | `_sendUpdate` | 올리지 않음 |
+| P4 | R9 항목 체크·해제가 부모를 올림 (되돌림·진행률·완료) | `_applyChecklistCheckedResult` → `_bumpTo` | 올리지 않음 (재16) |
+| P5 | R9 응답 유실 | `_bumpTrashAfterLostRpc` → `_bumpTrashAfterCheck` | 올리지 않음 |
+| P6 | R1 완료·되돌리기의 대상 | `_applyRpcResult` → `_bumpTrashAfterRpc` | 올리지 않음 |
+| P7 | R1 완료가 함께 닫은 하위 | `_applyRpcResult` 의 하위 다시 읽기 | 올리지 않음 |
+| P8 | R10 체크리스트 전환과 뒤의 본문 비우기 | `_applyRpcResult`, `_sendContentClear` | 올리지 않음 |
+| P9 | R3 「반복 건너뛰기」 | `_applyRpcResult` | 올리지 않음 |
+| P10 | R12 태그 이름 바꾸기·지우기 | `_bumpAfterTagRpc` → `_bumpExpected` | 올리지 않음 |
+| P11 | R3·R12 응답 유실 | `_handleRpcConflict` → `_bumpExpected` | 올리지 않음 |
+| P12 | R1 응답 유실 | `_bumpTrashAfterLostRpc` | 올리지 않음 |
+| P13 | 남은 것 출신의 다시 넣기가 차이를 수정으로 보냄 | `_sendRebuilt` | 올리지 않음 |
+| N1 | 넣기 (할 일·하위) | `version` 1 그대로 | 해당 없음 |
+| N2 | 항목·첨부·정렬·고정·설정 쓰기 | 할 일 version 을 올리지 않음 | 해당 없음 |
+| N3 | 휴지통(R4)·목록 삭제(R7)·완전 삭제(R6) | 지운 할 일은 완료가 함께 닫지 않는다 | 해당 없음 |
+| N4 | `restore_tasks`·`bulk_tasks`·`catch_up_task_repeat`·`save_focus_record` | 앱이 부르지 않는다 | 해당 없음 |
+
+고친 뒤 (2026-12-26): 규칙 하나로 바꿨다. **로컬 행의 version 만 올리는 곳은 모두 `_raiseLocalVersion` 을 거치고**, 여기서 `closed_versions` 를 함께 올린다. 서버 행이 완료면(다른 기기) 올리지 않는다. 서버 행 전체를 저장하는 곳은 상태·완료 시각이 서버 값이 되므로 올리지 않는다. 시험은 `app/test/data/sync/closed_record_bump_test.dart`.
+
+| 번호 | 고치기 전 시험 | 고친 뒤 |
+|---|---|---|
+| P4 (R9), P6 (R1 대상), P10 (태그) | 실패 (로컬만 완료) | 함께 올림 |
+| P1·P2·P3·P5·P8·P9·P11·P12·P13 | 통과 (서버 행 전체를 저장하거나 로컬 version 을 올리지 않아 당겨오기가 덮는다) | 서버 행 저장이라 올리지 않거나, `_raiseLocalVersion` 을 거치면 함께 올림 |
+| P7 (함께 닫은 하위) | 통과 (로컬 version 을 올리지 않는다) | 그대로 |
+
+재18 은 돌아갈 앞 할 일이 있으면 상세에 안내를 띄운다. 재19 는 같은 version 의 반복 행 시험을 더했고, 견줌을 `>` 로 바꾸면 실패하는 것을 확인했다.
+
+5B 에서 새로 생기는 할 일 쓰기: 알림 저장은 `update_row`(P1)이고 새 version 올리기 경로는 없다.
+
+재17(옛 대기열 항목)은 **고치지 않는다**. 아직 배포한 앱이 없다 (2026-12-26 사람).
+
+**main 을 합칠 때**: main 에 있는 두 기기 무작위 시험에 날짜·반복·완료·건너뛰기를 넣어 돌린다.
+
 ## 확인 결과 (검토에 적힌 것)
 
 - 검토 1회차(`e3cd3b9`): `flutter analyze` 0, 관련 시험 3,014개 통과. 상세 폴더 전체, Chrome, 뉴욕 시간대는 돌리지 않았다.

@@ -329,7 +329,13 @@ extension SyncEngineTrashVersions on SyncEngine {
             !await _sameUserFields(entry.seq, id, fetched, retag: retag)) {
           return;
         }
-        await _bumpExpected(entry.seq, id, from: to - 1, to: to);
+        await _bumpExpected(
+          entry.seq,
+          id,
+          from: to - 1,
+          to: to,
+          server: fetched,
+        );
       });
     }
   }
@@ -340,6 +346,7 @@ extension SyncEngineTrashVersions on SyncEngine {
     String id, {
     required int from,
     required int to,
+    JsonRow? server,
   }) async {
     for (final other in await _pendingAfter(afterSeq)) {
       final payload = other.payload;
@@ -375,7 +382,37 @@ extension SyncEngineTrashVersions on SyncEngine {
     await _bumpLaterTrash(afterSeq, id, from: from, to: to);
     final local = await _store.getRow('tasks', id);
     if (local != null && _versionOf(local) == from) {
-      await _store.putRow('tasks', {...local, 'version': to});
+      await _raiseLocalVersion('tasks', local, to, server: server);
+    }
+  }
+
+  /// 로컬 행의 **version 만** 올린다(내 쓰기가 서버에서 올린 만큼). 내용은 그대로이므로, 뒤에 선 완료가 함께 닫으며 적어 둔
+  /// 그 할 일의 version 도 같이 올린다. 안 올리면 닫기를 뺄 때 남의 것으로 보아 로컬을 다시 열지 않는다 ([_reopenLocally]).
+  /// [server] 가 열려 있지 않으면(다른 기기가 완료한 것) 기록은 그대로 둔다. 트랜잭션 안에서 부른다.
+  Future<void> _raiseLocalVersion(
+    String table,
+    JsonRow local,
+    int to, {
+    Map<Object?, Object?>? server,
+  }) async {
+    await _store.putRow(table, {...local, 'version': to});
+    if (table != 'tasks' || (server?['status'] ?? 'open') != 'open') {
+      return;
+    }
+    final id = local['id']! as String;
+    final from = _versionOf(local);
+    for (final entry in await _store.queueEntries()) {
+      final versions = entry.payload[_closedVersionsKey];
+      if (!entry.isPending || versions is! Map || versions[id] != from) {
+        continue;
+      }
+      await _store.replaceQueueEntry(
+        entry.seq,
+        payload: {
+          ...entry.payload,
+          _closedVersionsKey: {...Map<String, Object?>.from(versions), id: to},
+        },
+      );
     }
   }
 }

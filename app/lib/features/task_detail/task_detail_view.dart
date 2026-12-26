@@ -1078,7 +1078,10 @@ class TaskDetailViewState extends State<TaskDetailView>
       // 삭제 안내는 한 곳에만 낸다: 하위의 날짜를 고르는 사이 하위가 없어져 이 상세(시트·팝업)가 바로 앞 할 일로 남았으면
       // 여기에, 그 밖(닫히는 중, 옆에 목록이 보이는 패널)에는 목록의 안내 줄에.
       onGone: () {
-        if (mounted && _boundId != id && widget.frame != DetailFrame.panel) {
+        // 막 사라진 때에는 아직 그 하위를 가리킨다: 돌아갈 앞 할 일이 있으면 곧 그것이 목록을 가린다.
+        if (mounted &&
+            widget.frame != DetailFrame.panel &&
+            (_boundId != id || _trail.isNotEmpty)) {
           _showToast(str.taskDeletedSaveFailedNotice);
         } else {
           engine.noticeTaskGone(id);
