@@ -652,11 +652,6 @@ class TaskDetailViewState extends State<TaskDetailView>
   /// 이 할 일(또는 그 항목·자손)의 쓰기를 서버가 거절해 로컬이 되돌려졌다 (§7.1, A11): 거절 코드를 문구 표로 바꿔 같은 토스트를 띄운다.
   /// 값은 이미 서버 값으로 돌아갔다.
   void _onNotice(SyncNotice notice) {
-    // 하위의 날짜를 고르는 사이 하위가 없어지면 이 상세는 이미 바로 앞 할 일이다: 대상을 가리지 않는다.
-    if (notice.kind == SyncNoticeKind.taskGone) {
-      _showToast(str.taskDeletedSaveFailedNotice);
-      return;
-    }
     final rowId = notice.rowId;
     final mine =
         rowId == _boundId ||
@@ -1078,6 +1073,15 @@ class TaskDetailViewState extends State<TaskDetailView>
           _showToast(str.saveFailedNotice);
         } else {
           engine.noticeSaveFailed(id); // 상세(패널)가 먼저 사라졌다
+        }
+      },
+      // 삭제 안내는 한 곳에만 낸다: 하위의 날짜를 고르는 사이 하위가 없어져 이 상세(시트·팝업)가 바로 앞 할 일로 남았으면
+      // 여기에, 그 밖(닫히는 중, 옆에 목록이 보이는 패널)에는 목록의 안내 줄에.
+      onGone: () {
+        if (mounted && _boundId != id && widget.frame != DetailFrame.panel) {
+          _showToast(str.taskDeletedSaveFailedNotice);
+        } else {
+          engine.noticeTaskGone(id);
         }
       },
       // 방금 저장한 것도 돌아간 것처럼 읽히지 않게 지난 안내를 지운다.

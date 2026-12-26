@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/screen_strings.dart' as str;
 import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/data/sync/sync_engine.dart';
 import 'package:todo_app/features/quick_date/date_sheet.dart';
 import 'package:todo_app/features/task_detail/task_detail_view.dart';
 
@@ -413,6 +414,7 @@ void main() {
         expect(frame, isNot('오른쪽 패널'));
       }
       expect(find.byType(DateSheet), findsNothing);
+      expect(find.text(taskGone), findsOneWidget);
       expect(find.text(taskGone).hitTestable(), findsOneWidget);
       expect(find.text('저장하지 못했습니다'), findsNothing);
       expect(bed.harness.remote.updateCalls, isEmpty);
@@ -433,40 +435,72 @@ void main() {
     await settle(tester);
 
     expect(find.byType(TaskDetailView), findsNothing);
+    expect(find.text(taskGone), findsOneWidget);
     expect(find.text(taskGone).hitTestable(), findsOneWidget);
     await closeApp(tester, bed);
     handle.dispose();
   });
 
-  testWidgets('00 §8.3 하위의 날짜 시트가 열린 사이 하위가 영구 삭제되면 돌아온 상세에서 안내한다', (
-    tester,
-  ) async {
-    final handle = tester.ensureSemantics();
-    final bed = await openDetailApp(
+  for (final (frame, size) in [
+    ('아래 시트', const Size(500, 900)),
+    ('가운데 팝업', const Size(800, 900)),
+    ('오른쪽 패널', const Size(1400, 900)),
+  ]) {
+    testWidgets('00 §8.3 $frame: 하위의 날짜 시트가 열린 사이 하위가 영구 삭제되면 한 곳에만 안내한다', (
       tester,
-      seed: (bed) {
-        bed.readTimeZoneName = () async => 'Asia/Seoul';
-        bed.harness.remote.addTask({
-          ...taskIn('c1', SyncHarness.inboxId, title: '조사', parentId: 't1'),
-          ...timed(),
-        });
-      },
-    );
-    await openRow(tester, '장보기');
-    await tapName(tester, '하위 조사 열기');
-    await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
-    await tapName(tester, '11월 13일');
-    await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 'c1'));
-    await settle(tester);
-    await tester.pump(const Duration(milliseconds: 500));
-    await settle(tester);
-    await tapName(tester, '저장');
+    ) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openDetailApp(
+        tester,
+        size: size,
+        seed: (bed) {
+          bed.readTimeZoneName = () async => 'Asia/Seoul';
+          bed.harness.remote.addTask({
+            ...taskIn('c1', SyncHarness.inboxId, title: '조사', parentId: 't1'),
+            ...timed(),
+          });
+        },
+      );
+      await openRow(tester, '장보기');
+      await tapName(tester, '하위 조사 열기');
+      await tapName(tester, '날짜 11월 12일, 오전 9:00 - 오전 11:00');
+      await tapName(tester, '11월 13일');
+      await tester.runAsync(() => bed.harness.store.deleteRow('tasks', 'c1'));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      await settle(tester);
+      await tapName(tester, '저장');
 
-    expect(find.byType(TaskDetailView), findsOneWidget);
-    expect(find.text(taskGone).hitTestable(), findsOneWidget);
-    await closeApp(tester, bed);
-    handle.dispose();
-  });
+      expect(find.byType(TaskDetailView), findsOneWidget);
+      expect(find.text(taskGone), findsOneWidget);
+      expect(find.text(taskGone).hitTestable(), findsOneWidget);
+      await closeApp(tester, bed);
+      handle.dispose();
+    });
+  }
+
+  for (final (frame, size) in [
+    ('아래 시트', const Size(500, 900)),
+    ('오른쪽 패널', const Size(1400, 900)),
+  ]) {
+    testWidgets('00 §8.3 $frame: 다른 할 일의 삭제 안내는 이 상세에 뜨지 않는다', (tester) async {
+      final handle = tester.ensureSemantics();
+      final bed = await openApp(tester, fields: timed(), size: size);
+      bed.harness.engine.noticeTaskGone('t2');
+      await settle(tester);
+
+      expect(
+        find.descendant(
+          of: find.byType(TaskDetailView),
+          matching: find.text(taskGone),
+        ),
+        findsNothing,
+      );
+      expect(find.text(taskGone), findsOneWidget);
+      await closeApp(tester, bed);
+      handle.dispose();
+    });
+  }
 
   testWidgets('00 §8.3 저장할 것이 없는 메뉴만 열려 있으면 영구 삭제에 안내하지 않는다', (tester) async {
     final handle = tester.ensureSemantics();

@@ -63,19 +63,23 @@ Future<_DateSettings> _dateSettings(SyncSession session) async {
   );
 }
 
-/// 저장할 수 없었다: 그 사이 할 일이 영구 삭제됐으면 그 안내를(부른 화면이 사라지는 중이어도 보인다), 아니면 [onFailed].
+/// 저장할 수 없었다: 그 사이 할 일이 영구 삭제됐으면 [onGone](없으면 목록의 안내 줄, 부른 화면이 사라지는 중이어도 보인다),
+/// 아니면 [onFailed].
 Future<void> _reportFailure(
   SyncSession session,
   String taskId,
-  VoidCallback onFailed,
-) async {
+  VoidCallback onFailed, [
+  VoidCallback? onGone,
+]) async {
   var gone = false;
   try {
     gone = await session.store.getRow('tasks', taskId) == null;
   } on Object {
     // 저장소를 읽지 못해 저장이 실패한 것이다: 일반 안내로 알린다.
   }
-  if (gone) {
+  if (gone && onGone != null) {
+    onGone();
+  } else if (gone) {
     session.engine.noticeTaskGone(taskId);
   } else {
     onFailed();
@@ -90,6 +94,7 @@ Future<void> _saveDraft(
   required ScheduleDraft draft,
   required VoidCallback onFailed,
   VoidCallback? onSaved,
+  VoidCallback? onGone,
 }) async {
   try {
     final saved = await session.engine.saveSchedule(
@@ -100,12 +105,12 @@ Future<void> _saveDraft(
       deviceZone: session.timeZones.zones.deviceZone,
     );
     if (saved == ScheduleSaveResult.unavailable) {
-      await _reportFailure(session, taskId, onFailed);
+      await _reportFailure(session, taskId, onFailed, onGone);
     } else if (saved == ScheduleSaveResult.saved) {
       onSaved?.call();
     }
   } on Object {
-    await _reportFailure(session, taskId, onFailed);
+    await _reportFailure(session, taskId, onFailed, onGone);
   }
 }
 
@@ -143,6 +148,7 @@ Future<void> editScheduleWithSheet(
   required Future<bool> Function() blocked,
   required VoidCallback onFailed,
   VoidCallback? onSaved,
+  VoidCallback? onGone,
 }) async {
   final navigator = Navigator.of(context);
   final seen = await session.store.getRow('tasks', taskId);
@@ -185,6 +191,7 @@ Future<void> editScheduleWithSheet(
     draft: draft,
     onFailed: onFailed,
     onSaved: onSaved,
+    onGone: onGone,
   );
 }
 
