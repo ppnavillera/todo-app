@@ -1293,6 +1293,13 @@ class SyncEngine {
         targetTable: 'tags',
         targetId: keyOf('tags', tag),
         effect: LocalEffect(updates: updates),
+        extra: {
+          _tagVersionsKey: {
+            for (final update in updates)
+              if (update.table == 'tasks')
+                update.row['id']! as String: update.row['version'],
+          },
+        },
       );
       renamed = tag;
     });
@@ -1356,6 +1363,13 @@ class SyncEngine {
           updates: updates,
           deletes: [(table: 'tags', id: keyOf('tags', tag))],
         ),
+        extra: {
+          _tagVersionsKey: {
+            for (final update in updates)
+              if (update.table == 'tasks')
+                update.row['id']! as String: update.row['version'],
+          },
+        },
       );
       deleted = tag;
     });
@@ -2434,6 +2448,9 @@ class SyncEngine {
         ? (args['p_expected_version'] as num?)?.toInt()
         : null;
     await _store.transaction(() async {
+      if (entry.payload['name'] == _repeatScopeRpcName) {
+        await _settleSkipMask(entry, table, id, task);
+      }
       // 다시 보낸 R10 은 지금 행을 돌려준다: 남이 일정을 바꿨으면 뒤의 일정 수정이 그것과 견주게 둔다.
       if (table == 'tasks' && await _scheduleMoved(entry.seq, id, task)) {
         return;
@@ -2493,15 +2510,24 @@ class SyncEngine {
             if (await _scheduleMoved(entry.seq, child, row!)) {
               return;
             }
-            // 서버는 하위의 version 을 보지 않고 닫는다: 그보다 많이 올랐으면 남의 수정이 섞인 것이다.
-            await _bumpOwnVersion(
+            // 서버는 하위의 version 을 보지 않고 닫는다. 닫기 전에 적어 둔 값에서 하나 오른 것일 때만 내 것이다: 그보다 많이
+            // 올랐으면 남의 수정이 섞인 것이다. 다시 읽은 값에서 1 을 빼는 것으로는 닫은 **뒤의** 수정을 가리지 못한다.
+            final closedFrom = await _recordedVersion(
               entry.seq,
-              table,
+              _closedVersionsKey,
               child,
-              from: childVersion.toInt() - 1,
-              to: childVersion.toInt(),
-              server: row,
             );
+            final mine = closedFrom == childVersion.toInt() - 1;
+            if (mine) {
+              await _bumpOwnVersion(
+                entry.seq,
+                table,
+                child,
+                from: childVersion.toInt() - 1,
+                to: childVersion.toInt(),
+                server: row,
+              );
+            }
             await _bumpLaterRpcs(
               entry.seq,
               table,
@@ -2509,13 +2535,14 @@ class SyncEngine {
               childVersion.toInt(),
               server: row,
             );
-            // 닫기는 한 번 올린다. 그보다 많이 올랐으면 다른 기기가 고친 것이라 휴지통은 올리지 않는다.
-            await _bumpLaterTrash(
-              entry.seq,
-              child,
-              from: childVersion.toInt() - 1,
-              to: childVersion.toInt(),
-            );
+            if (mine) {
+              await _bumpLaterTrash(
+                entry.seq,
+                child,
+                from: childVersion.toInt() - 1,
+                to: childVersion.toInt(),
+              );
+            }
           });
         }
       } on RemoteException {
@@ -2581,6 +2608,7 @@ class SyncEngine {
           );
           if (table == 'tasks') {
             await _bumpLaterTrash(seq, id, from: sentVersion, to: version);
+            await _raiseRecords(id, sentVersion, version, server: row);
           }
           if (table == 'checklist_items') {
             await _bumpReverts(seq, id, sentVersion, version);
@@ -3167,7 +3195,8 @@ class SyncEngine {
           }
         }
       } else if (entry.kind == queueRpc &&
-          entry.payload['name'] == _repeatScopeRpcName) {
+          entry.payload['name'] == _repeatScopeRpcName &&
+          entry.payload[_appliedKey] != true) {
         final patch = _repeatResultOf(entry.payload);
         if (table == 'tasks' &&
             (entry.payload['target']! as Map)['id'] == key) {

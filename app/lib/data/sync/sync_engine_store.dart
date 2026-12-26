@@ -306,6 +306,10 @@ extension SyncEngineTrashVersions on SyncEngine {
     required Map<Object?, Object?> server,
   }) async {
     await _bumpLaterEdits(afterSeq, table, id, from: from, to: to);
+    if (table == 'tasks') {
+      // 로컬이 당겨오기로 앞서 있어도 내 쓰기가 올린 것은 기록에 남긴다.
+      await _raiseRecords(id, from, to, server: server);
+    }
     final local = await _store.getRow(table, id);
     if (local != null &&
         _versionOf(local) == from &&
@@ -381,7 +385,10 @@ extension SyncEngineTrashVersions on SyncEngine {
             )
           : removeTagFromList(tags, args['p_name']! as String);
       await _store.transaction(() async {
+        // 태그 작업은 한 번 올린다. 그보다 많이 올랐으면 남의 수정이 섞인 것이다 (같은 칸은 아래 비교가 가리지 못한다).
+        final before = await _recordedVersion(entry.seq, _tagVersionsKey, id);
         if (!applied ||
+            before != to - 1 ||
             !await _sameUserFields(entry.seq, id, fetched, retag: retag)) {
           return;
         }
@@ -436,6 +443,7 @@ extension SyncEngineTrashVersions on SyncEngine {
       }
     }
     await _bumpLaterTrash(afterSeq, id, from: from, to: to);
+    await _raiseRecords(id, from, to, server: server);
     final local = await _store.getRow('tasks', id);
     if (local != null && _versionOf(local) == from) {
       await _raiseLocalVersion('tasks', local, to, server: server);
@@ -452,23 +460,53 @@ extension SyncEngineTrashVersions on SyncEngine {
     Map<Object?, Object?>? server,
   }) async {
     await _store.putRow(table, {...local, 'version': to});
-    if (table != 'tasks' || (server?['status'] ?? 'open') != 'open') {
+    if (table != 'tasks') {
       return;
     }
-    final id = local['id']! as String;
-    final from = _versionOf(local);
+    await _raiseRecords(
+      local['id']! as String,
+      _versionOf(local),
+      to,
+      server: server,
+    );
+  }
+
+  /// 내 쓰기가 할 일 [id] 를 [from] 에서 [to] 로 올렸다: 뒤에 선 완료([_closedVersionsKey])와 태그 작업([_tagVersionsKey])이
+  /// 적어 둔 version 도 올린다. [server] 가 열려 있지 않으면 완료의 기록은 그대로 둔다. 트랜잭션 안에서 부른다.
+  Future<void> _raiseRecords(
+    String id,
+    int from,
+    int to, {
+    Map<Object?, Object?>? server,
+  }) async {
+    final open = (server?['status'] ?? 'open') == 'open';
     for (final entry in await _store.queueEntries()) {
-      final versions = entry.payload[_closedVersionsKey];
-      if (!entry.isPending || versions is! Map || versions[id] != from) {
+      if (!entry.isPending) {
         continue;
       }
-      await _store.replaceQueueEntry(
-        entry.seq,
-        payload: {
-          ...entry.payload,
-          _closedVersionsKey: {...Map<String, Object?>.from(versions), id: to},
-        },
-      );
+      var payload = entry.payload;
+      for (final key in [if (open) _closedVersionsKey, _tagVersionsKey]) {
+        final versions = payload[key];
+        if (versions is Map && versions[id] == from) {
+          payload = {
+            ...payload,
+            key: {...Map<String, Object?>.from(versions), id: to},
+          };
+        }
+      }
+      if (!identical(payload, entry.payload)) {
+        await _store.replaceQueueEntry(entry.seq, payload: payload);
+      }
     }
+  }
+
+  /// 대기열의 [seq] 항목이 지금 적어 둔 할 일 [id] 의 version.
+  Future<int?> _recordedVersion(int seq, String key, String id) async {
+    for (final entry in await _store.queueEntries()) {
+      if (entry.seq == seq) {
+        return ((entry.payload[key] as Map?)?[id] as num?)?.toInt();
+      }
+    }
+    return null;
   }
 }
