@@ -15,6 +15,7 @@ import 'package:todo_app/features/auth/reset_password_screen.dart';
 import 'package:todo_app/features/list_edit/list_edit_screen.dart';
 import 'package:todo_app/features/menu/menu_panel.dart';
 import 'package:todo_app/features/quick_date/date_sheet.dart';
+import 'package:todo_app/features/reminder/reminder_strings.dart' as rm;
 import 'package:todo_app/features/repeat/repeat_custom_screen.dart';
 import 'package:todo_app/features/settings/settings_screen.dart';
 import 'package:todo_app/features/task_detail/task_detail_view.dart';
@@ -382,12 +383,19 @@ void main() {
     ),
   ];
 
-  // ── 5A 의 창: 날짜·시간·반복·빠른 지정 ─────────────────
+  // ── 5A·5B 의 창: 날짜·시간·반복·알림·빠른 지정 ─────────────────
 
   Future<void> openDateSheet(WidgetTester t) async {
     await openDetail(t);
     await tapOn(t, semantics('날짜 및 주의사항'));
     expect(find.byType(DateSheet), findsOneWidget);
+  }
+
+  Future<void> openReminderPicker(WidgetTester t) async {
+    await openDateSheet(t);
+    await tapOn(t, semantics('11월 12일')); // 날짜가 있어야 알림 줄이 있다
+    await tapOn(t, semantics('알림 없음'));
+    expect(find.text(rm.customRow), findsOneWidget);
   }
 
   Future<void> openRepeatPreset(WidgetTester t) async {
@@ -443,6 +451,15 @@ void main() {
             await tapOn(t, semantics('지속 시간'));
             await tapOn(t, semantics('설정 열기'));
             expect(find.byType(SettingsScreen), findsOneWidget);
+          },
+        ),
+        ('알림 선택 창', narrow, openReminderPicker),
+        (
+          '알림 사용자 설정 창',
+          narrow,
+          (t) async {
+            await openReminderPicker(t);
+            await tapOn(t, find.text(rm.customRow));
           },
         ),
         ('빠른 지정 팝업', narrow, openQuickPopup),
