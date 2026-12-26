@@ -3021,7 +3021,10 @@ class SyncEngine {
           final next = advanceCursor(from[table], [
             for (final row in rows) row['changed_at']! as String,
           ]);
-          if (next != null && next != cursors[table]) {
+          // 행을 넣다가 커서를 되돌렸으면([_refetchClosed]) 그대로 둔다: 덮으면 다시 받지 않는다.
+          if (next != null &&
+              next != cursors[table] &&
+              await _store.cursor(table) == cursors[table]) {
             await _store.setCursor(table, next);
           }
         }

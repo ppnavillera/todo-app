@@ -537,6 +537,7 @@ extension SyncEngineRepeatGuard on SyncEngine {
       return null;
     }
     final Map<String, Object?> next;
+    List<String>? rowIds;
     if (payload['name'] == SyncEngine._checkRpcName) {
       final status = args['p_task_status'];
       if (payload['task_id'] != taskId || status == null || status == 'open') {
@@ -572,6 +573,16 @@ extension SyncEngineRepeatGuard on SyncEngine {
         for (final id in children)
           if (below.contains(id)) id as String,
       });
+      // 뺀 할 일은 이 완료가 더는 건드리지 않는다: 대기 항목의 행에서도 빼야 당겨오기가 그 행을 넣는다.
+      final dropped = [
+        for (final id in children)
+          if (drop.contains(id)) id as String,
+      ];
+      rowIds = [
+        for (final id in entry.rowIds)
+          if (!dropped.contains(id)) id,
+      ];
+      await _refetchClosed(dropped);
       final effect = Map<String, Object?>.from(payload['effect']! as Map);
       next = {
         ...payload,
@@ -588,7 +599,7 @@ extension SyncEngineRepeatGuard on SyncEngine {
         },
       };
     }
-    await _store.replaceQueueEntry(entry.seq, payload: next);
+    await _store.replaceQueueEntry(entry.seq, payload: next, rowIds: rowIds);
     return (await _store.queueEntries()).firstWhere((e) => e.seq == entry.seq);
   }
 
@@ -627,6 +638,18 @@ extension SyncEngineRepeatGuard on SyncEngine {
         return false;
       }
       id = parent;
+    }
+  }
+
+  /// 닫기에서 뺀 할 일을 다음 당겨오기가 다시 받게 커서를 되돌린다. 아래 [_reopenLocally] 는 내가 닫은 그대로인 행만 여는데,
+  /// 그 전의 내 쓰기(완료 → 되돌리기 등)의 응답이 로컬을 앞 값에 둘 수 있고, 대기 중에 지나간 당겨오기는 그 행을 다시 주지
+  /// 않아 이 기기에서만 완료로 남는다. 트랜잭션 안에서 부른다.
+  Future<void> _refetchClosed(Iterable<String> ids) async {
+    for (final id in ids) {
+      final local = await _store.getRow('tasks', id);
+      if (local != null) {
+        await _rewindCursor('tasks', local['changed_at']);
+      }
     }
   }
 

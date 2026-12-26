@@ -657,6 +657,26 @@ class TaskDetailViewState extends State<TaskDetailView>
 
   /// Esc 한 번의 처리 (B §4.4, 4B-1 평가 권장 3, 4B-2 F5 6): 입력 막대의 태그 입력 칸이 떠 있으면 **칸만 닫고** 상세는 남는다.
   /// 화면 기록이 둘 이상이면 **한 단계 뒤로** 간다. 바닥이면 상세를 닫는다.
+  /// 날짜를 고르던 [id] 가 없어졌다: 안내를 눈에 남는 한 곳에 낸다.
+  Future<void> _noticeGone(String id) async {
+    final engine = widget.session.engine;
+    // 막 사라진 때에는 아직 그 하위를 가리킨다: 돌아갈 앞 할 일이 있으면 곧 그것이 목록을 가린다. 그 앞 할 일도 함께
+    // 없어졌으면 상세가 바로 닫혀 여기에 띄운 것은 함께 사라진다.
+    final previous = !mounted || widget.frame == DetailFrame.panel
+        ? null
+        : _boundId != id
+        ? _boundId
+        : _trail.lastOrNull;
+    final stays =
+        previous != null &&
+        await widget.session.store.getRow('tasks', previous) != null;
+    if (stays && mounted) {
+      _showToast(str.taskDeletedSaveFailedNotice);
+    } else {
+      engine.noticeTaskGone(id);
+    }
+  }
+
   /// 시트·팝업은 이 위젯의 단축키가, 패널은 [DetailPanel] 의 키 처리가 같은 곳을 부른다. 위에 다른 창이 떠 있으면(메뉴·이동 창 등) 그 창의 몫이라 여기에 오지 않는다.
   /// 상세를 닫지 않고 처리했으면(칸 닫기·한 단계 뒤로) true.
   bool handleEscape() {
@@ -1126,17 +1146,8 @@ class TaskDetailViewState extends State<TaskDetailView>
         }
       },
       // 삭제 안내는 한 곳에만 낸다: 하위의 날짜를 고르는 사이 하위가 없어져 이 상세(시트·팝업)가 바로 앞 할 일로 남았으면
-      // 여기에, 그 밖(닫히는 중, 옆에 목록이 보이는 패널)에는 목록의 안내 줄에.
-      onGone: () {
-        // 막 사라진 때에는 아직 그 하위를 가리킨다: 돌아갈 앞 할 일이 있으면 곧 그것이 목록을 가린다.
-        if (mounted &&
-            widget.frame != DetailFrame.panel &&
-            (_boundId != id || _trail.isNotEmpty)) {
-          _showToast(str.taskDeletedSaveFailedNotice);
-        } else {
-          engine.noticeTaskGone(id);
-        }
-      },
+      // 여기에, 그 밖(닫히는 중, 옆에 목록이 보이는 패널, 앞 할 일도 함께 없어짐)에는 목록의 안내 줄에.
+      onGone: () => unawaited(_noticeGone(id)),
       // 방금 저장한 것도 돌아간 것처럼 읽히지 않게 지난 안내를 지운다.
       onSaved: () {
         if (mounted && _boundId == id) {
