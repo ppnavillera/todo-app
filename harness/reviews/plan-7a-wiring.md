@@ -34,10 +34,10 @@
 |---|---|---|
 | `[main]` ↔ `[7a]` | 없음 | |
 | `[main]` ↔ `[5b]` | 없음 | main 이 이미 `[5b]` 에 합쳐져 있다 |
-| `[5b]` ↔ `[7a]` | `core/rules/policies/policies.dart` 하나 | 양쪽의 더한 줄을 모두 남긴다. `[7a]` 는 5A 의 옛 지점에서 갈라져 나왔다. `endConditionChoiceCount`(3 → 2), `allDayEndAnchorItemByListCondition`(지움)처럼 바뀐 상수는 `[5b]` 의 값과 견준다 |
+| `[5b]` ↔ `[7a]` | `core/rules/policies/policies.dart` 하나 | 파일 끝의 한 덩어리다. 양쪽이 서로 다른 상수를 더했으므로 모두 남긴다(`[5b]` 는 `rowSwipeOpenFraction`·기본 알림, `[7a]` 는 삭제 대기·밀기·탭바·일정 목록). 자동으로 합쳐지는 `rowDateOtherColor`(지움) 등은 `[5b]` 를 따른다 |
 
 - **6 을 합칠 때 `sprint-6-pre` 가 아니라 `sprint-7a-pre` 를 합친다.** 마우스 「삭제」를 길게 누르면 다음 할 일까지 지워지는 결함(`review-7a-pre.md` 중1)의 고침 `2307d70` 은 `[7a]` 에만 있다. [확인: `git branch --contains`] `plan-6-wiring.md` 0장의 순서는 6-pre 를 가리킨다(4장 1번).
-- 충돌 표시 없이 달라지는 곳: `[5b]` 의 `TaskRowTile` 에 `onBlockedComplete`·`onDate` 가 생겼고, `[7a]` 의 `UpcomingScreen._openRow` 는 둘을 넘기지 않는다. 컴파일은 되지만 반복 할 일의 체크 상자를 눌러도 안내가 없다. [확인] 5단계에서 잇는다.
+- 충돌 표시 없이 달라지는 곳: `[5b]` 의 `TaskRowTile` 에 `onBlockedComplete`·`onDate` 가 생겼고, `[7a]` 의 `UpcomingScreen._openRow` 는 둘을 넘기지 않는다. 컴파일은 되지만 반복 할 일의 체크 상자를 눌러도 안내가 없다. `onDate` 는 줄을 `RowDateAction`(왼쪽 밀기)으로 감싸므로 6A 의 `SwipeRow` 와 함께 주면 밀기가 겹친다. [코드 읽기]
 
 ## 1. 지나야 하는 장치 (코드의 실제 이름)
 
@@ -123,7 +123,7 @@ G1·G3·E5·Q235 와 같은 부류(저장 전 글, 늦은 저장, 화면을 떠�
 - 새 파일은 틀 하나. 고칠 파일: `[7a] features/tabs/tab_bar_view.dart`(⚠4, 탐색 줄이 가운데로 모이는 낮2), `app/home_shell.dart`, `features/settings/settings_screen.dart`(「탭 바」 줄. 탭일 때는 뒤로 화살표를 없앤다: 뿌리라 눌러도 반응이 없어 7A 0.1 ④ 에 어긋난다), `app/settings_route.dart`, `app/layout.dart`.
 - 탭 화면은 **떠나면 없앤다**(`IndexedStack` 을 쓰지 않는다). 살려 두면 숨은 `DetailPanel` 이 Esc 를 계속 듣고(`HardwareKeyboard` 에 직접 건다, `_route.isCurrent` 는 참이다 [확인]) 달력의 선택도 남는다. 고른 목록·고른 날은 틀이 갖는다. 할 일 목록의 스크롤 자리는 돌아오지 않는다.
 - 지금 탭을 끄면 「과제」로 간다. `tabBars` 를 아직 읽지 못했을 때는 기본 탭을 보이되 바꾸지 못하게 한다(⚠8 ④).
-- 폭: 본문 폭은 `TabScaffold` 가 줄인 `MediaQuery` 에서 나온다. 뿌리 `Navigator` 에서 재는 `openQuickDate`, `showListEdit`, `parent_link_screen` 은 전체 폭을 쓸 수 있다. 창 폭 600~671 에서 본문은 1단인데 창은 넓은 모양이 되는지 본다.
+- 폭: 본문 폭은 `TabScaffold` 가 줄인 `MediaQuery` 에서 나온다. 뿌리 `Navigator` 에서 재는 `openQuickDate`, `showListEditor`, `parent_link_screen` 은 전체 폭을 쓸 수 있다. 창 폭 600~671 에서 본문은 1단인데 창은 넓은 모양이 되는지 본다.
 - 이 상태에서 `run-all.sh` 를 평가자가 먼저 돌린다(7A 5장).
 
 | 시험 파일 | 시험 이름 | 무엇이 실패해야 하는가 | 종류 |
@@ -158,7 +158,7 @@ G1·G3·E5·Q235 와 같은 부류(저장 전 글, 늦은 저장, 화면을 떠�
 
 ### 5단계: 상세·빠른 추가·새로 만들기 (C21, C22)
 
-- `[7a] features/calendar/upcoming_screen.dart`: `TaskRowTile` 에 `onBlockedComplete`·`onDate` 를 넘긴다. 6A-2 뒤면 막음 안내는 필요 없다.
+- `[7a] features/calendar/upcoming_screen.dart`: `TaskRowTile` 에 `onBlockedComplete` 를 넘긴다(6A-2 뒤면 필요 없다). `onDate` 는 넘기지 않고 밀기는 9단계의 `SwipeRow` 하나로 한다.
 - `features/quick_add/quick_add_create.dart` 의 `quickAddDate`·`createFromQuickAdd` 를 그대로 쓰고 `QuickAddInitial(기본함, 연 순간의 날)` 을 넘긴다(⚠3).
 - `TaskDetailView` 에 초기 날짜 인자 → `createTaskAfter` 에 시작·종일·시간대. `app/detail_host.dart` 의 세 틀(시트·팝업·패널)이 모두 넘긴다. 빈 할 일 정리는 ⚠6.
 
