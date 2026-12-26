@@ -124,3 +124,190 @@
 **13 의 Q223 ①. 늦은 응답 뒤의 「완료」가 취소되고 안내가 나는 것: 따로 고치지 않는다.** 평가자 확인.
 - 남의 변경을 못 본 채 완료한 경우라 00 §8.3 의 「서버 상태를 보여 주고 안내만」과 맞고, 글 손실이 아니라고 3C 평가가 적었다(`evaluations/sprint-3C.md` 1288). [확인] `plan-merge-5b.md` 7장도 합9 를 고친 뒤 이런 취소가 남는 것을 받아들이기를 권한다. 합친 뒤 Q223 ① 의 재현을 다시 돌려 남는지만 본다.
 
+## 4. 서버 거절의 응답 모양: 두 안
+
+정해진 동작(2026-12-26, `[5b] sprint-5A-wire.md` 1장): 코드는 `VERSION_CONFLICT`. 마지막 항목 체크는 남기고 닫기만 막는다. 끝난 할 일의 「이 회차 빼기」도 거절한다. 앱은 닫히지 않았다고 알린다.
+
+**문제**: R9(`set_checklist_item_checked`)는 체크를 쓴 뒤 같은 트랜잭션에서 R1(`set_task_status`)을 부른다. R1 이 오류를 내면 체크까지 취소된다(`20261109120011`). [확인] 그래서 「체크는 남음」을 오류로는 알릴 수 없다.
+
+아래 SQL 은 읽기만 하고 쓴 예다. **돌려 보지 않았다.** 함수 전체가 아니라 바뀌는 곳만 적었다. 넣을 때는 최신 정의(`set_task_status` 는 `20261109120013`, `close_children`·`apply_repeat_scope` 는 `20261109120010`, 나머지는 `20261109120011`)에 `create or replace` 로 다시 만든다. 인자가 그대로라 권한도 남는다.
+
+### 4.1 두 안에 똑같이 들어가는 것
+
+```sql
+-- set_task_status: t := app_internal.lock_task(...) 바로 뒤
+if p_repeat_result is null and p_new_status <> 'open' and t.status = 'open'
+   and coalesce(btrim(t.repeat_rule), '') <> '' then
+  perform app_internal.fail('VERSION_CONFLICT', to_jsonb(t));
+end if;
+
+-- apply_repeat_scope: t := app_internal.lock_task(...) 바로 뒤
+if p_scope = 'this' and t.status <> 'open' then
+  perform app_internal.fail('VERSION_CONFLICT', to_jsonb(t));
+end if;
+
+-- close_children: 안의 with 문을 이것으로 바꿈
+with recursive blocked as (
+  select c.id from public.tasks c
+  where c.id = any (p_ids) and coalesce(btrim(c.repeat_rule), '') <> ''
+  union
+  select c.id from public.tasks c join blocked b on c.parent_id = b.id
+), upd as (
+  update public.tasks c set status = p_status, completed_at = p_completed_at
+  where c.id = any (p_ids) and c.status = 'open' and c.deleted_at is null
+    and coalesce(btrim(c.repeat_rule), '') = ''       -- 그 순간 반복이 켜진 행도 막음
+    and c.id not in (select id from blocked)
+  returning c.id
+)
+select coalesce(array_agg(id order by id), '{}') into v_ids from upd;
+```
+
+- `bulk_tasks` 의 `complete` 는 고칠 것이 없다. R1 이 거절하면 그 할 일만 `failed` 에 들어간다.
+- 한계: `close_children` 은 받은 ID 에서 아래로만 본다. 반복인 하위가 목록에 없고 그 손자만 있으면 막지 못한다.
+- **조심**: 끝난 반복 할 일의 「취소 완료」를 ↶ 로 되돌리면(D11) 다시 닫는 것이 된다. 새 검사에 걸리므로 앱이 `p_repeat_result = {"task": {"status": …, "completed_at": 원래 시각}}` 을 실어야 한다. [짐작]
+
+### 4.2 안 가: 체크를 저장하고 「닫기는 막았다」를 답에 싣는다 (추천)
+
+```sql
+-- set_checklist_item_checked: p_task_status 를 다루는 부분
+if p_task_status is not null then
+  if p_task_status not in ('completed', 'abandoned') then
+    perform app_internal.fail('VALIDATION', jsonb_build_object('reason', 'task_status'));
+  end if;
+  select * into t from public.tasks x where x.id = t.id;   -- 진행률을 고친 뒤의 행
+  if p_repeat_result is null and t.status = 'open'
+     and coalesce(btrim(t.repeat_rule), '') <> '' then
+    v_blocked := jsonb_build_object('code', 'VERSION_CONFLICT', 'task', to_jsonb(t));
+  else
+    v_task := (public.set_task_status(t.id, null, p_task_status, null, null, p_repeat_result)) -> 'task';
+  end if;
+end if;
+-- 답을 만든 뒤, return 앞 (declare 에 v_blocked jsonb := null)
+if v_blocked is not null then
+  v_result := v_result || jsonb_build_object('closeBlocked', v_blocked);
+end if;
+```
+
+막혔을 때의 답: `{"item": {…}, "parentTask": {…}?, "closeBlocked": {"code": "VERSION_CONFLICT", "task": {…}}}`. `task` 는 늘 싣는다. 진행률이 안 바뀌면 `parentTask` 가 오지 않아, 이것이 없으면 앱이 로컬의 완료를 되돌릴 값이 없다.
+
+R1 의 오류를 `exception when others` 로 잡는 방법은 쓰지 않는다. 휴지통·닫힌 목록 같은 다른 거절까지 삼킨다.
+
+앱이 할 일: `closeBlocked` 가 있으면 그 행으로 할 일을 되돌리고, 뒤에 선 쓰기의 version 을 올리는 셈(`task_bump`)에서 닫기 몫 1 을 빼고, 1장 나의 문구를 띄운다.
+
+### 4.3 안 나: 체크와 닫기를 따로 보낸다
+
+R9 의 SQL 은 바꾸지 않는다. 앱이 `p_task_status` 를 더는 보내지 않는다.
+
+```sql
+select public.set_checklist_item_checked(:item, :item_version, true, :progress);   -- 늘 저장됨
+select public.set_task_status(:task, :task_version, 'completed');                   -- 반복이면 4.1 의 VERSION_CONFLICT
+```
+
+### 4.4 견주기
+
+| | 안 가 | 안 나 |
+|---|---|---|
+| 장점 | 체크와 완료가 한 번에 저장된다(spec §7.7). 6A D12-7 과 00 R9 의 길이 그대로다. 지금 시험이 거의 남는다 | 새 응답 모양이 없다. 반복이든 아니든 길이 하나다. 닫을 때 할 일 version 도 보게 된다 |
+| 단점 | 성공한 답 안에 거절이 섞여, 앱이 표시를 읽지 않으면 조용히 지나간다(시험으로 지킨다). 답을 잃고 다시 보내면 항목 version 이 달라 일반 안내만 뜬다 | 둘 사이에 「모두 체크, 할 일은 미완료」가 다른 기기에 보인다. 끊기면 그대로 남는다. spec §7.7, 00 R9, 6A D12-7 을 고쳐야 한다. 앞 요청이 올린 할 일 version 을 이어 주는 일이 모든 할 일로 넓어진다 |
+| 서버에 직접 `p_task_status` 를 보내면 | 체크는 남고 닫기만 막힘 | 체크까지 취소됨. 정해진 동작과 다르다 |
+| 되돌리기 | 앱을 먼저 되돌리고, 새 마이그레이션으로 옛 정의를 다시 만든다 | 같음 |
+
+### 4.5 SQL 시험
+
+반복 할 일의 닫기가 거절되고 행이 그대로임 / `p_repeat_result` 가 있는 닫기와 마지막 회차는 됨 / `open` 은 됨 / 반복인 하위와 그 아래는 안 닫히고 `completedChildIds` 에도 없음 / 일괄에서 그 하나만 `failed` / 끝난 할 일의 `this` 거절 / (안 가) 체크가 남고 `closeBlocked.task` 가 옴: 진행률이 바뀔 때와 안 바뀔 때 / `IN_TRASH`·`LIST_CLOSED` 는 지금처럼 전체 거절. `08_rpc_status_repeat.sql`·`10_…` 에서 `p_repeat_result` 없이 반복 할 일을 닫는 시험은 찾지 못했다(읽기).
+
+## 5. 서버2 `purge_tasks` 의 SQL 안
+
+승인받을 것이다. 규칙은 6A 2.3 과 V3, 6B W2 그대로다. 역시 돌려 보지 않았다. 승인 전에는 `supabase/migrations/` 에 넣지 않는다. `db-push-test.sh` 가 밀린 파일을 모두 올린다.
+
+```sql
+drop function public.purge_tasks(uuid[], boolean, boolean, boolean);
+
+create function public.purge_tasks(
+  p_task_ids uuid[] default null,
+  p_empty_trash boolean default false,
+  p_empty_task_only boolean default false,
+  p_skip_trash boolean default false,
+  p_expected_versions jsonb default null
+) returns jsonb
+language plpgsql security invoker set search_path = public
+as $$
+declare
+  v_modes integer := (case when coalesce(p_empty_trash, false) then 1 else 0 end)
+                   + (case when coalesce(p_empty_task_only, false) then 1 else 0 end)
+                   + (case when coalesce(p_skip_trash, false) then 1 else 0 end);
+  v_need_trash boolean := not coalesce(p_empty_task_only, false) and not coalesce(p_skip_trash, false);
+  v_target uuid[];
+  v_skipped uuid[] := '{}';
+  v_paths text[];
+  v_count integer;
+begin
+  if v_modes > 1 then
+    perform app_internal.fail('VALIDATION', jsonb_build_object('reason', 'one mode only'));
+  end if;
+  if p_expected_versions is not null and jsonb_typeof(p_expected_versions) <> 'object' then
+    perform app_internal.fail('VALIDATION', jsonb_build_object('reason', 'expected_versions'));
+  end if;
+
+  if coalesce(p_empty_trash, false) then
+    select coalesce(array_agg(x.id), '{}') into v_target from public.tasks x where x.deleted_at is not null;
+  else
+    if p_task_ids is null or cardinality(p_task_ids) = 0 then
+      perform app_internal.fail('VALIDATION', jsonb_build_object('reason', 'task_ids required'));
+    end if;
+    select coalesce(array_agg(x.id), '{}') into v_target from public.tasks x where x.id = any (p_task_ids);
+  end if;
+
+  if p_expected_versions is not null then
+    perform 1 from public.tasks x where x.id = any (v_target) order by x.id for update;
+    -- 잠근 뒤 다시 읽는다. 키가 없으면 다른 것으로 본다
+    select coalesce(array_agg(s.id) filter (where s.ok), '{}'),
+           coalesce(array_agg(s.id) filter (where not s.ok), '{}')
+      into v_target, v_skipped
+    from (
+      select x.id,
+             coalesce(x.version = (p_expected_versions ->> x.id::text)::integer, false)
+               and (not v_need_trash or x.deleted_at is not null) as ok
+      from public.tasks x where x.id = any (v_target)
+    ) s;
+  end if;
+
+  if coalesce(p_empty_task_only, false) then
+    if exists (select 1 from public.tasks x where x.id = any (v_target)
+               and (coalesce(btrim(x.title), '') <> '' or coalesce(btrim(x.content), '') <> '')) then
+      perform app_internal.fail('VALIDATION', jsonb_build_object('reason', 'task is not empty'));
+    end if;
+  elsif v_need_trash and not coalesce(p_empty_trash, false) then
+    if exists (select 1 from public.tasks x where x.id = any (v_target) and x.deleted_at is null) then
+      perform app_internal.fail('VALIDATION', jsonb_build_object('reason', 'task is not in trash'));
+    end if;
+  end if;
+
+  select coalesce(array_agg(a.storage_path), '{}') into v_paths
+  from public.attachments a where a.task_id = any (v_target) and a.storage_path is not null;
+
+  delete from public.tasks d where d.id = any (v_target);
+  get diagnostics v_count = row_count;
+
+  return jsonb_build_object('purgedCount', v_count, 'storagePaths', to_jsonb(v_paths))
+    || case when p_expected_versions is not null
+            then jsonb_build_object('skippedIds', to_jsonb(v_skipped)) else '{}'::jsonb end
+    || case when coalesce(p_empty_trash, false)
+            then jsonb_build_object('emptiedAt', clock_timestamp()) else '{}'::jsonb end;
+end;
+$$;
+
+revoke all on function public.purge_tasks(uuid[], boolean, boolean, boolean, jsonb) from public, anon;
+grant execute on function public.purge_tasks(uuid[], boolean, boolean, boolean, jsonb) to authenticated;
+```
+
+- **되돌리는 방법**: 인자를 보내는 앱을 먼저 되돌린다. 그 뒤 새 마이그레이션에서 5인자 함수를 `drop` 하고 `20261109120011` 의 옛 정의와 권한을 다시 만든다. 테이블과 자료는 바뀌지 않는다. 이미 영구 삭제한 할 일은 돌아오지 않는다.
+- **시험**: version 이 다르면 남고 `skippedIds` / 키가 없어도 같음 / 휴지통이 아닌 것도 같음 / 비우기·빈 할 일·안내 없는 삭제에서도 같음 / 서버에 없는 ID 는 어디에도 없음 / 첨부 경로는 지운 것만 / 옛 4인자 호출은 그대로(`09_rpc_trash.sql`) / 함수가 하나뿐이고 `anon` 은 못 부름 / 함수 목록(`07_rpc_common_plan.sql`).
+- **남는 한계**(6A 552줄): 남이 체크 항목이나 첨부만 바꾸면 할 일 version 이 안 오를 수 있어 막지 못한다.
+
+## 6. 확인하지 못한 것
+
+- 4장과 5장의 SQL, 3장의 구현 방법은 돌려 보지 않았다. 시험이 먼저다.
+- 원본 캡처는 `harness/reference/` 의 파일 이름과 계약에 적힌 기록으로 보았다. 그림은 열지 않았다. 1장에 「모름」으로 적은 것은 그 기록에 없다는 뜻이다.
+- 합치기(`plan-merge-5b.md`)는 아직 계획이다. 합친 모양이 달라지면 3장 1·18·19·20번의 함수 이름과 줄을 다시 맞춘다.
+- 20개 가운데 답도 추천도 못 낸 것은 없다.
