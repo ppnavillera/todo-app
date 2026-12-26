@@ -447,6 +447,52 @@ void main() {
     await replayAndExpectOpen();
   });
 
+  // 다음 당겨오기가 서버 행을 다시 주기 전(끊긴 채)에도 닫기를 뺀 그 자리에서 다시 열려 보인다: 완료의 기록이 내 쓰기를
+  // 따라 올라가 있어야 한다.
+
+  Future<void> expectOpenBeforeNextPull() async {
+    childBecomesRepeating();
+    offline = false;
+    holdCompletion = true;
+    h.remote.rejectUpdateFor.clear();
+    await h.engine.flush(force: true); // 앞의 쓰기는 들어가고, 반복을 알아 닫기를 뺀 완료는 끊긴다
+    await h.engine.idle();
+
+    expect((await local('g'))['status'], 'open');
+    expect((await local('c'))['status'], 'open');
+    await h.dispose();
+  }
+
+  test('P4 §5.9.7 항목 체크(R9) 뒤 닫기를 빼면 다음 당겨오기 전에도 g 가 열려 보인다', () async {
+    await checklist();
+    goOffline();
+    await h.engine.setChecklistItemChecked('gi1', checked: true);
+    await completeX();
+
+    await expectOpenBeforeNextPull();
+  });
+
+  test('P10 §5.9.7 태그 이름 바꾸기(R12) 뒤 닫기를 빼면 다음 당겨오기 전에도 g 가 열려 보인다', () async {
+    await setUpTree(
+      before: {
+        'tags': ['집'],
+      },
+      prepare: () => h.remote.tables['tags']!.add(
+        tableRow(
+          'tags',
+          'tag1',
+          changedAt: '2026-11-10T08:30:00.000000+00:00',
+          extra: {'name': '집'},
+        ),
+      ),
+    );
+    goOffline();
+    await h.engine.renameTag('집', '우리집');
+    await completeX();
+
+    await expectOpenBeforeNextPull();
+  });
+
   test('§5.9.7 로컬과 같은 version 의 반복 행을 받아도 뒤의 닫기를 뺀다 (재19)', () async {
     await setUpTree();
     goOffline();
