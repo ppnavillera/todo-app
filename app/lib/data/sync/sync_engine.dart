@@ -2085,6 +2085,10 @@ class SyncEngine {
             resolution.serverWins.every(_textFieldsOf(table).contains);
         if ((resolution.notice && !told) || keptTheirs) {
           _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
+          // 듣는 화면이 없으면 알린 것이 아니다: 뒤에서 다시 알린다.
+          if (table == 'tasks' && _notices.hasListener) {
+            await _markSwitchTold(entry.seq, id);
+          }
         }
         if (resolution.resend.isEmpty) {
           return; // 보낼 것이 없다: 항목을 끝낸다
@@ -2277,6 +2281,34 @@ class SyncEngine {
     }
     return (lost: verdict.lost, overwritten: verdict.overwritten);
   }
+
+  /// 할 일 [id] 의 충돌을 방금 알렸다. 남의 본문 때문에 취소될 전환이 뒤에 있으면, 그 전환과 그 뒤의 수정(되돌리기의 본문
+  /// 등)이 새로 잃는 글 없이 지기만 할 때는 다시 알리지 않는다 (Q227, Q236).
+  Future<void> _markSwitchTold(int afterSeq, String id) =>
+      _store.transaction(() async {
+        var switched = false;
+        for (final other in await _store.queueEntries()) {
+          if (other.seq <= afterSeq || !other.isPending) {
+            continue;
+          }
+          final String key;
+          if (_isStaleSwitch(other, 'tasks', id)) {
+            switched = true;
+            key = _toldKey;
+          } else if (switched &&
+              other.kind == queueUpdateRow &&
+              other.payload['table'] == 'tasks' &&
+              other.payload['id'] == id) {
+            key = _reportedKey;
+          } else {
+            continue;
+          }
+          await _store.replaceQueueEntry(
+            other.seq,
+            payload: {...other.payload, key: true},
+          );
+        }
+      });
 
   /// 전환 RPC 가 알던 본문(전환 직전의 값, [chain] 의 내 값) 말고 다른 본문이 서버에 있는가.
   static bool _contentMoved(
@@ -2882,7 +2914,10 @@ class SyncEngine {
     if (!stored) {
       throw const RemoteException.network('stale server row');
     }
-    if (!reachedGoal) {
+    // 앞 충돌이 이미 알린 전환은 취소만 한다 (Q227).
+    final told =
+        payload['name'] == _modeSwitchRpcName && payload[_toldKey] == true;
+    if (!reachedGoal && !told) {
       _notice(
         SyncNoticeKind.changedElsewhere,
         table: target?['table'] as String?,

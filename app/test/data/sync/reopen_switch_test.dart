@@ -187,6 +187,34 @@ void main() {
     );
   }
 
+  // Q236: 그 사이 남이나 내가 그 할 일의 다른 칸을 바꾸면, 취소된 전환·되돌리기의 본문·만들어지지 않은 항목의 지우기가
+  // 저마다 알렸다 (「저장 못 함」 포함 네 번).
+  for (final (who, mine, theirs) in [
+    ('남이 우선순위를 바꿈', false, true),
+    ('내가 우선순위를 먼저 고침', true, false),
+    ('둘 다', true, true),
+  ]) {
+    test('§5.4 §8.3 다시 켜고 체크리스트로 바꿨다 되돌림, $who · 안내는 한 번', () async {
+      final b = await pulled(late: false, restart: true);
+      if (mine) {
+        await b.h.engine.updateTask('x', {'priority': 3});
+      }
+      await b.h.engine.switchToChecklist('x');
+      await b.h.engine.switchToText('x');
+      await pumpEventQueue(times: 10);
+      if (theirs) {
+        b.other('tasks', 'x', {'priority': 2});
+      }
+      await reconnect(b);
+      expect(b.serverValue('tasks', 'x', 'content'), '남의 글');
+      expect(await b.held('content'), ['내 4']);
+      expect([for (final n in b.notices) n.kind.name], ['changedElsewhere']);
+      await expectSettled(b);
+      expect(await b.h.store.allRows('checklist_items'), isEmpty);
+      await b.dispose();
+    });
+  }
+
   // 전환이 먼저 대기열에 서고, 그 뒤에 남의 본문을 당겨와 이어 친 순서 (전환은 서버에서 충돌한다). 앞의 본문 수정이 아직
   // 대기열에 있으면 당겨온 뒤에도 화면은 내 글이라, 남의 본문을 보지 못한 채 친다.
   group('§5.4 §8.3 바꾼 뒤에 남의 본문을 당겨오고 다시 켠 순서', () {
@@ -222,6 +250,43 @@ void main() {
       b.h.engine.notices.listen(b.notices.add);
       return b;
     }
+
+    // Q227: 앞 본문 수정의 충돌, 취소된 전환, 뒤 본문의 충돌로 세 번이던 것. 취소된 전환의 안내만 뺀다.
+    test('§8.3 안내는 진 글마다 한 번, 두 번이다', () async {
+      final b = await switchedThenPulled();
+      await reconnect(b);
+      expect(b.serverValue('tasks', 'x', 'content'), '남의 글');
+      expect(await b.held('content'), containsAll(['내 1', '내 4']));
+      expect(b.notices, hasLength(2));
+      await expectSettled(b);
+      await b.dispose();
+    });
+
+    test('§8.3 앞 안내를 들은 화면이 없었으면 취소된 전환을 알린다', () async {
+      final b = await switchedThenPulled();
+      final old = b.h;
+      old.engine.dispose();
+      b.h = SyncHarness.create(
+        store: old.store,
+        remote: old.remote,
+        clock: old.clock,
+        newId: () => 'third',
+      );
+      // 화면이 뜨기 전에 앞 본문만 보내진다. 전환은 아직 못 간다.
+      b.h.remote.updateErrors.clear();
+      b.h.remote.rpcErrors
+        ..clear()
+        ..addAll(List.filled(20, const RemoteException.network()));
+      await b.online();
+      expect(await b.held('content'), contains('내 1'));
+      b.notices.clear();
+      b.h.engine.notices.listen(b.notices.add);
+      await reconnect(b);
+      // 취소된 전환의 것과 뒤 본문이 진 것.
+      expect(b.notices, hasLength(2));
+      await expectSettled(b);
+      await b.dispose();
+    });
 
     test('새로 치지 않으면 남의 본문이 남고 내 글을 보관한다', () async {
       final b = await switchedThenPulled();

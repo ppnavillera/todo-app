@@ -41,6 +41,10 @@ const String _staleSwitchKey = 'stale_content';
 /// 하면 알리지 않는다.
 const String _reportedKey = 'switch_reported';
 
+/// [_staleSwitchKey] 를 적은 전환에, 그 할 일의 「다른 기기에서 바뀜」을 앞 충돌이 이미 알렸다고 적는다. 그 전환이 취소될 때 같은
+/// 안내를 또 하지 않는다 (Q227).
+const String _toldKey = 'switch_told';
+
 /// Postgres 의 RLS 위반 코드. 없어진 목록·부모·그룹을 가리키는 쓰기가 받는다 (`…0003` 의 정책과 `t0_refs`).
 const String _rlsCode = '42501';
 
@@ -395,6 +399,9 @@ extension SyncEngineReject on SyncEngine {
         case queueRpc:
           return await _rejectedRpc(entry, code);
         default:
+          if (code == 'NOT_FOUND' && await _dropItemDelete(entry)) {
+            return _Handled.done;
+          }
           return await _retargetWrite(entry, e) ??
               await _rejectedWrite(entry, code);
       }
@@ -402,6 +409,24 @@ extension SyncEngineReject on SyncEngine {
       // 진단에 필요한 읽기가 실패했다: 아무것도 바꾸지 않고 다시 보낸다.
       return _Handled.resend;
     }
+  }
+
+  /// 서버에 없는 체크 항목의 **삭제만** 담은 수정은 이미 끝난 것이다: 글이 없고 누른 대로 없다. 취소된 전환이 만들려던 항목의
+  /// 지우기(체크리스트로 바꿨다 되돌리기)가 여기에 온다 (Q236). 다른 것이면 false.
+  Future<bool> _dropItemDelete(QueueEntry entry) async {
+    final changes = entry.payload['changes'];
+    if (entry.kind != queueUpdateRow ||
+        entry.payload['table'] != 'checklist_items' ||
+        changes is! Map ||
+        changes.keys.any((key) => key != 'deleted_at') ||
+        changes['deleted_at'] == null) {
+      return false;
+    }
+    await _store.transaction(() async {
+      await _store.removeQueueEntry(entry.seq);
+      await _store.deleteRow('checklist_items', entry.payload['id']! as String);
+    });
+    return true;
   }
 
   /// 서버 상태로 되돌리고 안내한다. 사용자가 쓴 글이 있으면 보관한다.
