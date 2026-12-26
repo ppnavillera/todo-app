@@ -33,7 +33,7 @@
 | 서버2(`purge_tasks` 에 기대 version) 의 SQL | 동작은 승인됨(6B 468줄). SQL 과 되돌리는 방법을 보인 적이 없다 | **5장의 SQL 안을 보고 승인.** 승인 뒤에 파일을 만들고 `db-push-test.sh` 를 사람이 확인한다 | 6A-1 의 1단계 (6A 11장 1). 늦어지면 6A-2 의 A117 SQL 부분과 6B 의 A142 만 기다린다 |
 | 1장 가의 SQL | 동작만 정해짐 | 안을 고른 뒤 4장의 SQL 을 승인 | 6A-2 전 |
 | ITEM-185·193 의 설명 글 | 결A1 로 화면은 ↶ 단추로 바뀌었고 `steps` 도 고쳐졌는데 설명에만 옛 안내 줄이 남음 | 3장 4번의 두 문장으로 고치는 것을 허락 | 6A-1 검수 전 |
-| 「앞의 미완료 회차는 남긴다」의 원본 캡처 | 결정과 문장(전/후)은 승인됨. 원본은 못 봄. `harness/reference/` 에 해당 그림이 없다 | `[docs-7] sprint-7C.md` 9장 뒤 순서의 ①-가·①-나(8장). 다르게 나오면 그때 다시 묻는다 | 6A-2 시작 전 |
+| 「앞의 미완료 회차는 남긴다」의 원본 캡처 | 결정과 문장(전/후)은 승인됨. 원본은 못 봄. `82-cal-repeat-delete.png` 는 범위를 고르는 창(「지금부터 모든 반복」)까지만 있고, 고른 뒤의 그림이 없다 | `[docs-7] sprint-7C.md` 9장 뒤 순서의 ①-가·①-나(8장). 다르게 나오면 그때 다시 묻는다 | 6A-2 시작 전 |
 
 ## 3. 답이 난 것
 
@@ -142,7 +142,7 @@ if p_repeat_result is null and p_new_status <> 'open' and t.status = 'open'
 end if;
 
 -- apply_repeat_scope: t := app_internal.lock_task(...) 바로 뒤
-if p_scope = 'this' and t.status <> 'open' then
+if p_scope = 'this' and p_op = 'delete' and t.status <> 'open' then
   perform app_internal.fail('VERSION_CONFLICT', to_jsonb(t));
 end if;
 
@@ -162,6 +162,8 @@ with recursive blocked as (
 select coalesce(array_agg(id order by id), '{}') into v_ids from upd;
 ```
 
+- 「이 회차 빼기」만 막는다. 앱은 그것을 `this`·`delete` 로 보낸다(`[5b] sync_engine_schedule.dart` 262). [확인] 끝난 할 일의 「이 회차만 날짜 바꾸기」(`date_change`)는 정해진 것이 없어 넣지 않았다.
+- **앱도 고쳐야 한다**: 서버가 닫지 않은 하위는 `completedChildIds` 에 없는데, 지금 앱은 돌아온 ID 만 다시 읽는다(`_applyRpcResult`). [확인] 그대로 두면 서버에서 안 바뀐 하위가 이 기기에서만 완료로 남을 수 있다. 보냈는데 돌아오지 않은 ID 의 서버 행을 다시 읽어 넣는다. 남이 먼저 닫았거나 지운 하위일 수도 있으므로 무조건 미완료로 열지 않는다. 앱 시험을 하나 둔다.
 - `bulk_tasks` 의 `complete` 는 고칠 것이 없다. R1 이 거절하면 그 할 일만 `failed` 에 들어간다.
 - 한계: `close_children` 은 받은 ID 에서 아래로만 본다. 반복인 하위가 목록에 없고 그 손자만 있으면 막지 못한다.
 - **조심**: 끝난 반복 할 일의 「취소 완료」를 ↶ 로 되돌리면(D11) 다시 닫는 것이 된다. 새 검사에 걸리므로 앱이 `p_repeat_result = {"task": {"status": …, "completed_at": 원래 시각}}` 을 실어야 한다. [짐작]
@@ -192,7 +194,7 @@ end if;
 
 R1 의 오류를 `exception when others` 로 잡는 방법은 쓰지 않는다. 휴지통·닫힌 목록 같은 다른 거절까지 삼킨다.
 
-앱이 할 일: `closeBlocked` 가 있으면 그 행으로 할 일을 되돌리고, 뒤에 선 쓰기의 version 을 올리는 셈(`task_bump`)에서 닫기 몫 1 을 빼고, 1장 나의 문구를 띄운다.
+앱이 할 일: `closeBlocked` 가 있으면 그 행으로 할 일을 되돌리고, 뒤에 선 쓰기의 version 을 올리는 셈(`task_bump`)에서 닫기 몫 1 을 빼고, 1장 나의 문구를 띄운다. 답을 잃은 뒤의 다시 보내기도 앱 시험으로 지킨다: 항목 version 이 달라 R9 전체가 `VERSION_CONFLICT` 가 되고, 지금 앱은 그때 할 일 행도 다시 읽어 로컬 완료를 되돌린다(완료한 할 일이 `effect.changed` 에 들어 있고 `_handleRpcConflict` 가 그것을 읽는다). [확인: 코드 읽기]
 
 ### 4.3 안 나: 체크와 닫기를 따로 보낸다
 
@@ -208,7 +210,7 @@ select public.set_task_status(:task, :task_version, 'completed');               
 | | 안 가 | 안 나 |
 |---|---|---|
 | 장점 | 체크와 완료가 한 번에 저장된다(spec §7.7). 6A D12-7 과 00 R9 의 길이 그대로다. 지금 시험이 거의 남는다 | 새 응답 모양이 없다. 반복이든 아니든 길이 하나다. 닫을 때 할 일 version 도 보게 된다 |
-| 단점 | 성공한 답 안에 거절이 섞여, 앱이 표시를 읽지 않으면 조용히 지나간다(시험으로 지킨다). 답을 잃고 다시 보내면 항목 version 이 달라 일반 안내만 뜬다 | 둘 사이에 「모두 체크, 할 일은 미완료」가 다른 기기에 보인다. 끊기면 그대로 남는다. spec §7.7, 00 R9, 6A D12-7 을 고쳐야 한다. 앞 요청이 올린 할 일 version 을 이어 주는 일이 모든 할 일로 넓어진다 |
+| 단점 | 성공한 답 안에 거절이 섞여, 앱이 표시를 읽지 않으면 조용히 지나간다(시험으로 지킨다). 답을 잃고 다시 보내면 체크와 할 일은 서버 값으로 맞지만 문구는 「다른 기기에서 바뀜」만 뜬다 | 둘 사이에 「모두 체크, 할 일은 미완료」가 다른 기기에 보인다. 끊기면 그대로 남는다. spec §7.7, 00 R9, 6A D12-7 을 고쳐야 한다. 앞 요청이 올린 할 일 version 을 이어 주는 일이 모든 할 일로 넓어진다 |
 | 서버에 직접 `p_task_status` 를 보내면 | 체크는 남고 닫기만 막힘 | 체크까지 취소됨. 정해진 동작과 다르다 |
 | 되돌리기 | 앱을 먼저 되돌리고, 새 마이그레이션으로 옛 정의를 다시 만든다 | 같음 |
 
@@ -308,6 +310,6 @@ grant execute on function public.purge_tasks(uuid[], boolean, boolean, boolean, 
 ## 6. 확인하지 못한 것
 
 - 4장과 5장의 SQL, 3장의 구현 방법은 돌려 보지 않았다. 시험이 먼저다.
-- 원본 캡처는 `harness/reference/` 의 파일 이름과 계약에 적힌 기록으로 보았다. 그림은 열지 않았다. 1장에 「모름」으로 적은 것은 그 기록에 없다는 뜻이다.
+- 원본 캡처는 `harness/reference/` 의 목록과 README 기록을 보고, 1장과 관계있을 만한 일곱 장을 열었다: `6-04-undo-delete`, `6-06-select-more`, `6-10-completed-select`, `6-15-trash-detail`, `6-21-repeat-undo`, `6-21a-repeat-complete`, `82-cal-repeat-delete`. 일괄 작업의 실패, 하위·손자가 있는 반복의 완료, 다른 기기가 고친 할 일의 삭제는 거기 없다. 나머지 그림은 열지 않았으므로 1장의 「모름」은 이 범위에서 못 찾았다는 뜻이다.
 - 합치기(`plan-merge-5b.md`)는 아직 계획이다. 합친 모양이 달라지면 3장 1·18·19·20번의 함수 이름과 줄을 다시 맞춘다.
 - 20개 가운데 답도 추천도 못 낸 것은 없다.
