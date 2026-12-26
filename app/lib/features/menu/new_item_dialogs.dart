@@ -7,8 +7,14 @@ import '../common/name_text_field.dart';
 enum NewItemKind { list, tag }
 
 /// 「추가」를 눌렀을 때의 작은 창: 「새로 만들기」 한 줄을 누르면 「목록」·「태그」(태그 목록이 숨김이면 태그 없음)가 나온다.
-Future<NewItemKind?> showAddMenuDialog(BuildContext context, {required bool showTags}) {
-  return showDialog<NewItemKind>(context: context, builder: (_) => _AddMenuDialog(showTags: showTags));
+Future<NewItemKind?> showAddMenuDialog(
+  BuildContext context, {
+  required bool showTags,
+}) {
+  return showDialog<NewItemKind>(
+    context: context,
+    builder: (_) => _AddMenuDialog(showTags: showTags),
+  );
 }
 
 class _AddMenuDialog extends StatefulWidget {
@@ -29,11 +35,20 @@ class _AddMenuDialogState extends State<_AddMenuDialog> {
       title: _expanded ? const Text(str.menuCreateNew) : null,
       children: [
         if (!_expanded)
-          SimpleDialogOption(onPressed: () => setState(() => _expanded = true), child: const Text(str.menuCreateNew)),
+          SimpleDialogOption(
+            onPressed: () => setState(() => _expanded = true),
+            child: const Text(str.menuCreateNew),
+          ),
         if (_expanded) ...[
-          SimpleDialogOption(onPressed: () => Navigator.of(context).pop(NewItemKind.list), child: const Text(str.menuCreateList)),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop(NewItemKind.list),
+            child: const Text(str.menuCreateList),
+          ),
           if (widget.showTags)
-            SimpleDialogOption(onPressed: () => Navigator.of(context).pop(NewItemKind.tag), child: const Text(str.menuCreateTag)),
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(NewItemKind.tag),
+              child: const Text(str.menuCreateTag),
+            ),
         ],
       ],
     );
@@ -50,12 +65,17 @@ Future<String?> showNameDialog(
 }) {
   return showDialog<String>(
     context: context,
-    builder: (_) => _NameDialog(title: title, initial: initial, validate: validate),
+    builder: (_) =>
+        _NameDialog(title: title, initial: initial, validate: validate),
   );
 }
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title, required this.initial, required this.validate});
+  const _NameDialog({
+    required this.title,
+    required this.initial,
+    required this.validate,
+  });
 
   final String title;
   final String initial;
@@ -66,7 +86,9 @@ class _NameDialog extends StatefulWidget {
 }
 
 class _NameDialogState extends State<_NameDialog> {
-  late final TextEditingController _controller = TextEditingController(text: widget.initial);
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
   String? _error;
 
   @override
@@ -104,13 +126,20 @@ class _NameDialogState extends State<_NameDialog> {
                 label: _error,
                 container: true,
                 excludeSemantics: true,
-                child: Text(_error!, key: const Key('name-dialog-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                child: Text(
+                  _error!,
+                  key: const Key('name-dialog-error'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
             ),
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text(str.dialogCancel)),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text(str.dialogCancel),
+        ),
         // 3B 의 수정 창과 같은 이유로 container 노드로 둔다 (이름 `저장`).
         Semantics(
           label: str.a11ySave,
@@ -118,7 +147,10 @@ class _NameDialogState extends State<_NameDialog> {
           button: true,
           onTap: _save,
           excludeSemantics: true,
-          child: FilledButton(onPressed: _save, child: const Text(str.dialogSave)),
+          child: FilledButton(
+            onPressed: _save,
+            child: const Text(str.dialogSave),
+          ),
         ),
       ],
     );

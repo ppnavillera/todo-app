@@ -73,7 +73,8 @@ class _SessionHostState extends ConsumerState<_SessionHost> {
   @override
   void initState() {
     super.initState();
-    _session = ref.read(appServicesProvider).openSession(widget.userId)..start();
+    _session = ref.read(appServicesProvider).openSession(widget.userId)
+      ..start();
   }
 
   @override

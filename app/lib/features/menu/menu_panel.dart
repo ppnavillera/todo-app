@@ -57,9 +57,16 @@ class _MenuPanelState extends State<MenuPanel> {
     super.initState();
     // 서버가 만들기를 거절해 엔진이 로컬 행을 되돌렸을 때(예: 목록 수 한도) 서랍이 열려 있어도 보이게 메뉴 안에서도 알린다.
     _noticeSubscription = widget.engine.notices.listen((notice) {
-      if (widget.toastSaveFailedNotice && notice.kind == SyncNoticeKind.saveFailed && mounted) {
+      if (widget.toastSaveFailedNotice &&
+          notice.kind == SyncNoticeKind.saveFailed &&
+          mounted) {
         // 서버가 거절한 코드가 있으면 문구 표의 글자(목록 한도 → Q6 문구), 없으면 「저장하지 못했습니다」 (4A-2 권장 수정 4).
-        _showToast(serverRejectionText(notice.code, target: rejectedTargetOfTable(notice.table)));
+        _showToast(
+          serverRejectionText(
+            notice.code,
+            target: rejectedTargetOfTable(notice.table),
+          ),
+        );
       }
     });
   }
@@ -126,13 +133,25 @@ class _MenuPanelState extends State<MenuPanel> {
           child: Text(pinned ? str.menuUnpin : str.menuPin),
         ),
         if (isList)
-          const PopupMenuItem<_ItemAction>(value: _ItemAction.edit, child: Text(str.menuItemEdit)),
+          const PopupMenuItem<_ItemAction>(
+            value: _ItemAction.edit,
+            child: Text(str.menuItemEdit),
+          ),
         if (isFolderOrTag)
-          const PopupMenuItem<_ItemAction>(value: _ItemAction.rename, child: Text(str.menuItemRename)),
+          const PopupMenuItem<_ItemAction>(
+            value: _ItemAction.rename,
+            child: Text(str.menuItemRename),
+          ),
         if (isList || isInbox)
-          const PopupMenuItem<_ItemAction>(value: _ItemAction.archive, child: Text(str.menuItemArchive)),
+          const PopupMenuItem<_ItemAction>(
+            value: _ItemAction.archive,
+            child: Text(str.menuItemArchive),
+          ),
         if (isList || isFolderOrTag)
-          const PopupMenuItem<_ItemAction>(value: _ItemAction.delete, child: Text(str.menuItemDelete)),
+          const PopupMenuItem<_ItemAction>(
+            value: _ItemAction.delete,
+            child: Text(str.menuItemDelete),
+          ),
       ],
     );
     if (choice == null || !mounted) {
@@ -142,7 +161,12 @@ class _MenuPanelState extends State<MenuPanel> {
       case _ItemAction.pin:
         await _togglePin(target);
       case _ItemAction.edit:
-        await showListEditor(context, engine: widget.engine, store: widget.model.store, listId: target.id);
+        await showListEditor(
+          context,
+          engine: widget.engine,
+          store: widget.model.store,
+          listId: target.id,
+        );
       case _ItemAction.archive:
         await _archive(target);
       case _ItemAction.delete:
@@ -154,7 +178,9 @@ class _MenuPanelState extends State<MenuPanel> {
 
   Future<void> _archive(MenuTarget target) async {
     if (target == MenuTarget.inbox) {
-      _showToast(str.archiveInboxNotice); // 기본 목록은 보관할 수 없다: 안내만 (spec §5.11.12)
+      _showToast(
+        str.archiveInboxNotice,
+      ); // 기본 목록은 보관할 수 없다: 안내만 (spec §5.11.12)
       return;
     }
     await confirmArchiveList(context, widget.engine, target.id!);
@@ -163,9 +189,19 @@ class _MenuPanelState extends State<MenuPanel> {
   Future<void> _delete(MenuTarget target) async {
     final input = widget.model.inputs;
     if (target.isList) {
-      await confirmDeleteList(context, widget.engine, target.id!, input.listById(target.id!)?.name ?? '');
+      await confirmDeleteList(
+        context,
+        widget.engine,
+        target.id!,
+        input.listById(target.id!)?.name ?? '',
+      );
     } else if (target.isGroup) {
-      final name = input.groups.where((g) => g.id == target.id).map((g) => g.name).firstOrNull ?? '';
+      final name =
+          input.groups
+              .where((g) => g.id == target.id)
+              .map((g) => g.name)
+              .firstOrNull ??
+          '';
       await confirmDeleteFolder(context, widget.engine, target.id!, name);
     } else if (target.isTag) {
       await confirmDeleteTag(context, widget.engine, target.id!);
@@ -175,8 +211,17 @@ class _MenuPanelState extends State<MenuPanel> {
   Future<void> _rename(MenuTarget target) async {
     final input = widget.model.inputs;
     if (target.isGroup) {
-      final current = input.groups.where((g) => g.id == target.id).map((g) => g.name).firstOrNull ?? '';
-      final name = await showNameDialog(context, title: str.folderRenameTitle, initial: current);
+      final current =
+          input.groups
+              .where((g) => g.id == target.id)
+              .map((g) => g.name)
+              .firstOrNull ??
+          '';
+      final name = await showNameDialog(
+        context,
+        title: str.folderRenameTitle,
+        initial: current,
+      );
       if (name != null && name.trim().isNotEmpty && mounted) {
         await widget.engine.renameListGroup(target.id!, name);
       }
@@ -187,7 +232,11 @@ class _MenuPanelState extends State<MenuPanel> {
         context,
         title: str.tagRenameTitle,
         initial: current,
-        validate: (text) => checkTagName(text, existing, selfName: current) == TagNameCheck.duplicate ? str.tagDuplicateNotice : null,
+        validate: (text) =>
+            checkTagName(text, existing, selfName: current) ==
+                TagNameCheck.duplicate
+            ? str.tagDuplicateNotice
+            : null,
       );
       final cleaned = name == null ? null : normalizeTagName(name);
       if (cleaned != null && cleaned != current && mounted) {
@@ -203,7 +252,11 @@ class _MenuPanelState extends State<MenuPanel> {
     }
     if (kind == NewItemKind.list) {
       // 목록은 이름 한 칸 창이 아니라 「목록 추가」 화면(전체 화면 또는 큰 창)에서 만든다 (4A-2 단계 1).
-      await showListEditor(context, engine: widget.engine, store: widget.model.store);
+      await showListEditor(
+        context,
+        engine: widget.engine,
+        store: widget.model.store,
+      );
       return;
     }
     final existing = [for (final tag in widget.model.inputs.tags) tag.name];
@@ -211,7 +264,9 @@ class _MenuPanelState extends State<MenuPanel> {
       context,
       title: str.newTagDialogTitle,
       // 앞뒤 공백을 지우고 대소문자만 다른 이름은 막는다: 창을 닫지 않고 안내를 보이며 서버·로컬에 만들지 않는다 (A32).
-      validate: (text) => checkTagName(text, existing) == TagNameCheck.duplicate ? str.tagDuplicateNotice : null,
+      validate: (text) => checkTagName(text, existing) == TagNameCheck.duplicate
+          ? str.tagDuplicateNotice
+          : null,
     );
     if (name == null || name.trim().isEmpty) {
       return;
@@ -482,73 +537,75 @@ class _MenuPanelState extends State<MenuPanel> {
               children: [
                 ExcludeSemantics(
                   child: Material(
-                  color: selected ? menuSelectedBackground : Colors.transparent,
-                  borderRadius: BorderRadius.circular(16),
-                  child: InkWell(
+                    color: selected
+                        ? menuSelectedBackground
+                        : Colors.transparent,
                     borderRadius: BorderRadius.circular(16),
-                    onTap: onTap,
-                    onLongPress: pinTarget == null
-                        ? null
-                        : () => openPinMenu(null),
-                    onSecondaryTapDown: pinTarget == null
-                        ? null
-                        : (details) => openPinMenu(details.globalPosition),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(16 + indent, 11, 16, 11),
-                      child: Row(
-                        children: [
-                          Icon(
-                            icon,
-                            color: iconColor ?? menuTextColor,
-                            size: 24,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: ExcludeSemantics(
-                              child: Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: menuTextColor,
-                                  fontSize: menuLineFontSize,
-                                  fontWeight: FontWeight.w500,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: onTap,
+                      onLongPress: pinTarget == null
+                          ? null
+                          : () => openPinMenu(null),
+                      onSecondaryTapDown: pinTarget == null
+                          ? null
+                          : (details) => openPinMenu(details.globalPosition),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(16 + indent, 11, 16, 11),
+                        child: Row(
+                          children: [
+                            Icon(
+                              icon,
+                              color: iconColor ?? menuTextColor,
+                              size: 24,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ExcludeSemantics(
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: menuTextColor,
+                                    fontSize: menuLineFontSize,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          if (count != null)
-                            ExcludeSemantics(
-                              child: Text(
-                                '$count',
-                                style: const TextStyle(
-                                  color: menuCountColor,
-                                  fontSize: 15,
+                            if (count != null)
+                              ExcludeSemantics(
+                                child: Text(
+                                  '$count',
+                                  style: const TextStyle(
+                                    color: menuCountColor,
+                                    fontSize: 15,
+                                  ),
                                 ),
                               ),
-                            ),
-                          if (trailing != null) ...[
-                            const SizedBox(width: 4),
-                            trailing,
+                            if (trailing != null) ...[
+                              const SizedBox(width: 4),
+                              trailing,
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
                   ),
                 ),
                 // 접근성: 줄 이름은 `메뉴 {이름}` 하나, 개수는 따로 읽는다 (그림 위에 겹쳐 두는 보이지 않는 노드).
                 Positioned.fill(
                   child: Semantics(
-                      label: semanticName,
-                      button: true,
-                      selected: selected,
-                      excludeSemantics: true,
-                      onTap: onTap,
-                      onLongPress: pinTarget == null
-                          ? null
-                          : () => openPinMenu(null),
-                    ),
+                    label: semanticName,
+                    button: true,
+                    selected: selected,
+                    excludeSemantics: true,
+                    onTap: onTap,
+                    onLongPress: pinTarget == null
+                        ? null
+                        : () => openPinMenu(null),
+                  ),
                 ),
                 if (count != null)
                   Positioned(
