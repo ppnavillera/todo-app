@@ -123,8 +123,11 @@ class SyncSession {
 
   bool _closed = false;
 
+  /// 사용자가 로그아웃을 눌렀다: 이 계정의 치던 글 기록을 지운다 (사람 결정 2026-12-26). 세션이 끊긴 것만으로는 지우지 않는다.
+  void eraseTypedText() => journal?.eraseForLogout();
+
   Future<void> dispose() async {
-    // 로그아웃·계정 전환: 이 계정의 치던 글 기록을 지운다.
+    // 로그아웃·세션 끊김·계정 전환: 치던 글 기록은 더 적지 않고 잠금만 놓는다.
     _closed = true;
     journal?.close();
     if (_started) {

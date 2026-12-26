@@ -62,7 +62,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => SettingsScreen(backgroundSync: _session.backgroundSync),
+        builder: (_) => SettingsScreen(
+          backgroundSync: _session.backgroundSync,
+          onUserLogout: _session.eraseTypedText,
+        ),
       ),
     );
   }

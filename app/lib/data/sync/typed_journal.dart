@@ -3,7 +3,9 @@
 /// 저장 경로로 저장한다 (`typed_replay.dart`). 순수 Dart — 저장소는 [JournalStorage] 로 받는다.
 ///
 /// - 열쇠: `todo.typed.v1|사용자|페이지|할 일|칸`. 칸은 `title`·`content`·`item:<항목 ID>`·`add:<새 항목 ID>`.
-/// - 사용자마다 따로이고, 로그아웃·계정 전환 때 지운다 ([close]·[eraseOtherUsers]).
+/// - 사용자마다 따로이고, **스스로 로그아웃하거나 다른 계정으로 들어올 때만** 지운다 ([TypedJournal.eraseForLogout]·
+///   [TypedJournal.eraseOtherUsers], 사람 결정 2026-12-26). 세션이 끊긴 것만으로는 지우지 않는다 ([TypedJournal.close]).
+/// - 지울 때마다 그 계정의 「지움 세대」를 올린다: 그 전에 열린 기록 장치(다른 탭·닫히는 묶음)는 더 적지 못한다.
 /// - 살아 있는 다른 탭의 기록은 건드리지 않는다 ([JournalStorage.whenGone]).
 library;
 
@@ -14,8 +16,11 @@ import 'id_generator.dart';
 
 /// 페이지가 죽어도 남는 문자열 저장소 (웹의 `localStorage`). 어느 것도 던지지 않아도 되지만 던져도 된다.
 abstract interface class JournalStorage {
-  /// 이 페이지의 ID (새로 열 때마다 다르다).
+  /// 이 기록 장치의 ID (새로 열 때마다 다르다).
   String get pageId;
+
+  /// 더 적지 않는다: [pageId] 의 잠금을 놓아, 남은 줄을 다음 묶음(다른 탭·같은 탭의 다시 로그인)이 저장할 수 있게 한다.
+  void release();
 
   List<String> keys();
   String? read(String key);
@@ -31,6 +36,9 @@ const String contentSlot = 'content';
 const String _itemPrefix = 'item:';
 const String _addPrefix = 'add:';
 const String _prefix = 'todo.typed.v1';
+
+/// 계정의 「지움 세대」를 두는 열쇠 (`todo.typed.gen|사용자`). 글은 들어 있지 않다.
+const String _generationPrefix = 'todo.typed.gen';
 
 String itemSlot(String itemId) => '$_itemPrefix$itemId';
 
@@ -77,7 +85,9 @@ class TypedJournal {
   }) : _storage = storage,
        _enabled = enabled,
        _clock = clock,
-       _newId = newId ?? secureUuidGenerator();
+       _newId = newId ?? secureUuidGenerator() {
+    _generation = _generationOf(userId);
+  }
 
   final JournalStorage _storage;
   final String userId;
@@ -97,7 +107,11 @@ class TypedJournal {
   final Map<String, String> _parked = {};
   bool _closed = false;
 
-  bool get _writable => !_closed && _enabled();
+  /// 열 때의 지움 세대. 지금 것과 다르면 그 사이 이 계정의 기록이 지워진 것이라 적지 않는다.
+  late String _generation;
+
+  bool get _writable =>
+      !_closed && _enabled() && _generationOf(userId) == _generation;
 
   TaskJournal forTask(String taskId) => TaskJournal._(this, taskId);
 
@@ -139,15 +153,19 @@ class TypedJournal {
   }
 
   /// [value] 를 저장했다. 친 글이 그 값이고 뒤에 저장하려던 다른 값이 없으면 지운다. 아니면 앞의 값들은 더 필요 없다.
+  /// 지우는 것은 [close] 뒤에도 한다: 닫으며 로컬에 저장한 글이 남아 있으면 다음에 한 번 더 들어간다.
   void _saved(String taskId, String slot, String value) {
     final old = _own[_key(taskId, slot)];
-    if (!_writable || old == null) {
+    if (old == null) {
       return;
     }
     final typed = slot.startsWith(_itemPrefix) ? old.text.trim() : old.text;
     final at = old.bases.indexOf(value);
     if (typed == value && (at < 0 || at == old.bases.length - 1)) {
       _drop(taskId, slot);
+      return;
+    }
+    if (!_writable) {
       return;
     }
     _put(
@@ -231,26 +249,69 @@ class TypedJournal {
 
   // ── 지우기·다시 읽기 ──────────────────────────────────────────────
 
-  /// 다른 계정의 기록을 지운다 (계정 전환).
-  void eraseOtherUsers() {
-    for (final key in _allKeys()) {
-      if (_parts(key)?[1] != userId) {
-        _guard(() => _storage.remove(key));
-      }
+  String _generationOf(String user) {
+    try {
+      return _storage.read('$_generationPrefix|$user') ?? '';
+    } on Object {
+      return '';
     }
   }
 
-  /// 로그아웃·계정 전환: 이 계정의 기록을 모두 지우고 더 적지 않는다.
-  void close() {
-    _closed = true;
-    _own.clear();
-    _adding.clear();
-    _parked.clear();
+  /// [user] 의 지움 세대를 올린다. 저장소가 가득 차 못 올렸으면 false.
+  bool _bumpGeneration(String user) {
+    final next = (int.tryParse(_generationOf(user)) ?? 0) + 1;
+    try {
+      _storage.write('$_generationPrefix|$user', '$next');
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// [user] 의 줄을 모두 지우고, 그 전에 열린 기록 장치가 다시 적지 못하게 한다.
+  void _forget(String user) {
+    final bumped = _bumpGeneration(user);
     for (final key in _allKeys()) {
-      if (_parts(key)?[1] == userId) {
+      if (_parts(key)?[1] == user) {
         _guard(() => _storage.remove(key));
       }
     }
+    if (!bumped) {
+      _bumpGeneration(user); // 지워서 자리가 났다
+    }
+  }
+
+  /// 다른 계정의 기록을 지운다 (다른 계정으로 들어왔다).
+  void eraseOtherUsers() {
+    final users = <String>{};
+    for (final key in _allKeys()) {
+      final parts = _parts(key);
+      if (parts == null) {
+        _guard(() => _storage.remove(key));
+      } else if (parts[1] != userId) {
+        users.add(parts[1]);
+      }
+    }
+    users.forEach(_forget);
+  }
+
+  /// 스스로 로그아웃한다: 이 계정의 기록을 모두 지운다. 이때까지 열린 다른 탭의 기록 장치는 더 적지 못한다.
+  /// 이 장치는 새 세대를 따라간다: 뒤에 새로 친 것만 적는다 (로그아웃이 실패해 남은 경우).
+  void eraseForLogout() {
+    _forget(userId);
+    _own.clear();
+    _adding.clear();
+    _parked.clear();
+    _generation = _generationOf(userId);
+  }
+
+  /// 세션이 닫힌다(로그아웃·끊김·계정 전환): 더 적지 않고 잠금을 놓는다. 저장소의 줄은 지우지 않는다. 이 장치가 적은 줄은
+  /// 닫으며 저장이 끝나면 지울 수 있게 [_own] 에 남긴다.
+  void close() {
+    _closed = true;
+    _adding.clear();
+    _parked.clear();
+    _guard(_storage.release);
   }
 
   /// 살아 있지 않은 페이지가 남긴 이 계정의 줄을 페이지마다 친 순서대로 [apply] 에 넘긴다. [apply] 가 `done` 을 부른 줄은
