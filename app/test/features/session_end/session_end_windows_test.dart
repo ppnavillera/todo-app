@@ -14,6 +14,8 @@ import 'package:todo_app/features/auth/login_screen.dart';
 import 'package:todo_app/features/auth/reset_password_screen.dart';
 import 'package:todo_app/features/list_edit/list_edit_screen.dart';
 import 'package:todo_app/features/menu/menu_panel.dart';
+import 'package:todo_app/features/quick_date/date_sheet.dart';
+import 'package:todo_app/features/repeat/repeat_custom_screen.dart';
 import 'package:todo_app/features/settings/settings_screen.dart';
 import 'package:todo_app/features/task_detail/task_detail_view.dart';
 
@@ -380,6 +382,113 @@ void main() {
     ),
   ];
 
+  // ── 5A 의 창: 날짜·시간·반복·빠른 지정 ─────────────────
+
+  Future<void> openDateSheet(WidgetTester t) async {
+    await openDetail(t);
+    await tapOn(t, semantics('날짜 및 주의사항'));
+    expect(find.byType(DateSheet), findsOneWidget);
+  }
+
+  Future<void> openRepeatPreset(WidgetTester t) async {
+    await openDateSheet(t);
+    await tapOn(t, semantics('반복 없음'));
+    expect(semantics('사용자 설정'), findsOneWidget);
+  }
+
+  Future<void> openQuickPopup(WidgetTester t) async {
+    await t.drag(find.text('장보기'), const Offset(-200, 0));
+    await settle(t);
+    await tapOn(t, semantics('장보기 날짜'));
+    expect(semantics('날짜 선택'), findsOneWidget);
+  }
+
+  final scheduleWindows =
+      <(String, Size, Future<void> Function(WidgetTester))>[
+        ('달력 시트', narrow, openDateSheet),
+        ('달력 시트 (넓은 화면)', wide, openDateSheet),
+        (
+          '시간 선택 창',
+          narrow,
+          (t) async {
+            await openDateSheet(t);
+            await tapOn(t, semantics('시간 없음'));
+            expect(find.text('오후'), findsOneWidget);
+          },
+        ),
+        ('반복 선택 창', narrow, openRepeatPreset),
+        (
+          '반복 사용자 설정 화면',
+          narrow,
+          (t) async {
+            await openRepeatPreset(t);
+            await tapOn(t, semantics('사용자 설정'));
+            expect(find.byType(CustomRepeatScreen), findsOneWidget);
+          },
+        ),
+        (
+          '반복 종료 창',
+          narrow,
+          (t) async {
+            await openRepeatPreset(t);
+            await tapOn(t, semantics('매일'));
+            await tapOn(t, semantics('반복 종료 없음'));
+          },
+        ),
+        (
+          '달력 시트의 「설정 열기」로 간 설정 화면',
+          narrow,
+          (t) async {
+            await openDateSheet(t);
+            await tapOn(t, semantics('지속 시간'));
+            await tapOn(t, semantics('설정 열기'));
+            expect(find.byType(SettingsScreen), findsOneWidget);
+          },
+        ),
+        ('빠른 지정 팝업', narrow, openQuickPopup),
+        ('빠른 지정 팝업 (넓은 화면)', wide, openQuickPopup),
+        (
+          '빠른 지정에서 연 달력 시트',
+          narrow,
+          (t) async {
+            await openQuickPopup(t);
+            await tapOn(t, semantics('날짜 선택'));
+            expect(find.byType(DateSheet), findsOneWidget);
+          },
+        ),
+        (
+          '빠른 추가의 달력 시트',
+          narrow,
+          (t) async {
+            await tapOn(t, semantics('빠른 추가 열기'));
+            await tapOn(t, semantics('날짜'));
+            expect(find.byType(DateSheet), findsOneWidget);
+          },
+        ),
+      ];
+
+  for (final (name, size, openWindow) in scheduleWindows) {
+    testWidgets('§1 $name: 세션이 끊기면 닫히고 고르던 것은 저장되지 않는다', (tester) async {
+      final bed = await open(tester, size);
+      final before = [
+        for (final row in bed.harness.remote.tables['tasks']!) {...row},
+      ];
+      await openWindow(tester);
+      await drop(tester, bed);
+      await expectGone(tester);
+      expect(find.byType(DateSheet), findsNothing);
+      expect(find.byType(CustomRepeatScreen), findsNothing);
+
+      await signInAgain(tester, bed);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(CustomRepeatScreen), findsNothing);
+      expect(find.byType(SettingsScreen), findsNothing);
+      expect(bed.harness.remote.tables['tasks'], before);
+      await closeApp(tester, bed);
+    });
+  }
+
   for (final (name, size, openWindow) in closing) {
     testWidgets('§1 $name: 세션이 끊기면 닫히고, 뒤로 가도·다시 로그인해도 돌아오지 않는다', (
       tester,
@@ -731,6 +840,27 @@ void main() {
       await closeApp(tester, bed);
     });
   }
+
+  testWidgets('§1·§5.7 빠른 추가에서 고른 날짜는 글과 함께 남아 다시 들어와 저장하면 실린다', (tester) async {
+    final bed = await open(tester, narrow);
+    await tapOn(tester, semantics('빠른 추가 열기'));
+    await type(tester, fieldOf('새 할 일 제목'), '비밀글 날짜');
+    await tapOn(tester, semantics('날짜'));
+    await tapOn(tester, semantics('11월 12일'));
+    await tapOn(tester, semantics('저장'));
+    await drop(tester, bed);
+    await expectGone(tester);
+
+    await signInAgain(tester, bed);
+    await tapOn(tester, semantics('빠른 추가 열기'));
+    expect(textIn(tester, fieldOf('새 할 일 제목')), '비밀글 날짜');
+    await tapOn(tester, semantics('할 일 추가'));
+    final made = bed.harness.remote.tables['tasks']!.firstWhere(
+      (row) => row['title'] == '비밀글 날짜',
+    );
+    expect(made['start_local'], startsWith('2026-11-12'));
+    await closeApp(tester, bed);
+  });
 
   testWidgets('§5.11.12 평소에 취소한 이름 창의 글은 지금처럼 버린다', (tester) async {
     final bed = await open(tester, narrow);
