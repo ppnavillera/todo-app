@@ -799,9 +799,12 @@ extension SyncEngineDetail on SyncEngine {
         !sameText(content, then['content']) &&
         (from == null || !sameText(content, from));
     // 비우지 않는다: 서버 행을 받고, 뒤의 보류 쓰기는 **내 전환 바로 뒤의 version** 에 두어 남의 본문과 견주게 한다.
+    // 남의 본문이 전환보다 먼저 서버에 있었는데 전환이 지나갔으면(당겨온 뒤라 기대 version 이 그것을 품었다) 지금 서버
+    // version 이 곧 그 값이다: 뒤 수정은 그 앞에 두어야 충돌해 견줘진다 (00 §8.3).
     Future<void> keepTheirs(int seen) async {
       final args = entry.payload['args']! as Map;
       final mine = (args['p_expected_version']! as num).toInt() + 1;
+      final reported = entry.payload[_staleSwitchKey] == true;
       final stored = await _storeServerRows(
         seq: entry.seq,
         mark: await _deletionsMark(),
@@ -809,11 +812,19 @@ extension SyncEngineDetail on SyncEngine {
         read: (_) async => [
           (table: 'tasks', id: id, row: await _remote.fetchRow('tasks', id)),
         ],
-        also: (_, _) async {
+        also: (rows, _) async {
+          final server = rows.single.row;
+          final behind = server != null && _versionOf(server) <= mine
+              ? _versionOf(server) - 1
+              : mine;
           for (final other in await _laterUpdates(entry.seq, 'tasks', id)) {
             await _store.replaceQueueEntry(
               other.seq,
-              payload: {...other.payload, 'expected_version': mine},
+              payload: {
+                ...other.payload,
+                'expected_version': behind,
+                if (reported) _reportedKey: true,
+              },
             );
           }
           await _bumpLaterRpcs(entry.seq, 'tasks', id, mine);
@@ -823,7 +834,9 @@ extension SyncEngineDetail on SyncEngine {
       if (!stored) {
         throw const RemoteException.network('stale server row');
       }
-      _notice(SyncNoticeKind.changedElsewhere, table: 'tasks', rowId: id);
+      if (!reported) {
+        _notice(SyncNoticeKind.changedElsewhere, table: 'tasks', rowId: id);
+      }
     }
 
     // 응답을 잃고 다시 보낸 전환은 **지금의** 할 일 행을 돌려준다: 첫 비우기 전에도 본다.

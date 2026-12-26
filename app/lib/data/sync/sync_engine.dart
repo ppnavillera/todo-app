@@ -1871,6 +1871,7 @@ class SyncEngine {
         var deadRuns = <String>{};
         var lost = <String, Object?>{};
         var keptTheirs = false; // 덮이는 남의 글을 새로 보관했다
+        var keptMine = false; // 진 내 글을 새로 보관했다
         var myOwn = false;
         late JsonRow compared; // 견준 서버 행 (내 값을 입히기 전)
         final stored = await _storeServerRows(
@@ -1963,15 +1964,17 @@ class SyncEngine {
             }
             // 진 글은 마지막 것만 보관한다. 비었거나 서버와 같으면 보관하지 않는다 (§8.3).
             final text = _textOf(table, id, lost);
-            if (text != null) {
-              await _holdText(table, id, text);
-            }
+            keptMine = text != null && await _holdText(table, id, text);
           },
         );
         if (!stored) {
           throw const RemoteException.network('stale server row');
         }
-        if (resolution.notice || keptTheirs) {
+        final told =
+            payload[_reportedKey] == true &&
+            !keptMine &&
+            resolution.serverWins.every(_textFieldsOf(table).contains);
+        if ((resolution.notice && !told) || keptTheirs) {
           _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
         }
         if (resolution.resend.isEmpty) {
@@ -2580,6 +2583,9 @@ class SyncEngine {
             ); // 서버에 없는 사본은 로컬에서 지운다
           }
         }
+        if (payload['name'] == _modeSwitchRpcName && targetRow != null) {
+          await _compareEditsAfterSwitch(entry, targetRow);
+        }
         // 행 저장과 항목 지우기가 한 트랜잭션이다: 사이에 당겨오기가 끼면 끝난 삭제를 다시 입힌다.
         await _store.removeQueueEntry(entry.seq);
       },
@@ -2593,6 +2599,38 @@ class SyncEngine {
         table: target?['table'] as String?,
         rowId: target?['id'] as String?,
       );
+    }
+  }
+
+  /// 체크리스트 전환이 충돌로 끝났고 서버 본문이 전환 직전의 것이 아니면, 전환 뒤의 본문 수정은 그 남의 본문을 모르고 썼을 수
+  /// 있다: 당겨온 뒤에도 앞의 보류 수정이 화면에 내 글을 덮어 둔다. 그 수정은 기대 version 이 남의 본문을 품었으니 그 앞에 두어
+  /// 충돌에서 견주게 한다 (00 §8.3). 남의 본문을 보고 쓴 것은 고치기 전 값이 서버 값과 같아 그대로 다시 간다.
+  /// 트랜잭션 안에서 부른다.
+  Future<void> _compareEditsAfterSwitch(
+    QueueEntry entry,
+    JsonRow server,
+  ) async {
+    final from = entry.payload[_fromContentKey];
+    if (from == null ||
+        !server.containsKey('content') ||
+        sameText(server['content'], from)) {
+      return;
+    }
+    final version = _versionOf(server);
+    final id = server['id']! as String;
+    for (final other in await _laterUpdates(entry.seq, 'tasks', id)) {
+      final changes = other.payload['changes']! as Map;
+      final expected = (other.payload['expected_version']! as num).toInt();
+      if (changes.containsKey('content') && expected >= version) {
+        await _store.replaceQueueEntry(
+          other.seq,
+          payload: {
+            ...other.payload,
+            'expected_version': version - 1,
+            _reportedKey: true,
+          },
+        );
+      }
     }
   }
 
