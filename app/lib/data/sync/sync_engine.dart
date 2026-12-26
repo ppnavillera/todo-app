@@ -1271,6 +1271,13 @@ class SyncEngine {
         targetTable: 'tags',
         targetId: keyOf('tags', tag),
         effect: LocalEffect(updates: updates),
+        extra: {
+          _tagVersionsKey: {
+            for (final update in updates)
+              if (update.table == 'tasks')
+                update.row['id']! as String: update.row['version'],
+          },
+        },
       );
       renamed = tag;
     });
@@ -1334,6 +1341,13 @@ class SyncEngine {
           updates: updates,
           deletes: [(table: 'tags', id: keyOf('tags', tag))],
         ),
+        extra: {
+          _tagVersionsKey: {
+            for (final update in updates)
+              if (update.table == 'tasks')
+                update.row['id']! as String: update.row['version'],
+          },
+        },
       );
       deleted = tag;
     });

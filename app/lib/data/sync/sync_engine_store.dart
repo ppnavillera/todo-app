@@ -377,11 +377,20 @@ extension SyncEngineTrashVersions on SyncEngine {
             )
           : removeTagFromList(tags, args['p_name']! as String);
       await _store.transaction(() async {
+        // 태그 작업은 한 번 올린다. 그보다 많이 올랐으면 남의 수정이 섞인 것이다 (같은 칸은 아래 비교가 가리지 못한다).
+        final before = await _recordedVersion(entry.seq, _tagVersionsKey, id);
         if (!applied ||
+            before != to - 1 ||
             !await _sameUserFields(entry.seq, id, fetched, retag: retag)) {
           return;
         }
-        await _bumpExpected(entry.seq, id, from: to - 1, to: to);
+        await _bumpExpected(
+          entry.seq,
+          id,
+          from: to - 1,
+          to: to,
+          server: fetched,
+        );
       });
     }
   }
@@ -392,6 +401,7 @@ extension SyncEngineTrashVersions on SyncEngine {
     String id, {
     required int from,
     required int to,
+    required Map<Object?, Object?> server,
   }) async {
     for (final other in await _pendingAfter(afterSeq)) {
       final payload = other.payload;
@@ -425,13 +435,15 @@ extension SyncEngineTrashVersions on SyncEngine {
       }
     }
     await _bumpLaterTrash(afterSeq, id, from: from, to: to);
+    await _raiseRecords(id, from, to, server: server);
     final local = await _store.getRow('tasks', id);
     if (local != null && _versionOf(local) == from) {
       await _store.putRow('tasks', {...local, 'version': to});
     }
   }
 
-  /// 내 쓰기가 할 일 [id] 를 [from] 에서 [to] 로 올렸다: 뒤에 선 완료([_closedVersionsKey])가 적어 둔 version 도 올린다. [server] 가 열려 있지 않으면 완료의 기록은 그대로 둔다. 트랜잭션 안에서 부른다.
+  /// 내 쓰기가 할 일 [id] 를 [from] 에서 [to] 로 올렸다: 뒤에 선 완료([_closedVersionsKey])와 태그 작업([_tagVersionsKey])이
+  /// 적어 둔 version 도 올린다. [server] 가 열려 있지 않으면 완료의 기록은 그대로 둔다. 트랜잭션 안에서 부른다.
   Future<void> _raiseRecords(
     String id,
     int from,
@@ -444,7 +456,7 @@ extension SyncEngineTrashVersions on SyncEngine {
         continue;
       }
       var payload = entry.payload;
-      for (final key in [if (open) _closedVersionsKey]) {
+      for (final key in [if (open) _closedVersionsKey, _tagVersionsKey]) {
         final versions = payload[key];
         if (versions is Map && versions[id] == from) {
           payload = {

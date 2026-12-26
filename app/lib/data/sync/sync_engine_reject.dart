@@ -44,6 +44,9 @@ const String _reportedKey = 'switch_reported';
 /// 부모 완료가 로컬에서 함께 닫은 할 일의 그때 version: `{id: version}`.
 const String _closedVersionsKey = 'closed_versions';
 
+/// 태그 RPC 를 넣을 때 적어 둔 할 일별 version. 응답 뒤 다시 읽은 version 이 그보다 하나 높을 때만 내 것으로 본다.
+const String _tagVersionsKey = 'tag_versions';
+
 /// Postgres 의 RLS 위반 코드. 없어진 목록·부모·그룹을 가리키는 쓰기가 받는다 (`…0003` 의 정책과 `t0_refs`).
 const String _rlsCode = '42501';
 
