@@ -560,20 +560,24 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
   }
 
-  /// 되살린 「항목 추가」 글을 연다: 여는 사이 읽기가 끝났으면 칸에 넣는다. 한도 때문에 남았던 글이고 아직 한도면 까닭을 알린다.
+  /// 되살린 「항목 추가」 글을 연다: 여는 사이 읽기가 끝났으면 칸의 글 앞에 넣는다. 한도 때문에 남았던 글이고 아직 한도면 까닭을 알린다.
   Future<void> _adoptRestored(String id) async {
     if (!mounted || _boundId != id) {
       return;
     }
     final session = widget.session;
-    if (_drafts.add.isEmpty) {
-      final kept = session.checklistAddDrafts.remove(id);
-      if (kept != null) {
-        _drafts.replaceAdd(kept);
-        setState(() {});
-      }
+    final limited = session.restoredFull.remove(id);
+    final kept = session.checklistAddDrafts.remove(id);
+    if (kept != null) {
+      _drafts.replaceAdd(_drafts.returned.prepend(kept, _drafts.add));
+      session.draftRows.itemField(
+        id,
+        _drafts.add,
+        reason: limited ? draftReasonLimit : null,
+      );
+      setState(() {});
     }
-    if (session.restoredFull.remove(id) &&
+    if (limited &&
         await session.engine.checklistIsFull(id)) {
       final notice = await _checklistLimitText();
       if (mounted && _boundId == id) {
