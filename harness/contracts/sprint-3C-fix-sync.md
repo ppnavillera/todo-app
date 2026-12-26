@@ -1078,7 +1078,7 @@ FAIL 세 개는 스크립트를 고치지 않고 평가자에게 넘긴다.
 | `reopen_switch_test.dart` 둘째 순서 4 | `e2b-before.log` (첫 순서만 고친 코드) | `e2b-after.log` |
 | 두 기기 무작위(씨앗 1500, 새 「다시 켜기 + 모드 전환」 묶음) | `fuzz-before.log` 14 실패 | `fuzz-after.log` 0 |
 
-`flutter analyze` 0 · `flutter test` 3670 (`e2-vm.log`). 평가자의 재현 시험은 고치지 않고 돌렸다(`re2-engine/-fuzz/-switch/-screen/-window.log`, 모두 끝남). `re2_natural` 은 6분 넘게 멈춰 있어 중단했다(`re2-natural.log`, 결과 없음).
+`flutter analyze` 0 · `flutter test` 3670 (`e2-vm.log`). 평가자의 재현 시험은 고치지 않고 돌렸다(`re2-engine/-fuzz/-switch/-screen/-window.log`, 모두 끝남). `re2_natural` 은 통째로 돌리면 멈춘다. 경우를 하나씩 돌렸다(`re2-natural-{0,300,1000,3000}.log`, E1 전의 화면은 `re2-natural-old-…`): 0행은 고치기 전 **손실**, 고친 뒤 남음(「저장 못 함」 안내) 뒤 정리에서 멈춤. 300·1000·3000행은 고치기 전·뒤 똑같이 시험 자신의 「당겨오기가 끝났다」 확인에서 실패해 **결과 없음**. 멈춤은 평가자의 `re2/logs/nat.log` 에도 있다.
 
 ## 합2·합3 (2026-12-26 추가 지시, 판정 아님)
 
@@ -1096,7 +1096,7 @@ FAIL 세 개는 스크립트를 고치지 않고 평가자에게 넘긴다.
 | 4 | 같은 호출, 응답 유실 뒤 충돌: **함께 닫은 하위**의 뒤 휴지통 | `_bumpTrashAfterLostRpc` | 다시 읽은 값 | **안 가림** (다시 읽은 값 − 1) | 고침 (합2 와 같은 모양, 훑어서 찾음) |
 | 5 | `set_checklist_item_checked`: 항목 | `_bumpTo` | 커밋 때 값 | 가림 (서버가 항목의 `p_expected_version` 을 검사) | 없음 |
 | 6 | 같은 호출: 할 일(진행률·완료)의 뒤 수정·로컬·휴지통 | `_applyChecklistCheckedResult` | 커밋 때 값 | 적어 둔 `task_bump` 를 뺀 값을 기대하는 것만 올림. 커밋 때 값이라 적어 둔 version + bump 로 견주는 것과 같음 | 없음 |
-| 7 | 같은 호출, 응답 유실 뒤 충돌: 할 일의 뒤 휴지통 | `_bumpTrashAfterCheck` | 다시 읽은 값 | `task_bump` 와 칸 비교(`_sameUserFields`)로 가림. 적어 둔 version 은 아님 | 없음: 남이 제목·본문을 고치면 칸이 달라 올리지 않음 |
+| 7 | 같은 호출, 응답 유실 뒤 충돌: 할 일의 뒤 휴지통 | `_bumpTrashAfterCheck` | 다시 읽은 값 | `task_bump` 와 칸 비교(`_sameUserFields`)로 가림. 적어 둔 version 은 아님 | 고치지 않음: 내가 뒤에 같은 칸을 고쳤으면 비교에서 빠져 올려지고, 남도 고친 할 일이 휴지통으로 간다. 그때 제목 수정의 충돌에서 안내가 나고 진 글은 보관된다(`r9-probe.log`). 안내 없이 없어지지는 않는다 |
 | 8 | `switch_task_to_checklist`: 대상의 뒤 수정·로컬·휴지통 | `_applyRpcResult` | 커밋 때 값, 다시 보낸 것은 지금 행 | 가림 (`_isOwnRpcVersion`: +1, 본문 비움까지면 +2) | 없음 |
 | 9 | 같은 호출 뒤의 본문 비우기, 남의 본문일 때 | `_sendContentClear` | 응답·지금 행 | 본문을 견줌, 기준은 `p_expected_version` + 1 | E2 에서 고침 |
 | 10 | 같은 호출이 충돌 | `_handleRpcConflict` | 다시 읽은 값 | 올리지 않음 | E2 에서 뒤 본문 수정을 견주게 함 |
@@ -1116,7 +1116,7 @@ FAIL 세 개는 스크립트를 고치지 않고 평가자에게 넘긴다.
 
 `late_rpc_response_test.dart`: 고치기 전 `rpc-before.log` 에서 합2 3건·합3 2건 실패, 고친 뒤 `rpc-after.log` 14 통과. 「태그 뒤 지우기」 2건과 「다른 RPC」 4건은 고치기 전에도 통과했다(회귀용).
 
-최종 (`a38c93d`, `final-master.log`): `flutter analyze` 0 · VM 3684 (`vm.log`) · `TZ=America/New_York` 3684 (`vm-ny.log`) · Chrome(지난번과 같은 범위) 1471 (`chrome.log`) · 두 기기 무작위 씨앗 1500 통과 (`fuzz-final.log`).
+최종 (`a38c93d`, `final-master.log`): `flutter analyze` 0 · VM 3684 (`vm.log`) · `TZ=America/New_York` 3684 (`vm-ny.log`) · Chrome(지난번과 같은 범위) 1471 (`chrome.log`) · 두 기기 무작위 씨앗 1500 통과 (`fuzz-final.log`). 평소 횟수(40)는 E2 의 고치기 전 코드를 **잡지 못한다**(1500 에서만 잡는다). 평소에는 `reopen_switch_test.dart` 가 지킨다.
 
 **돌리지 않음**: 웹 E2E·`run-all.sh`·웹 빌드·apk·에뮬레이터·검사용 서버 접속·push.
 
@@ -1125,5 +1125,6 @@ FAIL 세 개는 스크립트를 고치지 않고 평가자에게 넘긴다.
 | 보이는 것 | 생기는 조작 | 확인 |
 |---|---|---|
 | E2 의 「바꾼 뒤에 당겨온」 순서에서 「다른 기기에서 바뀜」이 **세 번** 나고 내 글이 둘(`내 1`·`내 4`) 보관된다. 「안내 한 번」을 이 순서에서는 못 지킨다(고치기 전에는 안내 두 번에 남의 글이 없어졌다). 「당겨온 뒤에 바꾼」 순서는 한 번 | 끊긴 채 본문 수정 → 체크리스트로 바꿈 → 남이 본문 고침 → 당겨옴 → 또 본문 수정 → 다시 켬 → 연결 | 임시 시험으로 잼 |
+| **합9 (합2·합3 고침이 새로 만든 것).** 내 완료·삭제가 취소되고 「다른 기기에서 바뀜」이 뜬다. 할 일과 글은 남고 다시 누르면 된다. 고치기 전(`2ec58b7`)에는 안내 없이 그대로 들어갔다. 적어 둔 version 이 실제보다 뒤처지는 길 때문 | ㄱ 끊긴 채 하위 완료 → 되돌리기 → 부모 완료 → 하위 삭제. ㄴ 제목 수정의 응답 유실 → 태그 이름 바꾸기 → 완료·삭제. ㄷ 끊긴 채 태그 작업(또는 부모 완료) → 남의 우선순위 당겨옴 → 완료·삭제(부모 완료 뒤에는 삭제만) | 가짜 서버로 재현 (`hap9-after.log`·`hap9-before.log`) |
 | 남이 바꾼 **상태**(포기 등)가 안내 없이 내 완료로 덮인다. 글은 남는다 | 끊긴 채 제목 수정 → 완료, 그 사이 남이 같은 할 일을 포기 → 연결. **흔히 생길 수 있다.** 고치기 전부터 (`_sendUpdate` 의 충돌 길이 뒤 RPC 를 서버 version 으로 올림) | 임시 시험으로 재현 |
 | 남이 먼저 완료한 하위를 내 휴지통 보내기가 지운다. 휴지통에서 되살릴 수 있다 | 내 완료의 응답이 유실되고, 그 전에 남이 그 하위를 완료했고, 당겨오기 전에 내가 그 하위를 지움. 드물다 | 코드 읽기 |
