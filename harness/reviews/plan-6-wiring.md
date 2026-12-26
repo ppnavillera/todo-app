@@ -67,7 +67,7 @@
 
 | # | 자리 | 어떻게 잃는가 | 지나야 할 보호 |
 |---|---|---|---|
-| **⚠7** | `_deletedHere` (582 에서 켬, `_putServerRow` 108 에서만 풀림) | ① 대기에 넣을 때 켜면 ↶ 한 뒤 친 글이 「내가 지운 것」으로 버려진다. ② 복원(R5)이나 다른 기기의 복원을 `_applyRow` 로 받으면 풀리지 않는다(Q221, 재현됨) | **확정하는 트랜잭션에서만** 켠다. `_applyRow`·R5 의 로컬 반영·R4 를 되돌릴 때 모두 푼다 |
+| **⚠7** | `_deletedHere` (582 에서 켬, `_putServerRow` 108 에서만 풀림) | ① 대기에 넣을 때 켜면 ↶ 한 뒤 친 글이 「내가 지운 것」으로 버려진다. ② 복원(R5)이나 다른 기기의 복원을 `_applyRow` 로 받으면 풀리지 않는다(Q221, 재현됨) | **확정하는 트랜잭션에서만** 켠다. 푸는 조건은 `_putServerRow` 와 같게 한다: 서버 행의 `deleted_at` 이 비었고 **보낼 내 삭제가 없을 때만**(`_pendingDelete` 가 `none`). 이 조건으로 `_applyRow` 와 R4 를 되돌리는 길에서 풀고, 내 복원(R5)은 로컬에 반영할 때 푼다 |
 | **⚠8** | 확정이 로컬 version 을 새로 읽음 | 대기 3초 사이 당겨온 남의 글을 모른 채 휴지통으로 보낸다. 지금 `deleteTask` 는 부른 순간의 version 을 읽는다 | 묶음의 `expectedVersions` 만 쓴다(D6). `deleteTask` 를 확정 함수로 그대로 부르지 않는다 |
 | **⚠9** | 지우기 **전에** 이미 당겨온 남의 글 | 늦은 응답 사이 화면이 보여 주지 않은 남의 본문도 로컬 version 에 들어 있다. 충돌이 안 나고 글은 휴지통에 남지만 안내가 없다(E3, Q222) | 정해지지 않음(6장 12번) |
 
@@ -75,7 +75,7 @@
 
 | # | 자리 | 어떻게 잃는가 | 지나야 할 보호 |
 |---|---|---|---|
-| **⚠10** | 상세 ⋮ 「삭제」(D20) | `_save` (1016)는 **저장 오류를 삼킨다**: `await _lastSave` 가 끝나도 저장됐다는 뜻이 아니다. `_flushItems` 는 고친 제목의 실패를 `_returnTitle` 로 넘기고 결과에 싣지 않는다. 이 둘만 기다리고 닫아 지우면 친 글이 어디에도 없다 | 성공 여부를 돌려주는 저장 함수를 따로 만들고 실패면 **닫지도 지우지도 않는다.** 「항목 추가」는 `_sendAdd` 를 지난다(칸을 비우고 실패하면 `_returnTyped`). 한도에 걸린 false 도 멈춘다 |
+| **⚠10** | 상세 ⋮ 「삭제」(D20) | `_save` (1016)는 **저장 오류를 삼킨다**: `await _lastSave` 가 끝나도 저장됐다는 뜻이 아니다. `_flushItems` 는 고친 제목의 실패를 `_returnTitle` 로 넘기고 결과에 싣지 않는다. 이 둘만 기다리고 닫아 지우면 친 글이 어디에도 없다 | 저장이 됐는지를 알 수 있어야 한다. 그 저장을 6A 에서 바꿔도 되는지와 **실패했을 때 어떻게 할지는 6장 20번 답에 따른다.** 「항목 추가」는 `_sendAdd` 를 지난다(칸을 비우고 실패하면 `_returnTyped`). 한도에 걸린 false 도 실패로 센다 |
 | **⚠11** | `_unbind` (374) | 닫기의 끝에서 `resendKept` 와 빈 할 일 정리를 부른다. 삭제하려는 `kept` 를 서버에 먼저 넣거나, 비어 보이는 할 일을 휴지통 없이 영구 삭제한다 | 삭제로 닫을 때는 둘 다 건너뛰는 갈래. 빈 **새** 할 일만 지금의 정리를 탄다(A105) |
 | **⚠12** | 로그아웃·세션 만료·계정 전환 | 누른 로그아웃은 `logOut()` 을 지나지만 만료·전환은 `AuthGate._onUser` → `_endSession` → `SyncSession.end()` 로 바로 온다. `end()` 는 `stopSync()` 뒤 훅을 부른다. `signOut` 앞에만 확정을 두면 만료 때 삭제가 사라진다 | 두 길 모두: ① `logOut` 앞에서 `confirmAll()` + 보내기 1회 ② `addEndHook` 에 확정을 걸어 `trackClosing` 이 DB 닫기를 미룬다. 두 번 불려도 한 번만 넣는다 |
 | **⚠13** | 로그아웃 뒤의 기록 지우기 | `eraseForLogout` 이 지움 세대를 올린다. 웹 탭 닫기의 확정 기록(D21)을 같은 줄에 두면 로그아웃할 때 함께 없어진다 | 확정 기록은 열쇠 앞머리를 따로 쓴다. 다시 넣을 때 사용자 ID 를 견준다 |
@@ -101,9 +101,9 @@
 |---|---|---|
 | `app/sync_session.dart` | `SyncSession`, `end`, `dispose` | `UndoQueue` 를 세션에 하나(잇기 10). `clock`·`scheduler` 를 넘긴다. 끝 훅에서 확정(⚠12) |
 | `features/settings/logout.dart`, `app/auth_gate.dart` | `logOut`, `_endSession` | `signOut` 앞에 `confirmAll()` 과 보내기 1회. 실패·시간 초과는 로그아웃을 막지 않는다 |
-| `data/sync/sync_engine.dart` | `deleteTask` 555 | 두 부분으로 나눈다: 묶음 만들기(쓰지 않음)와 확정. 확정은 ID 여럿과 version 을 받는다. 빈 할 일 정리·「안내 끔」은 지금 길 |
+| `data/sync/sync_engine.dart` | `deleteTask` 555 | 두 부분으로 나눈다: 묶음 만들기(쓰지 않음)와 확정. 확정은 ID 여럿과 version 을 받는다. 빈 할 일 정리는 지금 길 그대로 |
 | 〃 | `_handleRpcConflict` 2551, `queueTrashTasks` 의 보내기 갈래 | D8: 뿌리 트리 빼기, 한 번 다시 보내기, `NOT_FOUND` 빼기 (⚠16) |
-| 〃 | `completeTask` 711, `reopenTask` 782 | 누른 시각을 받는다. `reopenTask` 는 원래 `completed_at` 을 실어 ↶ 로 완료였던 것을 되돌린다(D11). 포기(`abandoned`)를 더한다 |
+| 〃 | `completeTask` 711, `reopenTask` 782 | 포기(`abandoned`)와 여러 개를 더한다. **「취소 완료」의 ↶ 는 이 둘로 할 수 없다**: `reopenTask` 는 `open` 이라 서버가 완료 시각을 비우고, `completeTask` 는 열린 자손까지 닫고 완료 시각을 지금으로 한다. 원래 상태와 원래 `p_completed_at` 을 싣고 `p_completed_child_ids` 를 **넣지 않는** R1 을 따로 만든다(D11). 5b 의 `_closesWholeTask` 는 이런 R1 도 반복이면 막는다: 닫힌 반복 원본을 섞었을 때를 시험한다 |
 | `data/sync/sync_engine_reject.dart` | `_dropWritesFor` 127, `_deleteKept` 303 | 부분 빼기 고침, 확정 때 `kept` 다시 판정(D7) |
 | `data/sync/sync_engine_store.dart` | `_bumpLaterTrash` 174, `_putServerRow` 90 | 묶음에 알리는 콜백(⚠6), `_deletedHere` 풀기(⚠7) |
 | `features/menu/menu_data.dart`, `core/rules/list_rules/menu_model.dart`, `list_view.dart` | `MenuModel`, `tasksOfTarget` 410, `buildMenu` 532, `buildListView` 236 | `hiddenIds` 를 뺀다. 규칙은 `smartCommon(pendingDeleteIds:)` 만 받게 돼 있고 부르는 쪽이 **아무도 넘기지 않는다.** `MenuInputs` 에 한 번 넣어 목록·개수·완료 칸이 같이 빠지게 한다 |
@@ -124,6 +124,7 @@
 
 - 저장 경로: 묶음 → 로컬 휴지통 + R4 하나(자손까지 `task_ids`·`expected_versions`·`rowIds`), `detach` 행의 연결 끊기, D8 의 부분 재전송.
 - 웹 확정 기록(D21): `JournalStorage` 위의 새 열쇠(⚠13), 다음 실행에서 `whenGone` 으로 다시 넣기. 이미 대기열에 있으면 건너뛴다.
+- 「안내 끔」 삭제(A26): 대기열을 거치지 않고 R6 `p_skip_trash` 를 부르는 함수. 지금 그 인자를 쓰는 곳은 `_deleteKept` 뿐이다. 부르는 화면은 두지 않는다.
 - `policies.dart` 의 로그아웃 보내기 상한.
 - 일괄 완료·이동·삭제: 할 일마다 항목 하나(D9·D10).
 - 일반 목록의 옅은 완료 줄, 하위 그림, 체크리스트 줄(A93~A95): `sprint-6-part.md` 5장에 「만들지 않음」으로 적혀 있다.
@@ -145,10 +146,16 @@
 | `data/sync/delete_conflict_test.dart` | 00 §8.3 셋을 지웠는데 하나를 남이 고쳤으면 그 트리만 남는다 | 항목 전체가 취소된다 (⚠16) | 뺌 |
 | 〃 | 00 §8.3 묶음 하나가 영구 삭제됐으면 나머지는 휴지통에 간다 | `NOT_FOUND` 로 전부 되돌아감 | 뺌 |
 | 〃 | 00 §8.3 서버에 없는 하위는 부모를 지워도 남는다 (손자 포함) | 지금은 바로 아래만 본다 | 지금 |
-| `features/task_detail/delete_from_detail_test.dart` | §5.11.7 저장이 실패하면 상세가 닫히지 않고 삭제도 없다 | `_lastSave` 만 기다리면 닫히고 글이 없음 (⚠10) | 뺌 |
+| `features/task_detail/delete_from_detail_test.dart` | §5.11.7 상세에서 지울 때 저장이 실패해도 친 글을 잃지 않는다 (어떻게 남길지는 6장 20번) | `_lastSave` 만 기다리면 닫히고 글이 없음 (⚠10) | 뺌 |
 | 〃 | §5.11.7 「항목 추가」에 친 글이 있는 채 삭제하고 ↶ 하면 항목이 있다 | 칸을 먼저 비우고 지우면 없음 (⚠10) | 뺌 |
 | 〃 | 00 §8.3 서버에 없는 할 일을 상세에서 지우면 넣기 요청이 0 이다 | `_unbind` 의 `resendKept` 가 넣음 (⚠11) | 뺌 |
-| `data/sync/status_change_test.dart` | §5.11.6 일괄로 뒤집고 ↶ 하면 완료였던 것은 원래 완료 시각으로 돌아간다 | 지금 완료 시각을 받는 인자가 없다 | 지금 |
+| `data/sync/status_change_test.dart` | §5.11.6 일괄로 뒤집고 ↶ 하면 완료였던 것은 원래 완료 시각으로 돌아간다 | 그런 길이 없다 | 지금 |
+| 〃 | §5.11.6 「취소 완료」를 ↶ 해도 그 할 일의 열린 하위는 열려 있다 | `completeTask` 로 되돌리면 하위가 닫힌다 | 뺌 |
+| 〃 | 00 §8.3 일괄 작업에서 하나가 충돌하면 그 할 일만 서버 값이고 나머지는 남는다 (A37) | 묶음을 항목 하나로 보내면 모두 되돌아감 | 뺌 |
+| 〃 | §5.11.7 「안내 끔」 삭제는 대기 없이 R6 를 부른다 (A26) | 저장 경로가 없다 | 지금 |
+| `data/sync/content_clear_test.dart` | §5.4 체크리스트로 바꾼 뒤 본문 비우기가 늦어도 남의 본문이 남는다 (A120) | main 에서 이미 고쳤다: 회귀. 실패 로그는 6장 2번 | 회귀 |
+| `data/sync/lost_response_test.dart` | 00 §8.3 하위를 함께 닫은 완료의 답을 잃어도 남의 제목이 남는다 (A121 의 반복 아닌 부분) | 위와 같음 | 회귀 |
+| `supabase/tests/15_…` | 00 §5.2 R1 `open`·마지막 회차가 version 을 몇 번 올리고 완료 시각이 비는가 | 실패 시험이 아니라 확인. **6A 11장 1단계의 일**이고 6A-2 가 이 횟수를 쓴다 (⚠5) | 확인 |
 | `features/task_list/swipe_test.dart` | §5.11.6 단추를 연 줄이 빠져도 다음 할 일의 단추가 열려 있지 않다 | key 가 안쪽에 있으면 옮겨 감 | 뺌 |
 | `features/task_list/selection_test.dart` | §5.11.7 확인 창이 떠 있는 사이 빠진 할 일은 지우지 않는다 | 창 앞의 ID 를 보냄 | 뺌 |
 
@@ -169,7 +176,7 @@
 
 | 파일 | 함수 | 할 일 |
 |---|---|---|
-| `core/rules/recurrence/complete.dart` | `completeRepeating` 56 | ① 결A5: 밀린 `COUNT`≥2 는 오늘 이후 첫 발생일 ② 마지막 회차 갈래가 완료 사본이 아닌 하위를 **모두** 닫는다: 반복 하위(와 그 아래)를 남기지 않고(§5.9.7 3), 이미 완료·포기한 하위의 완료 시각도 지금으로 덮는다 ③ 하위 사본의 부모가 모두 원본 사본이라 손자를 넘기면 한 층으로 펴진다(6장 11번) |
+| `core/rules/recurrence/complete.dart` | `completeRepeating` 56 | ① 결A5: 밀린 `COUNT`≥2 는 오늘 이후 첫 발생일 ② 마지막 회차 갈래가 완료 사본이 아닌 하위를 **모두** 닫는다: 반복 하위(와 그 아래)를 남기지 않고(§5.9.7 3), 이미 완료·포기한 하위의 완료 시각도 지금으로 덮는다 ③ 하위 사본의 부모가 모두 원본 사본이라 손자를 넘기면 한 층으로 펴진다(6장 11번). `past_cycles.dart` 81(지난 회차 모두 완료)도 이 함수를 부른다: `past_cycles_test.dart` 가 함께 통과해야 한다 |
 | `data/sync/sync_engine.dart` | `completeTask` 711 의 반복 갈래(지금 빈 목록 반환) | `completeRepeating` 결과 → `repeat_result`. 로컬 효과와 대기열을 한 트랜잭션으로 (⚠3·⚠15) |
 | 〃 [5b] | `_closesWholeTask` 2378, `_wouldCloseSeries`, `_keepReceivedRepeatingOpen` | 그대로 둔다. 마지막 회차도 `p_repeat_result` 를 실어야 막히지 않는다 |
 | 〃 | `_bumpLaterRpcs`, `_applyRpcResult`, `_bumpTrashAfterLostRpc`, `_handleRpcConflict`, `RpcGoal`, `_overlayPending` | ⚠1·⚠5·⚠14·⚠15·⚠18 |
@@ -209,7 +216,6 @@
 | 〃 | 00 §8.3 남이 고친 완료 사본은 ↶ 가 지우지 않는다 | 영구 삭제 (L7) | 뺌 |
 | `data/sync/lost_response_test.dart` | 00 §8.3 반복 완료의 답을 잃은 뒤 남이 고친 제목이 내 뒤 수정에 덮이지 않는다 | L2 의 반복 부분 | 뺌 |
 | `data/sync/repeat_delete_test.dart` | §5.9.8 「이 회차만」 삭제 뒤 ↶ 하면 원래 제외 날짜로 돌아온다 | 저장 경로가 없다 | 지금 |
-| `supabase/tests/15_…` | 00 §5.2 R1 `open`·마지막 회차가 version 을 몇 번 올리는가, 완료 시각이 비는가 | 앱이 적는 횟수의 근거 (⚠5). 실패 시험이 아니라 확인 | — |
 
 ### 4.4 네 상황에서 지나는 길
 
@@ -295,6 +301,7 @@
 | 17 | 6B 선행 「6A 통과」가 6A-1 만인지 6A-2 까지인지. 6B 의 취소 완료·계획 취소 목록은 반복 사본이 있어야 다 볼 수 있다. A50 은 5C 를 기다린다 | 6B 8, 6A P4·나눔 | 사람 | 6B 시작 |
 | 18 | 5b 의 `_closesWholeTask` 는 `p_repeat_result` 가 없는 닫기를 막는다. D10 의 「반복은 `repeat_result` 를 실은 R1」과 맞지만, 서버에서 반복이 **아닌** 할 일에 실으면 `VALIDATION` 이다. 남이 반복을 지운 경우는 version 충돌이 먼저라 괜찮고, 내 대기 중인 반복 지우기 뒤의 완료는 어느 모양인지 없다 | [5b] `sync_engine.dart` 2378, `20261109120013` 70 부근 | 개발자가 시험으로, 어긋나면 평가자 | 6A-2 |
 | 19 | 5b 에 남은 것: 지운 하위가 응답 뒤 되살아남(합5), 뒤처진 기록 때문에 거짓 충돌(합9). 6A 는 하위 삭제와 완료를 더 자주 겹치게 한다 | `git show sprint-5a-wire:harness/reviews/review-merge-main.md` | 평가자: 6A-1 앞에 고칠지 | 6A-1 시작 |
+| 20 | 6A 는 상세의 저장 방식(`_save`)을 바꾸지 않는다고 하지만, `_save` 는 실패를 삼켜 D20 의 「로컬 저장 완료를 기다림」으로는 저장됐는지 알 수 없다. D20 에는 저장이 **실패했을 때**도 없다 | 6A 17·126·152, `task_detail_view.dart` 1016-1068 | 평가자: 성공을 돌려주는 저장을 6A 에 넣어도 되는지, 실패하면 삭제를 멈추는지 글을 보관하고 지우는지 | 6A-1 의 상세 삭제(11장 4) |
 
 ## 7. 확인 안 함
 
