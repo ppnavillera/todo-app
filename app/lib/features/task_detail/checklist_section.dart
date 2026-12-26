@@ -11,7 +11,10 @@ import '../common/labeled_text_field.dart';
 
 /// 아직 저장하지 않은 체크리스트 글. 상세가 갖는다: 칸은 없어질 때 알려 주지 않고 해체 순서가 자식 먼저라, 치는 대로 여기에 둔다 (S18).
 class ChecklistDrafts {
-  ChecklistDrafts({this.add = '', this.journal});
+  ChecklistDrafts({this.add = '', this.journal, this.onAddCleared});
+
+  /// 「항목 추가」 칸을 사용자가 비웠다: 적어 둔 글을 지운다.
+  final void Function()? onAddCleared;
 
   /// 페이지가 닫혀도 남게 치는 대로 적는 곳 (Q176, 웹만).
   final TaskJournal? journal;
@@ -28,6 +31,9 @@ class ChecklistDrafts {
   void typeAdd(String text) {
     add = text;
     journal?.typeAdd(text);
+    if (text.trim().isEmpty) {
+      onAddCleared?.call();
+    }
   }
 
   /// 칸이 있으면 등록해 둔다: 상세가 치던 새 항목 글을 꺼내거나 되돌릴 때 칸의 글도 맞춘다.
@@ -140,6 +146,9 @@ class _ChecklistSectionState extends State<ChecklistSection> {
   final Map<String, String> _rowTitles = {};
   late final _add = TextEditingController(text: widget.drafts.add);
   final _addFocus = FocusNode();
+
+  /// 더하기를 기다리는 「항목 추가」의 수.
+  int _sending = 0;
 
   @override
   void initState() {
@@ -258,11 +267,14 @@ class _ChecklistSectionState extends State<ChecklistSection> {
     final drafts = widget.drafts;
     drafts.returned.reset();
     drafts.replaceAdd(''); // 더하는 동안 상세가 닫혀도 두 번 더하지 않는다
+    _sending++;
     try {
       await widget.onAdd(trimmed);
     } on Object {
       // 받는 쪽이 돌려놓지 못했다
       drafts.replaceAdd(drafts.returned.merge(text, drafts.add));
+    } finally {
+      _sending--;
     }
     // 계속 다음 항목을 입력할 수 있다. 그 사이 다른 글 칸을 눌렀으면 뺏지 않는다.
     final focused = FocusManager.instance.primaryFocus?.context;
@@ -369,11 +381,11 @@ class _ChecklistSectionState extends State<ChecklistSection> {
               controller: _add,
               focusNode: _addFocus,
               onChanged: widget.drafts.typeAdd,
-              // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 더하기를 기다리는 사이 친 글자가 갈 곳이 없어진다. 보낼 글이 있으면
-              // 조합만 끝내고, 빈 칸의 Enter 는 그대로 자판을 내린다.
+              // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 더하기를 기다리는 사이 친 글자가 갈 곳이 없어진다. 조합만 끝내고,
+              // 더하는 중인 것이 없는 빈 칸의 Enter 만 자판을 내린다.
               onEditingComplete: () {
                 _add.clearComposing();
-                if (_add.text.trim().isEmpty) {
+                if (_sending == 0 && _add.text.trim().isEmpty) {
                   _addFocus.unfocus();
                 }
               },

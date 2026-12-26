@@ -302,11 +302,61 @@ class DriftLocalStore implements LocalStore {
     updates: {_db.writeQueue},
   );
 
+  Future<void> _deleteDraft(String key) async => _db.customUpdate(
+    'DELETE FROM write_queue WHERE kind = ? AND row_ids = ?',
+    variables: [
+      Variable.withString(queueDraft),
+      Variable.withString(jsonEncode([key])),
+    ],
+    updates: {_db.writeQueue},
+    updateKind: UpdateKind.delete,
+  );
+
+  @override
+  Future<void> putDraft(String key, JsonRow payload) =>
+      _db.transaction(() async {
+        await _deleteDraft(key);
+        await _db.customInsert(
+          'INSERT INTO write_queue (kind, row_ids, payload, status) '
+          'VALUES (?, ?, ?, ?)',
+          variables: [
+            Variable.withString(queueDraft),
+            Variable.withString(jsonEncode([key])),
+            Variable.withString(jsonEncode(payload)),
+            Variable.withString(queueDraft),
+          ],
+          updates: {_db.writeQueue},
+        );
+      });
+
+  @override
+  Future<void> removeDraft(String key) => _deleteDraft(key);
+
+  @override
+  Future<Map<String, JsonRow>> drafts() async {
+    final rows = await _db
+        .customSelect(
+          'SELECT row_ids, payload FROM write_queue WHERE kind = ? '
+          'ORDER BY seq ASC',
+          variables: [Variable.withString(queueDraft)],
+          readsFrom: {_db.writeQueue},
+        )
+        .get();
+    return {
+      for (final row in rows)
+        (jsonDecode(row.read<String>('row_ids')) as List).single
+            as String: Map<String, Object?>.from(
+          jsonDecode(row.read<String>('payload')) as Map,
+        ),
+    };
+  }
+
   @override
   Future<List<QueueEntry>> queueEntries() async {
     final rows = await _db
         .customSelect(
-          'SELECT * FROM write_queue ORDER BY seq ASC',
+          'SELECT * FROM write_queue WHERE kind <> ? ORDER BY seq ASC',
+          variables: [Variable.withString(queueDraft)],
           readsFrom: {_db.writeQueue},
         )
         .get();

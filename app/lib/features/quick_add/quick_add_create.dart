@@ -60,6 +60,7 @@ Future<String?> createFromQuickAdd(
     ),
   );
   _last[session] = result.then<void>((_) {}, onError: (Object _) {});
+  session.trackClosing(_last[session]!); // 만드는 중에 세션이 끝나면 끝난 뒤에 DB 를 닫는다
   return result;
 }
 

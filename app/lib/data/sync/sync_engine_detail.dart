@@ -229,6 +229,27 @@ extension SyncEngineDetail on SyncEngine {
   /// 서버가 `LIMIT_EXCEEDED` 로 거절하면 보내기 단계가 로컬 항목을 지우고 안내한다 (유령 항목 없음). 새 항목의 ID.
   /// [id] 를 주면 그 ID 로 더한다(치던 「항목 추가」 글, Q176). 그 ID 의 행이 이미 있으면(지웠어도) 더한 것으로 보고
   /// 아무것도 쓰지 않는다: 같은 글이 두 번 들어가지 않는다.
+  /// 새 항목의 ID. 더하기 전에 글을 남겨 두는 쪽이, 더해졌는지를 이 ID 로 알아본다.
+  String newItemId() => _newId();
+
+  /// [taskId] 에 항목을 더 더할 수 없다(한도). 되살린 글에 까닭을 알릴지 정한다.
+  Future<bool> checklistIsFull(String taskId) async {
+    final limits = await _limitOf('max_checklist_items');
+    final free = limits.free;
+    final pro = limits.pro;
+    if (free == null || pro == null) {
+      return false;
+    }
+    final keptItems = await _keptItemIds();
+    final items = await _itemsOf(taskId);
+    return !checklistItemAddAllowed(
+      itemCount: items.where((i) => !keptItems.contains(i['id'])).length,
+      isPro: limits.isPro,
+      freeLimit: free,
+      proLimit: pro,
+    );
+  }
+
   Future<(AddItemResult, String?)> addChecklistItem(
     String taskId,
     String title, {

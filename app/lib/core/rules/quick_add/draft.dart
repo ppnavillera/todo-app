@@ -1,6 +1,7 @@
 /// 빠른 추가 입력 보관 — spec.md §5.7 「아무것도 만들지 않고 닫으면 … 보관하고 저장하면 비운다」 [추정], F2 4 [확인], Q119 (4), 사람 결정 H-i, 4B-2 계약 단계 1·A20.
 ///
-/// 앱이 켜져 있는 동안만 한 개(하위 할 일 전용 키는 따로 한 개) 보관한다 (`quickAddDraftScope` = `app-session`). 앱을 다시 불러오면 사라진다.
+/// 한 개(하위 할 일 전용 키는 따로 한 개) 보관한다 (`quickAddDraftScope` = `app-session`). 날짜·반복은 앱이 켜져 있는 동안만이다.
+/// 글은 [QuickAddDrafts.save] 가 있으면(안드로이드) 앱이 꺼진 뒤에도 남는다 (Q235).
 /// 세션이 끊겼다가 같은 계정이 다시 들어오면 되살린다. 다른 계정이 들어오거나 스스로 로그아웃하면 버린다 (사람 결정 2026-12-26).
 /// 공백만 있는 글은 빈 칸으로 보고 보관하지 않는다 (Q61: 공백 제목은 저장이 막히므로 닫은 뒤 되살아나 뒤 입력에 붙지 않게 한다).
 library;
@@ -23,7 +24,8 @@ typedef QuickAddReceiver =
     );
 
 class QuickAddDrafts {
-  /// 보관 범위는 `quickAddDraftScope`(`policies.dart`, `app-session`) 하나뿐이라 따로 받지 않는다: 이 모듈은 앱이 켜져 있는 동안만 메모리에 둔다.
+  /// 보관 범위는 `quickAddDraftScope`(`policies.dart`, `app-session`) 하나뿐이라 따로 받지 않는다: 이 모듈은 메모리에 두고,
+  /// 앱이 꺼진 뒤에도 남길 글은 [save] 로 넘긴다.
   QuickAddDrafts();
 
   final Map<QuickAddDraftKey, String> _drafts = {};
@@ -33,6 +35,14 @@ class QuickAddDrafts {
   /// 저장하지 못해 칸 앞에 돌려놓은 글 (보낸 순서를 지키는 데 쓴다).
   final Map<QuickAddDraftKey, ReturnedText> _returned = {};
   final Map<QuickAddDraftKey, QuickAddReceiver> _receivers = {};
+
+  /// 열린 창이 지금 칸의 글을 적는 함수 ([flushOpen]).
+  final Map<QuickAddDraftKey, void Function()> _flushers = {};
+
+  /// 앱이 꺼져도 남아야 하는 글을 적는 곳. [row] 는 칸(`general`·`subtask`)이나 만드는 중(`…:send:<번호>`), [value] 가 null
+  /// 이면 지운다. 없으면 메모리에만 둔다.
+  void Function(String row, Map<String, String>? value)? save;
+  int _tickets = 0;
 
   /// 아무것도 만들지 않고 닫을 때 부른다: [text] 가 비어 있지 않으면 고른 날짜·반복([schedule])과 함께 보관하고(사람 결정 2026-12-26),
   /// 비면(공백만 포함) 그 키의 보관을 지운다.
@@ -45,6 +55,7 @@ class QuickAddDrafts {
     _drafts.remove(key);
     _schedules.remove(key);
     _origins.remove(key);
+    note(key, text, origin: origin);
     if (text.trim().isEmpty) {
       _returned.remove(key);
       return;
@@ -70,8 +81,34 @@ class QuickAddDrafts {
   /// 저장하면 비운다.
   void clear(QuickAddDraftKey key) => keep(key, '');
 
-  /// 칸의 글을 떼어 보냈다. 앞서 돌려놓은 글은 여기에 들어 있으므로 순서 기록을 새로 시작한다.
-  void detached(QuickAddDraftKey key) => _returned.remove(key);
+  /// 칸의 글 [sent] 를 떼어 보냈다. 앞서 돌려놓은 글은 여기에 들어 있으므로 순서 기록을 새로 시작한다. 돌려주는 값은 [done] 에
+  /// 넘길 표다.
+  String detached(QuickAddDraftKey key, String sent, {QuickAddOrigin? origin}) {
+    _returned.remove(key);
+    final ticket = '${key.name}:send:${++_tickets}';
+    save?.call(ticket, _row(sent, origin));
+    return ticket;
+  }
+
+  /// 보낸 것의 일이 끝났다: 만들었거나, 글을 돌려놓았다. 돌려놓은 뒤에 부른다.
+  void done(String ticket) => save?.call(ticket, null);
+
+  /// 보관함은 그대로 두고 [key] 칸의 지금 글만 적는다 (창이 열려 있는 동안).
+  void note(QuickAddDraftKey key, String text, {QuickAddOrigin? origin}) =>
+      save?.call(key.name, text.trim().isEmpty ? null : _row(text, origin));
+
+  Map<String, String> _row(String text, QuickAddOrigin? origin) => {
+    'text': text,
+    if (origin != null) 'parent': origin.parentId,
+    if (origin != null) 'title': origin.title,
+  };
+
+  /// 열린 창의 글을 지금 적는다 (세션이 끝날 때: 창이 닫히는 것은 그 뒤일 수 있다).
+  void flushOpen() {
+    for (final flush in [..._flushers.values]) {
+      flush();
+    }
+  }
 
   /// 보냈으나 저장하지 못한 글 [failed] 를 칸의 글 [current] 와 합친 모양 ([ReturnedText]).
   String returnedText(QuickAddDraftKey key, String failed, String current) =>
@@ -102,12 +139,21 @@ class QuickAddDrafts {
   }
 
   /// 열린 창이 돌려받겠다고 알린다. 닫을 때 [unlisten].
-  void listen(QuickAddDraftKey key, QuickAddReceiver receiver) =>
-      _receivers[key] = receiver;
+  void listen(
+    QuickAddDraftKey key,
+    QuickAddReceiver receiver, {
+    void Function()? flush,
+  }) {
+    _receivers[key] = receiver;
+    if (flush != null) {
+      _flushers[key] = flush;
+    }
+  }
 
   void unlisten(QuickAddDraftKey key, QuickAddReceiver receiver) {
     if (_receivers[key] == receiver) {
       _receivers.remove(key);
+      _flushers.remove(key);
     }
   }
 

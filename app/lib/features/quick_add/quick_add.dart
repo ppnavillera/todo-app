@@ -521,7 +521,8 @@ class _QuickAddPanel extends StatefulWidget {
   State<_QuickAddPanel> createState() => _QuickAddPanelState();
 }
 
-class _QuickAddPanelState extends State<_QuickAddPanel> {
+class _QuickAddPanelState extends State<_QuickAddPanel>
+    with WidgetsBindingObserver {
   late final TextEditingController _controller;
   final _focus = FocusNode();
   Timer? _refocusTimer;
@@ -563,7 +564,10 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
     }
     _noteShown = _fromOther;
     _controller.addListener(_updateNote);
-    widget.drafts.listen(widget.draftKey, _takeBack);
+    _lastText = restored;
+    _controller.addListener(_forgetCleared);
+    widget.drafts.listen(widget.draftKey, _takeBack, flush: _saveField);
+    WidgetsBinding.instance.addObserver(this);
     // 「#」 후보 카드는 패널 밖(시트 위)에 그려지므로 후보 계산은 입력 칸의 주인인 여기서 하고 결과만 카드에 넘긴다.
     widget.candidates.onPick = _pickCandidate;
     _controller.addListener(_recomputeCandidates);
@@ -588,6 +592,36 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
               if (query.isEmpty || tagKey(name).contains(query)) name,
           ];
     widget.candidates.update(names.isEmpty ? null : token, names);
+  }
+
+  String _lastText = '';
+
+  /// 칸을 비웠으면 적어 둔 글도 지운다.
+  void _forgetCleared() {
+    if (_controller.text.isEmpty && _lastText.isNotEmpty) {
+      widget.drafts.note(widget.draftKey, '');
+    }
+    _lastText = _controller.text;
+  }
+
+  QuickAddOrigin? get _keptOrigin =>
+      _from != null && _controller.text.contains(_fromText)
+      ? _from
+      : widget.origin;
+
+  void _saveField() => widget.drafts.note(
+    widget.draftKey,
+    _controller.text,
+    origin: _keptOrigin,
+  );
+
+  /// 앱이 가려진다: 그대로 종료되면 닫는 길을 지나지 않는다.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _saveField();
+    }
   }
 
   void _updateNote() {
@@ -618,6 +652,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
+    _saveField();
     if (mounted) {
       setState(() {}); // 날짜 단추의 색
     }
@@ -625,19 +660,19 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.drafts.unlisten(widget.draftKey, _takeBack);
     _refocusTimer?.cancel();
     unawaited(_tagSubscription?.cancel());
     _controller.removeListener(_recomputeCandidates);
     _controller.removeListener(_updateNote);
+    _controller.removeListener(_forgetCleared);
     // 남은 글을 보관한다. 비어 있으면 보관을 지운다. 보낸 글은 이미 칸에서 뗐다.
     widget.drafts.keep(
       widget.draftKey,
       _controller.text,
       schedule: widget.date?.chosen,
-      origin: _from != null && _controller.text.contains(_fromText)
-          ? _from
-          : widget.origin,
+      origin: _keptOrigin,
     );
     _controller.dispose();
     _focus.dispose();
@@ -655,7 +690,11 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
     // 보내는 순간 글과 날짜를 함께 뗀다: 저장을 기다리는 사이 친 글·고른 날짜와 섞이지 않는다.
     final schedule = widget.date?.chosen;
     widget.date?.chosen = null;
-    widget.drafts.detached(widget.draftKey);
+    final ticket = widget.drafts.detached(
+      widget.draftKey,
+      sent,
+      origin: widget.origin,
+    );
     _controller.clear();
     setState(() {}); // 날짜 단추의 색
     _sending++;
@@ -672,6 +711,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
           origin: widget.origin,
         );
       }
+      widget.drafts.done(ticket);
     }
     if (!mounted || id == null) {
       return;
@@ -791,11 +831,11 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
                 focusNode: _focus,
                 autofocus: true,
                 textInputAction: TextInputAction.done,
-                // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 저장을 기다리는 사이 친 글자가 갈 곳이 없어진다 (Q230). 보낼 글이 있으면
-                // 조합만 끝내고, 빈 칸의 Enter 는 그대로 자판을 내린다.
+                // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 저장을 기다리는 사이 친 글자가 갈 곳이 없어진다 (Q230). 조합만 끝내고,
+                // 보내는 중인 것이 없는 빈 칸의 Enter 만 자판을 내린다.
                 onEditingComplete: () {
                   _controller.clearComposing();
-                  if (_controller.text.trim().isEmpty) {
+                  if (_sending == 0 && _controller.text.trim().isEmpty) {
                     _focus.unfocus();
                   }
                 },

@@ -1,0 +1,165 @@
+/// 저장 전 글 가운데 앱이 꺼져도 남아야 하는 것을 로컬 DB 에 적는다 (E5·Q235, 사람 결정 2026-12-26: 친 글을 보관하고 다음에
+/// 열 때 칸에 되살린다. 강제 종료나 저장할 틈이 없는 종료는 뺀다).
+///
+/// 치던 글 기록(`typed_journal`)이 없는 곳(안드로이드)에서만 쓴다. 웹은 탭끼리 DB 를 같이 쓰고, 「항목 추가」 글은 기록 장치가
+/// 되살린다.
+///
+/// 줄의 열쇠: `add:<할 일>`(「항목 추가」 칸), `add:<할 일>:send:<항목 ID>`(더하는 중), `quick:<칸>`(빠른 추가 칸),
+/// `quick:<칸>:send:<번호>`(만드는 중). 다음 묶음이 열 때 [load] 가 「만드는 중」과 「칸」을 합쳐 칸 글 하나로 되돌린다.
+library;
+
+import '../core/rules/quick_add/draft.dart';
+import '../data/local/local_store.dart';
+import '../data/remote/remote.dart' show JsonRow;
+import 'unsaved_texts.dart';
+
+/// 「항목 추가」 글이 칸에 남은 까닭이 무료 한도다.
+const String draftReasonLimit = 'limit';
+
+class DraftRows {
+  DraftRows(this._store, {required this.enabled, required this.track});
+
+  final LocalStore _store;
+
+  /// 이 곳에서 적는가.
+  final bool enabled;
+
+  /// 세션이 DB 를 닫기 전에 끝내야 하는 쓰기를 알린다.
+  final void Function(Future<void> work) track;
+
+  /// 스스로 로그아웃했다: 지웠고, 늦게 온 실패가 다시 적지 않는다.
+  bool _erased = false;
+
+  void _write(Future<void> Function() write) {
+    if (enabled && !_erased) {
+      track(Future<void>.sync(write));
+    }
+  }
+
+  void _put(String key, JsonRow value) =>
+      _write(() => _store.putDraft(key, value));
+
+  void _remove(String key) => _write(() => _store.removeDraft(key));
+
+  static String _addKey(String taskId) => 'add:$taskId';
+  static String _sendKey(String taskId, String addId) =>
+      'add:$taskId:send:$addId';
+
+  /// 「항목 추가」 글 [text] 를 [addId] 로 더하기 시작한다. 칸의 글은 이제 이 줄에 있다.
+  void sendingItem(String taskId, String addId, String text) {
+    _put(_sendKey(taskId, addId), {'text': text, 'add': addId});
+    _remove(_addKey(taskId));
+  }
+
+  /// [addId] 의 일이 끝났다: 더했거나, 글을 다른 곳(칸의 줄·보관)에 남겼다. 남긴 뒤에 부른다.
+  void sentItem(String taskId, String addId) =>
+      _remove(_sendKey(taskId, addId));
+
+  /// 「항목 추가」 칸에 남은 글. 비었으면 줄을 지운다.
+  void itemField(String taskId, String text, {String? reason}) {
+    if (text.trim().isEmpty) {
+      _remove(_addKey(taskId));
+    } else {
+      _put(_addKey(taskId), {'text': text, 'reason': ?reason});
+    }
+  }
+
+  /// 빠른 추가의 줄 ([QuickAddDrafts.save]). [value] 가 null 이면 지운다.
+  void quick(String row, Map<String, String>? value) =>
+      value == null ? _remove('quick:$row') : _put('quick:$row', value);
+
+  /// 스스로 로그아웃했다.
+  void erase() {
+    if (!enabled) {
+      return;
+    }
+    _erased = true;
+    track(() async {
+      for (final key in (await _store.drafts()).keys) {
+        await _store.removeDraft(key);
+      }
+    }());
+  }
+
+  /// 로그아웃이 실패해 로그인한 채 남았다.
+  void resume() => _erased = false;
+
+  /// 적어 둔 글을 [into] 에 되살린다. 같은 실행에서 넘겨받은 글이 있으면 그것이 먼저다. 돌려주는 값은 한도 때문에 남았던
+  /// 글이 있는 할 일들이다. [discard] 면 되살리지 않고 지운다 (그 사이 다른 계정이 들어왔다).
+  Future<Set<String>> load(UnsavedTexts into, {bool discard = false}) async {
+    final full = <String>{};
+    if (!enabled) {
+      return full;
+    }
+    final rows = await _store.drafts();
+    if (discard) {
+      for (final key in rows.keys) {
+        await _store.removeDraft(key);
+      }
+      return full;
+    }
+    // 칸(`add:<id>`·`quick:<칸>`)마다 「보내는 중」의 글을 보낸 순서로 모은다.
+    final sends = <String, List<MapEntry<String, JsonRow>>>{};
+    final fields = <String, JsonRow>{};
+    for (final entry in rows.entries) {
+      final parts = entry.key.split(':');
+      final field = '${parts[0]}:${parts[1]}';
+      if (parts.length > 2) {
+        (sends[field] ??= []).add(entry);
+      } else {
+        fields[field] = entry.value;
+      }
+    }
+    for (final field in {...fields.keys, ...sends.keys}) {
+      final left = fields[field];
+      final leftText = '${left?['text'] ?? ''}';
+      final texts = <String>[];
+      JsonRow? origin = left;
+      for (final send in sends[field] ?? const <MapEntry<String, JsonRow>>[]) {
+        final addId = send.value['add'] as String?;
+        final text = '${send.value['text']}';
+        final added =
+            addId != null &&
+            await _store.getRow('checklist_items', addId) != null;
+        // 칸의 줄에 이미 합쳐 둔 글은 다시 넣지 않는다 (남긴 뒤 지우기 전에 꺼진 때).
+        if (!added && !leftText.contains(text)) {
+          texts.add(text);
+          origin ??= send.value;
+        }
+      }
+      if (leftText.isNotEmpty) {
+        texts.add(leftText);
+      }
+      final text = texts.join(' ');
+      // 다음에 또 읽을 때를 위해 칸의 줄 하나로 모은다.
+      for (final send in sends[field] ?? const <MapEntry<String, JsonRow>>[]) {
+        await _store.removeDraft(send.key);
+      }
+      if (text.trim().isEmpty) {
+        await _store.removeDraft(field);
+        continue;
+      }
+      await _store.putDraft(field, {...?origin, 'text': text}..remove('add'));
+      final [kind, name] = field.split(':');
+      if (kind == 'add') {
+        into.checklistAdd.putIfAbsent(name, () => text);
+        if (left?['reason'] == draftReasonLimit) {
+          full.add(name);
+        }
+      } else {
+        final key = QuickAddDraftKey.values.asNameMap()[name];
+        if (key != null && !into.quickAdd.has(key)) {
+          final parentId = origin?['parent'] as String?;
+          into.quickAdd.keep(
+            key,
+            text,
+            origin: parentId == null
+                ? null
+                : (parentId: parentId, title: '${origin?['title'] ?? ''}'),
+          );
+        }
+      }
+    }
+    return full;
+  }
+}

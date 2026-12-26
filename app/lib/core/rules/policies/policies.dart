@@ -701,7 +701,8 @@ const Map<String, Map<String, String>> quickAddInitialByView = {
 const bool quickAddHashTagsMatchExistingOnly = true;
 
 /// §5.7 아무것도 만들지 않고 닫은 빠른 추가의 입력 보관 범위 — [추정]: `app-session`(앱이 켜져 있는 동안만, 한 개. 하위 할 일 전용 키는 따로 한 개). 앱을 다시 불러오면 사라진다.
-/// Q119 (4), 사람 결정 H-i, 수정안 D-64.
+/// Q119 (4), 사람 결정 H-i, 수정안 D-64. 안드로이드는 여기에 더해 칸의 글을 로컬 DB 에도 적어 앱이 꺼진 뒤에도 되살린다
+/// (Q235, 사람 결정 2026-12-26, `app/draft_rows.dart`). 날짜·반복은 메모리에만 있다. 웹은 적지 않는다.
 const String quickAddDraftScope = 'app-session';
 
 /// §5.7 빠른 추가가 날짜(오늘·내일·다음 7일)를 채울 때 같이 넣는 `time_zone` 의 임시값 — [추정]. 스프린트 5A 부터 기기 시간대 이름을 적고, 이 값은 **이름을 읽지 못했을 때만** 쓴다 (5A 계약 1장, Q92·Q126).

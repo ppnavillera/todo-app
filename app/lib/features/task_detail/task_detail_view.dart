@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_theme.dart';
+import '../../app/draft_rows.dart';
 import '../../app/layout.dart'
     show
         attachCardGap,
@@ -314,7 +315,13 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (keptAdd != null) {
       journal?.resumeAdd();
     }
-    _drafts = ChecklistDrafts(add: keptAdd ?? '', journal: journal);
+    final rows = widget.session.draftRows;
+    _drafts = ChecklistDrafts(
+      add: keptAdd ?? '',
+      journal: journal,
+      onAddCleared: () => rows.itemField(id, ''),
+    );
+    unawaited(widget.session.draftsLoaded.then((_) => _adoptRestored(id)));
     _children = const [];
     _seen = false;
     _closeRequested = false;
@@ -399,6 +406,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     // 더하지 못한 「항목 추가」 글은 다시 열 때까지 둔다.
     if (_drafts.add.trim().isNotEmpty) {
       widget.session.checklistAddDrafts[id] = _drafts.add;
+      widget.session.draftRows.itemField(id, _drafts.add);
     }
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
@@ -552,6 +560,28 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
   }
 
+  /// 되살린 「항목 추가」 글을 연다: 여는 사이 읽기가 끝났으면 칸에 넣는다. 한도 때문에 남았던 글이고 아직 한도면 까닭을 알린다.
+  Future<void> _adoptRestored(String id) async {
+    if (!mounted || _boundId != id) {
+      return;
+    }
+    final session = widget.session;
+    if (_drafts.add.isEmpty) {
+      final kept = session.checklistAddDrafts.remove(id);
+      if (kept != null) {
+        _drafts.replaceAdd(kept);
+        setState(() {});
+      }
+    }
+    if (session.restoredFull.remove(id) &&
+        await session.engine.checklistIsFull(id)) {
+      final notice = await _checklistLimitText();
+      if (mounted && _boundId == id) {
+        _showToast(notice);
+      }
+    }
+  }
+
   /// 치던 항목 제목과 「항목 추가」 줄을 저장한다 (S18·P3). 꺼내는 것은 부르는 즉시이고 넣기가 끝나면 끝난다.
   /// 편집이 막혔거나 항목·할 일이 더는 받지 못하면 (지워짐·글 모드) 저장하지 않고 보관한다 (00 §8.3).
   /// 앞서 Enter 로 보내 아직 끝나지 않은 더하기도 기다린다. 「항목 추가」 글이 칸에 남았으면(한도·저장소 오류) false.
@@ -566,7 +596,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     final add = closingAddsTypedChecklistItem ? drafts.add : '';
     String? addId;
     if (add.trim().isNotEmpty) {
-      addId = drafts.journal?.takeAdd();
+      addId = _takeAddId(id, drafts, add);
       drafts.replaceAdd(''); // 바로 비운다: 가려짐과 닫기가 이어져도 한 번만 더한다
     }
     final session = widget.session;
@@ -597,6 +627,18 @@ class TaskDetailViewState extends State<TaskDetailView>
     }();
     _itemWrites = done;
     return done;
+  }
+
+  /// 「항목 추가」 글 [text] 를 더하기 시작한다: 그 항목의 ID. 치던 글 기록이 없는 곳에서는 앱이 꺼져도 남게 먼저 적는다.
+  String? _takeAddId(String taskId, ChecklistDrafts drafts, String text) {
+    final rows = widget.session.draftRows;
+    final addId =
+        drafts.journal?.takeAdd() ??
+        (rows.enabled ? widget.session.engine.newItemId() : null);
+    if (addId != null) {
+      rows.sendingItem(taskId, addId, text);
+    }
+    return addId;
   }
 
   /// 저장하지 못한 고친 제목을 돌려놓는다: 그 칸을 보고 있으면 칸에(안내), 떠났으면 보관한다 (00 §8.3). 던지지 않는다.
@@ -642,7 +684,19 @@ class TaskDetailViewState extends State<TaskDetailView>
         mounted &&
         identical(drafts, _drafts);
     final session = widget.session;
-    Future<void> giveBack() => _returnTyped(taskId, drafts, text, addId);
+    final rows = session.draftRows;
+    void sent() {
+      if (addId != null) {
+        rows.sentItem(taskId, addId);
+      }
+    }
+
+    // 글을 남긴 뒤에 「더하는 중」 줄을 지운다. 남기지 못하면 그 줄이 남는다.
+    Future<void> giveBack({String? reason}) async {
+      await _returnTyped(taskId, drafts, text, addId, reason: reason);
+      sent();
+    }
+
     try {
       var result = AddItemResult.notAllowed;
       if (!blocked) {
@@ -654,12 +708,13 @@ class TaskDetailViewState extends State<TaskDetailView>
       }
       if (result == AddItemResult.added) {
         drafts.journal?.added(addId);
+        sent();
         return true;
       }
       if (result == AddItemResult.limitReached) {
         drafts.journal?.addFailed(addId);
         final stayed = staying();
-        await giveBack();
+        await giveBack(reason: draftReasonLimit);
         if (!stayed) {
           session.engine.noticeChecklistLimit();
           return false;
@@ -679,6 +734,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       // 글 모드·휴지통·보관·영구 삭제라 더할 수 없다: 칸이 보이지 않거나 쓸 수 없으므로 보관한다.
       await session.engine.keepTypedItem(taskId, text, itemId: addId);
       drafts.journal?.added(addId);
+      sent();
       return true;
     } on Object {
       drafts.journal?.addFailed(addId);
@@ -702,24 +758,36 @@ class TaskDetailViewState extends State<TaskDetailView>
     String taskId,
     ChecklistDrafts from,
     String text,
-    String? addId,
-  ) async {
+    String? addId, {
+    String? reason,
+  }) async {
+    final rows = widget.session.draftRows;
     if (mounted && _boundId == taskId) {
       final current = _drafts.add.trim();
       if (current == text.trim()) {
+        rows.itemField(taskId, _drafts.add, reason: reason);
         return;
       }
       if (current.isEmpty || identical(from, _drafts)) {
-        _drafts.replaceAdd(_drafts.returned.merge(text, _drafts.add));
+        final merged = _drafts.returned.merge(text, _drafts.add);
+        _drafts.replaceAdd(merged);
+        if (merged != text) {
+          // 치던 글 기록에도 합친 한 줄만 남긴다: 따로 남으면 다시 열 때 앞의 글이 한 번 더 더해진다.
+          _drafts.journal?.added(addId);
+          _drafts.journal?.typeAdd(merged);
+        }
+        rows.itemField(taskId, merged, reason: reason);
         return;
       }
     } else {
       final kept = widget.session.checklistAddDrafts[taskId];
       if (kept == null || kept.trim().isEmpty) {
         widget.session.checklistAddDrafts[taskId] = text;
+        rows.itemField(taskId, text, reason: reason);
         return;
       }
       if (kept.trim() == text.trim()) {
+        rows.itemField(taskId, kept, reason: reason);
         return;
       }
     }
@@ -2180,7 +2248,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       return Future<bool>.value(false);
     }
     final taskId = _boundId;
-    final addId = drafts.journal?.takeAdd();
+    final addId = _takeAddId(taskId, drafts, title);
     final flushes = drafts.flushes;
     final previous = _itemWrites;
     final done = () async {

@@ -33,6 +33,10 @@ const String queueKept = 'kept';
 /// 서버에 있던 행의 거절된 수정: 서버 상태로 되돌렸고 사용자가 쓴 글만 보관한다 (00 §8.3, 3C).
 const String queueHeld = 'held';
 
+/// 저장 전 글 (E5, Q235, 사람 결정 2026-12-26). 서버에 보내지 않고 [LocalStore.queueEntries] 에도 나오지 않는다. 앱이 꺼져도
+/// 남아야 하는 치던 글을 열쇠마다 한 줄씩 둔다.
+const String queueDraft = 'draft';
+
 /// 남은 것에서 다시 만든 넣기의 `payload` 표시 (00 §8.3, 3C C2). `_` 로 시작하므로 서버로 가지 않는다.
 const String fromKeptKey = '_from_kept';
 
@@ -213,8 +217,16 @@ abstract interface class LocalStore {
     required JsonRow payload,
   });
 
-  /// 순서 번호 오름차순 전체.
+  /// 순서 번호 오름차순 전체. 저장 전 글([queueDraft])은 뺀다.
   Future<List<QueueEntry>> queueEntries();
+
+  /// 저장 전 글 [key] 를 [payload] 로 바꿔 둔다. [transaction] 을 거치지 않는다: 보내는 쓰기와 따로 먼저 남긴다.
+  Future<void> putDraft(String key, JsonRow payload);
+
+  Future<void> removeDraft(String key);
+
+  /// 저장 전 글 모두 (열쇠 → 내용). 넣은 순서다.
+  Future<Map<String, JsonRow>> drafts();
 
   /// 항목의 내용이나 대상 행 ID 를 바꾼다 (기대 version 올리기, 충돌 뒤 다시 보낼 필드 정하기, 자연 키 교체 때 ID 옮기기).
   /// 넘기지 않은 쪽은 그대로다.

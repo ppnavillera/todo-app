@@ -13,6 +13,7 @@ import '../platform/files/file_picker_port.dart';
 import '../platform/links/link_opener_port.dart';
 import 'app_pro.dart';
 import 'app_time_zones.dart';
+import 'draft_rows.dart';
 import 'unsaved_texts.dart';
 
 /// 로그인한 사용자 한 명의 로컬 DB·동기화 엔진 묶음. 로그아웃되거나 다른 사용자로 바뀌면 닫는다 (Q32).
@@ -77,6 +78,23 @@ class SyncSession {
   /// 묶음의 것을 넘겨받는다: `AuthGate` 가 [start] 전에 넣는다.
   UnsavedTexts unsaved = UnsavedTexts();
 
+  /// 저장 전 글을 로컬 DB 에 적는 곳 (치던 글 기록이 없는 안드로이드에서만).
+  late final DraftRows draftRows = DraftRows(
+    store,
+    enabled: journal == null,
+    track: trackClosing,
+  );
+
+  /// 적어 둔 저장 전 글을 되살리지 않고 버린다: 그 사이 다른 계정이 들어왔다. `AuthGate` 가 [start] 전에 정한다.
+  bool discardSavedDrafts = false;
+
+  /// 적어 둔 저장 전 글을 [unsaved] 에 되살렸다.
+  Future<void> get draftsLoaded => _draftsLoaded;
+  Future<void> _draftsLoaded = Future<void>.value();
+
+  /// 되살린 「항목 추가」 글 가운데 한도 때문에 남았던 것의 할 일. 상세가 한 번 알리고 뺀다.
+  Set<String> restoredFull = {};
+
   /// 빠른 추가 입력 보관 (§5.7 [추정], H-i).
   QuickAddDrafts get quickAddDrafts => unsaved.quickAdd;
 
@@ -107,6 +125,19 @@ class SyncSession {
     _started = true;
     _lifecycle.attach();
     _recovery = networkRecovery?.listen((_) => engine.networkRecovered());
+    // 당겨오기보다 먼저 읽는다: 큰 당겨오기의 트랜잭션 뒤에 서지 않게.
+    quickAddDrafts.save = draftRows.quick;
+    _draftsLoaded = () async {
+      try {
+        restoredFull = await draftRows.load(
+          unsaved,
+          discard: discardSavedDrafts,
+        );
+      } on Object {
+        // 적어 둔 줄은 남아 있다: 다음에 다시 읽는다.
+      }
+    }();
+    trackClosing(_draftsLoaded);
     engine.start();
     pro.watch();
     unawaited(timeZones.refresh()); // 기다리지 않는다: 읽기 전의 「오늘」은 기기 시계의 달력이다
@@ -171,17 +202,21 @@ class SyncSession {
 
   /// [dispose] 는 [work] 가 끝난 뒤에 DB 를 닫는다.
   void trackClosing(Future<void> work) =>
-      _closing.add(work.catchError((Object _) {}));
+      _closing.add(work.then<void>((_) {}, onError: (Object _) {}));
 
   /// 사용자가 로그아웃을 눌렀다: 이 계정의 치던 글 기록과 저장 전 글을 지운다 (사람 결정 2026-12-26). 세션이 끊긴 것만으로는
   /// 지우지 않는다.
   void eraseTypedText() {
     _loggedOut = true;
     journal?.eraseForLogout();
+    draftRows.erase();
   }
 
   /// 로그아웃이 실패해 로그인한 채 남았다: 뒤에 세션이 끊기면 저장 전 글을 넘긴다.
-  void logoutFailed() => _loggedOut = false;
+  void logoutFailed() {
+    _loggedOut = false;
+    draftRows.resume();
+  }
 
   /// 로그아웃·세션 끊김·계정 전환. 창을 닫기 **전에** 부른다: 동기화를 멈추고(다음 사람의 세션으로 보내지 않게) 열린 화면의 글을
   /// 로컬 DB 에 내리기 시작한다. 돌려주는 값은 같은 계정이 다시 들어올 때 넘길 저장 전 글이다. 스스로 로그아웃했으면(이 탭이든
@@ -193,6 +228,7 @@ class SyncSession {
     for (final hook in [..._endHooks]) {
       trackClosing(hook());
     }
+    quickAddDrafts.flushOpen();
     final journal = this.journal;
     if (_loggedOut || (journal?.erasedSinceOpened ?? false)) {
       return null;

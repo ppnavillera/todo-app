@@ -44,6 +44,10 @@ class _AuthGateState extends ConsumerState<AuthGate> {
   /// 마지막으로 끝난 묶음의 저장 전 글. 다음에 여는 묶음이 같은 계정이면 넘기고, 아니면 버린다.
   ({String userId, UnsavedTexts texts})? _kept;
 
+  /// 그 뒤에 다른 계정이 들어온 계정. 다시 열 때 로컬 DB 에 적어 둔 저장 전 글을 버린다. 앱을 다시 켜면 잊는다: 그때는 그
+  /// 계정의 DB 에 남은 글이 그 계정에게 되살아난다.
+  final Set<String> _passed = {};
+
   @override
   void initState() {
     super.initState();
@@ -70,6 +74,7 @@ class _AuthGateState extends ConsumerState<AuthGate> {
     }
     // 다른 계정이 들어왔다: 앞 사람의 저장 전 글을 버린다.
     if (id != null && _kept != null && _kept!.userId != id) {
+      _passed.add(_kept!.userId);
       _kept = null;
     }
     if (!_waiting) {
@@ -103,6 +108,7 @@ class _AuthGateState extends ConsumerState<AuthGate> {
     if (kept != null && kept.userId == session.userId) {
       session.unsaved = kept.texts;
     }
+    session.discardSavedDrafts = _passed.remove(session.userId);
   }
 
   @override
