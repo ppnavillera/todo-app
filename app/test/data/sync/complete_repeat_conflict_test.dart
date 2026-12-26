@@ -573,6 +573,54 @@ void main() {
     });
   });
 
+  /// `x` 아래 `c`, `c` 아래 `g` (§5.5 「반복 규칙이 있는 자손과 그 아래」).
+  Future<void> setUpGrandchild() async {
+    await setUpChild();
+    await addServerTask(h, 'g', parentId: 'c');
+  }
+
+  Future<void> expectBelowRepeatingStillOpen() async {
+    for (final id in ['c', 'g']) {
+      expect(h.remote.serverTaskById(id)!['status'], 'open', reason: id);
+      expect((await h.localTask(id))!['status'], 'open', reason: id);
+    }
+    expect(server()['status'], 'completed', reason: '부모의 완료는 들어간다');
+    expect((await local())['status'], 'completed');
+    expect(notices.map((n) => n.rowId), contains('c'));
+    expect(await h.store.queueEntries(), isEmpty);
+  }
+
+  group('§5.5 A40 부모 완료는 반복이 된 하위의 아래도 닫지 않는다 (재3)', () {
+    test('§5.5 A40 하위의 응답이 반복을 알려 주면 그 아래도 뺀다', () async {
+      await setUpGrandchild();
+      goOffline();
+      h.remote.rejectUpdateFor['c'] = const RemoteException.network();
+      await h.engine.updateTask('c', {'priority': 5});
+      await h.engine.idle();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      childBecomesRepeating();
+
+      await reconnect();
+
+      await expectBelowRepeatingStillOpen();
+      await h.dispose();
+    });
+
+    test('§5.5 A40 당겨오기가 먼저 반복을 알려 주면 그 아래도 뺀다', () async {
+      await setUpGrandchild();
+      goOffline();
+      await h.engine.completeTask('x');
+      await h.engine.idle();
+      childBecomesRepeating();
+
+      await reconnectPullingFirst();
+
+      await expectBelowRepeatingStillOpen();
+      await h.dispose();
+    });
+  });
+
   group('§5.9.7 응답으로 version 만 받은 반복 할 일', () {
     test('§5.9.7 항목 체크 직후 당겨오기가 끊겨도 이어 누른 완료가 시리즈를 닫지 않는다', () async {
       await setUpChecklist();

@@ -524,13 +524,23 @@ extension SyncEngineRepeatGuard on SyncEngine {
       };
     } else {
       final children = args['p_completed_child_ids'];
-      if (children is! List || !children.contains(taskId)) {
+      if (children is! List) {
+        return null;
+      }
+      // 반복이 된 할 일의 아래도 닫지 않는다 (§5.5, A40).
+      final below = await _descendantIds(taskId);
+      final drop = {taskId, ...below};
+      if (!children.any(drop.contains)) {
         return null;
       }
       final rest = [
         for (final id in children)
-          if (id != taskId) id,
+          if (!drop.contains(id)) id,
       ];
+      await _reopenLocally(entry.seq, {
+        for (final id in children)
+          if (below.contains(id)) id as String,
+      });
       final effect = Map<String, Object?>.from(payload['effect']! as Map);
       next = {
         ...payload,
@@ -542,12 +552,54 @@ extension SyncEngineRepeatGuard on SyncEngine {
           ...effect,
           'changed': [
             for (final ref in (effect['changed'] as List?) ?? const [])
-              if ((ref as Map)['id'] != taskId) ref,
+              if (!drop.contains((ref as Map)['id'])) ref,
           ],
         },
       };
     }
     await _store.replaceQueueEntry(entry.seq, payload: next);
     return (await _store.queueEntries()).firstWhere((e) => e.seq == entry.seq);
+  }
+
+  /// 로컬의 부모 연결로 본 [taskId] 의 자손.
+  Future<Set<String>> _descendantIds(String taskId) async {
+    final byParent = <String, List<String>>{};
+    for (final row in await _store.allRows('tasks')) {
+      final parent = row['parent_id'];
+      if (parent is String) {
+        byParent.putIfAbsent(parent, () => []).add(row['id']! as String);
+      }
+    }
+    final result = <String>{};
+    void walk(String id) {
+      for (final child in byParent[id] ?? const <String>[]) {
+        if (result.add(child)) {
+          walk(child);
+        }
+      }
+    }
+
+    walk(taskId);
+    return result;
+  }
+
+  /// 닫기에서 뺀 자손을 로컬에서 다시 연다: 서버에서 바뀌지 않는 행이라 당겨오기가 덮어 주지 않는다. [seq] 뒤에 내가 그 행을
+  /// 따로 닫거나 연 것이 있으면 그 뜻을 둔다.
+  Future<void> _reopenLocally(int seq, Set<String> ids) async {
+    final later = {
+      for (final other in await _pendingAfter(seq))
+        if (other.payload['name'] == SyncEngine._setStatusRpcName)
+          (other.payload['target'] as Map?)?['id'],
+    };
+    for (final id in ids.difference(later)) {
+      final local = await _store.getRow('tasks', id);
+      if (local != null && local['status'] != 'open') {
+        await _store.putRow('tasks', {
+          ...local,
+          'status': 'open',
+          'completed_at': null,
+        });
+      }
+    }
   }
 }
