@@ -542,8 +542,8 @@ class TaskDetailViewState extends State<TaskDetailView>
     final previous = _itemWrites;
     final done = () async {
       await previous;
-      try {
-        for (final MapEntry(key: itemId, value: draft) in renames.entries) {
+      for (final MapEntry(key: itemId, value: draft) in renames.entries) {
+        try {
           if (blocked || !live.contains(itemId)) {
             await session.engine.keepTypedItem(id, draft.text, itemId: itemId);
           } else {
@@ -554,9 +554,10 @@ class TaskDetailViewState extends State<TaskDetailView>
             );
           }
           drafts.journal?.saved(itemSlot(itemId), draft.text);
+        } on Object {
+          // 닫는 길을 막지 않는다: 남은 제목과 새 항목은 이어서 저장한다.
+          await _returnTitle(id, drafts, itemId, draft.text, draft.seen);
         }
-      } on Object {
-        // 저장소 오류: 닫는 길을 막지 않는다. 아래의 새 항목은 따로 더한다.
       }
       if (add.trim().isEmpty) {
         return drafts.add.trim().isEmpty;
@@ -565,6 +566,29 @@ class TaskDetailViewState extends State<TaskDetailView>
     }();
     _itemWrites = done;
     return done;
+  }
+
+  /// 저장하지 못한 고친 제목을 돌려놓는다: 그 칸을 보고 있으면 칸에(안내), 떠났으면 보관한다 (00 §8.3). 던지지 않는다.
+  Future<void> _returnTitle(
+    String taskId,
+    ChecklistDrafts drafts,
+    String itemId,
+    String title,
+    String seen,
+  ) async {
+    if (mounted &&
+        identical(drafts, _drafts) &&
+        _items.any((item) => item['id'] == itemId)) {
+      drafts.restore(itemId, title, seen);
+      _showToast(str.saveFailedNotice);
+      return;
+    }
+    try {
+      await widget.session.engine.keepTypedItem(taskId, title, itemId: itemId);
+      drafts.journal?.saved(itemSlot(itemId), title);
+    } on Object {
+      // 보관도 못 한다: 웹 기록이 남는다.
+    }
   }
 
   /// 「항목 추가」 글 하나를 더한다. Enter 와 닫는 길·가려짐이 같이 쓴다 (S18·P3). 어떻게 끝나든 글은 남는다: 더했거나,
@@ -2006,12 +2030,23 @@ class TaskDetailViewState extends State<TaskDetailView>
   /// 항목 칸에서 Enter 를 치거나 벗어났다. 편집이 막혔으면 저장하지 않고 친 글을 보관한다 (00 §8.3): 글은 이미 칸에서
   /// 꺼냈으므로 여기서 버리면 닫을 때도 남지 않는다.
   void _renameItem(String id, String title, String seen) {
-    final journal = _drafts.journal;
+    final drafts = _drafts;
+    final taskId = _boundId;
+    final blocked = guardEdit();
     final engine = widget.session.engine;
-    final saving = guardEdit()
-        ? engine.keepTypedItem(_boundId, title, itemId: id)
-        : engine.renameChecklistItem(id, title, seen: seen);
-    unawaited(saving.then((_) => journal?.saved(itemSlot(id), title)));
+    final previous = _itemWrites;
+    // 상세를 떠나는 길·세션 끝이 기다리게 항목 쓰기의 순서에 잇는다.
+    _itemWrites = () async {
+      await previous;
+      try {
+        await (blocked
+            ? engine.keepTypedItem(taskId, title, itemId: id)
+            : engine.renameChecklistItem(id, title, seen: seen));
+        drafts.journal?.saved(itemSlot(id), title);
+      } on Object {
+        await _returnTitle(taskId, drafts, id, title, seen);
+      }
+    }();
   }
 
   Widget _content(BuildContext context, JsonRow task) {
