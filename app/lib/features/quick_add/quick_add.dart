@@ -535,6 +535,9 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
   /// 하위 창: 저장은 끝났는데 위에 날짜 창이 있어 닫기를 미룬 ID.
   String? _closeAfterSheet;
 
+  /// 칸의 글을 보관함에 넘겼다 (창이 닫히기 시작했다). 그 뒤에는 이 창이 적지 않는다.
+  bool _handed = false;
+
   /// 다른 부모에게 치던 글이 칸에 있으면 그 부모와 그 글.
   QuickAddOrigin? _from;
   String _fromText = '';
@@ -598,7 +601,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
 
   /// 칸을 비웠으면 적어 둔 글도 지운다.
   void _forgetCleared() {
-    if (_controller.text.isEmpty && _lastText.isNotEmpty) {
+    if (!_handed && _controller.text.isEmpty && _lastText.isNotEmpty) {
       widget.drafts.note(widget.draftKey, '');
     }
     _lastText = _controller.text;
@@ -609,11 +612,32 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
       ? _from
       : widget.origin;
 
-  void _saveField() => widget.drafts.note(
-    widget.draftKey,
-    _controller.text,
-    origin: _keptOrigin,
-  );
+  void _saveField() {
+    if (!_handed) {
+      widget.drafts.note(
+        widget.draftKey,
+        _controller.text,
+        origin: _keptOrigin,
+      );
+    }
+  }
+
+  /// 남은 글(과 고른 날짜·반복)을 보관함에 넘긴다. 비어 있으면 보관을 지운다. 보낸 글은 이미 칸에서 뗐다.
+  /// 창이 **닫히기 시작할 때** 한다: 닫히는 움직임이 끝나기 전에 새 창이 열려 읽는다. [dispose] 때 넘기면 새 창은 빈 칸으로
+  /// 뜨고, 그 창을 닫으며 이 글을 지운다.
+  void _handOver() {
+    if (_handed) {
+      return;
+    }
+    _handed = true;
+    widget.drafts.unlisten(widget.draftKey, _takeBack);
+    widget.drafts.keep(
+      widget.draftKey,
+      _controller.text,
+      schedule: widget.date?.chosen,
+      origin: _keptOrigin,
+    );
+  }
 
   /// 앱이 가려진다: 그대로 종료되면 닫는 길을 지나지 않는다.
   @override
@@ -661,19 +685,13 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.drafts.unlisten(widget.draftKey, _takeBack);
+    // 닫기(pop) 없이 없어지는 때.
+    _handOver();
     _refocusTimer?.cancel();
     unawaited(_tagSubscription?.cancel());
     _controller.removeListener(_recomputeCandidates);
     _controller.removeListener(_updateNote);
     _controller.removeListener(_forgetCleared);
-    // 남은 글을 보관한다. 비어 있으면 보관을 지운다. 보낸 글은 이미 칸에서 뗐다.
-    widget.drafts.keep(
-      widget.draftKey,
-      _controller.text,
-      schedule: widget.date?.chosen,
-      origin: _keptOrigin,
-    );
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -802,6 +820,17 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
 
   @override
   Widget build(BuildContext context) {
+    return PopScope<Object?>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          _handOver();
+        }
+      },
+      child: _buildPanel(context),
+    );
+  }
+
+  Widget _buildPanel(BuildContext context) {
     return Semantics(
       label: str.a11yQuickAdd,
       container: true,
