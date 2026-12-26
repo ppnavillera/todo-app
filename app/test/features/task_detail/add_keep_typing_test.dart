@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/app_harness.dart';
+
 import 'add_enter_leave_test.dart' show App, Why;
 
 /// 「항목 추가」에 Enter 를 치고 저장이 끝나기 전에 이어 친 글 (spec §5.5, 3C 재검수 G3 와 같은 길). 저장이 늦어도 친 글은
@@ -65,6 +67,59 @@ void main() {
     await app.enter();
     await app.pause();
     expect(node(app).hasFocus, isFalse);
+    await app.close();
+  });
+
+  testWidgets('§5.5 더하는 중의 빈 Enter 는 포커스를 놓지 않는다: 이어 친 글이 남는다', (tester) async {
+    final app = await start(tester);
+    await app.type('계란');
+    final gate = app.arm(Why.ok);
+    await app.enter();
+    await app.enter();
+    expect(node(app).hasFocus, isTrue);
+    await typeMore(app, '우유');
+    gate.complete();
+    await app.pause();
+    expect(app.fieldText, '우유');
+    await app.close();
+  });
+
+  testWidgets('§5.5 웹: 합쳐 돌려놓은 글을 더한 뒤 다시 열어도 두 번 생기지 않고 잃지 않는다', (
+    tester,
+  ) async {
+    final app = App(tester, web: true);
+    await app.start();
+    await app.type('계란');
+    final gate = app.arm(Why.disk);
+    await app.enter();
+    await typeMore(app, '우유');
+    gate.complete();
+    await app.pause();
+    expect(app.fieldText, '계란 우유');
+    await app.enter();
+    await app.pause();
+    app.bed.auth.signOutRemotely();
+    await settle(tester, rounds: 8);
+    await app.signInAgain();
+    await app.pause();
+    expect(await titles(app), ['항목0', '항목1', '계란 우유']);
+    await app.close();
+  });
+
+  testWidgets('§5.5 웹: 합쳐 돌려놓은 채 페이지가 죽으면 그 글이 한 번 더해진다', (tester) async {
+    final app = App(tester, web: true);
+    await app.start();
+    await app.type('계란');
+    final gate = app.arm(Why.disk);
+    await app.enter();
+    await typeMore(app, '우유');
+    gate.complete();
+    await app.pause();
+    app.bed.auth.signOutRemotely();
+    await settle(tester, rounds: 8);
+    await app.signInAgain();
+    await app.pause();
+    expect(await titles(app), ['항목0', '항목1', '계란 우유']);
     await app.close();
   });
 

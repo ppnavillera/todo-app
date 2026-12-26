@@ -216,6 +216,20 @@ void main() {
     await done(tester);
   });
 
+  testWidgets('§5.7 Q230 저장 중의 빈 Enter 는 포커스를 놓지 않는다: 이어 친 글이 남는다', (
+    tester,
+  ) async {
+    final p = await open(tester);
+    await send(p);
+    await p.enter();
+    await settle(tester);
+    expect(p.field.focusNode!.hasFocus, isTrue);
+    await p.type('세탁소');
+    await p.finish();
+    expect(p.text, '세탁소');
+    await done(tester);
+  });
+
   testWidgets('§5.7 Q230 저장 중에 Enter 를 또 쳐도 할 일은 하나다', (tester) async {
     final p = await open(tester);
     await send(p);

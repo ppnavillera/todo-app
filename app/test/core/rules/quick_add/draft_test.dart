@@ -81,7 +81,7 @@ void main() {
     test('돌려놓은 글을 다시 보냈으면 순서 기록을 새로 시작한다', () {
       final drafts = QuickAddDrafts()..giveBack(key, '장보기');
       drafts
-        ..detached(key)
+        ..detached(key, '장보기')
         ..keep(key, '')
         ..keep(key, '장보기')
         ..giveBack(key, '장보기 하나');

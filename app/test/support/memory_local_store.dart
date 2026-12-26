@@ -133,6 +133,21 @@ class MemoryLocalStore implements LocalStore {
   @override
   Future<List<QueueEntry>> queueEntries() async => List.of(_queue);
 
+  final Map<String, JsonRow> _drafts = {};
+
+  @override
+  Future<void> putDraft(String key, JsonRow payload) async {
+    _drafts
+      ..remove(key)
+      ..[key] = Map.of(payload);
+  }
+
+  @override
+  Future<void> removeDraft(String key) async => _drafts.remove(key);
+
+  @override
+  Future<Map<String, JsonRow>> drafts() async => Map.of(_drafts);
+
   @override
   Future<void> replaceQueueEntry(
     int seq, {
