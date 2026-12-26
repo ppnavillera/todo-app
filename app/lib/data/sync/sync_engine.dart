@@ -2474,17 +2474,11 @@ class SyncEngine {
   /// R1 가 성공했다: 서버가 돌려준 대상 행의 version 을 뒤 보류 항목(수정·RPC)의 기대 version 으로 올리고 로컬 행의 version 도 맞춘다.
   /// 뒤의 **수정**과 로컬 version 은 그 version 이 내 RPC 만큼 오른 것일 때만 올린다 ([_isOwnRpcVersion], 00 §8.3).
   /// 돌려준 값에 행이 없으면(다른 RPC) 아무것도 하지 않는다.
-  ///
-  /// [confirmed] 가 거짓이면 응답을 잃은 앞선 시도를 나중에 확인한 것이라, 보낸 때의 version([_sentVersionsKey])은 쓰지 않는다.
-  Future<void> _applyRpcResult(
-    QueueEntry entry,
-    Object? result, {
-    bool confirmed = true,
-  }) async {
+  Future<void> _applyRpcResult(QueueEntry entry, Object? result) async {
     final target = entry.payload['target'];
     final task = result is Map ? result['task'] : null;
     if (target is! Map || task is! Map || task['version'] is! num) {
-      await _bumpAfterTagRpc(entry, confirmed: confirmed);
+      await _bumpAfterTagRpc(entry);
       return;
     }
     final table = target['table']! as String;

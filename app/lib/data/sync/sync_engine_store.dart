@@ -343,10 +343,7 @@ extension SyncEngineTrashVersions on SyncEngine {
 
   /// R12 태그 이름 바꾸기·지우기 성공: 붙어 있던 할 일마다 서버 version 이 올랐는데 결과에 실리지 않는다. 뒤에 그 할 일의
   /// 보류 쓰기가 있으면 다시 읽어, 내 태그 작업만 반영된 것으로 보일 때 기대 version 을 올린다. 읽지 못하면 그대로 둔다.
-  Future<void> _bumpAfterTagRpc(
-    QueueEntry entry, {
-    required bool confirmed,
-  }) async {
+  Future<void> _bumpAfterTagRpc(QueueEntry entry) async {
     final name = entry.payload['name'];
     final effect = entry.payload['effect'];
     final args = entry.payload['args'];
@@ -395,14 +392,8 @@ extension SyncEngineTrashVersions on SyncEngine {
       await _store.transaction(() async {
         // 태그 작업은 한 번 올린다. 그보다 많이 올랐으면 남의 수정이 섞인 것이다 (같은 칸은 아래 비교가 가리지 못한다).
         final before = await _recordedVersion(entry.seq, _tagVersionsKey, id);
-        final mine = before == to - 1;
-        // 앞선 시도가 반영된 것이면(응답 유실) 보낸 때의 값으로는 어느 시도의 것인지 모른다.
-        final sentMine =
-            !mine &&
-            confirmed &&
-            await _recordedVersion(entry.seq, _sentVersionsKey, id) == to - 1;
         if (!applied ||
-            (!mine && !sentMine) ||
+            before != to - 1 ||
             !await _sameUserFields(entry.seq, id, fetched, retag: retag)) {
           return;
         }
@@ -412,26 +403,22 @@ extension SyncEngineTrashVersions on SyncEngine {
           from: to - 1,
           to: to,
           server: fetched,
-          sentOnly: sentMine,
         );
       });
     }
   }
 
   /// 할 일 [id] 를 [from] 으로 기대하는 뒤 보류 쓰기(수정·RPC·휴지통)와 로컬 version 을 [to] 로 올린다.
-  /// [sentOnly] 면 상태 RPC 와 휴지통만 올린다 ([_sentVersionsKey]).
   Future<void> _bumpExpected(
     int afterSeq,
     String id, {
     required int from,
     required int to,
     JsonRow? server,
-    bool sentOnly = false,
   }) async {
     for (final other in await _pendingAfter(afterSeq)) {
       final payload = other.payload;
-      if (!sentOnly &&
-          other.kind == queueUpdateRow &&
+      if (other.kind == queueUpdateRow &&
           payload['table'] == 'tasks' &&
           payload['id'] == id &&
           payload['expected_version'] == from) {
@@ -460,16 +447,7 @@ extension SyncEngineTrashVersions on SyncEngine {
         }
       }
     }
-    await _bumpLaterTrash(
-      afterSeq,
-      id,
-      from: from,
-      to: to,
-      shownOnly: sentOnly,
-    );
-    if (sentOnly) {
-      return;
-    }
+    await _bumpLaterTrash(afterSeq, id, from: from, to: to);
     await _raiseRecords(id, from, to, server: server);
     final local = await _store.getRow('tasks', id);
     if (local != null && _versionOf(local) == from) {
@@ -560,8 +538,7 @@ extension SyncEngineTrashVersions on SyncEngine {
       return entry;
     }
     final ids = {
-      for (final key in [_closedVersionsKey, _tagVersionsKey])
-        ...?(entry.payload[key] as Map?)?.keys.cast<String>(),
+      ...?(entry.payload[_closedVersionsKey] as Map?)?.keys.cast<String>(),
     };
     if (ids.isEmpty) {
       return entry;

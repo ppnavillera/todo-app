@@ -356,18 +356,19 @@ class FakeRemote implements Remote {
             : (args['p_completed_at'] ?? now)
         ..['version'] = (row['version']! as int) + 1
         ..['changed_at'] = now;
-      final children = [
-        for (final id in (args['p_completed_child_ids'] as List?) ?? const [])
-          id as String,
-      ];
-      for (final id in children) {
-        final child = serverTaskById(id);
-        if (child != null && child['status'] == 'open') {
+      // 진짜 서버(`close_children`)처럼 **실제로 닫은** 것만 돌려준다: 이미 닫혔거나 휴지통인 하위는 올리지 않는다.
+      final children = <String>[];
+      for (final id in (args['p_completed_child_ids'] as List?) ?? const []) {
+        final child = serverTaskById(id as String);
+        if (child != null &&
+            child['status'] == 'open' &&
+            child['deleted_at'] == null) {
           child
             ..['status'] = 'completed'
             ..['completed_at'] = args['p_completed_at'] ?? now
             ..['version'] = (child['version']! as int) + 1
             ..['changed_at'] = now;
+          children.add(id);
         }
       }
       return {

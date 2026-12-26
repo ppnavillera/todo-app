@@ -22,9 +22,10 @@ const String _closedVersionsKey = 'closed_versions';
 /// 태그 RPC 를 넣을 때 적어 둔 할 일별 version. 응답 뒤 다시 읽은 version 이 그보다 하나 높을 때만 내 것으로 본다.
 const String _tagVersionsKey = 'tag_versions';
 
-/// RPC 를 **보내기 시작할 때**의 로컬 version (할 일 ID → version, Q224 합9). 넣을 때 적은 [_closedVersionsKey]·[_tagVersionsKey] 는
-/// 앞의 내 쓰기와 당겨온 변경을 따라가지 못해, 남의 글이 없는데도 뒤의 완료·삭제가 취소됐다. 서버가 이번 시도를 반영했다고
-/// 답했을 때만, 뒤에 선 상태 RPC 와 휴지통을 올리는 데에만 쓴다. 글 수정과 로컬 version 은 옛 기록으로만 올린다.
+/// 부모 완료를 **보내기 시작할 때**의 함께 닫을 하위의 로컬 version (할 일 ID → version, Q224 합9). 넣을 때 적은
+/// [_closedVersionsKey] 는 앞의 내 쓰기와 당겨온 변경을 따라가지 못해, 남의 글이 없는데도 뒤의 삭제가 취소됐다. 서버가
+/// **실제로 닫았다고 돌려준** 하위(`completedChildIds`)의 뒤 휴지통을 올리는 데에만 쓴다. 글 수정과 로컬 version 은 옛 기록으로만
+/// 올린다. 태그 작업에는 쓰지 않는다: 서버가 어느 할 일을 올렸는지 답에 없어, 남이 먼저 태그를 뗀 할 일의 수정이 내 것으로 보인다.
 const String _sentVersionsKey = 'sent_versions';
 
 /// 휴지통 항목에서, 누를 때 화면이 남의 글을 내 글로 덮어 보이던 할 일. [_sentVersionsKey] 로는 올리지 않는다.
@@ -72,7 +73,10 @@ bool _hasTime(Map<Object?, Object?> row) =>
     row['start_local'] != null && row['is_all_day'] != true;
 
 /// 시각이 생기거나 없어지거나, 있던 시작이 없어지는가. 그러면 알림이 따라 바뀌므로 알림도 견준다 (§5.10.3, D-76).
-bool _movesReminders(Map<String, Object?> before, Map<String, Object?> changes) {
+bool _movesReminders(
+  Map<String, Object?> before,
+  Map<String, Object?> changes,
+) {
   final after = {...before, ...changes};
   return _hasTime(after) != _hasTime(before) ||
       (before['start_local'] != null && after['start_local'] == null);
@@ -355,10 +359,8 @@ extension SyncEngineSchedule on SyncEngine {
     final cut = !remindersMoved
         ? -1
         : edits.indexWhere(
-            (payload) => _movesReminders(
-              _editBase(payload),
-              _taskChangesOf(payload),
-            ),
+            (payload) =>
+                _movesReminders(_editBase(payload), _taskChangesOf(payload)),
           );
     if (bundleMoved || (cut == 0 && headEdit)) {
       for (final field in mine.keys) {
@@ -468,14 +470,15 @@ extension SyncEngineSchedule on SyncEngine {
       } else {
         await _store.replaceQueueEntry(
           entry.seq,
-          payload: {
-            ...payload,
-            'changes': changes,
-            'base': Map<String, Object?>.from(payload['base']! as Map)
-              ..removeWhere((field, _) => _followsSchedule(field)),
-          }
-            ..remove(_scheduleBaseKey)
-            ..remove(_reminderBaseKey),
+          payload:
+              {
+                  ...payload,
+                  'changes': changes,
+                  'base': Map<String, Object?>.from(payload['base']! as Map)
+                    ..removeWhere((field, _) => _followsSchedule(field)),
+                }
+                ..remove(_scheduleBaseKey)
+                ..remove(_reminderBaseKey),
         );
       }
     }
