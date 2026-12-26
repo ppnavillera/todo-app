@@ -129,7 +129,9 @@ class ClosedListScreen extends StatefulWidget {
 
   /// [ListScreen.completed] 또는 [ListScreen.abandoned].
   final ListScreen screen;
-  final List<MenuTaskRow> tasks;
+  /// null 이면 아직 읽는 중이다. 줄을 그리지 않고 선택도 맞추지 않는다. 읽기 전에 빈 목록을 넘기면 고른 것이 모두 빠진다
+  /// (6B A134).
+  final List<MenuTaskRow>? tasks;
   final List<MenuListRow> lists;
   final List<MenuGroupRow> groups;
 
@@ -193,7 +195,7 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
 
   List<MenuTaskRow> get _rows => closedListRows(
     widget.screen,
-    tasks: widget.tasks,
+    tasks: widget.tasks ?? const [],
     lists: widget.lists,
     today: widget.now,
     filter: _controller.filter,
@@ -210,6 +212,9 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
   }
 
   Selection _reconcile(List<MenuTaskRow> rows) {
+    if (widget.tasks == null) {
+      return _controller.selection;
+    }
     final selection = _controller.reconcile(
       rows,
       reopened: _reopened,
@@ -256,7 +261,9 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
   }
 
   /// 지금의 줄에서 고른 것. 창이나 메뉴가 떠 있는 동안 빠진 것이 있을 수 있으므로 **부르기 직전에** 다시 읽는다.
-  Set<String> _currentIds() => _reconcile(_rows).ids;
+  /// 다시 읽는 중이면 비어 있다 (보내지 않고 선택은 남는다).
+  Set<String> _currentIds() =>
+      widget.tasks == null ? const {} : _reconcile(_rows).ids;
 
   /// 선택 동작을 하고 선택 모드를 끝낸다. 창에서 취소하면 선택은 그대로다.
   Future<void> _act(SelectionAction action) async {
@@ -371,6 +378,7 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
       final rows = _rows;
       final selection = _completed ? _reconcile(rows) : const Selection.off();
       final selecting = selection.active;
+      final loading = widget.tasks == null;
       final grouped = groupCompleted(rows, limit: _limit);
       final today = startOfDay(widget.now);
 
@@ -405,7 +413,7 @@ class _ClosedListScreenState extends State<ClosedListScreen> {
           appBar: selecting
               ? SelectionTopBar(count: selection.count, onEnd: _endSelection)
               : _appBar(rows.isNotEmpty),
-          bottomNavigationBar: selecting
+          bottomNavigationBar: selecting && !loading
               ? SelectionBottomBar(
                   selection: selection,
                   visibleIds: visibleIds,

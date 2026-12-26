@@ -9,6 +9,7 @@ import 'package:todo_app/core/rules/list_rules/completed_filter.dart';
 import 'package:todo_app/core/rules/list_rules/list_kind.dart';
 import 'package:todo_app/core/rules/list_rules/menu_model.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
+import 'package:todo_app/core/rules/selection/selection.dart';
 import 'package:todo_app/features/closed_lists/closed_list_screen.dart';
 
 const _lists = [
@@ -39,7 +40,7 @@ class _Fake {
   _Fake(List<MenuTaskRow> tasks) : tasks = ValueNotifier(tasks);
 
   final ValueNotifier<List<MenuTaskRow>> tasks;
-  final controller = ClosedListController();
+  ClosedListController controller = ClosedListController();
   final calls = <String>[];
   DateTime? pickedAt = DateTime.utc(2026, 12, 23, 18);
   (DateTime, DateTime)? pickedRange;
@@ -52,6 +53,9 @@ class _Fake {
 
   /// 삭제 대기 중인 ID.
   Set<String> hidden = const {};
+
+  /// 아직 읽는 중 (화면에 줄 대신 null 을 넘긴다).
+  bool loading = false;
 
   /// 0 = 화면, 1 = 다른 화면.
   final page = ValueNotifier(0);
@@ -79,7 +83,7 @@ class _Fake {
           ? const Scaffold(body: Text('다른 화면'))
           : ClosedListScreen(
               screen: screen,
-              tasks: tasks.value,
+              tasks: loading ? null : tasks.value,
               lists: lists,
               groups: _groups,
               hiddenIds: hidden,
@@ -522,6 +526,41 @@ void main() {
     await away([_t('a', at: shifted), _t('b', at: shifted)]);
     expect(find.text('1 선택됨'), findsOneWidget);
     expect(fake.controller.selection.ids, {'b'});
+  });
+
+  testWidgets('§5.11.3 6B A134 다시 열어 읽는 중에는 선택을 버리지 않는다', (tester) async {
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    await _selectTwo(tester);
+    fake.page.value = 1;
+    await tester.pumpAndSettle();
+    fake.loading = true;
+    fake.page.value = 0;
+    await tester.pumpAndSettle();
+    expect(find.text('a'), findsNothing);
+    expect(fake.controller.selection.ids, {'a', 'b'});
+    fake.loading = false;
+    fake.tasks.value = [_t('a'), _t('b')];
+    await tester.pumpAndSettle();
+    expect(find.text('2 선택됨'), findsOneWidget);
+    expect(fake.controller.selection.ids, {'a', 'b'});
+  });
+
+  testWidgets('§5.11.3 6B A134 같은 자리의 화면이 다른 컨트롤러를 받으면 다시 완료한 것을 뺀다', (
+    tester,
+  ) async {
+    final kept = ClosedListController()
+      ..selection = const Selection.off().enter('a').toggle('b');
+    kept.reconcile([_t('a'), _t('b')]);
+    final fake = await _pump(tester, [_t('a'), _t('b')]);
+    fake.tasks.value = [
+      _t('a', at: _now.add(const Duration(minutes: 1))),
+      _t('b'),
+    ];
+    await tester.pumpAndSettle();
+    fake.controller = kept;
+    await tester.pumpWidget(fake.screen(ListScreen.completed));
+    await tester.pumpAndSettle();
+    expect(kept.selection.ids, {'b'});
   });
 
   group('§5.11.7 창이 떠 있는 동안 빠진 것은 보내지 않는다 (6A D9·D10, 6B D17)', () {
