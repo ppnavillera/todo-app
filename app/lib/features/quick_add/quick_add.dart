@@ -791,8 +791,14 @@ class _QuickAddPanelState extends State<_QuickAddPanel> {
                 focusNode: _focus,
                 autofocus: true,
                 textInputAction: TextInputAction.done,
-                // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 저장을 기다리는 사이 친 글자가 갈 곳이 없어진다 (Q230). 조합만 끝낸다.
-                onEditingComplete: _controller.clearComposing,
+                // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 저장을 기다리는 사이 친 글자가 갈 곳이 없어진다 (Q230). 보낼 글이 있으면
+                // 조합만 끝내고, 빈 칸의 Enter 는 그대로 자판을 내린다.
+                onEditingComplete: () {
+                  _controller.clearComposing();
+                  if (_controller.text.trim().isEmpty) {
+                    _focus.unfocus();
+                  }
+                },
                 onSubmitted: (_) => unawaited(_submit()),
                 // 힌트 글자는 접근성 이름에 섞이지 않게 뺀다 (이름은 `새 할 일 제목` 그대로).
                 decoration: const InputDecoration(
