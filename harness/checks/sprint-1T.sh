@@ -118,12 +118,19 @@ else
 fi
 
 # --- A29 (파일): lib/dev 가 그대로 남아 있음 --------------------------------------------------------------
-dev_changed="$(git diff --name-status "$BASE"..HEAD -- app/lib/dev | wc -l | tr -d ' ')"
+# 5A·5B 를 합친 뒤 갱신: 허락된 변경은 0c34534(5A 계약 1장 시간대, 결정 ④: 시간대 데이터 준비를 한 곳으로)와 328a96b(보안 S1, 2026-12-26 사람 결정, progress.md)의
+#   두 파일뿐이다. 그 커밋까지의 내용은 그 둘로 고정하고, 그 뒤에 lib/dev 가 한 줄이라도 바뀌면 실패한다.
+DEV_OK=328a96b
+dev_allowed="$(git diff --name-status "$BASE" "$DEV_OK" -- app/lib/dev | tr '\t' ' ' | sort | tr '\n' ';')"
+dev_commits="$(git log --format=%h --abbrev=7 "$BASE..$DEV_OK" -- app/lib/dev | sort | tr '\n' ' ')"
+dev_after="$(git diff --name-only "$DEV_OK" -- app/lib/dev)"; dev_after_rc=$?
+dev_changed="$(printf '%s' "$dev_after" | grep -c . || true)"
 dev_files="$(ls "$APP/lib/dev/"*.dart | wc -l | tr -d ' ')"
-if [ "$dev_changed" = 0 ] && [ "$dev_files" -ge 9 ]; then
-  pass A29 "lib/dev 파일 ${dev_files}개가 ${BASE} 이후 바뀌지 않음 (경로 /dev·/reset-password 열림은 위젯 테스트·sprint-0-web.mjs 가 확인)"
+if [ "$dev_after_rc" = 0 ] && [ "$dev_changed" = 0 ] && [ "$dev_files" -ge 9 ] && [ "$dev_commits" = "0c34534 328a96b " ] &&
+  [ "$dev_allowed" = "M app/lib/dev/notification_probe.dart;M app/lib/dev/supabase_probe_auth.dart;" ]; then
+  pass A29 "lib/dev 파일 ${dev_files}개: ${BASE} 이후 바뀐 것은 허락된 커밋 둘(0c34534·328a96b)의 두 파일뿐이고 ${DEV_OK} 뒤로 작업 트리까지 그대로 (경로 /dev·/reset-password 열림은 위젯 테스트·sprint-0-web.mjs 가 확인)"
 else
-  fail A29 "lib/dev 변경 $dev_changed, 파일 $dev_files"
+  fail A29 "lib/dev: ${DEV_OK} 뒤 변경 $dev_changed(rc $dev_after_rc), 그 전 변경 [$dev_allowed] 커밋 [$dev_commits], 파일 $dev_files"
 fi
 
 # --- A31: pubspec 추가 패키지, features 의 플랫폼 분기 없음 --------------------------------------------------
@@ -137,15 +144,17 @@ pub_added="$(comm -13 <(git show "$BASE":app/pubspec.yaml | deps_of) <(deps_of <
 # 스프린트 3B 검수에서 갱신: connectivity_plus(CLAUDE.md §8 2026-11-17 허락)·integration_test(CLAUDE.md §8 목록, 3B 계약 판단 1).
 # 스프린트 3C 검수에서 갱신: workmanager(B-flutter §1 표, CLAUDE.md §8 「B-flutter.md 에 적힌 것」, 3C 계약 단계 2·「회귀 확인」). 그 하나만 더한다.
 # 스프린트 4B-3 검수에서 갱신: file_picker·url_launcher(CLAUDE.md §8 허락 줄 — url_launcher 는 1f83783, 4B-3 계약 10.1). 플랫폼 경로 검사는 그대로.
-pub_bad="$(printf '%s' "$pub_added" | tr ' ' '\n' | grep -vE '^(flutter_riverpod|drift_dev|build_runner|rrule|connectivity_plus|integration_test|workmanager|file_picker|url_launcher)$' | grep -c . || true)"
+# 5A 를 합친 뒤 갱신: flutter_localizations(CLAUDE.md §8 2026-12-24 허락, Flutter SDK 패키지). 그 하나만 더하고, dependencies 의 `sdk: flutter` 꼴인지도 본다.
+pub_bad="$(printf '%s' "$pub_added" | tr ' ' '\n' | grep -vE '^(flutter_riverpod|drift_dev|build_runner|rrule|connectivity_plus|integration_test|workmanager|file_picker|url_launcher|flutter_localizations)$' | grep -c . || true)"
 rrule_dep="$(awk '/^dependencies:/{d=1;next} /^[a-z_]+:/{d=0} d && /^[[:space:]]+rrule:/' "$APP/pubspec.yaml" | wc -l | tr -d ' ')"
+loc_sdk="$(awk '/^dependencies:/{d=1;next} /^[a-z_]+:/{d=0} d && /^  flutter_localizations:[[:space:]]*$/{getline; if ($0 ~ /^    sdk: flutter[[:space:]]*$/) n++} END{print n+0}' "$APP/pubspec.yaml")"
 forbidden="$(grep -cE '^\s+(go_router|uuid|web|freezed|json_serializable|riverpod_generator):' "$APP/pubspec.yaml" || true)"
 feat_plat="$(grep -rnE 'dart:io|dart:html|dart:js_interop|kIsWeb|defaultTargetPlatform' "$APP/lib/features" | wc -l | tr -d ' ')"
 outside_plat="$(grep -rlE 'kIsWeb|defaultTargetPlatform|dart:js_interop|dart:io|dart:html' "$APP/lib" | grep -vE 'lib/platform/|lib/dev/' | wc -l | tr -d ' ')"
-if [ "$pub_bad" = 0 ] && [ "$rrule_dep" = 0 ] && [ "$forbidden" = 0 ] && [ "$feat_plat" = 0 ] && [ "$outside_plat" = 0 ]; then
-  pass A31 "추가 패키지: ${pub_added}(flutter_riverpod + 사람이 승인한 drift_dev·build_runner + 스프린트 2 의 rrule 개발 의존성 + 3B 의 connectivity_plus·integration_test + 3C 의 workmanager + 4B-3 의 file_picker·url_launcher), 금지 패키지 0, lib/features 플랫폼 분기 0, lib/platform·lib/dev 밖 플랫폼 분기 0"
+if [ "$pub_bad" = 0 ] && [ "$loc_sdk" = 1 ] && [ "$rrule_dep" = 0 ] && [ "$forbidden" = 0 ] && [ "$feat_plat" = 0 ] && [ "$outside_plat" = 0 ]; then
+  pass A31 "추가 패키지: ${pub_added}(flutter_riverpod + 사람이 승인한 drift_dev·build_runner + 스프린트 2 의 rrule 개발 의존성 + 3B 의 connectivity_plus·integration_test + 3C 의 workmanager + 4B-3 의 file_picker·url_launcher + 5A 의 flutter_localizations(SDK)), 금지 패키지 0, lib/features 플랫폼 분기 0, lib/platform·lib/dev 밖 플랫폼 분기 0"
 else
-  fail A31 "허용 밖 추가 $pub_bad ($pub_added), dependencies 의 rrule $rrule_dep, 금지 $forbidden, features 분기 $feat_plat, platform 밖 분기 $outside_plat"
+  fail A31 "허용 밖 추가 $pub_bad ($pub_added), flutter_localizations SDK 꼴 $loc_sdk, dependencies 의 rrule $rrule_dep, 금지 $forbidden, features 분기 $feat_plat, platform 밖 분기 $outside_plat"
 fi
 
 # --- A32: 비밀값 (스프린트 1 A47 방식, app/ 포함) ------------------------------------------------------------

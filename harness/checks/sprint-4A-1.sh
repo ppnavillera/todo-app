@@ -220,7 +220,12 @@ if 'quickInputBlockBlankTitle' not in inbox: bad59.append('inbox_screen quickInp
 if 'Q61·Q73' not in inbox or inbox.count('Q61') < 2: bad59.append('Q61·Q73 주석')
 if not re.search(r"Semantics\(\s*label:\s*'저장',\s*container:\s*true", inbox): bad59.append("저장 Semantics container: true")
 if 'Q72 임시' not in read('app/lib/app/auth_gate.dart'): bad59.append('auth_gate Q72 임시')
-if sh('git', 'diff', '--name-only', f'{BASE}..HEAD', '--', 'app/lib/dev').strip(): bad59.append('lib/dev 바뀜')
+# 5A·5B 를 합친 뒤 갱신: 허락된 변경은 0c34534(5A 계약 1장 시간대, 결정 ④)·328a96b(보안 S1, 2026-12-26 사람 결정)의 두 파일뿐. 그 뒤로 작업 트리까지 바뀐 것이 없어야 한다.
+DEV_OK = '328a96b'
+dev_st = sorted(sh('git', 'diff', '--name-status', BASE, DEV_OK, '--', 'app/lib/dev').split('\n'))
+dev_ci = sorted(sh('git', 'log', '--format=%h', '--abbrev=7', f'{BASE}..{DEV_OK}', '--', 'app/lib/dev').split())
+if [x for x in dev_st if x] != ['M\tapp/lib/dev/notification_probe.dart', 'M\tapp/lib/dev/supabase_probe_auth.dart'] or dev_ci != ['0c34534', '328a96b'] or sh('git', 'diff', '--name-only', DEV_OK, '--', 'app/lib/dev').strip():
+    bad59.append(f'lib/dev 바뀜 {dev_st} {dev_ci}')
 for f in ('app/lib/data/sync/background_pull.dart', 'app/lib/platform/background_sync/android/background_sync_android.dart'):
     if 'Q76' not in read(f): bad59.append(f'{f} Q76')
 names = [t[1] for t in vm['tests']]

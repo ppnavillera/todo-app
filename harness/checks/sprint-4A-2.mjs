@@ -55,9 +55,11 @@ async function newPage(tag, { w = 1280, h = 900, state, dpr } = {}) {
 // ---- 목록 화면 읽기 ----------------------------------------------------------------------------------
 // 행 = 「{제목} 열기」 단추(행 제목 영역)가 있는 줄 — 4B-1 이전(Q101): 4A-2 때는 「{제목} 수정」 단추로 찾았다.
 // 날짜 글자 = 같은 줄의 잎 노드 가운데 날짜 꼴(제목 영역 오른쪽). 체크 상자 = 「{제목} 완료」·「{제목} 완료 해제」.
-const DATE_RX = /^(오늘|내일|\d{1,2}월 \d{1,2}일)$/;
+// 5A 를 합친 뒤 갱신(spec §5.11.2 「행 날짜」, sprint-5A-wire 차2 2026-12-25 사람 결정): 오늘의 시각 있는 할 일은 「오늘」 대신 「오후 4:00」 꼴이다.
+const DATE_RX = /^(오늘|내일|\d{1,2}월 \d{1,2}일|(오전|오후) (1[0-2]|[1-9]):[0-5]\d)$/;
 async function screenRows(page) {
-  return page.evaluate(() => {
+  return page.evaluate((rxText) => {
+    const dateRx = new RegExp(rxText);
     const vis = [];
     for (const n of document.querySelectorAll('flt-semantics')) {
       const r = n.getBoundingClientRect();
@@ -71,14 +73,14 @@ async function screenRows(page) {
       if (title === '제목') continue;
       const y0 = v.r.y - 14, y1 = v.r.y + v.r.height + 14;
       const same = vis.filter((o) => o.r.y >= y0 && o.r.y < y1);
-      const date = same.find((o) => o.leaf && /^(오늘|내일|\d{1,2}월 \d{1,2}일)$/.test(o.all) && o.r.x > v.r.x);
+      const date = same.find((o) => o.leaf && dateRx.test(o.all) && o.r.x > v.r.x);
       const cb = same.find((o) => o.role === 'checkbox' && (o.label === `${title} 완료` || o.label === `${title} 완료 해제`));
       rows.push({ title, y: Math.round(v.r.y), x: Math.round(v.r.x), date: date ? date.all : null,
         cb: cb ? { label: cb.label, disabled: cb.n.getAttribute('aria-disabled'), checked: cb.n.getAttribute('aria-checked') } : null });
     }
     rows.sort((a, b) => a.y - b.y);
     return rows;
-  });
+  }, DATE_RX.source);
 }
 // 묶음 머리글 = 「{머리글} 접기/펼치기」 단추 가운데 행 제목이 아닌 것. 개수 = 같은 높이의 숫자 잎.
 async function headers(page) {
@@ -513,6 +515,7 @@ async function account3() {
     await goList(p, 'S4A2 정렬');
     await waitRows(p, (r) => r.length === 5);
     await openSortSheet(p); await tapChip(p, '정렬 날짜'); await closeSheet(p);
+    await p.mouse.move(2, 2); await sleep(400);   // 5A: 마우스가 올라간 줄에는 「{제목} 날짜」 단추가 날짜 글자 위에 겹친다
     const asc = await screenRows(p);
     await openSortSheet(p); await tapChip(p, '정렬 날짜'); await closeSheet(p);
     const desc = await screenRows(p);
@@ -526,10 +529,13 @@ async function account3() {
     const fmt = (rs) => rs.map((x) => `${x.title.split(' ')[0]}「${x.date ?? '-'}」`).join(' ');
     const wantAsc = ['마', '다', '가', '나', '라'], wantDesc = ['나', '가', '마', '다', '라'];
     const ids = (rs) => rs.map((x) => x.title.split(' ')[0]);
-    const labelsOk = asc.map((x) => x.date).join('|') === ['오늘', '오늘', '내일', md(dayOf(2)), null].join('|');
+    // 5A 를 합친 뒤 갱신: 옛 기대 「오늘」·「오늘」. (마) 15:00~16:00, (다) 10:00~11:00 은 오늘의 시각 있는 할 일이라 행 날짜(= 마감, spec §5.11.2 [추정])의 시각을 보인다.
+    // 시작 시각(「오후 3:00」·「오전 10:00」)이나 「오늘」이면 실패다.
+    const wantDates = ['오후 4:00', '오전 11:00', '내일', md(dayOf(2)), null];
+    const labelsOk = JSON.stringify(asc.map((x) => x.date)) === JSON.stringify(wantDates);
     const wantHead = `${WEEK[dayOf(2).getDay()]}, ${md(dayOf(2))}`;
     if (JSON.stringify(ids(asc)) !== JSON.stringify(wantAsc) || JSON.stringify(ids(desc)) !== JSON.stringify(wantDesc) || !labelsOk || headAbove?.name !== wantHead)
-      throw new Error(`오름 ${fmt(asc)} / 내림 ${fmt(desc)} / (나) 위 머리글 ${headAbove?.name} (기대 ${wantHead})`);
+      throw new Error(`오름 ${fmt(asc)} (날짜 글 기대 ${wantDates.join('·')}) / 내림 ${fmt(desc)} / (나) 위 머리글 ${headAbove?.name} (기대 ${wantHead})`);
     return `(일반 목록) 오름 ${fmt(asc)}; 내림 ${fmt(desc)}; 그룹 날짜에서 (나)는 「${headAbove.name}」 아래`;
   }, p);
 
@@ -775,6 +781,8 @@ async function account3() {
     return `부모 완료 → 서버 부모·자식 둘·손자 모두 completed; 「되돌리기」 → ${JSON.stringify(m)}`;
   }, p);
   // A49 반복·노트
+  // 5A 를 합친 뒤 갱신(계약 sprint-5A.md 3장·A21, 결정 ⑥): 옛 기대는 `aria-disabled=true`. 이제 누를 수 있고, 누르면 안내가 뜨며 서버는 그대로다.
+  // 누름을 force 로 하거나 실패를 삼키지 않는다: 상자가 눌리지 않으면 여기서 실패한다.
   await check('A49', async () => {
     const rl = await ins(t, 'lists', { name: 'S4A2 반복', sort_order: 27 });
     await ins(t, 'tasks', { title: 'r반복', list_id: rl.id, start_local: D(0, 9), repeat_rule: 'RRULE:FREQ=DAILY', repeat_basis: 'due', sort_order: 1 });
@@ -783,11 +791,23 @@ async function account3() {
     await waitRows(p, (r) => r.some((x) => x.title === 'n노트'));
     const rows = await screenRows(p);
     const rr = rows.find((x) => x.title === 'r반복'), nn = rows.find((x) => x.title === 'n노트');
-    await p.getByRole('checkbox', { name: 'r반복 완료' }).click({ force: true, timeout: 3000 }).catch(() => {});
-    await sleep(2500);
-    const srv = await taskRow(t, 'r반복');
-    if (!rr?.cb || rr.cb.disabled !== 'true' || nn?.cb || srv.status !== 'open' || srv.version !== 1) throw new Error(`반복 체크 상자 ${JSON.stringify(rr?.cb)}, 노트 체크 상자 ${JSON.stringify(nn?.cb)}, 서버 ${srv.status}/v${srv.version}`);
-    return '반복 할 일 체크 상자 aria-disabled=true·눌러도 서버 open·version 1 그대로, 노트 행에 체크 상자 없음';
+    const NOTICE = '반복 할 일은 아직 완료할 수 없습니다.';
+    const noticeOn = async () => (await nodes(p)).some((n) => n.all.includes(NOTICE) || n.label.includes(NOTICE));
+    const cols = 'id,title,status,completed_at,start_local,repeat_rule,version';
+    const rowsOf = async () => (await rest(t, `tasks?select=${cols}&list_id=eq.${rl.id}&order=title`)).json;
+    const srv0 = await rowsOf();
+    const noticeBefore = await noticeOn();
+    await p.getByRole('checkbox', { name: 'r반복 완료', exact: true }).click({ timeout: 5000 });
+    const notice = await until(noticeOn, 2500, 60);
+    await shot(p, 'a49-notice');
+    await sleep(SYNC_WAIT / 3);
+    const srv1 = await rowsOf();
+    const srv = srv1.find((x) => x.title === 'r반복');
+    const cbAfter = (await screenRows(p)).find((x) => x.title === 'r반복')?.cb;
+    const same = srv0?.length === 2 && JSON.stringify(srv0) === JSON.stringify(srv1);   // status·start_local·repeat_rule·version 그대로, 새 행 0
+    if (!rr?.cb || rr.cb.disabled === 'true' || noticeBefore || !notice.ok || !cbAfter || cbAfter.checked === 'true' || cbAfter.label !== 'r반복 완료' || !nn || nn.cb || !same || srv?.status !== 'open' || srv.version !== 1)
+      throw new Error(`반복 체크 상자 ${JSON.stringify(rr?.cb)} → 누른 뒤 ${JSON.stringify(cbAfter)}, 안내 누르기 전 ${noticeBefore}·뒤 ${notice.ok}, 노트 체크 상자 ${JSON.stringify(nn?.cb)}, 서버 같음 ${same} ${JSON.stringify(srv1)}`);
+    return `반복 할 일 체크 상자를 누를 수 있고 누르면 「${NOTICE}」(${notice.ms}ms), 상자는 미완료 그대로, 서버 두 행의 상태·시작·규칙·version 그대로·새 행 0, 노트 행에 체크 상자 없음`;
   }, p);
   // A53 완료 칸 숨기기·보이기·더 불러오기
   await check('A53', async () => {

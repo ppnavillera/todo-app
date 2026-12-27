@@ -143,7 +143,8 @@ async function signup(tag) {
   if (r.status !== 200 || !r.json?.access_token) throw new Error(`가입 HTTP ${r.status}`);
   return { email, password, token: r.json.access_token };
 }
-const todayDetailText = () => `오늘, ${md(dayOf(0))}`;
+// 5A 를 합친 뒤 갱신(계약 sprint-5A.md 4장): 상세 날짜 줄은 단추이고 이름은 「날짜 {보이는 글자}」다. 옛 기대 「오늘, M월 d일」.
+const todayDetailText = () => `날짜 오늘, ${md(dayOf(0))}`;
 
 // ---------------------------------------------------------------------------------------------------
 // 기본 실행: 새 계정 없이 TEST_EMAIL 로 상세 열기·닫기 한 번 (A8 일부, A4)
@@ -481,26 +482,37 @@ async function account1() {
     await D.openDetailByRow(p, 'Groceries');
     const n1 = await visTexts(p);
     const has = (rx) => n1.some((n) => rx.test(n.all) || rx.test(n.label));
-    const need = [/^목록 이동 기본함$/, /^우선순위 높음$/, /^상세 더보기$/, new RegExp(`^${todayDetailText()}$`), /^상세 완료$/, /^상세 제목$/, /^상세 본문$/, /^태그 입력$/, /^체크리스트로 변환$/];
+    const need = [/^목록 이동 기본함$/, /^우선순위 높음$/, /^상세 더보기$/, /^상세 완료$/, /^상세 제목$/, /^상세 본문$/, /^태그 입력$/, /^체크리스트로 변환$/];
     const miss = need.filter((rx) => !has(rx)).map(String);
     if ((await fieldValue(p, '상세 본문')) !== 'milk, eggs') miss.push('본문 값');
+    // 5A 4장: 날짜 줄은 누를 수 있는 단추 하나. 5B 계약 2장·9장: ⏰ 단추 「알림」 은 노트에만 있다.
+    const btnCount = (name) => p.getByRole('button', { name, exact: true }).count();
+    const d1 = await btnCount(todayDetailText()), r1 = await btnCount('알림');
+    if (d1 !== 1) miss.push(`날짜 단추 「${todayDetailText()}」 ${d1}개`);
+    if (r1 !== 0) miss.push(`할 일 상세에 「알림」 단추 ${r1}개`);
     await note28(p, '1280 Groceries');
     await D.closeDetail(p);
-    out.push(`할 일: 도구 막대(목록 이동 기본함·우선순위 높음·상세 더보기)·날짜 줄(상세 완료·「${todayDetailText()}」)·제목·본문·입력 막대(태그 입력·체크리스트로 변환)`);
+    out.push(`할 일: 도구 막대(목록 이동 기본함·우선순위 높음·상세 더보기)·날짜 줄(상세 완료·단추 「${todayDetailText()}」)·제목·본문·입력 막대(태그 입력·체크리스트로 변환)`);
     await goList(p, 'Personal');
     await D.openDetailByRow(p, 'Trip prep');
     const n2 = await visTexts(p);
     const has2 = (rx) => n2.some((n) => rx.test(n.all) || rx.test(n.label));
     for (const rx of [/^진행률 33%$/, /^날짜 및 주의사항$/, /^Charger 체크$/, /^Cash 체크$/, /^Passport 체크 해제$/, /^태그 important$/, /^텍스트로 변환$/, /^항목 추가$/]) if (!has2(rx)) miss.push(`Trip ${rx}`);
+    const d2 = await btnCount('날짜 및 주의사항'), r2 = await btnCount('알림');
+    if (d2 !== 1) miss.push(`Trip 「날짜 및 주의사항」 단추 ${d2}개`);
+    if (r2 !== 0) miss.push(`체크리스트 상세에 「알림」 단추 ${r2}개`);
     await note28(p, '1280 Trip prep');
     await D.closeDetail(p);
     out.push('체크리스트: 진행률 33%·「날짜 및 주의사항」·항목 셋·칩 important·텍스트로 변환');
     await D.openDetailByRow(p, 'Meeting notes');
     const n3 = await visTexts(p);
     const has3 = (rx) => n3.some((n) => rx.test(n.all) || rx.test(n.label));
-    if (has3(/^우선순위/) || has3(/^날짜 및 주의사항$/) || has3(/^상세 완료$/) || has3(/로 변환$/) || !has3(/^태그 입력$/) || (await fieldValue(p, '상세 본문')) !== 'agenda 1\nagenda 2') miss.push('노트 모양');
+    if (has3(/^우선순위/) || has3(/^날짜 및 주의사항$/) || (await p.getByRole('button', { name: /^날짜 / }).count()) !== 0 || has3(/^상세 완료$/) || has3(/로 변환$/) || !has3(/^태그 입력$/) || (await fieldValue(p, '상세 본문')) !== 'agenda 1\nagenda 2') miss.push('노트 모양');
+    // 5B 를 합친 뒤 갱신(계약 sprint-5B.md 2장·A50·9장): 노트 입력 막대에 ⏰ 단추 「알림」 이 정확히 하나.
+    const r3 = await btnCount('알림');
+    if (r3 !== 1) miss.push(`노트의 「알림」 단추 ${r3}개`);
     await D.closeDetail(p);
-    out.push('노트: 깃발·날짜 줄·모드 아이콘 없음, 태그 입력만');
+    out.push('노트: 깃발·날짜 줄·모드 아이콘 없음, 태그 입력과 「알림」 단추 하나(할 일·체크리스트에는 없음)');
     await goList(p, 'Project');
     await D.openDetailByRow(p, 'Write report');
     const db = await detailBox(p);

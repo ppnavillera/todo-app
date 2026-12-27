@@ -348,12 +348,19 @@ else:
 # A12
 clock = set(os.listdir(APP + '/lib/core/clock'))
 tzs = read(APP + '/lib/core/clock/time_zones.dart') if 'time_zones.dart' in clock else ''
-uses = sh('grep', '-rlE', 'time_zone_database|time_zones\\.dart', 'app/lib/app', 'app/lib/data', 'app/lib/features', 'app/lib/platform', 'app/lib/dev')
+# 5A 를 합친 뒤 갱신(계약 sprint-5A.md 1장 「`TimeZones` 구현 … 앱 시간대로」, 결정 ④, Q92·Q126): 스프린트 2 때는 화면·데이터가 시간대 보조를 쓰면 안 됐고, 5A 가 그것을 쓴다.
+#   옛 조건은 스프린트 2 의 끝(END)에서 그대로 보고, 지금 나무에서는 5A 가 정한 경계를 본다: 시간대 데이터는 core/clock/time_zone_database.dart 한 곳에서만 가져오고,
+#   기기 시간대 이름은 lib/platform/time_zone/ 에서만 읽는다.
+uses = sh('git', 'grep', '-lE', 'time_zone_database|time_zones\\.dart', END, '--', 'app/lib/app', 'app/lib/data', 'app/lib/features', 'app/lib/platform', 'app/lib/dev')
+tz_data = sorted(sh('grep', '-rlE', 'package:timezone/(data/|browser|standalone)', 'app/lib').split())
+tz_read = sorted(f for f in sh('grep', '-rlE', 'resolvedOptions|timeZoneChannel|setLocalLocation|\\btz\\.local\\b|package:flutter_timezone', 'app/lib').split() if not f.startswith('app/lib/platform/time_zone/'))
+tz_reader = sh('grep', '-rl', 'readDeviceTimeZoneName', 'app/lib/platform/time_zone').split()
+tz_ok = tz_data == ['app/lib/core/clock/time_zone_database.dart'] and not tz_read and len(tz_reader) >= 2
 clock_diff = sh('git', 'diff', f'{BASE}..{END}', '--', 'app/lib/core/clock/clock.dart', 'app/lib/core/clock/scheduler.dart')
 removed = [l for l in clock_diff.split('\n') if l.startswith('-') and not l.startswith('---') and not re.match(r'-\s*//', l)]
 sched = [t for t in runs['all']['tests'] if '/test/core/clock/' in t[0] or '/test/data/sync/' in t[0]]
-ok12 = ('appZone' in tzs or 'app' in tzs) and 'device' in tzs and 'Fake' in tzs and not uses.strip() and not removed and sched and all(t[2] == 'success' for t in sched)
-(P if ok12 else F)('A12', f"core/clock: {sorted(clock)}, 앱·기기 시간대 인터페이스+가짜 구현, clock.dart·scheduler.dart 에서 지워진 코드 줄 {len(removed)}, app·data·features·platform·dev 가 시간대 보조를 가져오는 곳 {len(uses.split())}, clock·sync 테스트 {len(sched)}개 통과")
+ok12 = ('appZone' in tzs or 'app' in tzs) and 'device' in tzs and 'Fake' in tzs and not uses.strip() and tz_ok and not removed and sched and all(t[2] == 'success' for t in sched)
+(P if ok12 else F)('A12', f"core/clock: {sorted(clock)}, 앱·기기 시간대 인터페이스+가짜 구현, clock.dart·scheduler.dart 에서 지워진 코드 줄 {len(removed)}, 스프린트 2 의 끝에서 app·data·features·platform·dev 가 시간대 보조를 가져오는 곳 {len(uses.split())}, 지금 시간대 데이터를 가져오는 곳 {tz_data}, platform/time_zone 밖에서 기기 시간대를 읽는 곳 {tz_read}, clock·sync 테스트 {len(sched)}개 통과")
 
 # A13: 00 §10 표 ↔ policies 머리 주석
 doc = read(ROOT + '/docs/00-shared-backend.md')
@@ -447,8 +454,9 @@ new_env = [l for l in sh('git', 'diff', '--name-only', '--diff-filter=A', f'{BAS
 # 스프린트 3B 검수에서 갱신: dependencies 에 connectivity_plus, dev_dependencies 에 integration_test 허용(3B 계약 「회귀 확인」 2).
 # 스프린트 3C 검수에서 갱신: dependencies 에 workmanager 하나만 더 허용(3C 계약 단계 2·「회귀 확인」). dev 는 그대로.
 # 스프린트 4B-3 검수에서 갱신: dependencies 에 file_picker·url_launcher(CLAUDE.md §8 허락 줄, 4B-3 계약 10.1).
-if dep_added <= {'connectivity_plus', 'workmanager', 'file_picker', 'url_launcher'} and dev_added <= {'rrule', 'integration_test'} and not forbidden and not intl_direct and secrets == 0 and msg_secrets == 0 and not new_env:
-    P('A42', f"dependencies 추가 {sorted(dep_added)}(허용: connectivity_plus·workmanager·file_picker·url_launcher), dev_dependencies 추가 {sorted(dev_added)}, go_router·uuid·intl(직접)·freezed 없음, 추가된 줄·커밋 메시지에 키 모양 0건, 새 .env 파일 0")
+# 5A 를 합친 뒤 갱신: dependencies 에 flutter_localizations 하나만 더(CLAUDE.md §8 2026-12-24 허락).
+if dep_added <= {'connectivity_plus', 'workmanager', 'file_picker', 'url_launcher', 'flutter_localizations'} and dev_added <= {'rrule', 'integration_test'} and not forbidden and not intl_direct and secrets == 0 and msg_secrets == 0 and not new_env:
+    P('A42', f"dependencies 추가 {sorted(dep_added)}(허용: connectivity_plus·workmanager·file_picker·url_launcher·flutter_localizations), dev_dependencies 추가 {sorted(dev_added)}, go_router·uuid·intl(직접)·freezed 없음, 추가된 줄·커밋 메시지에 키 모양 0건, 새 .env 파일 0")
 else:
     F('A42', f"dependencies 추가 {sorted(dep_added)}, dev 추가 {sorted(dev_added)}, 금지 {sorted(forbidden)}, intl 직접 {intl_direct}, 비밀값 모양 {secrets}/{msg_secrets}, 새 env {new_env}")
 

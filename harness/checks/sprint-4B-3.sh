@@ -96,7 +96,10 @@ dep_add = deps(pe, 'dependencies') - deps(pb, 'dependencies')
 dep_rm = deps(pb, 'dependencies') - deps(pe, 'dependencies')
 dev_chg = deps(pe, 'dev_dependencies') ^ deps(pb, 'dev_dependencies')
 fonts_same = re.findall(r'^  fonts:.*', pb, re.S | re.M) == re.findall(r'^  fonts:.*', pe, re.S | re.M)
-wt_same = pw == pe
+# 5A 를 합친 뒤 갱신(CLAUDE.md §8 2026-12-24 허락, flutter_localizations): 작업 트리 = END 의 pubspec 에 아래 두 줄만 더한 것. 나머지는 글자까지 같아야 한다.
+# END 와 똑같거나(그 줄이 없음) 두 번 들어 있거나 다른 줄이 하나라도 다르면 실패다.
+LOC = '  flutter_localizations:\n    sdk: flutter\n'
+wt_same = pw.count(LOC) == 1 and LOC not in pe and pw.replace(LOC, '', 1) == pe and 'flutter_localizations' in deps(pw, 'dependencies')
 def lock_direct(text):
     out = set()
     for m in re.finditer(r'^  ([a-z_0-9]+):\n((?:    .*\n)+)', text, re.M):
@@ -126,7 +129,7 @@ qa_files = [f for f in sh('git', 'ls-tree', '-r', '--name-only', END, 'app/lib/f
 ovl = [f'{f}:{n}' for f in qa_files for n, l in enumerate(show(END, f).splitlines(), 1) if re.search(r'OverlayPortal|Overlay\.insert|OverlayEntry|Overlay\.of', l.split('//')[0])]
 sweep = int(os.environ['RC_SW'])
 ok2 = dep_add == {'file_picker', 'url_launcher'} and not dep_rm and not dev_chg and fonts_same and wt_same and lock_add == {'file_picker', 'url_launcher'} and cl_ok and not env_tracked and not env_extra and wide == 0 and strict == 0 and msg == 0 and not plug and not plat and purity_ok and man_ok and not ovl and sweep == 0
-(P if ok2 else F)('A2', f"(1) 직접 의존 추가 {sorted(dep_add)}·빠짐 {sorted(dep_rm)}·dev 변경 {sorted(dev_chg)}·fonts 같음 {fonts_same}·작업 트리=END {wt_same}·lock 새 direct main {sorted(lock_add)} (2) CLAUDE.md §8 두 줄 {cl_ok} (3) 추적 .env {env_tracked}·새 .env {env_extra}·비밀 꼴 앱 {wide}·하네스 {strict}·메시지 {msg}·sweep {sweep} (4) lib/platform/files·links 밖 플러그인 import {plug[:3]} (5) features·data·core 새 플랫폼 분기 {plat[:3]} (6) rules_purity {len(purity)}개 {purity_ok} (7) app/android diff 줄 {len(man_add)}(권한 추가 없음 {man_ok}; apk 권한 비교는 평가 파일) (8) quick_add 의 Overlay 계열 {ovl}")
+(P if ok2 else F)('A2', f"(1) 직접 의존 추가 {sorted(dep_add)}·빠짐 {sorted(dep_rm)}·dev 변경 {sorted(dev_chg)}·fonts 같음 {fonts_same}·작업 트리=END+허락된 flutter_localizations 두 줄 {wt_same}·lock 새 direct main {sorted(lock_add)} (2) CLAUDE.md §8 두 줄 {cl_ok} (3) 추적 .env {env_tracked}·새 .env {env_extra}·비밀 꼴 앱 {wide}·하네스 {strict}·메시지 {msg}·sweep {sweep} (4) lib/platform/files·links 밖 플러그인 import {plug[:3]} (5) features·data·core 새 플랫폼 분기 {plat[:3]} (6) rules_purity {len(purity)}개 {purity_ok} (7) app/android diff 줄 {len(man_add)}(권한 추가 없음 {man_ok}; apk 권한 비교는 평가 파일) (8) quick_add 의 Overlay 계열 {ovl}")
 
 # ---- A3 ----
 pol = show(END, 'app/lib/core/rules/policies/policies.dart')
