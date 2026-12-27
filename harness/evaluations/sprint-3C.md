@@ -1776,3 +1776,7 @@ SPRINT3C_ANDROID=1 SPRINT3C_PHASE=2 SPRINT3C_APK="$APK" SPRINT3C_RUN=5bwire-p2-1
 ### 5-1. 중계 정리 — 끝 (02:42)
 
 중계용 앱은 데이터를 지우고 삭제했다. 중계기를 끄고(8790·8791 이 닫힘) 중계기 사본과 중계용 apk 파일을 지웠다. 중계 로그에 토큰·키·메일 모양의 글은 0줄이다. 첫째 apk 를 다시 깔고 SHA 앞 `9d9d9ffebd8f19fb` 를 확인했다.
+
+### 6. F9·F10·F14·K2 — PASS 16/16 (02:44~02:56, 첫째 apk)
+
+`sprint-3C-fix-android.sh` 의 N1~N16 이 모두 PASS 다(`re5/reg-fix.out`). F9 = N1(자동 백업 막힘. 기기 간 전송은 확인 불가), F10 의 H3 = N15, F14 S18 = N2~N7·N14, K2 = N16(거절 `kept` 1줄, 강제 종료 뒤에도 남음, 영구 삭제된 할 일의 글은 `held`). 한글 조합 중 홈(N10~N13)도 남는다.
