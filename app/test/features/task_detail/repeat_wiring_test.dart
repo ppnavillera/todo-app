@@ -283,7 +283,7 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('Q214 프리셋에서 사용자 설정을 열고 그대로 ✓ 하면 preset 이 남고 아무것도 안 쓴다', (
+  testWidgets('§5.9.2 Q214 프리셋에서 사용자 설정을 열고 그대로 ✓ 하면 preset 이 남고 아무것도 안 쓴다', (
     tester,
   ) async {
     final handle = tester.ensureSemantics();
