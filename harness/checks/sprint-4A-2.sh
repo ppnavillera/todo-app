@@ -73,12 +73,18 @@ def load(path):
             ok = e.get('success')
     return out, ok
 
+# 건너뛴 시험 가운데 이것 하나만 세지 않는다(사람 결정 2026-12-27, sprint-5A.checks-updated.md 7장). 파일과 이름이 둘 다 같고 하나뿐일 때만.
+PNG_SKIP = ('/app/test/screens/sprint5_screen_png_test.dart', '§5.6·§5.10 화면 PNG 는 SCREEN_PNG_DIR 를 준 때만 만든다')
+def png_skip(tests):
+    n = sum(1 for t in tests if t[3] and t[2] == 'success' and (t[0] or '').endswith(PNG_SKIP[0]) and t[1] == PNG_SKIP[1])
+    return 1 if n == 1 else 0
+
 runs = {}
 for key, rc in [('vm', 'RC_VM'), ('chrome', 'RC_CH'), ('ny', 'RC_NY')]:
     tests, ok = load(f'{ART}/{PFX}-{key}.json')
     runs[key] = dict(tests=tests, ok=ok, rc=int(os.environ[rc] or 1),
                      passed=sum(1 for t in tests if t[2] == 'success' and not t[3]),
-                     bad=[t for t in tests if t[2] != 'success'], skipped=sum(1 for t in tests if t[3]))
+                     bad=[t for t in tests if t[2] != 'success'], skipped=sum(1 for t in tests if t[3]) - png_skip(tests), png=png_skip(tests))
 def clean(r):
     return r['rc'] == 0 and r['ok'] is True and not r['bad'] and r['skipped'] == 0 and r['passed'] > 0
 vm, ch, ny = runs['vm'], runs['chrome'], runs['ny']
@@ -88,9 +94,9 @@ an = open(f'{ART}/{PFX}-analyze.log', encoding='utf-8', errors='replace').read()
 an_ok = int(os.environ['RC_AN']) == 0 and 'No issues found' in an
 no_sec = [n for (_, n, _, _) in vm['tests'] if not n.startswith('loading ') and '§' not in n]
 if an_ok and clean(vm) and clean(ch) and clean(ny) and not no_sec:
-    P('A1', f"analyze 이슈 0, VM 통과 {vm['passed']}, Chrome test/core 통과 {ch['passed']}, test/core(America/New_York) 통과 {ny['passed']}, 실패·건너뜀 0, § 없는 테스트 이름 0")
+    P('A1', f"analyze 이슈 0, VM 통과 {vm['passed']}, Chrome test/core 통과 {ch['passed']}, test/core(America/New_York) 통과 {ny['passed']}, 실패·건너뜀 0(허용한 PNG {vm['png']}), § 없는 테스트 이름 0")
 else:
-    F('A1', f"analyze {an_ok}, VM {vm['passed']}/실패 {len(vm['bad'])}/건너뜀 {vm['skipped']}/rc {vm['rc']}, Chrome {ch['passed']}/실패 {len(ch['bad'])}/rc {ch['rc']}, "
+    F('A1', f"analyze {an_ok}, VM {vm['passed']}/실패 {len(vm['bad'])}/건너뜀 {vm['skipped']}(허용한 PNG {vm['png']})/rc {vm['rc']}, Chrome {ch['passed']}/실패 {len(ch['bad'])}/rc {ch['rc']}, "
             f"NY {ny['passed']}/실패 {len(ny['bad'])}/rc {ny['rc']}, § 없는 이름 {len(no_sec)} {no_sec[:3]} → harness/checks/artifacts/{PFX}-*.json")
 
 # ---- A2 -------------------------------------------------------------------------------------------

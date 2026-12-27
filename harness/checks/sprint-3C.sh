@@ -241,16 +241,21 @@ vm, vm_ok, vm_sk, vm_bad = load('sprint-3C-vm.json')
 ch, ch_ok, ch_sk, ch_bad = load('sprint-3C-chrome.json')
 cs, cs_ok, cs_sk, cs_bad = load('sprint-3C-core-seoul.json')
 ny, ny_ok, ny_sk, ny_bad = load('sprint-3C-core-ny.json')
+# 건너뛴 시험 가운데 이것 하나만 세지 않는다(사람 결정 2026-12-27, sprint-5A.checks-updated.md 7장). 파일과 이름이 둘 다 같고 하나뿐일 때만.
+PNG_SKIP = ('/app/test/screens/sprint5_screen_png_test.dart', '§5.6·§5.10 화면 PNG 는 SCREEN_PNG_DIR 를 준 때만 만든다')
+png = [i for i in vm_sk if i not in vm_bad and vm[i][1].endswith(PNG_SKIP[0]) and vm[i][0] == PNG_SKIP[1]]
+png = png if len(png) == 1 else []
+vm_sk = [i for i in vm_sk if i not in png]
 no_sec = [vm[i][0] for i in vm if '§' not in vm[i][0]]
 ch_files = sorted({os.path.relpath(v[1], APP) if v[1].startswith('/') else v[1] for v in ch.values()} - {''})
 analyze_ok = 'No issues found' in open(os.path.join(ART, 'sprint-3C-analyze.log'), encoding='utf-8', errors='replace').read()
 bs_test = read('app/test/platform/background_sync/background_sync_test.dart')
 bs_test_imp = re.findall(r"^import '([^']+)'", bs_test, re.M)
 bs_test_pure = not any('android/' in i or 'workmanager' in i or i == 'dart:isolate' for i in bs_test_imp)
-ok6 = (analyze_ok and rc_an == '0' and rc_vm == '0' and len(vm_ok) == len(vm) > 0 and not vm_sk and not no_sec
+ok6 = (analyze_ok and rc_an == '0' and rc_vm == '0' and len(vm_ok) == len(vm) - len(png) > 0 and not vm_sk and not no_sec
        and rc_ch == '0' and len(ch_ok) == len(ch) > 0 and not ch_sk and rc_cs == '0' and rc_ny == '0' and len(cs_ok) == len(cs) == len(ny_ok) == len(ny) > 0
        and bs_test_pure and rc_apk == '0' and rc_web == '0')
-line(ok6, 'B6', f"analyze {'이슈 0' if analyze_ok else '이슈 있음'}(rc {rc_an}), VM {len(vm_ok)}/{len(vm)} 통과·건너뜀 {len(vm_sk)}·이름에 § 없음 {len(no_sec)}, "
+line(ok6, 'B6', f"analyze {'이슈 0' if analyze_ok else '이슈 있음'}(rc {rc_an}), VM {len(vm_ok)}/{len(vm)} 통과·건너뜀 {len(vm_sk)}(허용한 PNG {len(png)})·이름에 § 없음 {len(no_sec)}, "
      f"Chrome(test/core + 3C 순수 4파일) {len(ch_ok)}/{len(ch)} 건너뜀 {len(ch_sk)} rc {rc_ch}, test/core 서울 {len(cs_ok)}/{len(cs)}·뉴욕 {len(ny_ok)}/{len(ny)}, "
      f"background_sync_test 가져오기 순수 {bs_test_pure}, apk {rc_apk}, web {rc_web}" + (f" — 실패 {[vm[i][0][:80] for i in vm_bad][:3]}" if vm_bad else '') + (f" — § 없음 {no_sec[:3]}" if no_sec else ''))
 

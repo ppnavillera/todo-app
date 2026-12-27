@@ -185,10 +185,12 @@ else
   flutter build web --dart-define-from-file=.env.test >"$ART/sprint-3-web.log" 2>&1; rc_web=$?
 fi
 
-summ() { # $1 = json → "visible success skipped fail"
+summ() { # $1 = json → "visible success skipped fail 허용한PNG건너뜀" (visible 은 허용한 것을 뺀 수)
   python3 - "$1" <<'PY'
 import json, sys
-tests, res = {}, {}
+tests, res, suites = {}, {}, {}
+# 건너뛴 시험 가운데 이것 하나만 세지 않는다(사람 결정 2026-12-27, sprint-5A.checks-updated.md 7장). 파일과 이름이 둘 다 같고 하나뿐일 때만.
+PNG_SKIP = ('/app/test/screens/sprint5_screen_png_test.dart', '§5.6·§5.10 화면 PNG 는 SCREEN_PNG_DIR 를 준 때만 만든다')
 for line in open(sys.argv[1], encoding='utf-8', errors='ignore'):
     if not line.startswith('{'):
         continue
@@ -196,24 +198,32 @@ for line in open(sys.argv[1], encoding='utf-8', errors='ignore'):
         e = json.loads(line)
     except Exception:
         continue
-    if e.get('type') == 'testStart':
+    if e.get('type') == 'suite':
+        suites[e['suite']['id']] = e['suite'].get('path') or ''
+    elif e.get('type') == 'testStart':
         t = e['test']
         if t.get('url') is None and t['name'].startswith('loading '):
             continue
-        tests[t['id']] = t['name']
+        tests[t['id']] = (suites.get(t.get('suiteID'), ''), t['name'])
     elif e.get('type') == 'testDone':
         res[e['testID']] = (e['result'], e.get('skipped', False), e.get('hidden', False))
 vis = [i for i in tests if i in res and not res[i][2]]
+png = [i for i in vis if res[i][0] == 'success' and res[i][1] and tests[i][0].endswith(PNG_SKIP[0]) and tests[i][1] == PNG_SKIP[1]]
+# 통과가 0 이면 빼지 않는다(허용한 건너뜀만 있는 보고가 통과하지 않게).
+if len(png) == 1 and any(res[i][0] == 'success' and not res[i][1] for i in vis):
+    vis.remove(png[0])
+else:
+    png = []
 ok = sum(1 for i in vis if res[i][0] == 'success' and not res[i][1])
 sk = sum(1 for i in vis if res[i][1])
-print(len(vis), ok, sk, len(vis) - ok - sk)
+print(len(vis), ok, sk, len(vis) - ok - sk, len(png))
 PY
 }
-read -r v_n v_ok v_sk v_f < <(summ "$ART/sprint-3-vm.json")
-read -r c_n c_ok c_sk c_f < <(summ "$ART/sprint-3-chrome.json")
-read -r d_n d_ok d_sk d_f < <(summ "$ART/sprint-3-core-default.json")
-read -r n_n n_ok n_sk n_f < <(summ "$ART/sprint-3-core-ny.json")
-a2_msg="analyze ${analyze_ok}, VM rc ${rc_vm} ${v_ok}/${v_n} (건너뜀 ${v_sk}), Chrome rc ${rc_ch} ${c_ok}/${c_n}, core 기본 ${d_ok}/${d_n} · NY ${n_ok}/${n_n}, 순수 Dart 파일 vm 표시/drift [$pure_heads], apk $rc_apk, web $rc_web"
+read -r v_n v_ok v_sk v_f v_png < <(summ "$ART/sprint-3-vm.json")
+read -r c_n c_ok c_sk c_f _ < <(summ "$ART/sprint-3-chrome.json")
+read -r d_n d_ok d_sk d_f _ < <(summ "$ART/sprint-3-core-default.json")
+read -r n_n n_ok n_sk n_f _ < <(summ "$ART/sprint-3-core-ny.json")
+a2_msg="analyze ${analyze_ok}, VM rc ${rc_vm} ${v_ok}/${v_n} (건너뜀 ${v_sk}, 허용한 PNG ${v_png}), Chrome rc ${rc_ch} ${c_ok}/${c_n}, core 기본 ${d_ok}/${d_n} · NY ${n_ok}/${n_n}, 순수 Dart 파일 vm 표시/drift [$pure_heads], apk $rc_apk, web $rc_web"
 if [ "$analyze_ok" = 1 ] && [ "$rc_vm" = 0 ] && [ "$v_f" = 0 ] && [ "$v_sk" = 0 ] && [ "$rc_ch" = 0 ] && [ "$c_f" = 0 ] && [ "$c_sk" = 0 ] \
   && [ "$rc_cd" = 0 ] && [ "$rc_ny" = 0 ] && [ "$d_ok" = "$n_ok" ] && [ "$n_f" = 0 ] && [ -z "$pure_heads" ] && [ "$rc_apk" = 0 ] && [ "$rc_web" = 0 ]; then
   pass A2 "$a2_msg"
