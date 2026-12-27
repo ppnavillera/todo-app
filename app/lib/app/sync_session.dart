@@ -229,7 +229,7 @@ class SyncSession {
     final left = <TypedPlace>{};
     const limit = Duration(milliseconds: logoutSaveTimeoutMs);
     // 웹: 닫힌 페이지가 남긴 글도 저장해 본다. 당겨오기를 기다려야 해서 끝나지 않을 수 있다. 남으면 아래 기록 확인에 걸린다.
-    if (journal?.hasEntries ?? false) {
+    if (journal?.hasOtherPageEntries ?? false) {
       try {
         await _restoreTyped().timeout(limit);
       } on Object {
@@ -253,9 +253,13 @@ class SyncSession {
     if (unsaved.windows.isNotEmpty) {
       left.add(TypedPlace.window);
     }
-    // 웹: 이 화면들에서 걸리지 않았는데 남은 기록은 다른 탭이나 닫힌 페이지의 것이다.
-    if (left.isEmpty && (journal?.hasEntries ?? false)) {
+    // 웹: 로그아웃은 다른 탭·닫힌 페이지의 기록도 지우므로 이 탭에 남은 것이 있어도 함께 알린다.
+    if (journal?.hasOtherPageEntries ?? false) {
       left.add(TypedPlace.otherPage);
+    }
+    // 이 탭이 적었는데 화면에서 걸리지 않고 남은 것 (닫은 상세의 저장 실패).
+    if (left.isEmpty && (journal?.hasEntries ?? false)) {
+      left.add(TypedPlace.pending);
     }
     return left;
   }

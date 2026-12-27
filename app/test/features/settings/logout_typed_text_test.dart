@@ -507,6 +507,48 @@ void main() {
     await closeApp(tester, bed);
   });
 
+  testWidgets('§5.2 웹: 이 탭에도 남은 글이 있어도 다른 탭의 글을 함께 알린다', (tester) async {
+    final disk = JournalDisk();
+    final (bed, _) = await open(tester, seed: (b) => b.openJournal = disk.open);
+    TypedJournal(
+      storage: disk.open(),
+      userId: 'user-a',
+      enabled: () => true,
+    ).forTask('t2').type(titleSlot, '다른 탭의 제목', base: '책 반납');
+    await openQuickAdd(tester);
+    await quickAddText(tester, '장보기 더');
+    await pause(tester);
+    await closeQuickAddWithEsc(tester);
+    await pause(tester);
+    await openSettings(tester);
+    await tapLogout(tester);
+
+    expect(dialogText('빠른 추가'), findsOneWidget);
+    expect(dialogText('다른 탭'), findsOneWidget);
+    await expectStays(tester, bed);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.2 웹: 닫은 상세의 제목 저장이 실패한 것은 다른 탭의 글로 부르지 않는다', (tester) async {
+    final disk = JournalDisk();
+    final (bed, store) = await open(
+      tester,
+      seed: (b) => b.openJournal = disk.open,
+    );
+    await openRow(tester, '장보기');
+    store.failTitle = true;
+    await tester.enterText(detailTitleField, '새 제목');
+    await pressEscape(tester);
+    await openSettings(tester);
+    await tapLogout(tester);
+
+    expect(dialogText('저장이 끝나지 않은 글'), findsOneWidget);
+    expect(dialogText('다른 탭'), findsNothing);
+    await expectStays(tester, bed);
+    expect(disk.data.values.join(), contains('새 제목'));
+    await closeApp(tester, bed);
+  });
+
   testWidgets('§5.2 웹: 당겨오기가 끝나지 않아도 친 글이 없으면 묻지 않는다', (tester) async {
     final disk = JournalDisk();
     final (bed, _) = await open(tester, seed: (b) => b.openJournal = disk.open);

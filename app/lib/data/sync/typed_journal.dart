@@ -287,6 +287,12 @@ class TypedJournal {
   /// 이 계정의 기록이 남아 있는가: 저장이 끝나지 않은 글이다 (다른 탭·닫힌 페이지의 것 포함). [eraseForLogout] 은 모두 지운다.
   bool get hasEntries => _allKeys().any((key) => _parts(key)?[1] == userId);
 
+  /// 그 가운데 이 장치가 아닌 곳(다른 탭·닫힌 페이지)이 남긴 것이 있는가.
+  bool get hasOtherPageEntries => _allKeys().any((key) {
+    final parts = _parts(key);
+    return parts?[1] == userId && parts?[2] != _storage.pageId;
+  });
+
   /// 다른 계정의 기록을 지운다 (다른 계정으로 들어왔다).
   void eraseOtherUsers() {
     final users = <String>{};
