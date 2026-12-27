@@ -754,7 +754,8 @@ async function account1() {
     const n0 = noticeSeen.v;
     out.push(`오프라인 (b) 항목 체크 → 서버 is_checked·progress 50 ${a.ok}, (c) 우선순위 중간·태그 → 서버 ${c.ok}, 같은 행 제목→우선순위 연달아 → 서버 ${sq.ok}, 「다른 기기에서 바뀜」 ${n0 ? '보임' : '없음'}`);
     if (!a.ok || !c.ok || !sq.ok || n0) throw new Error(out.join(' / '));
-    // U2: 다른 기기가 먼저 제목을 바꾼 뒤 상세에서 제목을 고침 → 내 값, 안내 없음
+    // U2: 다른 기기가 먼저 제목을 바꾼 뒤 상세에서 제목을 고침 → 내 값, 덮인 남의 글은 보관하고 안내한다
+    // (00 §8.3, 2026-12-25 사람 결정. 전 기대는 「안내 없음」 — 5B 합치기 3단계에서 갱신)
     await ctx.setOffline(true);
     await patch(t, 'tasks', `id=eq.${u2.id}`, { title: 'U2server' });
     await D.openDetailByRow(p, 'U2task', { verify: true });
@@ -766,6 +767,9 @@ async function account1() {
     await sleep(2500);
     const u2n = noticeSeen.v;
     // U3: 서로 다른 필드 → 둘 다
+    // U2 의 안내 줄이 남아 있으면 아래 U3·U1 의 안내를 가릴 수 없다 → 새로 고쳐 사라진 것을 확인하고 시작한다
+    await L.openLoggedIn(p, openFlutter);
+    if (!(await until(async () => !(await hasText(p, '다른 기기에서 바뀜')), 5000, 200)).ok) throw new Error(`${out.join(' / ')} / U3 준비: U2 의 안내가 새로 고침 뒤에도 남음`);
     await ctx.setOffline(true);
     await patch(t, 'tasks', `id=eq.${u3.id}`, { priority: 5 });
     await D.openDetailByRow(p, 'U3task', { verify: true });
@@ -789,7 +793,7 @@ async function account1() {
     const u1p = (await taskById(t, u1.id, 'priority'))?.priority;
     clearInterval(watch);
     out.push(`U2 제목(자동 저장) → 서버 U2mine ${u2r.ok}·안내 ${u2n ? '있음' : '없음'} / U1 우선순위 → 서버 1 유지 ${u1p === 1}·안내 ${u1n.ok ? '있음' : '없음'} / U3 제목·우선순위 → 둘 다 ${u3r.ok}·안내 ${u3n ? '있음' : '없음'}`);
-    if (!u2r.ok || u2n || u1p !== 1 || !u1n.ok || !u3r.ok || u3n) throw new Error(out.join(' / '));
+    if (!u2r.ok || !u2n || u1p !== 1 || !u1n.ok || !u3r.ok || u3n) throw new Error(out.join(' / '));
     return out.join(' / ');
   }, p);
 

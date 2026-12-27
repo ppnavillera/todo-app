@@ -116,9 +116,15 @@ const delBtn = (p, title) => btn(p, `${title} 삭제`).first();
 async function del(p, title) { await delBtn(p, title).click(); await sleep(500); }
 const dialog = async (p) => (await p.getByText('영구 삭제', { exact: true }).count()) > 0 || (await L.nodes(p)).some((n) => /영구 삭제/.test(n.label));
 async function typeIn(p, loc, text, { clear = false } = {}) {
+  // 화면 밖의 칸을 바로 누르면 스크롤이 자리 잡기 전에 눌러 가운데의 다른 칸에 들어간다(5B 합치기 3단계, step3-addprobe.log).
+  // 사람처럼 칸을 보이게 하고 자리가 멈춘 뒤 누르고, 고른 칸에 포커스가 갔는지 확인한다.
+  await loc.scrollIntoViewIfNeeded(); let y = null;
+  const still = await until(async () => { const b = await loc.boundingBox(); const same = b && y !== null && Math.abs(b.y - y) < 0.5; y = b?.y ?? null; return same; }, 5000, 250);
+  if (!still.ok) throw new Error('입력 칸의 자리가 멈추지 않음');
   await loc.click();
   const f = await until(async () => ['INPUT', 'TEXTAREA'].includes(await p.evaluate(() => document.activeElement?.tagName)), 5000, 60);
   if (!f.ok) throw new Error('입력 칸에 포커스가 안 감');
+  if (!(await until(async () => loc.evaluate((n) => n === document.activeElement || n.contains(document.activeElement)), 3000, 60)).ok) throw new Error('고른 칸이 아닌 다른 칸에 포커스가 감');
   await sleep(250);
   if (clear) { await p.keyboard.press('ControlOrMeta+A'); await p.keyboard.press('Backspace'); } else await p.keyboard.press('End');
   if (text) await p.keyboard.type(text, { delay: 12 });
