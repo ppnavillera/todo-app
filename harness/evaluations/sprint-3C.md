@@ -1596,3 +1596,73 @@ E5 를 사람이 정하기 전에 남은 항목을 이어서 봤다. 같은 중�
 | ② 세션 끊김의 화면 | PASS. 로그인 화면에서 앱을 나가면 빠른 추가 글이 없어지는 한계 |
 | ③ 끊기기 직전 본문 | PASS. 강제 종료의 한계는 표에 적음 |
 | ④ 느린 응답의 C1 | 보관 PASS. 안내가 정확히 한 번인지는 확인 불가 |
+
+## 합친 앱(`2d44c6e`)의 기기 확인 준비 (2026-12-27 15:50, 기기는 아직 켜지 않음)
+
+**판정이 아니다.** `passes` 는 바꾸지 않았다. 순서는 2026-12-27 사람 결정(`harness/progress.md`) 4)를 따른다. 평가자는 만든 사람이 아니다. 모델 Opus 5.6 (`claude-opus-5-6`).
+
+### apk (2026-12-27 15:34 빌드, 앱 코드는 `aaed35a` 와 같음)
+
+| 파일 (`harness/checks/artifacts/`, git 제외) | 쓰임 | SHA-256 |
+|---|---|---|
+| `b17-keep/new-5bwire-2d44c6e-debug.apk` | 아래 표 전부와 B17, JWT 창 | `9d9d9ffebd8f19fbb5b7b713b449cc79903846bfd6c946fa4f004fb4cca14c8f` |
+| `sprint-3C-relay-5bwire-debug.apk` | **중계용.** 표의 5번에만 쓴다 | `7027ea7f74ea5ce9bcbf578d4f4788cf314d24672ab3b31f069d371e72cec950` |
+
+- 빌드: `flutter build apk --debug --dart-define-from-file=.env.test`. 중계용은 뒤에 `--dart-define=SUPABASE_URL=http://10.0.2.2:8790`. 앞의 apk 에는 검사용 주소만, 중계용에는 중계 주소만 들어 있는 것을 확인했다.
+- 회귀 검사 `4A-2`·`4B-1`·`4B-2`·`4B-3` 은 `app/build` 의 `app-debug.apk` 를 고정으로 쓴다. 지금 그 파일은 위 첫째 apk 와 SHA 가 같다. **돌리기 직전에 다시 대조한다.** 그 사이 `app/` 에서 빌드하지 않는다.
+- 이름이 고정이라 덮이는 옛 기록 107개는 `artifacts/android-before-5bwire/` 에 복사해 두었다.
+
+### 순서표
+
+공통 통과 조건: FATAL·ANR 0, 설치된 파일의 SHA 가 위와 같음, 시작 전 PRI 두 자리·NI 0·「설정」 5초 이하. 시간은 따로 적지 않으면 추정이다. 사람이 할 일은 켜기뿐이고, 1~9 에서는 없다(4B-3 이 파일 고르기에서 두 번 막혀 42 로 끝나면 그때만 있다). 1~9 는 평가자가 adb 로 누르고 화면을 찍어 본다.
+
+| # | 항목 | 조작 | 통과 기준 | 시간 |
+|---|---|---|---|---|
+| 0 | 켜기 (H4) | **사람**이 켠다. 평가자가 PRI·NI·ANR·「설정」을 본다 | 공통 조건 | 10분 |
+| 1 | 새 화면 맞추기 | 위 apk 설치, `android-login.sh`, 상세·빠른 추가를 열어 칸 이름과 화면 자판 자리를 확인 | 로그인되고 12-26 의 `re4/` 도우미가 칸을 찾음 | 10분 |
+| 2 | **E5** (Q233) | 항목 19개인 할 일의 「항목 추가」에 스무 번째를 침 → ① 뒤로 가기로 앱까지(Enter 있음·없음, 0ms·300ms 간격) ② 홈 단추 ③ 화면 끄기 ④ 다른 앱으로. ②~④ 는 그대로 돌아오기와, 3초 뒤 `am kill` 하고 다시 열기를 모두 본다 | 매번 다시 연 칸에 글이 그대로 있고 한도 까닭이 보임. 항목은 19개 그대로. 한도 안내가 칸을 덮는 것(Q247)은 닫힌 뒤 글이 보이는지까지 | 25분 |
+| 3 | **G1·G3** (Q228·Q230) | 빠른 추가와 하위 할일 추가에서 글 → Enter → 이어 치기 20자: 0·30·100·300ms, 화면 자판의 ✓ 뒤. 항목 약 3000개 계정(새로 만든다)에서 100ms 간격으로 10자 줄을 10줄씩 3번 | 없어진 글자 0. 큰 계정에서도 30줄이 모두 온전함(전에는 10줄 중 5줄). 저장 중 자판이 내려가지 않고, 하위 창이 닫히면 내려감 | 35분 |
+| 3-1 | Q234 (3 과 함께) | 100ms 간격을 22번 더 하고, 빠지면 글자마다 키를 보낸 때와 칸에 들어온 때를 적음 | 판정하지 않는다. 가운데 글자가 빠졌는지, 입력 도구 때문인지 앱 때문인지 적는다 | 10분 |
+| 4 | **로그아웃 확인 창** | ㄱ. 남은 글 없이 로그아웃. ㄴ. 빠른 추가에 글을 치고 닫기 → 설정 → 로그아웃 → 「취소」 → 빠른 추가를 다시 엶. ㄷ. 다시 로그아웃 → 「로그아웃」 → 같은 계정으로 로그인 → 빠른 추가를 엶 | ㄱ 창 없이 첫 화면. ㄴ 「저장하지 않은 글이 있습니다」와 「빠른 추가에 남은 글은 로그아웃하면 지워집니다.」, 취소하면 글이 그대로. ㄷ 첫 화면으로 나가고, 다시 들어오면 칸이 빔. 화면을 찍어 사람에게 보인다 | 10분 |
+| 5 | **Q235**, A6 의 새 창 | 중계용 apk 와 중계기로 세션을 끊음(12-26 ② 와 같은 방법). ㄱ. 빠른 추가에 글 → 끊김 → 로그인 화면에서 뒤로 가기로 앱을 나감 → 다시 열어 같은 계정. ㄴ. 같은 순서, 다른 계정. ㄷ. 날짜 창·시각 창을 연 채 끊김 | ㄱ 칸에 글이 있음. ㄴ 앞 사람의 글이 안 보임. ㄷ 창이 닫히고 뒤로 가기로 돌아오지 않음 | 30분 |
+| 5-1 | 중계 정리 | 중계용 앱을 `pm clear` 뒤 `uninstall`, 중계기 끔, 중계기 사본과 중계용 apk 를 지움. 첫째 apk 를 다시 설치하고 SHA 확인 | 기기에 남은 앱의 SHA 가 첫째 apk | 5분 |
+| 6 | F9·F10·F14·K2 | `sprint-3C-fix-android.sh` (N1~N16) | N1 = F9 백업. N15 = F10 의 H3(기기). N2~N7·N14 = F14 S18. N16 = K2 와 거절·보관을 기기 DB 에서. 모두 PASS | 25분 |
+| 7 | F12: A1~A3, 회귀 | `3B` → `4B-2` → `4B-1` → `4A-2` → `4B-3` 의 안드로이드 검사. A1~A3 은 `3B` 가 본다 | FAIL 0. 창(로그아웃)이 뜨면 실패 | 22분 (12-24 실측) |
+| 8 | 3C 1단계 B13~B16·B19 | `sprint-3C-android.sh` 1단계 | PASS. **B13 이 FAIL 이면 JWT 창을 열지 않는다** | 46분 (12-24 실측) |
+| 9 | 웹 서버 끄기 | 메일 확인이 끝난 뒤 :8080 의 `flutter run` 을 끔. 켜 둔 채로는 B17 이 시작하지 않는다(15:41 의 `check main` 에서 확인) | `check main` 의 「안됨」 0 | 1분 |
+| 10 | **B17 새 코드만 5번** (F13) | **사람**의 터미널에서 `new-only --go`. JWT 3600초. 다른 창·브라우저를 모두 닫음 | 5번 모두 4,500ms 이하, 동작 실패 0 | 약 80분 (어젯밤 회차당 약 16분) + load 기다림 20분까지 |
+| 11 | JWT 창: B17 (가)(나), B18 | **사람**이 만료를 300초로 바꾸고 회전·재사용 허용 시간을 알림 → 2단계 → **사람**이 3600초로 되돌림 | 계약 B17·B18·B19 | 약 60분 |
+
+- 0~8 의 합은 약 4시간(추정)이다.
+- **멈춤**: 2~8 에서 글이나 할 일이 안내 없이 사라지면 10 을 시작하지 않고 사람에게 알린다. 고치지 않는다.
+- 중계기는 `git show cac154f^:harness/checks/sprint-3C-android-proxy.mjs` 로 꺼내 `harness/checks/` 에 잠깐 두고(커밋하지 않음) 켠다. 지킬 것은 `harness/reviews/emulator-session-plan.md` 2절 그대로다.
+- F10 의 H1·H2 는 계약(「두 기기·오프라인 확인」)이 브라우저 두 개로 정했고, 합친 앱의 웹 수정 검사(3단계)가 이미 봤다. 기기에서는 H3 만 본다.
+- 6 의 스크립트는 apk 를 설치하지 않는다. 5-1 의 SHA 확인이 앞서야 한다.
+
+### 명령 (저장소 맨 위에서, 평가자가 돌림)
+
+```sh
+APK=$PWD/harness/checks/artifacts/b17-keep/new-5bwire-2d44c6e-debug.apk
+shasum -a 256 "$APK" app/build/app/outputs/flutter-apk/app-debug.apk     # 둘 다 9d9d9ffe… 여야 한다
+SPRINT3CFIX_ANDROID=1 bash harness/checks/sprint-3C-fix-android.sh
+SPRINT3B_ANDROID=1 SPRINT3B_APK="$APK" SPRINT3B_RUN=5bwire-1 bash harness/checks/sprint-3B-android.sh
+SPRINT4B2_ANDROID=1 bash harness/checks/sprint-4B-2-android.sh
+SPRINT4B1_ANDROID=1 bash harness/checks/sprint-4B-1-android.sh
+SPRINT4A2_ANDROID=1 bash harness/checks/sprint-4A-2-android.sh
+SPRINT4B3_ANDROID=1 bash harness/checks/sprint-4B-3-android.sh
+SPRINT3C_ANDROID=1 SPRINT3C_PHASE=1 SPRINT3C_APK="$APK" SPRINT3C_RUN=5bwire-p1-1 bash harness/checks/sprint-3C-android.sh
+# JWT 300초 창에서만
+SPRINT3C_ANDROID=1 SPRINT3C_PHASE=2 SPRINT3C_APK="$APK" SPRINT3C_RUN=5bwire-p2-1 bash harness/checks/sprint-3C-android.sh
+```
+
+### B17 준비
+
+- `b17-keep` 의 새 apk 경로·SHA·커밋을 위 첫째 apk 로 바꿨다. 관문 4,500ms, 한도 5,000ms, 셈·무효 규칙은 바꾸지 않았다. 어젯밤 값은 합치기 전의 기준으로만 쓴다. 재기 전에 `b17-keep/README.md` 에 적었다.
+- 하나 더 바꾼 것: `sprint-4B-1-android-lib.sh` 의 기대 해시. `72e3b2b` 가 읽기 함수 `logout_popup` 을 더해 달라졌고, 재는 길은 그 함수를 부르지 않는다. 바꾸지 않으면 시작 전에 멈춘다.
+- `selftest` 27개 PASS. `check` 의 「안됨」은 기기가 없어 생기는 둘뿐이다. `check main` 은 거기에 :8080 웹 서버 하나가 더해진다.
+- `new-only` 는 profile 을 재지 않는다. 합친 앱의 profile 값은 없다.
+
+### 확인 필요 (사람)
+
+- 12-26 의 ①~④ PASS(세션 끊김의 화면, 끊기기 직전 본문, 느린 응답의 C1, 큰 당겨오기 중 E1)는 **옛 코드 `a38c93d`** 의 값이다. 합친 앱은 저장·동기화 길이 바뀌었다. 위 표는 ② 의 일부(5번)만 다시 본다. ①의 큰 당겨오기·③·④ 를 다시 보면 약 30분(추정) 더 든다. 평가자의 제안은 5번에서 중계기를 켠 김에 함께 보는 것이다.
+- 기기 간 전송(F9)은 기기가 하나라 이번에도 확인 불가다.
