@@ -45,12 +45,13 @@ const QUICK = ['오늘', '내일', '다음 월요일', '오늘 저녁'];
 const quickCount = async () => Promise.all(QUICK.map((n) => btn(p, n).count()));
 // 시계판에서 「오후 4:00」 을 고른다: 시계판의 4시 방향을 누르고(분 00 그대로) 「오후」 를 고른다
 async function pickFourPm() {
-  const dial = await p.evaluate(() => {
-    const n = [...document.querySelectorAll('flt-semantics, flt-semantics input')].find((x) => (x.getAttribute('aria-label') || '').startsWith('시계'));
-    const r = n?.closest('flt-semantics')?.getBoundingClientRect();
-    return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2, r: Math.min(r.width, r.height) / 2 } : null;
-  });
-  if (!dial) throw new Error('시각 창에 시계판 「시계」 가 없음');
+  // 시계판 「시계」 는 웹의 접근성 트리에 노드가 없다(2026-12-27 실제 확인, 앱 결함으로 따로 적음. 계약 4장의 이름 표에는 없는 이름이라
+  // 이 기준의 판정으로 쓰지 않는다). 자리는 시각 창에서 보이는 단추 사이의 가운데로 잡고, 맞게 눌렸는지는 아래에서 「시 04」 로 확인한다.
+  const box = async (rx) => (await p.getByRole('button', { name: rx }).first().boundingBox({ timeout: 5000 }).catch(() => null));
+  const [hh, wheel, ok] = [await box(/^시 \d\d$/), await box(/^휠로 입력$/), await box(/^확인$/)];
+  if (!hh || !wheel || !ok) throw new Error(`시각 창의 단추가 없음: 시 ${!!hh}, 휠로 입력 ${!!wheel}, 확인 ${!!ok}`);
+  const top = hh.y + hh.height;
+  const dial = { x: (wheel.x + ok.x + ok.width) / 2, y: (top + wheel.y) / 2, r: ((wheel.y - top) / 2) * 0.85 };
   await p.mouse.click(dial.x + dial.r * 0.72 * Math.sin((2 * Math.PI) / 3), dial.y - dial.r * 0.72 * Math.cos((2 * Math.PI) / 3));
   await sleep(500);
   await btn(p, '오후').click();
