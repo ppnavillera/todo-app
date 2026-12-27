@@ -1795,3 +1795,7 @@ SPRINT3C_ANDROID=1 SPRINT3C_PHASE=2 SPRINT3C_APK="$APK" SPRINT3C_RUN=5bwire-p2-1
 | `4B-3` | PASS 14, FAIL 0. 파일 고르기는 자동으로 한 번에 됨(42 없음) | 03:11~03:17 |
 
 매번 앞에서 `app-debug.apk` 의 SHA 앞 `9d9d9ffebd8f19fb`, PRI 31~97, NI 0, 「설정」 287~357ms, ANR 창 없음을 확인했다. 로그는 `re5/reg-*.out`. 로그아웃 창이 떠서 막힌 검사는 없다.
+
+### 8. 3C 1단계 B13~B16·B19 — PASS 12, FAIL 0 (03:19~04:05, load 1.6~2.5)
+
+B13(주기 작업의 별도 엔진)·B14·B15(R1·R2)·B16(R3)·B19 가 모두 PASS 다(`re5/reg-3C.out`). JWT 는 3600초다. B13 이 PASS 이므로 JWT 창을 막는 까닭은 여기에는 없다. B17·B18 은 재지 않았다.
