@@ -1780,3 +1780,15 @@ SPRINT3C_ANDROID=1 SPRINT3C_PHASE=2 SPRINT3C_APK="$APK" SPRINT3C_RUN=5bwire-p2-1
 ### 6. F9·F10·F14·K2 — PASS 16/16 (02:44~02:56, 첫째 apk)
 
 `sprint-3C-fix-android.sh` 의 N1~N16 이 모두 PASS 다(`re5/reg-fix.out`). F9 = N1(자동 백업 막힘. 기기 간 전송은 확인 불가), F10 의 H3 = N15, F14 S18 = N2~N7·N14, K2 = N16(거절 `kept` 1줄, 강제 종료 뒤에도 남음, 영구 삭제된 할 일의 글은 `held`). 한글 조합 중 홈(N10~N13)도 남는다.
+
+### 7. F12 (A1~A3) 과 안드로이드 회귀 — PASS (02:56~03:17, load 1.6~3.6)
+
+| 검사 | 결과 | 시각 |
+|---|---|---|
+| `3B` (A1~A3 포함) | PASS 13, FAIL 0 | 02:56~02:59 |
+| `4B-2` | PASS 6, FAIL 0 | 02:59~03:04 |
+| `4B-1` | PASS 4, FAIL 0 | 03:04~03:06 |
+| `4A-2` | PASS, FAIL 0 | 03:06~03:11 |
+| `4B-3` | PASS 14, FAIL 0. 파일 고르기는 자동으로 한 번에 됨(42 없음) | 03:11~03:17 |
+
+매번 앞에서 `app-debug.apk` 의 SHA 앞 `9d9d9ffebd8f19fb`, PRI 31~97, NI 0, 「설정」 287~357ms, ANR 창 없음을 확인했다. 로그는 `re5/reg-*.out`. 로그아웃 창이 떠서 막힌 검사는 없다.
