@@ -577,8 +577,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       );
       setState(() {});
     }
-    if (limited &&
-        await session.engine.checklistIsFull(id)) {
+    if (limited && await session.engine.checklistIsFull(id)) {
       final notice = await _checklistLimitText();
       if (mounted && _boundId == id) {
         _showToast(notice);

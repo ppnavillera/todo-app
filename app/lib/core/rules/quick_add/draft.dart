@@ -136,11 +136,7 @@ class QuickAddDrafts {
   }
 
   /// 지난 실행에서 적어 둔 글을 되살린다. [giveBack] 과 같되, 먼저 실패해 돌아온 것이 있어도 그 앞이다.
-  void giveOlder(
-    QuickAddDraftKey key,
-    String text, {
-    QuickAddOrigin? origin,
-  }) {
+  void giveOlder(QuickAddDraftKey key, String text, {QuickAddOrigin? origin}) {
     _older = true;
     try {
       giveBack(key, text, origin: origin);

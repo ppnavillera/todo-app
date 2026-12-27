@@ -94,7 +94,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _error = null;
     });
     try {
-      await logOut(auth: ref.read(appServicesProvider).auth, backgroundSync: widget.backgroundSync, onUserLogout: widget.onUserLogout, onLogoutFailed: widget.onLogoutFailed);
+      await logOut(
+        auth: ref.read(appServicesProvider).auth,
+        backgroundSync: widget.backgroundSync,
+        onUserLogout: widget.onUserLogout,
+        onLogoutFailed: widget.onLogoutFailed,
+      );
       // 인증 상태 변화로 첫 화면(로그인)이 바뀌어 있다. 이 화면 위에 쌓인 경로를 걷어 낸다.
       navigator.popUntil((route) => route.isFirst);
     } on AuthFailure catch (e) {
@@ -117,9 +122,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           button: true,
           onTap: () => Navigator.of(context).maybePop(),
           excludeSemantics: true,
-          child: IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => unawaited(Navigator.of(context).maybePop())),
+          child: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () => unawaited(Navigator.of(context).maybePop()),
+          ),
         ),
-        title: Semantics(header: true, label: s.settingsTitle, excludeSemantics: true, child: const Text(s.settingsTitle)),
+        title: Semantics(
+          header: true,
+          label: s.settingsTitle,
+          excludeSemantics: true,
+          child: const Text(s.settingsTitle),
+        ),
       ),
       body: SafeArea(
         child: Align(
@@ -138,7 +151,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                     child: Semantics(
                       liveRegion: true,
-                      child: Text(s.proSwitchOffline, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                      child: Text(
+                        s.proSwitchOffline,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
                     ),
                   ),
                 const Divider(),
@@ -160,7 +178,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Semantics(
                       label: s.a11yAuthError,
-                      child: Text(_error!, key: const Key('logout-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                      child: Text(
+                        _error!,
+                        key: const Key('logout-error'),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
                     ),
                   ),
               ],
