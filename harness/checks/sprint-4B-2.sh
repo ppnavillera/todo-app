@@ -183,6 +183,15 @@ new_rule_files = [f for f in changed if f.startswith('app/lib/core/rules/')]
 # 4B-2 규칙 파일의 색인 산술(+1·-1)과 우연히 같은 값이라 걸리는 것을 막는다(4B-3 평가 1회차에서 그 후보 15줄을 하나씩 보고 거짓 양성으로 판정).
 end_pol_names = set(re.findall(r'^const +[A-Za-z_<>?, ]+ +([A-Za-z_][A-Za-z0-9_]*) *=', show(END, 'app/lib/core/rules/policies/policies.dart'), re.M))
 lit_new = [l for l in lit if any(f in l for f in new_rule_files) and (m := re.match(r'후보 ([A-Za-z_][A-Za-z0-9_]*)=', l)) and m.group(1) in end_pol_names]
+# 5B 합치기 3단계에서 갱신: 뒤 스프린트가 상수의 값을 바꿔(예: endConditionChoiceCount 3→2, 5A 결6) END 때부터 그대로인 줄의 숫자와
+# 우연히 같아진 것만 뺀다. 값이 그대로인 상수, 또는 END 뒤에 새로 쓰거나 고친 줄이면 전처럼 후보로 센다.
+end_pol_vals = dict(re.findall(r'^const +[A-Za-z_<>?, ]+ +([A-Za-z_][A-Za-z0-9_]*) *= *([^;]+);', show(END, 'app/lib/core/rules/policies/policies.dart'), re.M))
+def became_same(l):
+    m = re.match(r'후보 ([A-Za-z_][A-Za-z0-9_]*)=(\S+)\s+(\S+?):\d+:(.*)$', l)
+    return bool(m) and end_pol_vals.get(m.group(1), m.group(2)).strip() != m.group(2) and m.group(4) in show(END, m.group(3)).splitlines()
+lit_same = [l for l in lit_new if became_same(l)]
+for l in lit_same: print(f'INFO A6 뒤에 값이 바뀌어 우연히 같아진 후보(제외): {l}')
+lit_new = [l for l in lit_new if l not in lit_same]
 big = [f for f in sh('git', 'grep', '-nE', r'(^|[^0-9A-Za-z_.])(3000|5000|15000)([^0-9]|$)', END, '--', 'app/lib/data', 'app/lib/features', 'app/lib/platform', 'app/lib/app').splitlines() if not re.search(r':\s*//', f)]
 qa = read('app/lib/features/quick_add/quick_add.dart')
 qa_lit = re.findall(r'Color\(0x[0-9A-Fa-f]{8}\)', qa)
