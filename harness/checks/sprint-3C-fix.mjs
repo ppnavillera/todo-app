@@ -481,7 +481,10 @@ await group('S18', async () => {
   await check('P3-한도', async () => {
     const c = await mkTask(`slim${st}`, { kind: 'checklist' }); await ins(T, 'checklist_items', Array.from({ length: 19 }, (_, i) => ({ id: uid(), task_id: c.id, title: `i${i}`, sort_order: i }))); await waitRow(B, c.title); await sleep(6000); await collect(B);
     await D.openDetailByRow(B, c.title); const f = tb(B, '항목 추가').first(); if (!(await f.count())) { await B.mouse.move(1100, 600); await B.mouse.wheel(0, 900); await sleep(700); } await typeIn(B, f, 'OVER'); await D.closeDetail(B); await sleep(2500);
-    const n = await notes(B); await shot(B, 'p3-limit'); await D.openDetailByRow(B, c.title); await sleep(700); await tb(B, '항목 추가').first().click(); await sleep(600); await shot(B, 'p3-limit-reopen'); const v = await tb(B, '항목 추가').first().inputValue().catch(() => null); const cnt = (await items(c.id)).length;
+    const n = await notes(B); await shot(B, 'p3-limit'); await D.openDetailByRow(B, c.title); await sleep(700); await shot(B, 'p3-limit-toast');
+    // 다시 열면 한도 까닭의 토스트가 화면 아래의 그 칸을 덮는다(f223a5c) → 닫힌 뒤 칸을 누르고 값을 읽는다
+    if (!(await until(async () => !(await L.nodes(B)).some((x) => x.label.startsWith('상세 안내') || x.all.startsWith('상세 안내')), 8000, 200)).ok) throw new Error('다시 연 상세의 안내가 8초 안에 닫히지 않음');
+    await typeIn(B, tb(B, '항목 추가').first(), ''); await sleep(600); await shot(B, 'p3-limit-reopen'); const v = await tb(B, '항목 추가').first().inputValue().catch(() => null); const cnt = (await items(c.id)).length;
     await typeIn(B, tb(B, '항목 추가').first(), '', { clear: true }); await D.closeDetail(B);
     need({ [`한도 안내(${n.join(';')})`]: n.length > 0, [`다시 열면 글이 칸에 있음(${v})`]: v === 'OVER', [`서버 19개(${cnt})`]: cnt === 19 }); return `한도 → 안내 「${n.join(';')}」, 다시 열면 칸에 「OVER」, 서버 19개 그대로`;
   }, [B]);
