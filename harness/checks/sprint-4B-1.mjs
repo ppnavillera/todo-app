@@ -712,16 +712,17 @@ async function account1() {
     if (mid !== 'OffD' || !so.ok) throw new Error(`오프라인 동안 서버 ${mid}, 복구 뒤 ${so.ok}`);
     out.push(`오프라인에서 OffD → OffD2·닫기 → 복구 뒤 서버 OffD2 (${so.ms}ms)`);
     // C9 갈아 끼우기 (1400 패널)
+    // 행 순서가 실행마다 달라 SwapB 가 창 밖이면 굴리기 전의 자리를 눌러 다른 할 일이 열린다. 휠로 굴리면 「친 직후」 가 아니게 되므로
+    // 두 행을 맨 위에 두어 굴리지 않고 누른다(5B 합치기 3단계).
+    await patch(t, 'tasks', `id=eq.${swA.id}`, { sort_order: -2e9 }); await patch(t, 'tasks', `id=eq.${swB.id}`, { sort_order: -2e9 + 1 });
     const { ctx: c3, p: q } = await newPage('a13-1400', { w: 1400, h: 900, state });
     await L.openLoggedIn(q, openFlutter);
     await until(async () => (await D.rowLocator(q, 'SwapA').count()) > 0, SYNC_WAIT);
+    const yB = await until(async () => { const r = await D.rowLocator(q, 'SwapB').boundingBox(); return r && r.y + r.height < 900; }, SYNC_WAIT, 300);
+    if (!yB.ok) throw new Error('SwapB 행이 창 안에 없음(준비)');
     await D.openDetailByRow(q, 'SwapA');
     await typeField(q, tb(q, '상세 제목'), 'SwapA2', { delay: 10 });
-    // 행 순서가 실행마다 달라 SwapB 가 창 밖일 수 있다. 스크롤이 화면에 반영되기 전에 누르면 다른 행이 눌리므로 자리가 멈춘 뒤 누른다.
-    // 「친 직후」 를 지키려고 SwapB 를 먼저 보이게 하지 않고, 멈춤 확인도 짧게(150ms 간격) 한다.
-    { const row = D.rowLocator(q, 'SwapB'); await row.scrollIntoViewIfNeeded(); let y = null;
-      const still = await until(async () => { const r = await row.boundingBox(); const same = !!r && y !== null && Math.abs(r.y - y) < 0.5; y = r?.y ?? null; return same; }, 5000, 150);
-      if (!still.ok) throw new Error('SwapB 행의 자리가 멈추지 않음'); await row.click(); }
+    await D.rowLocator(q, 'SwapB').click();
     await sleep(3500);
     const a = (await taskById(t, swA.id, 'title'))?.title, b = (await taskById(t, swB.id, 'title'))?.title;
     const shown = await fieldValue(q, '상세 제목').catch(() => null);
