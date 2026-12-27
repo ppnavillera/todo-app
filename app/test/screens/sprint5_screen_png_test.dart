@@ -219,11 +219,7 @@ Future<void> Function(WidgetTester) _presses(List<String> labels) =>
 
 void main() {
   if (_out == null) {
-    // 건너뛴 시험으로 잡히지 않게 통과하는 시험 하나만 둔다.
-    test(
-      '§5.6·§5.10 화면 PNG 는 SCREEN_PNG_DIR 를 준 때만 만든다',
-      () => expect(_out, isNull),
-    );
+    test('§5.6·§5.10 화면 PNG 는 SCREEN_PNG_DIR 를 준 때만 만든다', () {}, skip: true);
     return;
   }
   setUpAll(() async {
