@@ -196,7 +196,7 @@ void main() {
   // 가짜 서버를 쓰므로 서버만 고쳐서는 이 시험이 실패하지 않는다.
   Future<void> expectCancelled({
     required String title,
-    required int? priority,
+    required int priority,
   }) async {
     final rows = {'서버': server('k'), '로컬': await local('k')};
     for (final MapEntry(key: where, value: row) in rows.entries) {
@@ -232,10 +232,7 @@ void main() {
         online();
         await settle();
 
-        await expectCancelled(
-          title: '내 제목',
-          priority: server('p')['priority'] as int?,
-        );
+        await expectCancelled(title: '내 제목', priority: 0);
       });
     }
   });
