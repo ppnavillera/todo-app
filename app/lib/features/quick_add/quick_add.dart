@@ -569,7 +569,12 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     _controller.addListener(_updateNote);
     _lastText = restored;
     _controller.addListener(_forgetCleared);
-    widget.drafts.listen(widget.draftKey, _takeBack, flush: _saveField);
+    widget.drafts.listen(
+      widget.draftKey,
+      _takeBack,
+      flush: _saveField,
+      field: () => _controller.text,
+    );
     WidgetsBinding.instance.addObserver(this);
     // 「#」 후보 카드는 패널 밖(시트 위)에 그려지므로 후보 계산은 입력 칸의 주인인 여기서 하고 결과만 카드에 넘긴다.
     widget.candidates.onPick = _pickCandidate;

@@ -19,6 +19,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
     this.backgroundSync,
     required this.pro,
     required this.onSetPro,
+    this.onSaveTyped,
     this.onUserLogout,
     this.onLogoutFailed,
   });
@@ -30,6 +31,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
   /// 서버의 plan 을 바꾼다. 오프라인·실패면 false.
   final Future<bool> Function(bool pro) onSetPro;
+
+  /// 로그아웃 전에 치던 글을 저장한다. 저장하지 못하고 글이 남은 곳의 이름을 돌려준다.
+  final Future<List<String>> Function()? onSaveTyped;
 
   /// 로그아웃을 눌렀다 (`logOut`).
   final void Function()? onUserLogout;
@@ -84,6 +88,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ),
   );
 
+  /// 저장하지 못한 글이 있다: 로그아웃할지 사용자가 정한다. 「취소」·바깥을 눌러 닫기면 false 이고 아무것도 지우지 않는다.
+  Future<bool> _confirmUnsaved(List<String> places) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        void cancel() => Navigator.of(context).pop(false);
+        void confirm() => Navigator.of(context).pop(true);
+        return AlertDialog(
+          title: const Text(s.logoutUnsavedTitle),
+          content: Text(s.logoutUnsavedBody(places)),
+          actions: [
+            Semantics(
+              label: s.a11yLogoutUnsavedCancel,
+              container: true,
+              button: true,
+              onTap: cancel,
+              excludeSemantics: true,
+              child: TextButton(
+                onPressed: cancel,
+                child: const Text(s.dialogCancel),
+              ),
+            ),
+            Semantics(
+              label: s.a11yLogoutUnsavedConfirm,
+              container: true,
+              button: true,
+              onTap: confirm,
+              excludeSemantics: true,
+              child: TextButton(
+                onPressed: confirm,
+                child: const Text(s.logoutButton),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    return confirmed ?? false;
+  }
+
   Future<void> _logout() async {
     if (_busy) {
       return;
@@ -94,6 +138,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _error = null;
     });
     try {
+      final left = await widget.onSaveTyped?.call() ?? const <String>[];
+      if (!mounted || (left.isNotEmpty && !await _confirmUnsaved(left))) {
+        return;
+      }
+      if (!mounted) {
+        return;
+      }
       await logOut(
         auth: ref.read(appServicesProvider).auth,
         backgroundSync: widget.backgroundSync,

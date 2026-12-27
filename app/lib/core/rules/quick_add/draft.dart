@@ -6,6 +6,8 @@
 /// 공백만 있는 글은 빈 칸으로 보고 보관하지 않는다 (Q61: 공백 제목은 저장이 막히므로 닫은 뒤 되살아나 뒤 입력에 붙지 않게 한다).
 library;
 
+import 'dart:async';
+
 import '../schedule/schedule_draft.dart';
 import 'returned_text.dart';
 
@@ -38,6 +40,22 @@ class QuickAddDrafts {
 
   /// 열린 창이 지금 칸의 글을 적는 함수 ([flushOpen]).
   final Map<QuickAddDraftKey, void Function()> _flushers = {};
+
+  /// 열린 창의 지금 칸 글 ([unsent]).
+  final Map<QuickAddDraftKey, String Function()> _fields = {};
+
+  /// 만드는 중인 것의 표 → (칸, 끝남).
+  final Map<String, ({QuickAddDraftKey key, Completer<void> ended})>
+  _sendingNow = {};
+
+  /// 만드는 중인 것이 모두 끝나면(만들었거나 돌려놓으면) 끝난다.
+  Future<void> get settled =>
+      Future.wait([for (final s in _sendingNow.values) s.ended.future]);
+
+  /// [key] 칸에 아직 만들지 않은 글이 있는가: 열린 창이면 칸의 글, 아니면 보관한 글. 만드는 중인 것도 센다.
+  bool unsent(QuickAddDraftKey key) =>
+      (_fields[key]?.call() ?? restore(key)).trim().isNotEmpty ||
+      _sendingNow.values.any((s) => s.key == key);
 
   /// 앱이 꺼져도 남아야 하는 글을 적는 곳. 열쇠는 칸(`general`·`subtask`)이나 만드는 중(`…:send:<번호>`), 값이 null 이면
   /// 지운다. 한 번에 넘긴 것은 한 번에 적는다. 없으면 메모리에만 둔다.
@@ -97,12 +115,16 @@ class QuickAddDrafts {
     // 보낸 글은 이제 칸의 것이 아니다: 되살린 글이 보관함에 남으면 저장을 기다리는 사이 다시 연 창에 또 보인다.
     _remember(key, '');
     final ticket = '${key.name}:send:${++_tickets}';
+    _sendingNow[ticket] = (key: key, ended: Completer<void>());
     save?.call({ticket: _row(sent, origin), key.name: null});
     return ticket;
   }
 
   /// 보낸 것을 만들었다.
-  void done(String ticket) => save?.call({ticket: null});
+  void done(String ticket) {
+    save?.call({ticket: null});
+    _sendingNow.remove(ticket)?.ended.complete();
+  }
 
   /// 보관함은 그대로 두고 [key] 칸의 지금 글만 적는다 (창이 열려 있는 동안).
   void note(QuickAddDraftKey key, String text, {QuickAddOrigin? origin}) =>
@@ -174,6 +196,7 @@ class QuickAddDrafts {
       );
     }
     save?.call({key.name: _rowOrNull(text, from), ?ticket: null});
+    _sendingNow.remove(ticket)?.ended.complete();
   }
 
   /// 열린 창이 돌려받겠다고 알린다. 닫을 때 [unlisten].
@@ -181,8 +204,12 @@ class QuickAddDrafts {
     QuickAddDraftKey key,
     QuickAddReceiver receiver, {
     void Function()? flush,
+    String Function()? field,
   }) {
     _receivers[key] = receiver;
+    if (field != null) {
+      _fields[key] = field;
+    }
     if (flush != null) {
       _flushers[key] = flush;
     }
@@ -192,6 +219,7 @@ class QuickAddDrafts {
     if (_receivers[key] == receiver) {
       _receivers.remove(key);
       _flushers.remove(key);
+      _fields.remove(key);
     }
   }
 

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../core/clock/clock.dart';
 import '../core/clock/scheduler.dart';
+import '../core/rules/policies/policies.dart';
 import '../core/rules/quick_add/draft.dart';
 import '../data/local/local_store.dart';
 import '../data/sync/sync_engine.dart';
@@ -202,6 +203,85 @@ class SyncSession {
   /// [dispose] 는 [work] 가 끝난 뒤에 DB 를 닫는다.
   void trackClosing(Future<void> work) =>
       _closing.add(work.then<void>((_) {}, onError: (Object _) {}));
+
+  final Set<Future<Set<TypedPlace>> Function()> _saveHooks = {};
+  final Set<Future<void>> _saving = {};
+
+  /// 로그아웃 전에 치던 글을 저장하고 저장하지 못한 곳을 돌려줄 화면이 걸어 둔다.
+  void addSaveHook(Future<Set<TypedPlace>> Function() hook) =>
+      _saveHooks.add(hook);
+
+  void removeSaveHook(Future<Set<TypedPlace>> Function() hook) =>
+      _saveHooks.remove(hook);
+
+  /// 닫힌 화면이 맡긴 저장. [saveTypedText] 가 끝나기를 기다린다.
+  void trackSave(Future<Object?> work) {
+    late final Future<void> tracked;
+    tracked = work
+        .then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() => _saving.remove(tracked));
+    _saving.add(tracked);
+  }
+
+  /// 로그아웃을 누른 뒤, 끊기 **전에** (ITEM-116, 사람 결정 2026-12-27): 치던 글 가운데 저장할 수 있는 것을 저장하고, 저장하지
+  /// 못하고 남는 곳을 돌려준다. 비었으면 잃을 글이 없다. 아무것도 지우지 않는다. 저장은 로컬 DB 까지다(대기열은 남아 다음에 보낸다).
+  Future<Set<TypedPlace>> saveTypedText() async {
+    final left = <TypedPlace>{};
+    const limit = Duration(milliseconds: logoutSaveTimeoutMs);
+    // 웹: 닫힌 페이지가 남긴 글도 저장해 본다. 당겨오기를 기다려야 해서 끝나지 않을 수 있다. 남으면 아래 기록 확인에 걸린다.
+    if (journal?.hasEntries ?? false) {
+      try {
+        await _restoreTyped().timeout(limit);
+      } on Object {
+        // 기록은 남아 있다.
+      }
+    }
+    try {
+      await _saveInto(left).timeout(limit);
+    } on Object {
+      left.add(TypedPlace.pending);
+    }
+    if (quickAddDrafts.unsent(QuickAddDraftKey.general)) {
+      left.add(TypedPlace.quickAdd);
+    }
+    if (quickAddDrafts.unsent(QuickAddDraftKey.subtask)) {
+      left.add(TypedPlace.subtask);
+    }
+    if (checklistAddDrafts.values.any((text) => text.trim().isNotEmpty)) {
+      left.add(TypedPlace.add);
+    }
+    if (unsaved.windows.isNotEmpty) {
+      left.add(TypedPlace.window);
+    }
+    // 웹: 이 화면들에서 걸리지 않았는데 남은 기록은 다른 탭이나 닫힌 페이지의 것이다.
+    if (left.isEmpty && (journal?.hasEntries ?? false)) {
+      left.add(TypedPlace.otherPage);
+    }
+    return left;
+  }
+
+  Future<void> _saveInto(Set<TypedPlace> left) async {
+    await _draftsLoaded;
+    for (final hook in [..._saveHooks]) {
+      left.addAll(await hook());
+    }
+    await quickAddDrafts.settled;
+    while (_saving.isNotEmpty) {
+      await Future.wait([..._saving]);
+    }
+    if (draftRows.enabled) {
+      // 읽지 못해 화면에 되살리지 못한 지난 글이 남아 있을 수 있다.
+      for (final key in (await store.drafts()).keys) {
+        if (key.startsWith('add:')) {
+          left.add(TypedPlace.add);
+        } else if (key.startsWith('quick:${QuickAddDraftKey.general.name}')) {
+          left.add(TypedPlace.quickAdd);
+        } else if (key.startsWith('quick:${QuickAddDraftKey.subtask.name}')) {
+          left.add(TypedPlace.subtask);
+        }
+      }
+    }
+  }
 
   /// 사용자가 로그아웃을 눌렀다: 이 계정의 치던 글 기록과 저장 전 글을 지운다 (사람 결정 2026-12-26). 세션이 끊긴 것만으로는
   /// 지우지 않는다.

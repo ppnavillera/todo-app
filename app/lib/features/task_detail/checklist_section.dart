@@ -55,6 +55,9 @@ class ChecklistDrafts {
 
   bool edited(String id) => _titles.containsKey(id);
 
+  /// 저장하지 않은 고친 제목이 있는가. 비워 둔 칸(지우려는 것)은 세지 않는다.
+  bool get hasTitles => _titles.values.any((d) => d.text.trim().isNotEmpty);
+
   void type(String id, String text) {
     final base = _titles[id]?.base ?? shown[id] ?? '';
     if (text == base) {

@@ -1,4 +1,21 @@
 import '../core/rules/quick_add/draft.dart';
+import 'screen_strings.dart' as str;
+
+/// 로그아웃 전에 저장하지 못하고 글이 남은 곳 (ITEM-116). [label] 은 알림 창에 보이는 이름이다.
+enum TypedPlace {
+  text(str.unsavedText),
+  item(str.unsavedItem),
+  add(str.unsavedAdd),
+  quickAdd(str.unsavedQuickAdd),
+  subtask(str.unsavedSubtask),
+  tag(str.unsavedTag),
+  window(str.unsavedWindow),
+  otherPage(str.unsavedOtherPage),
+  pending(str.unsavedPending);
+
+  const TypedPlace(this.label);
+  final String label;
+}
 
 /// 한 계정의 아직 저장하지 않은 글 (사람 결정 2026-12-26). 세션이 끊겨도 `AuthGate` 가 들고 있다가 같은 계정이 다시
 /// 들어오면 새 묶음에 넘긴다. 다른 계정이 들어오거나 스스로 로그아웃하면 버린다.

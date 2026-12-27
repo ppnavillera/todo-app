@@ -149,6 +149,10 @@ const Set<String> rejectingSqlStates = {'23502', '23503', '23505', '23514'};
 /// 넘으면 그 요청을 끊고 HTTP 연결 묶음을 새로 만든 뒤 일시 오류로 보아 [syncRetryIntervalMs] 뒤에 다시 보낸다.
 const int remoteRequestTimeoutMs = 15000;
 
+/// 로그아웃 전에 치던 글의 저장을 기다리는 시간의 상한(ms) (ITEM-116, 새로 정함 〔바뀔 수 있음〕). 넘으면 저장하지 못한 것으로 보고
+/// 사용자에게 묻는다.
+const int logoutSaveTimeoutMs = 5000;
+
 /// 00 §8.1 로컬 DB 를 닫을 때 「열기가 끝나기를 기다리는」 시간의 상한(ms) — (새로 정함) 스프린트 3 단계 1, 1T 권장 수정 2. Q67.
 /// 열기가 영영 끝나지 않아도 닫기는 이 시간 뒤에 이어서 한다.
 const int localStoreCloseWaitMs = 5000;

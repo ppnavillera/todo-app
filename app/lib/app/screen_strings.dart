@@ -104,6 +104,24 @@ const String resetSaveButton = '저장';
 const String settingsTitle = '설정';
 const String logoutButton = '로그아웃';
 
+/// 저장하지 못한 글이 있는데 로그아웃을 눌렀을 때의 창 (ITEM-116, 새로 정함, 사람 결정 2026-12-27).
+const String logoutUnsavedTitle = '저장하지 않은 글이 있습니다';
+String logoutUnsavedBody(Iterable<String> places) =>
+    '${places.join(', ')}에 남은 글은 로그아웃하면 지워집니다.';
+const String a11yLogoutUnsavedConfirm = '로그아웃하기';
+const String a11yLogoutUnsavedCancel = '로그아웃 취소';
+
+/// 위 창이 알리는 「글이 남은 곳」 (새로 정함).
+const String unsavedText = '제목·본문';
+const String unsavedItem = '체크 항목';
+const String unsavedAdd = '항목 추가';
+const String unsavedQuickAdd = '빠른 추가';
+const String unsavedSubtask = '하위 할 일';
+const String unsavedTag = '태그';
+const String unsavedWindow = '저장하지 않고 닫힌 창';
+const String unsavedOtherPage = '다른 탭에 치던 글';
+const String unsavedPending = '저장이 끝나지 않은 글';
+
 /// 「Pro 사용」 스위치 (5A 계약 4.6, 새로 정함).
 const String proSwitchTitle = 'Pro 사용';
 const String proSwitchDescription = '시험용 전환입니다. 실제 결제는 일어나지 않습니다.';

@@ -228,6 +228,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     WidgetsBinding.instance.addObserver(this);
     widget.session.engine.addInputFlusher(_flushForJudgment);
     widget.session.addEndHook(_flushForSessionEnd);
+    widget.session.addSaveHook(_saveBeforeLogout);
     _titleFocus.addListener(_onTitleFocus);
     _bodyFocus.addListener(_onBodyFocus);
     _autosave = _makeAutosave(widget.taskId, '', '');
@@ -251,6 +252,31 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
     _autosave.flushNow();
     await Future.wait([_lastSave, _flushItems()]);
+  }
+
+  /// 로그아웃을 누른 뒤, 끊기 전: 치던 제목·본문·항목을 저장하고 저장하지 못한 곳을 돌려준다. 취소하면 상세는 그대로다.
+  /// 비워 둔 항목 제목은 지우지 않고 둔다. 태그 칸의 글은 저장하는 칸이 아니다.
+  Future<Set<TypedPlace>> _saveBeforeLogout() async {
+    final id = _boundId;
+    _autosave.flushNow();
+    await _lastSave;
+    // 앞의 저장이 실패했으면 한 번 더 한다.
+    await (_lastSave = _save(id, _title.text, _body.text));
+    await _flushItems(blanks: false);
+    if (!mounted || _boundId != id) {
+      return {};
+    }
+    final textLeft =
+        _task != null &&
+        ((_savableTitle(_title.text) && _title.text != _texts.title.base) ||
+            normalizeContent(_body.text) !=
+                normalizeContent(_texts.content.base));
+    return {
+      if (textLeft) TypedPlace.text,
+      if (_drafts.hasTitles) TypedPlace.item,
+      if (_drafts.add.trim().isNotEmpty) TypedPlace.add,
+      if (_tagOpen && _tagText.text.trim().isNotEmpty) TypedPlace.tag,
+    };
   }
 
   DraftSlot get _tagDraft => widget.session.draft('tag-input:$_boundId');
@@ -282,6 +308,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     WidgetsBinding.instance.removeObserver(this);
     widget.session.engine.removeInputFlusher(_flushForJudgment);
     widget.session.removeEndHook(_flushForSessionEnd);
+    widget.session.removeSaveHook(_saveBeforeLogout);
     _leaveAll();
     _toastTimer?.cancel();
     _tagFocusTimer?.cancel();
@@ -402,6 +429,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     _autosave.flushNow();
     // 치던 체크리스트 글도 내보낸다 (S18·P3). 빈 행 정리는 이것까지 끝난 뒤에 판정한다.
     final saving = Future.wait([_lastSave, _flushItems()]);
+    widget.session.trackSave(saving); // 곧바로 로그아웃해도 이 저장을 기다린다
     _autosave.dispose();
     // 더하지 못한 「항목 추가」 글은 다시 열 때까지 둔다.
     if (_drafts.add.trim().isNotEmpty) {

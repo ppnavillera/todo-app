@@ -10,6 +10,9 @@ Route<void> settingsRoute(SyncSession session) => MaterialPageRoute<void>(
     backgroundSync: session.backgroundSync,
     pro: session.pro,
     onSetPro: (pro) => session.engine.setPlan(pro: pro),
+    onSaveTyped: () async => [
+      for (final place in await session.saveTypedText()) place.label,
+    ],
     onUserLogout: session.eraseTypedText,
     onLogoutFailed: session.logoutFailed,
   ),
