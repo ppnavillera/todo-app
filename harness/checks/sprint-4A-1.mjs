@@ -858,7 +858,14 @@ try {
     if (!s?.refresh) throw new Error('로그아웃 전 저장된 갱신 토큰을 못 찾음');
     await SEL.settings(pf).click();
     await SEL.logout(pf).click();
-    await SEL.emailStart(pf).waitFor({ timeout: STEP_LIMIT });
+    // 이 세션에서는 친 글이 없다 → 확인 창(ITEM-116, 사람 결정 2026-12-27, 948fe7d·a185832)은 뜨면 안 된다. 뜨면 누르지 않고 실패로 둔다.
+    const popup = () => pf.getByText('저장하지 않은 글이 있습니다', { exact: false }).count();
+    const out1 = await until(async () => ((await popup()) ? 'popup' : (await SEL.emailStart(pf).count()) ? 'login' : null), STEP_LIMIT);
+    if (out1.value === 'popup') {
+      const where = await pf.getByText('로그아웃하면 지워집니다', { exact: false }).first().textContent({ timeout: 2000 }).catch(() => '본문을 못 읽음');
+      throw new Error(`저장하지 않은 글이 없는데 로그아웃 확인 창이 뜸: 「${where}」 → ${await shot(pf, 'a16-popup')}`);
+    }
+    if (out1.value !== 'login') throw new Error('로그아웃 뒤 첫 화면이 안 뜸');
     await openFlutter(pf, APP_URL, { limitMs: LOAD_LIMIT });
     const again = await until(async () => (await SEL.emailStart(pf).count()) === 1, LOAD_LIMIT);
     const loadedAfter = await SEL.listLoaded(pf).count();

@@ -413,14 +413,18 @@ try:
     nodes = dump()
     if detail_open(nodes): close_detail()
     # ── 9 설정 → 로그아웃 ──
-    nodes = dump(); m = find_name(nodes, '메뉴 열기'); s9 = False
+    nodes = dump(); m = find_name(nodes, '메뉴 열기'); s9 = False; lo_pop = None
     if m:
         tap(m); nodes = wait_screen(lambda n: has_name(n, '설정'), 20); s_ = find_name(nodes, '설정')
         if s_:
             tap(s_); nodes = wait_screen(lambda n: has_name(n, '로그아웃'), 20); lo = find_name(nodes, '로그아웃')
             if lo:
-                tap(lo); nodes = wait_screen(lambda n: has_name(n, '이메일로 로그인'), 30); s9 = has_name(nodes, '이메일로 로그인')
-    res['9 설정 → 로그아웃 → 첫 화면'] = s9
+                tap(lo)
+                # 여기까지 친 글은 모두 저장했다 → 확인 창은 뜨면 안 된다. 뜨면 누르지 않고 실패로 둔다.
+                nodes = wait_screen(lambda n: has_name(n, '이메일로 로그인') or logout_popup(n), 30)
+                lo_pop = logout_popup(nodes); s9 = has_name(nodes, '이메일로 로그인') and lo_pop is None
+                step(f'9 로그아웃 확인 창: {lo_pop or "없음"}')
+    res['9 설정 → 로그아웃 → 첫 화면' + (f'(뜨면 안 되는 확인 창: {lo_pop})' if lo_pop else '')] = s9
     (PASS if all(res.values()) else FAIL)('A34', f'android-login.sh 「{login_line}」; ' + ', '.join(f'{k} {"OK" if v else "실패"}' for k, v in res.items()) + f' (화면 artifacts/{PFX}-*.png, 단계 {PFX}-steps.log)')
     ok35 = all(times.get(k) is not None and times[k] <= 3000 for k in ('a1', 'b1', 'b2'))
     (PASS if ok35 else FAIL)('A35', f'(a) 뒤로가기 → 로컬에서 새 빈 행 사라짐 {times.get("a1")}ms, (b) 「저장 후 추가」 탭 → 로컬 새 행 {times.get("b1")}ms·{times.get("b2")}ms (≤ 3000, 시작 = 명령 직전 기기 시각, 끝 = 기대를 본 복사의 끝)')

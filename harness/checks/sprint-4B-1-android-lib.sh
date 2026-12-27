@@ -26,6 +26,13 @@ def find_name(nodes, name):
         if name_is(n[1], name): return n
     return None
 def has_name(nodes, name): return find_name(nodes, name) is not None
+# 로그아웃 확인 창(ITEM-116, 사람 결정 2026-12-27, 948fe7d·a185832): 저장하지 못한 글이 남았을 때만 뜬다.
+# 창이 있으면 글이 남은 곳(본문 「{곳}에 남은 글은 …」), 없으면 None. 누르지 않는다.
+def logout_popup(nodes):
+    t = '\n'.join(x for n in nodes or [] for x in (n[1], n[2]) if x)
+    if '저장하지 않은 글이 있습니다' not in t: return None
+    m = re.search(r'([^\n]*)에 남은 글은 로그아웃하면 지워집니다', t)
+    return m.group(1) if m else '본문을 못 읽음'
 def open_detail_by_row(title, limit_s=30):
     """행 `{title} 열기` 를 눌러 상세(`할 일 상세`)가 열릴 때까지 기다린다. 열린 덤프를 돌려준다."""
     nodes = wait_screen(lambda n: has_name(n, f'{title} 열기'), limit_s)

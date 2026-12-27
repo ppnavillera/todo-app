@@ -93,6 +93,13 @@ def dump(limit_s=30):
         time.sleep(0.5)
 def has(nodes, d): return any(n[1] == d for n in nodes or [])
 def has_text(nodes, t): return any(t == n[1] or t == n[2] or n[1].startswith(t + '\n') or ('\n' + t) in n[1] for n in nodes or [])
+# 로그아웃 확인 창(ITEM-116, 사람 결정 2026-12-27, 948fe7d·a185832): 저장하지 못한 글이 남았을 때만 뜬다.
+# 창이 있으면 글이 남은 곳(본문 「{곳}에 남은 글은 …」), 없으면 None. 누르지 않는다.
+def logout_popup(nodes):
+    t = '\n'.join(x for n in nodes or [] for x in (n[1], n[2]) if x)
+    if '저장하지 않은 글이 있습니다' not in t: return None
+    m = re.search(r'([^\n]*)에 남은 글은 로그아웃하면 지워집니다', t)
+    return m.group(1) if m else '본문을 못 읽음'
 def find(nodes, d):
     return next((n for n in nodes or [] if n[1] == d), None)
 def wait_screen(cond, limit_s):
@@ -540,17 +547,21 @@ try:
     adb('shell', 'settings', 'put', 'system', 'user_rotation', '0'); time.sleep(3)
     # ── 8. 설정 → 로그아웃 → 주기 작업 없음 ──
     nodes = wait_screen(lambda n: has(n, '메뉴 열기'), 30)
-    s8 = False
+    s8 = False; lo_pop = None
     if tap_desc(nodes, '메뉴 열기'):
         nodes = wait_screen(lambda n: has(n, '설정'), 20)
         if tap_desc(nodes, '설정'):
             nodes = wait_screen(lambda n: has(n, '로그아웃'), 20)
             if tap_desc(nodes, '로그아웃'):
-                nodes = wait_screen(lambda n: has(n, '이메일로 로그인'), 30)
+                # 여기까지 친 글은 모두 저장했다 → 확인 창은 뜨면 안 된다. 뜨면 누르지 않고 실패로 둔다.
+                # (이름 창들은 고치지 않고 닫았고, 새 목록·빠른 추가는 서버에 만들어진 것을 봤다)
+                nodes = wait_screen(lambda n: has(n, '이메일로 로그인') or logout_popup(n), 30)
+                lo_pop = logout_popup(nodes)
+                step(f'8 로그아웃 확인 창: {lo_pop or "없음"}')
                 time.sleep(2)
-                s8 = has(nodes, '이메일로 로그인') and jobs() == 0
+                s8 = has(nodes, '이메일로 로그인') and lo_pop is None and jobs() == 0
     res = {'2 로그인→기본함': s2, '3 새 목록(이름·색·✓)': s3, '4 「+」 맨 위·REST': s4, '5 완료·되돌리기·REST open': s5,
-           f'6 정렬 우선 순위·다시 켜기 {order}': s6, '7 가로 고정 메뉴': s7, '8 로그아웃·주기 작업 0': s8}
+           f'6 정렬 우선 순위·다시 켜기 {order}': s6, '7 가로 고정 메뉴': s7, '8 로그아웃·주기 작업 0' + (f'(뜨면 안 되는 확인 창: {lo_pop})' if lo_pop else ''): s8}
     (PASS if all(res.values()) else FAIL)('A57', f'android-login.sh 「{login_line}」; ' + ', '.join(f'{k} {"OK" if v else "실패"}' for k, v in res.items()) + ' (화면 artifacts/sprint-4A-2-android-*.png)')
     (PASS if a58.get('email') and a58.get('password') else FAIL)('A58', f'로그인 칸 content-desc {a58}')
     (PASS if a63 and all(a63.values()) else FAIL)('A63(안드로이드)', f'이름 칸을 감싼 노드 content-desc 「이름」: {a63}')

@@ -275,14 +275,18 @@ try:
     res['7 우선순위 중간(REST 3)·행 체크 상자 색·상단 고정(REST)'] = s7a and color_ok and s7b
     # ── 9 설정 → 로그아웃 ──
     nodes = dump(); m = find_name(nodes, '메뉴 열기')
-    s9 = False
+    s9 = False; lo_pop = None
     if m:
         tap(m); nodes = wait_screen(lambda n: has_name(n, '설정'), 20); s_ = find_name(nodes, '설정')
         if s_:
             tap(s_); nodes = wait_screen(lambda n: has_name(n, '로그아웃'), 20); lo = find_name(nodes, '로그아웃')
             if lo:
-                tap(lo); nodes = wait_screen(lambda n: has_name(n, '이메일로 로그인'), 30); s9 = has_name(nodes, '이메일로 로그인')
-    res['9 설정 → 로그아웃 → 첫 화면'] = s9
+                tap(lo)
+                # 여기까지 친 글은 모두 저장했다 → 확인 창은 뜨면 안 된다. 뜨면 누르지 않고 실패로 둔다.
+                nodes = wait_screen(lambda n: has_name(n, '이메일로 로그인') or logout_popup(n), 30)
+                lo_pop = logout_popup(nodes); s9 = has_name(nodes, '이메일로 로그인') and lo_pop is None
+                step(f'9 로그아웃 확인 창: {lo_pop or "없음"}')
+    res['9 설정 → 로그아웃 → 첫 화면' + (f'(뜨면 안 되는 확인 창: {lo_pop})' if lo_pop else '')] = s9
     (PASS if all(res.values()) else FAIL)('A31', f'android-login.sh 「{login_line}」; ' + ', '.join(f'{k} {"OK" if v else "실패"}' for k, v in res.items()) + ' (화면 artifacts/sprint-4B-1-android-*.png)')
     (PASS if a9b and all(v for k, v in a9b.items() if not k.startswith('아래로 끈')) else FAIL)('A9b(안드로이드 adb swipe)', f'{a9b}')
     want = ['할 일 상세', '상세 제목', '상세 본문', '상세 더보기', '태그 입력', '체크리스트로 변환', '텍스트로 변환', '진행률 33%', '항목 추가', '우선순위 높음', '우선순위 중간', '우선순위 낮음', '우선순위 없음', '상단 고정', '노트로 변환', '태그', f'{T} 열기']
