@@ -149,7 +149,7 @@ const Set<String> rejectingSqlStates = {'23502', '23503', '23505', '23514'};
 /// 넘으면 그 요청을 끊고 HTTP 연결 묶음을 새로 만든 뒤 일시 오류로 보아 [syncRetryIntervalMs] 뒤에 다시 보낸다.
 const int remoteRequestTimeoutMs = 15000;
 
-/// 로그아웃 전에 치던 글의 저장을 기다리는 시간의 상한(ms) (ITEM-116, 새로 정함 〔바뀔 수 있음〕). 넘으면 저장하지 못한 것으로 보고
+/// 00 §6 로그아웃 전에 치던 글의 저장을 기다리는 시간의 상한(ms) (ITEM-116, 새로 정함 〔바뀔 수 있음〕). 넘으면 저장하지 못한 것으로 보고
 /// 사용자에게 묻는다.
 const int logoutSaveTimeoutMs = 5000;
 
@@ -838,10 +838,10 @@ const int reminderAllDayCustomMaxWeeks = 8;
 // 스프린트 5C: 알림 예약 계획 (계약 sprint-5C). 〔바뀔 수 있음〕
 // ════════════════════════════════════════════════════════════════════
 
-/// §5.10.3 (B-flutter §4.1) 안드로이드가 예약하는 구간: 앞으로 14일.
+/// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 안드로이드가 예약하는 구간: 앞으로 14일.
 const Duration reminderScheduleWindow = Duration(days: 14);
 
-/// §5.10.3 (B-flutter §4.1) 한 번에 예약하는 알림의 최대 수 (기기 예약 상한 대비).
+/// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 한 번에 예약하는 알림의 최대 수 (기기 예약 상한 대비).
 const int reminderScheduleMaxCount = 400;
 
 /// §5.10.3 (새로 정함) 줄·상세의 ⏰ 를 정할 때 「앞으로 울릴 알림」을 찾는 구간. 가까운 구간에서 먼저 보고 없을 때만 넓힌다
@@ -855,7 +855,7 @@ const List<Duration> reminderMarkSearchWindows = [
 /// ⏰ 없음, 2026-12-26 사람 결정). 상세의 지난 알림 모습은 원본에서 못 봤다.
 const bool detailReminderMarkNeedsUpcoming = true;
 
-/// §5.10.3 (B-flutter §4.1) 웹이 예약하는 구간: 다음 24시간.
+/// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 웹이 예약하는 구간: 다음 24시간.
 const Duration reminderWebWindow = Duration(hours: 24);
 
 /// §2 S9 목록 행의 왼쪽 밀기 — [추정] 원본에서 거리를 재지 않았다. 「날짜」 단추 폭의 이 비율 이상 밀고 놓으면 단추가 남는다
