@@ -189,16 +189,34 @@ void main() {
     });
   });
 
-  // 태그 작업 쪽(ㄴ 과 ㄷ 의 태그)은 고치지 않았다: 서버가 어느 할 일을 올렸는지 답에 없어, 보낸 때의 version 으로 올리면
-  // 남이 먼저 태그를 뗀 할 일의 수정이 내 것으로 보인다. 지금은 전처럼 취소하고 알린다 (글은 남는다).
-  const tagNotFixed = '합9 의 태그 작업 쪽은 아직 고치지 않았다 (merge-5b-progress.md)';
+  // 「알려진 한계」 Q224 (docs/open-questions.md): 태그 작업 쪽(ㄴ 과 ㄷ 의 태그)은 고치지 않았다. 서버가 어느 할 일을 올렸는지
+  // 답에 없어, 보낸 때의 version 으로 올리면 남이 먼저 태그를 뗀 할 일의 수정이 내 것으로 보인다. 그래서 태그 이름을 바꾼 뒤의
+  // 완료·삭제는 취소하고 알린다 (글은 남는다). 아래 시험은 바라는 동작이 아니라 지금 동작을 적은 것이다. 6A-1 에서 서버를 고치면
+  // 가짜 rename_tag 도 새 서버의 답에 맞추고, 기대를 「완료·삭제가 들어가고 안내가 없다」(expectCompleted·expectDeleted)로 바꾼다.
+  // 가짜 서버를 쓰므로 서버만 고쳐서는 이 시험이 실패하지 않는다.
+  Future<void> expectCancelled({
+    required String title,
+    required int? priority,
+  }) async {
+    final rows = {'서버': server('k'), '로컬': await local('k')};
+    for (final MapEntry(key: where, value: row) in rows.entries) {
+      expect(row['status'], 'open', reason: where);
+      expect(row['deleted_at'], isNull, reason: where);
+      expect(row['title'], title, reason: where);
+      expect(row['priority'], priority, reason: where);
+      expect(row['tags'], ['b'], reason: where);
+    }
+    expect(
+      [for (final n in notices) (n.kind, n.table, n.rowId)],
+      [(SyncNoticeKind.changedElsewhere, 'tasks', 'k')],
+    );
+    expect((await h.store.queueEntries()).where((e) => e.isPending), isEmpty);
+    await h.dispose();
+  }
 
   group('§8.3 합9 ㄴ 제목 수정의 응답을 잃음, 태그 이름 바꾸기', () {
-    for (final (name, then, check) in [
-      ('완료', complete, expectCompleted),
-      ('삭제', delete, expectDeleted),
-    ]) {
-      test('§8.3 그 뒤 $name 는 들어간다', () async {
+    for (final (name, then) in [('완료', complete), ('삭제', delete)]) {
+      test('§8.3 [알려진 한계 Q224] 그 뒤 $name 는 취소되고 알린다 (글은 남음)', () async {
         await tree();
         loseNextUpdateResponse();
         h.remote.rpcErrors.addAll(
@@ -214,9 +232,11 @@ void main() {
         online();
         await settle();
 
-        expect(server('k')['title'], '내 제목');
-        await check('k');
-      }, skip: tagNotFixed);
+        await expectCancelled(
+          title: '내 제목',
+          priority: server('p')['priority'] as int?,
+        );
+      });
     }
   });
 
@@ -230,7 +250,12 @@ void main() {
         ('삭제', delete, expectDeleted),
       ]) {
         for (final tries in [1, 3]) {
-          test('§8.3 $rpc 뒤 $name (끊긴 동안 $tries번 시도)', () async {
+          // 태그 이름 바꾸기 뒤는 「알려진 한계」 Q224 (위 expectCancelled 의 주석), 부모 완료 뒤는 들어간다.
+          final cancelled = rpc == '태그 이름 바꾸기';
+          final what = cancelled
+              ? '[알려진 한계 Q224] $rpc 뒤 $name 는 취소되고 알린다 (글은 남음)'
+              : '$rpc 뒤 $name';
+          test('§8.3 $what (끊긴 동안 $tries번 시도)', () async {
             await tree();
             offline();
             await run();
@@ -245,9 +270,13 @@ void main() {
             online();
             await settle();
 
-            expect(server('k')['priority'], 5);
-            await check('k');
-          }, skip: rpc == '태그 이름 바꾸기' ? tagNotFixed : false);
+            if (cancelled) {
+              await expectCancelled(title: 'k', priority: 5);
+            } else {
+              expect(server('k')['priority'], 5);
+              await check('k');
+            }
+          });
         }
       }
     }
