@@ -900,6 +900,11 @@ void main() {
     await tapOn(tester, semantics('설정'));
     await tapOn(tester, semantics('로그아웃'));
     await animate(tester);
+    // 저장하지 않은 글이 있어 먼저 묻는다 (사람 결정 2026-12-27). 「로그아웃」을 눌러야 버린다.
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(bed.auth.signOutCalls, 0);
+    await tapOn(tester, semantics('로그아웃하기'));
+    await animate(tester);
     await expectGone(tester);
 
     await signInAgain(tester, bed);
