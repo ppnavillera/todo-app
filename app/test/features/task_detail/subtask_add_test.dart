@@ -1,14 +1,48 @@
+import 'dart:async';
+
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart' show TextField;
 import 'package:flutter/semantics.dart' show SemanticsNode;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Key, Size;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/app/screen_strings.dart' show saveFailedNotice;
 import 'package:todo_app/core/errors/error_messages.dart';
+import 'package:todo_app/data/local/app_database.dart';
+import 'package:todo_app/data/local/drift_local_store.dart';
+import 'package:todo_app/data/remote/remote.dart' show RemoteException;
 
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
 import '../../support/menu_steps.dart';
 import '../../support/quick_add_steps.dart';
 import '../../support/sync_harness.dart';
+
+/// 쓰기가 늦거나([gate]) 실패하는([fail]) 저장소.
+class _SlowStore extends DriftLocalStore {
+  _SlowStore() : super(AppDatabase(NativeDatabase.memory()));
+
+  Completer<void>? gate;
+  bool fail = false;
+
+  void release() {
+    final held = gate;
+    gate = null;
+    held?.complete();
+  }
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) async {
+    final held = gate;
+    if (held != null) {
+      await held.future;
+    }
+    if (fail) {
+      throw StateError('저장 실패');
+    }
+    return super.transaction(action);
+  }
+}
 
 /// 하위 할 일 추가 (spec §5.5, F5, ITEM-156·157, 4B-2 A25·A26).
 void main() {
@@ -219,6 +253,161 @@ void main() {
       await closeApp(tester, bed);
     },
   );
+
+  /// 화면 자판의 ✓ (키 사건이 아니라 입력 동작).
+  Future<void> imeDone(WidgetTester tester) async {
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await settle(tester);
+  }
+
+  /// 화면 자판: 지금 칸의 글 뒤에 [more] 를 덧붙인다. 포커스가 없으면 갈 곳이 없다.
+  Future<void> imeType(WidgetTester tester, String more) async {
+    if (qaField().evaluate().isEmpty ||
+        !tester.widget<TextField>(qaField()).focusNode!.hasFocus) {
+      return;
+    }
+    final next = tester.widget<TextField>(qaField()).controller!.text + more;
+    tester.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      ),
+    );
+    await tester.pump();
+  }
+
+  Future<(AppTestBed, _SlowStore)> openSlow(
+    WidgetTester tester, {
+    Size size = const Size(500, 900),
+  }) async {
+    final store = (await tester.runAsync(() async => _SlowStore()))!;
+    final bed = await openChecklistApp(tester, size: size, store: store);
+    await openRow(tester, '장보기');
+    await tapAt(tester, semantics('하위 할일 추가'));
+    return (bed, store);
+  }
+
+  Future<void> closePanel(WidgetTester tester) async {
+    await closeQuickAddWithEsc(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+  }
+
+  for (final (frame, size) in const [
+    ('아래 시트(500)', Size(500, 900)),
+    ('오른쪽 패널(1400)', Size(1400, 900)),
+  ]) {
+    testWidgets(
+      '§5.5 Q228 $frame 저장이 3초 걸리는 동안 ✓ 로 셋: 셋 다 친 순서로 부모 아래에 생기고 순서값이 겹치지 않는다',
+      (tester) async {
+        final (bed, store) = await openSlow(tester, size: size);
+        store.gate = Completer<void>();
+        for (final title in ['첫째', '둘째', '셋째']) {
+          await imeType(tester, title);
+          await imeDone(tester);
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(tester.widget<TextField>(qaField()).controller!.text, '');
+        store.release();
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        await settle(tester);
+        final kids =
+            [
+              for (final r in await rowsOf(tester, bed))
+                if (r['parent_id'] == 't1') r,
+            ]..sort(
+              (a, b) =>
+                  (a['sort_order']! as num).compareTo(b['sort_order']! as num),
+            );
+        expect(kids.map((r) => r['title']), ['첫째', '둘째', '셋째']);
+        expect(kids.map((r) => r['sort_order']).toSet(), hasLength(3));
+        expect(qaField(), findsOneWidget, reason: '창이 열려 있다');
+        expect(tester.widget<TextField>(qaField()).focusNode!.hasFocus, isTrue);
+        await closePanel(tester);
+        expect(titleText(tester), '장보기');
+        expect(semantics('상세 뒤로'), findsNothing);
+        for (final title in ['첫째', '둘째', '셋째']) {
+          expect(semantics('하위 $title 열기'), findsOneWidget);
+        }
+        await closeApp(tester, bed);
+      },
+    );
+  }
+
+  testWidgets('§5.5 Q228 창을 닫았다 다시 연 뒤의 ✓ 도 앞의 저장 중인 것과 순서값이 겹치지 않는다', (
+    tester,
+  ) async {
+    final (bed, store) = await openSlow(tester);
+    store.gate = Completer<void>();
+    await imeType(tester, '첫째');
+    await imeDone(tester);
+    await closePanel(tester);
+    await tapAt(tester, semantics('하위 할일 추가'));
+    await imeType(tester, '둘째');
+    await imeDone(tester);
+    store.release();
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    final orders = {
+      for (final r in await rowsOf(tester, bed))
+        if (r['parent_id'] == 't1') r['title']: r['sort_order']! as num,
+    };
+    expect(orders['둘째']!, greaterThan(orders['첫째']!));
+    await closePanel(tester);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.5 Q228 저장에 실패하면 글이 칸에 남고 안내가 창 안에 보인다', (tester) async {
+    final (bed, store) = await openSlow(tester);
+    store.fail = true;
+    await imeType(tester, '첫째');
+    await imeDone(tester);
+    await tester.pump(const Duration(milliseconds: 100));
+    await settle(tester);
+    expect(tester.widget<TextField>(qaField()).controller!.text, '첫째');
+    expect(
+      find.descendant(
+        of: semantics('빠른 추가'),
+        matching: find.text(saveFailedNotice),
+      ),
+      findsOneWidget,
+    );
+    store.fail = false;
+    await imeDone(tester);
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    expect((await rowsOf(tester, bed)).map((r) => r['title']), contains('첫째'));
+    expect(find.text(saveFailedNotice), findsNothing);
+    await closePanel(tester);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.5 Q228 창이 열린 동안 서버가 하위 할 일을 거절하면 안내가 창 안에 보이고 친 제목은 남는다', (
+    tester,
+  ) async {
+    final (bed, _) = await openSlow(tester);
+    bed.harness.remote.insertErrors.add(
+      const RemoteException(status: 422, message: 'DEPTH_EXCEEDED'),
+    );
+    await imeType(tester, '첫째');
+    await imeDone(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(
+      find.descendant(
+        of: semantics('빠른 추가'),
+        matching: find.text(depthRejectionText),
+      ),
+      findsOneWidget,
+    );
+    expect((await rowsOf(tester, bed)).map((r) => r['title']), contains('첫째'));
+    await tester.pump(const Duration(seconds: 5));
+    await closePanel(tester);
+    await closeApp(tester, bed);
+  });
 
   testWidgets('§5.5 A23 노트의 ⋮ 시트에는 「하위 할일 추가」 줄이 없다', (tester) async {
     final bed = await openDetailApp(tester);

@@ -401,14 +401,178 @@ void main() {
     });
   });
 
-  group('§5.5 Q228 하위 할 일 창', () {
+  group('§5.5 Q228 하위 할 일 창 · Enter(✓)는 창을 열어 두고 다음 하위 할 일을 받는다', () {
+    const line = 'abcdefghijklmnopqrstuvwxyzabcdefghijklmn'; // 40자
+
+    for (final (name, size) in [
+      ('아래 시트', const Size(500, 900)),
+      ('가운데 대화상자', const Size(1400, 900)),
+    ]) {
+      for (final ms in [100, 200, 300]) {
+        testWidgets(
+          '§5.5 Q228 ✓ 뒤 ${ms}ms 간격으로 치는 사이 3초 걸린 저장이 끝나도 한 글자도 빠지지 않는다 · $name',
+          (tester) async {
+            final p = await open(tester, size: size, resultMode: true);
+            await send(p);
+            var waited = 0;
+            for (var i = 0; i < line.length; i++) {
+              await tester.pump(Duration(milliseconds: ms));
+              waited += ms;
+              if (waited >= 3000 && !p.pending[0].isCompleted) {
+                p.pending[0].complete('id');
+                await settle(tester);
+              }
+              await p.type(line[i]);
+            }
+            await settle(tester);
+            expect(p.pending[0].isCompleted, isTrue, reason: '저장이 치는 중에 끝났다');
+            expect(p.closed, isFalse);
+            expect(p.text, line);
+            expect(p.field.focusNode!.hasFocus, isTrue);
+            expect(tester.testTextInput.hasAnyClients, isTrue);
+            await p.enter();
+            await settle(tester);
+            expect(p.calls.map((c) => c.$1), ['장보기', line]);
+            await p.finish(1);
+            expect(p.text, '');
+            expect(p.closed, isFalse);
+            expect(p.field.focusNode!.hasFocus, isTrue);
+            await p.esc();
+            expect(p.closed, isTrue);
+            expect(p.result, isNull, reason: '부모 상세에 남는다');
+            await done(tester);
+          },
+        );
+      }
+    }
+
+    testWidgets('§5.5 Q228 저장 중의 연속 Enter 는 줄마다 순서대로 만든다', (tester) async {
+      final p = await open(tester, resultMode: true);
+      await send(p);
+      await p.type('세탁소');
+      await p.enter();
+      await settle(tester);
+      await p.type('우체국');
+      await p.enter();
+      await settle(tester);
+      expect(p.calls.map((c) => c.$1), ['장보기', '세탁소', '우체국']);
+      expect(p.text, '');
+      await p.finish(0);
+      await p.finish(1);
+      await p.finish(2);
+      expect(p.closed, isFalse);
+      await p.esc();
+      await done(tester);
+    });
+
+    testWidgets('§5.5 Q228 저장에 실패하면 창은 열린 채 보낸 글과 이어 친 글이 남는다', (tester) async {
+      final p = await open(tester, resultMode: true);
+      await send(p);
+      await p.type('세탁소');
+      await p.finish(0, null);
+      expect(p.closed, isFalse);
+      expect(p.text, '장보기 세탁소');
+      await p.esc();
+      expect(p.drafts.restore(QuickAddDraftKey.subtask), '장보기 세탁소');
+      await done(tester);
+    });
+
+    for (final (how, leave) in <(String, Future<void> Function(Panel))>[
+      ('Esc', (p) => p.esc()),
+      (
+        '뒤로 가기',
+        (p) async {
+          await p.tester.binding.handlePopRoute();
+          await settle(p.tester);
+          await p.tester.pump(const Duration(seconds: 1));
+          await settle(p.tester);
+        },
+      ),
+    ]) {
+      testWidgets('§5.5 Q228 저장 중에 $how 로 닫으면 이어 친 글은 다시 열 때 있다', (
+        tester,
+      ) async {
+        final p = await open(tester, resultMode: true);
+        await send(p);
+        await p.type('세탁소');
+        await leave(p);
+        expect(p.closed, isTrue);
+        expect(p.result, isNull);
+        await p.finish();
+        expect(p.drafts.restore(QuickAddDraftKey.subtask), '세탁소');
+        await done(tester);
+      });
+    }
+
+    testWidgets('§5.5 Q228 저장 중에 앱이 가려지면(홈) 이어 친 글을 적는다', (tester) async {
+      final kept = <String, Map<String, String>?>{};
+      final drafts = QuickAddDrafts()..save = kept.addAll;
+      final p = await open(tester, resultMode: true, drafts: drafts);
+      await send(p);
+      await p.type('세탁소');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      expect(kept['subtask']?['text'], '세탁소');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await p.finish();
+      expect(p.closed, isFalse);
+      expect(p.text, '세탁소');
+      await p.esc();
+      await done(tester);
+    });
+
+    testWidgets('§5.5 Q248 Enter 저장 중에 다음 글과 보내기 단추: 둘 다 만들고 둘째로 닫힌다', (
+      tester,
+    ) async {
+      final p = await open(tester, resultMode: true);
+      await send(p);
+      await p.type('세탁소');
+      await tester.tap(quickAddSend);
+      await tester.pump();
+      await settle(tester);
+      expect(p.calls.map((c) => c.$1), ['장보기', '세탁소']);
+      await p.finish(0, 'first');
+      expect(p.closed, isFalse);
+      await p.finish(1, 'second');
+      expect(p.closed, isTrue);
+      expect(p.result, 'second');
+      await done(tester);
+    });
+
+    for (final again in ['Enter', '보내기 단추']) {
+      testWidgets('§5.5 Q248 보내기 단추 저장 중의 $again 는 더 만들지 않고 글이 남는다', (
+        tester,
+      ) async {
+        final p = await open(tester, resultMode: true);
+        await send(p, button: true);
+        await p.type('세탁소');
+        if (again == 'Enter') {
+          await p.enter();
+        } else {
+          await tester.tap(quickAddSend);
+          await tester.pump();
+        }
+        await settle(tester);
+        expect(p.calls, hasLength(1));
+        expect(p.text, '세탁소');
+        await p.finish();
+        expect(p.closed, isTrue);
+        expect(p.drafts.restore(QuickAddDraftKey.subtask), '세탁소');
+        await done(tester);
+      });
+    }
+  });
+
+  group('§5.5 Q228 하위 할 일 창 · 보내기 단추(Q248, 지금 동작)', () {
     for (final (name, size) in [
       ('아래 시트', const Size(500, 900)),
       ('가운데 대화상자', const Size(1400, 900)),
     ]) {
       testWidgets('저장 중 친 글은 창이 닫힌 뒤 보관함에 있다 · $name', (tester) async {
         final p = await open(tester, size: size, resultMode: true);
-        await send(p);
+        await send(p, button: true);
         await p.type('세탁소');
         await p.finish();
         expect(p.closed, isTrue);
@@ -421,7 +585,7 @@ void main() {
 
     testWidgets('저장 중에 Enter 를 또 쳐도 둘째를 만들지 않고 글이 남는다', (tester) async {
       final p = await open(tester, resultMode: true);
-      await send(p);
+      await send(p, button: true);
       await p.type('세탁소');
       await p.enter();
       await settle(tester);
@@ -448,7 +612,7 @@ void main() {
           ),
         ),
       );
-      await send(p);
+      await send(p, button: true);
       await tester.tap(semantics('날짜'));
       await tester.pump(const Duration(milliseconds: 500));
       await settle(tester);
@@ -467,7 +631,7 @@ void main() {
 
     testWidgets('창을 닫는 중에 저장이 끝나도 아래 화면은 남는다', (tester) async {
       final p = await open(tester, resultMode: true);
-      await send(p);
+      await send(p, button: true);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump(const Duration(milliseconds: 30)); // 닫히는 중
       p.pending[0].complete('id');
@@ -496,7 +660,7 @@ void main() {
 
     testWidgets('저장 중에 친 글: 다른 부모에서는 줄이 보이고 같은 부모에서는 없다', (tester) async {
       final p = await openA(tester);
-      await send(p);
+      await send(p, button: true);
       await p.type('세탁소');
       await p.finish();
       await openUnder(p, a);
@@ -534,6 +698,7 @@ void main() {
       expect(note, findsNothing);
       await p.type('새 글');
       await p.finish();
+      await p.esc();
       await openUnder(p, b);
       expect(p.text, '새 글');
       expect(note, findsNothing);
