@@ -925,3 +925,14 @@
 - 문서: spec §5.5·F5 6, Q248·Q229, ITEM-157(steps·설명, `passes` 그대로), original-diffs 17·18.
 - 남은 일: 기기에서 보내기 단추·저장 실패·창 닫기 뒤 글 되살리기·커서 확인. 웹(접근성 켠 모드)에서 닫힌 뒤 Esc 는 확인 안 함.
 - 평가자가 맞출 옛 검사(단추·Enter 뒤 하위 상세를 기대): `harness/checks/sprint-4B-2.mjs` 808~813, 1136~1146, 1188~1199, 1390~1394 (`qaSubmit` 은 Enter), `sprint-4B-2-android.sh` 329~343(단추)과 그 합계 428(A34)·같은 파일 439 의 이름 목록(「상세 뒤로」). `contracts/sprint-4B-2.md` 124·130·225·298·310·352줄에 옛 기대.
+
+## 2026-12-29 3C R1: 원인 확인 (generator, 고치기 전)
+
+- 재현: 접근성 켠 웹, 서버 없는 임시 진입점(빠른 추가 + 가짜 저장). Enter 뒤 브라우저 포커스가 FLUTTER-VIEW 로 빠지고 이어 친 글 0자, 다시 누르면 글이 DOM 에만 있고 Enter 가 듣지 않음.
+- 원인: `TextInputAction.done` 은 `onEditingComplete` 를 달아도 `EditableText._finalizeEditing` 이 입력 연결을 닫고 다시 연다(`shouldUnfocus: true`). 웹 접근성 전략은 닫을 때 리스너를 떼고 입력 요소를 blur 하는데, 다시 열 때는 설정만 적고 칸의 semantics 갱신이 와야 붙는다. Flutter 포커스는 그대로라 `requestFocus()` 는 아무 일도 안 한다.
+- 확인 실험: `textInputAction` 만 `unspecified`(연결을 다시 열지 않는 갈래)로 바꾸면 이어 치기·다시 눌러 치기·다음 Enter 가 모두 된다.
+- 고칠 방법: 웹 접근성 모드의 빠른 추가만 `unspecified`, 그 밖(접근성 끈 웹·안드로이드)은 `done` 그대로. 판단은 `platform/input_focus`.
+- 고침: `platform/input_focus` 의 `keepTypingInputAction` 을 빠른 추가의 `textInputAction` 에 씀. 위젯 시험 3개를 먼저 실패시키고 고침.
+- 확인(판정 아님): analyze 0, VM 4612 통과·건너뜀 1, Chrome `test/core` 1657 통과. 실제 서버 웹에서 `4B-2` A18·A27 PASS, 접근성 켠 폭 1280·500 의 일반·하위 창 이어 치기·다시 눌러 치기·단추가 서버에 모두 저장. 접근성 끈 배포 빌드 폭 1280 도 일반·하위 9/9.
+- 남은 문제: Q255(체크리스트 「항목 추가」에 같은 증상, 고치지 않음). R2(Q251)는 사람 결정 대기.
+- 다음 세션: 창을 연 채로 접근성이 처음 켜지는 길(화면 낭독기)은 보지 않았다. `test/platform/input_focus_test.dart` 의 「웹이 아닌 구현」 시험 하나는 `--platform chrome` 에서 고치기 전 구현으로도 실패한다(VM 은 통과, 정해진 실행 범위 밖).
