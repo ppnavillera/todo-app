@@ -294,8 +294,9 @@ async function subEnterStays(p, { cursor = true } = {}) {
   const st = { open: await qaGroup(p).count(), focus: await activeName(p), value: await qaField(p).inputValue().catch(() => null) };
   if (!r.ok || !st.open || (cursor && st.focus !== '새 할 일 제목') || st.value !== '') throw new Error(`Enter 뒤 하위 창: 열림 ${st.open}, 커서 「${st.focus}」, 칸 「${st.value}」 (열린 채 빈 칸에 커서여야)`);
 }
-// 보내기 단추: 하나 만들고 창이 닫히며, 있던 상세(title)에 남고 새 하위로 넘어가지 않고, 어느 글 칸에도 커서가 없다.
-async function subSendButton(p, text, title) {
+// 보내기 단추: 하나 만들고 창이 닫히며, 있던 상세에 남고 새 하위로 넘어가지 않고, 어느 글 칸에도 커서가 없다.
+// 커서 없는 칸의 글은 DOM 에서 빈 값으로 읽혀, 남았는지는 새 하위의 줄 「하위 … 열기」(부모 상세에만 있다)로 본다. 제목은 부른 쪽이 나중에 칸을 눌러 읽는다.
+async function subSendButton(p, text) {
   const n0 = net.inserts.length;
   const v = await typeField(p, qaField(p), text);
   if (v !== text) throw new Error(`빠른 추가 칸 값 「${v}」 ≠ 「${text}」`);
@@ -303,12 +304,12 @@ async function subSendButton(p, text, title) {
   const closed = await until(async () => (await qaGroup(p).count()) === 0, 5000, 60);
   const r = await until(async () => net.inserts.length > n0 ? net.inserts[net.inserts.length - 1] : null, SYNC_WAIT, 80);
   const seen = [];
-  for (let i = 0; i < 6; i++) { seen.push([await activeName(p), await tb(p, '상세 제목').inputValue().catch(() => null)]); await sleep(200); }
+  for (let i = 0; i < 6; i++) { seen.push([await activeName(p), await btn(p, `하위 ${text} 열기`).count()]); await sleep(200); }
   const n = new Set(net.inserts.slice(n0).map((x) => x.id)).size;
-  const stay = seen.every(([, t]) => t === title);
+  const stay = seen.slice(1).every(([, c]) => c === 1);
   const noCursor = seen.every(([a]) => a === null || /^\((?!이름 없음)/.test(a));
   const row = await btn(p, `하위 ${text} 열기`).count();
-  if (!closed.ok || !r.ok || n !== 1 || !stay || !noCursor || row !== 1 || (await detailCount(p)) !== 1) throw new Error(`단추 뒤: 창 닫힘 ${closed.ok}, 넣기 ${n}번, 상세 제목·커서 ${JSON.stringify(seen)}(「${title}」·커서 없음이어야), 「하위 ${text} 열기」 ${row}, 상세 ${await detailCount(p)}`);
+  if (!closed.ok || !r.ok || n !== 1 || !stay || !noCursor || row !== 1 || (await detailCount(p)) !== 1) throw new Error(`단추 뒤: 창 닫힘 ${closed.ok}, 넣기 ${n}번, 커서·하위 줄 수 ${JSON.stringify(seen)}(커서 없음·줄 1이어야), 「하위 ${text} 열기」 ${row}, 상세 ${await detailCount(p)}`);
   return r.value;
 }
 
@@ -1163,7 +1164,7 @@ async function account1() {
     await D.openDetailByRow(p, 'Groceries');
     const s = await saveAndNew(p);
     await openMoreSheet(p); await mi(p, '하위 할일 추가').click(); await sleep(900);
-    const c = await subSendButton(p, '하위A25', '');
+    const c = await subSendButton(p, '하위A25');
     const backName = await btn(p, '상세 뒤로').count();
     await closeBy(p, 'back');
     await sleep(2500);
@@ -1228,31 +1229,31 @@ async function account1() {
         const c1b = (await until(async () => net.inserts[nb] ?? null, SYNC_WAIT, 80)).value;
         await stays();
         await closeQuickAdd(r, 'esc');
-        const p1 = await tb(r, '상세 제목').inputValue().catch(() => null);
         const f1 = await activeName(r);
+        const p1 = await fieldValue(r, '상세 제목');
         const rows = [await btn(r, `하위 C1-${w} 열기`).count(), await btn(r, `하위 C1b-${w} 열기`).count()];
         // 하위로 들어가는 길은 부모 상세의 하위 줄이다 (화면 기록에 쌓임)
         const enter = async (name) => {
           await btn(r, `하위 ${name} 열기`).click();
-          const x = await until(async () => (await tb(r, '상세 제목').inputValue().catch(() => null)) === name, 6000, 80);
+          await sleep(700); const x = await until(async () => (await fieldValue(r, '상세 제목')) === name, 6000, 80);
           await sleep(700);
           if (!x.ok) throw new Error(`「하위 ${name} 열기」를 눌러도 그 상세로 가지 않음`);
         };
         await enter(`C1-${w}`);
         const back1 = await btn(r, '상세 뒤로').count();
         await btn(r, '하위 할일 추가').click(); await sleep(800);
-        const c2 = await subSendButton(r, `C2-${w}`, `C1-${w}`);
+        const c2 = await subSendButton(r, `C2-${w}`);
         // 단추로 닫힌 뒤 커서가 없는 채로 Esc 한 번 = 한 단계 (C1 → P)
         await r.keyboard.press('Escape'); await sleep(900);
-        const escAfterSend = await tb(r, '상세 제목').inputValue().catch(() => null);
+        const escAfterSend = (await detailCount(r)) ? await fieldValue(r, '상세 제목') : '(상세가 닫힘)';
         if (escAfterSend !== `StackP${k}`) throw new Error(`${w}: 단추로 창이 닫힌 뒤 Esc 한 번 → 상세 제목 「${escAfterSend}」(「StackP${k}」 여야)`);
         await enter(`C1-${w}`);
         await btn(r, '하위 할일 추가').click(); await sleep(800);
-        const c3 = await subSendButton(r, `C3-${w}`, `C1-${w}`);
+        const c3 = await subSendButton(r, `C3-${w}`);
         // 닫힌 뒤 이어 친 글은 부모의 제목·본문에 붙지 않는다
         await r.keyboard.type('zqzq', { delay: 30 }); await sleep(2500);
         const c1Row = await taskById(t, c1.id, 'title,content');
-        const c1Title = await tb(r, '상세 제목').inputValue().catch(() => null);
+        const c1Title = await fieldValue(r, '상세 제목');
         await enter(`C2-${w}`);
         await btn(r, '상세 뒤로').click(); await sleep(900);
         const at1 = await fieldValue(r, '상세 제목');
