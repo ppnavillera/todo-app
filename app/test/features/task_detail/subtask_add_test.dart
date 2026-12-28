@@ -385,25 +385,60 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('§5.5 Q228 창이 열린 동안 서버가 하위 할 일을 거절하면 안내가 창 안에 보이고 친 제목은 남는다', (
+  for (final (code, notice) in [
+    ('DEPTH_EXCEEDED', find.text(depthRejectionText)),
+    ('LIMIT_EXCEEDED', find.textContaining('개수 제한')),
+  ]) {
+    testWidgets(
+      '§5.5 Q228 창이 열린 동안 서버가 하위 할 일을 $code 로 거절하면 안내가 창 안에 보이고 친 제목은 남는다',
+      (tester) async {
+        final (bed, _) = await openSlow(tester);
+        bed.harness.remote.insertErrors.add(
+          RemoteException(status: 422, message: code),
+        );
+        await imeType(tester, '첫째');
+        await imeDone(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        await settle(tester);
+        expect(
+          find.descendant(of: semantics('빠른 추가'), matching: notice),
+          findsOneWidget,
+        );
+        expect(
+          (await rowsOf(tester, bed)).map((r) => r['title']),
+          contains('첫째'),
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await closePanel(tester);
+        await closeApp(tester, bed);
+      },
+    );
+  }
+
+  testWidgets('§5.5 §5.1 창을 연 뒤 부모가 휴지통으로 가면 ✓ 는 만들지 않고 글이 남으며 안내가 창 안에 보인다', (
     tester,
   ) async {
     final (bed, _) = await openSlow(tester);
-    bed.harness.remote.insertErrors.add(
-      const RemoteException(status: 422, message: 'DEPTH_EXCEEDED'),
-    );
+    bed.harness.remote.tables['tasks']!.firstWhere((r) => r['id'] == 't1')
+      ..['deleted_at'] = bed.harness.remote.nowText
+      ..['version'] = 2
+      ..['changed_at'] = bed.harness.remote.nowText;
+    await tester.runAsync(() => bed.harness.engine.pull());
+    await settle(tester);
+    final before = (await rowsOf(tester, bed)).length;
     await imeType(tester, '첫째');
     await imeDone(tester);
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 100));
     await settle(tester);
+    expect((await rowsOf(tester, bed)).length, before);
+    expect(tester.widget<TextField>(qaField()).controller!.text, '첫째');
     expect(
       find.descendant(
         of: semantics('빠른 추가'),
-        matching: find.text(depthRejectionText),
+        matching: find.text('휴지통의 작업은 편집할 수 없습니다.'),
       ),
       findsOneWidget,
     );
-    expect((await rowsOf(tester, bed)).map((r) => r['title']), contains('첫째'));
     await tester.pump(const Duration(seconds: 5));
     await closePanel(tester);
     await closeApp(tester, bed);

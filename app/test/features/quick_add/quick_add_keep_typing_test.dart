@@ -541,6 +541,27 @@ void main() {
       await done(tester);
     });
 
+    testWidgets('§5.5 Q248 앞서 Enter 로 보낸 것이 실패해도 단추 저장 중에는 더 만들지 않는다', (
+      tester,
+    ) async {
+      final p = await open(tester, resultMode: true);
+      await send(p);
+      await p.type('세탁소');
+      await tester.tap(quickAddSend);
+      await tester.pump();
+      await settle(tester);
+      await p.finish(0, null);
+      expect(p.text, '장보기');
+      await p.enter();
+      await settle(tester);
+      expect(p.calls, hasLength(2));
+      await p.finish(1, 'second');
+      expect(p.closed, isTrue);
+      expect(p.result, 'second');
+      expect(p.drafts.restore(QuickAddDraftKey.subtask), '장보기');
+      await done(tester);
+    });
+
     for (final again in ['Enter', '보내기 단추']) {
       testWidgets('§5.5 Q248 보내기 단추 저장 중의 $again 는 더 만들지 않고 글이 남는다', (
         tester,
