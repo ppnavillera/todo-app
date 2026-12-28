@@ -14,8 +14,9 @@ export const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const wall = (v) => (v == null ? null : String(v).replace(' ', 'T').slice(0, 19));
 export const need = (o) => { const bad = Object.entries(o).filter(([, v]) => !v).map(([k]) => k); if (bad.length) throw new Error(`아님: ${bad.join(' / ')}`); };
 
-export async function openPage(browser, E, { w = 1280, h = 900, pageErrors = [], tag = '' } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+export async function openPage(browser, E, { w = 1280, h = 900, pageErrors = [], tag = '', tz = null, clockAt = null } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, ...(tz ? { timezoneId: tz } : {}) });
+  if (clockAt) await ctx.clock.install({ time: clockAt });
   const p = await ctx.newPage();
   p.setDefaultTimeout(L.STEP_LIMIT);
   p.on('pageerror', (e) => pageErrors.push(`[${tag}] ${new Date().toISOString()}\n${String(e.stack ?? e.message)}`));
@@ -86,6 +87,99 @@ export async function visibleNotices(p) {
     }
     return out;
   });
+}
+
+// ---- 정식 판정 도우미 (2026-12-29) ------------------------------------------------------------------------
+export const label = (n) => (n.label || n.all).replace(/\s+/g, ' ').trim();
+export const nodeOf = async (p, name, roles = ['button', 'checkbox', 'switch', 'menuitem', 'radio']) => (await L.nodes(p)).find((n) => roles.includes(n.role) && label(n) === name) ?? null;
+export const isOff = (n) => n?.disabled === 'true';
+// 흐린 칸도 누른다: Playwright 의 click 은 켜질 때까지 기다리므로 자리로 누른다.
+export async function rawClick(p, name) {
+  const n = await nodeOf(p, name);
+  if (!n) throw new Error(`「${name}」 이 화면에 없음`);
+  await p.mouse.click(n.x + n.w / 2, n.y + n.h / 2);
+  await sleep(500);
+}
+export const popupOpen = async (p) => (await btn(p, '고급 모드로 전환하기').count()) + (await btn(p, '기본 모드로 전환하기').count()) > 0;
+export async function openPopup(p, title) {
+  const row = D.rowLocator(p, title).first();
+  await row.waitFor({ timeout: SYNC });
+  const b = await row.boundingBox();
+  await p.mouse.move(5, 5); await p.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 3 });
+  await btn(p, `${title} 날짜`).first().waitFor({ timeout: 5000 });
+  await btn(p, `${title} 날짜`).first().click();
+  if (!(await until(() => popupOpen(p), 6000, 100)).ok) throw new Error(`「${title}」 빠른 지정 팝업이 열리지 않음`);
+  await sleep(400);
+}
+export async function closePopup(p) { await p.keyboard.press('Escape'); if (!(await until(async () => !(await popupOpen(p)), 4000, 100)).ok) throw new Error('팝업이 닫히지 않음'); await sleep(300); }
+const SYNC = L.SYNC_WAIT;
+export const popupCells = async (p) => (await L.nodes(p)).filter((n) => n.role === 'button' && label(n) && !/^(Dismiss|Scrim)$/.test(label(n))).sort((a, b) => a.y - b.y || a.x - b.x).map((n) => ({ name: label(n), off: isOff(n) }));
+// 열려 있는 동안 화면에 그 글이 보였는가 (안내·토스트)
+export const seen = async (p, msg, ms = 4000) => (await until(async () => (await L.nodes(p)).some((n) => (n.label || '').includes(msg) || (n.all || '').includes(msg)), ms, 60)).ok;
+// 휠(input[type=range], 부모의 이름)을 [want] 로 맞춘다. 화살표 키를 쓴다.
+export const wheelNow = (p, name) => p.evaluate((name) => { const i = [...document.querySelectorAll('input[type=range]')].find((x) => (x.getAttribute('aria-label') || x.parentElement?.getAttribute('aria-label')) === name); return i ? i.getAttribute('aria-valuetext') : null; }, name);
+export async function setWheel(p, name, want) {
+  for (const key of ['ArrowRight', 'ArrowLeft']) {
+    for (let k = 0; k < 210; k++) {
+      const v = await wheelNow(p, name);
+      if (v === null) throw new Error(`휠 「${name}」 이 없음`);
+      if (v === want) { await sleep(150); return k; }
+      // Flutter 웹은 마우스로 누른 뒤 0.5초쯤 휠의 input 을 꺼 둔다. 켜진 뒤에 포커스를 준다.
+      await until(() => p.evaluate((name) => { const i = [...document.querySelectorAll('input[type=range]')].find((x) => (x.getAttribute('aria-label') || x.parentElement?.getAttribute('aria-label')) === name); return !!i && !i.disabled; }, name), 3000, 50);
+      await p.evaluate((name) => [...document.querySelectorAll('input[type=range]')].find((x) => (x.getAttribute('aria-label') || x.parentElement?.getAttribute('aria-label')) === name)?.focus(), name);
+      await p.keyboard.press(key);
+      let moved = await until(async () => (await wheelNow(p, name)) !== v, 1200, 25);
+      if (!moved.ok) {
+        // 마우스로 스위치 등을 누른 뒤에는 Flutter 가 화살표 키를 먼저 가져간다. 화면 읽기가 하는 것처럼 input 의 값을 한 칸 바꾸고 change 를 보낸다.
+        await p.evaluate(([name, d]) => { const i = [...document.querySelectorAll('input[type=range]')].find((x) => (x.getAttribute('aria-label') || x.parentElement?.getAttribute('aria-label')) === name); if (!i) return; i.value = String(Number(i.value) + d); i.dispatchEvent(new Event('change', { bubbles: true })); }, [name, key === 'ArrowRight' ? 1 : -1]);
+        moved = await until(async () => (await wheelNow(p, name)) !== v, 1200, 25);
+      }
+      if (!moved.ok) break;
+    }
+  }
+  throw new Error(`휠 「${name}」 을 「${want}」 로 못 맞춤 (지금 「${await wheelNow(p, name)}」)`);
+}
+// 검사 묶음 틀: 할 일 만들기·서버 읽기·정리·판정 출력
+export async function makeKit(E, { pre, account }) {
+  const R = L.makeRest(E);
+  const A = account ?? { ...(await R.signup(pre.replace(/\W/g, ''))) };
+  const T = A.token;
+  const st = { failed: 0, sort: -1000, made: [], pageErrors: [] };
+  const inbox = (await until(async () => (await R.rest(T, 'lists?select=id&is_inbox=eq.true')).json?.[0], 15000)).value;
+  if (!inbox) throw new Error('받은편지함이 없음');
+  const say = (ok, id, m) => { if (!ok) st.failed++; console.log(`${ok ? 'PASS' : 'FAIL'} ${id} ${m}`); };
+  const K = {
+    R, A, T, inbox, st, say,
+    acct: { ...E, email: A.email, password: A.password },
+    title: (n) => `${pre}${n}-${Date.now().toString(36).slice(-5)}`,
+    async mk(n, f = {}) { const t = await R.ins(T, 'tasks', { title: K.title(n), list_id: inbox.id, sort_order: --st.sort, ...f }); st.made.push(t.id); return t; },
+    async row(id) { return (await R.rest(T, `tasks?select=*&id=eq.${id}`)).json[0]; },
+    async count() { const r = await fetch(`${E.url}/rest/v1/tasks?select=id`, { headers: { apikey: E.anon, Authorization: `Bearer ${T}` } }); return (await r.json()).length; },
+    // version 이 오른 뒤의 행
+    async after(id, v, ms = SYNC) { const r = await until(async () => { const x = await K.row(id); return x.version > v ? x : null; }, ms, 200); if (!r.ok) throw new Error('서버 행이 바뀌지 않음'); await sleep(900); return K.row(id); },
+    async still(id, v, ms = 2500) { await sleep(ms); return (await K.row(id)).version === v; },
+    async clean() { if (!st.made.length) return; const r = await R.rpc(T, 'purge_tasks', { p_task_ids: st.made.splice(0), p_skip_trash: true }); if (!r.ok) console.log(`INFO 정리 HTTP ${r.status}`); await sleep(700); },
+    setting: async () => (await R.rest(T, 'user_settings?select=data')).json[0]?.data ?? {},
+    async patchSetting(f) { const d = await K.setting(); await R.patch(T, 'user_settings', `user_id=eq.${A.userId}`, { data: f(structuredClone(d)) }); await sleep(3000); },
+    async check(id, page, only, fn) {
+      if (only && !only.includes(id)) return;
+      try { say(true, id, await fn()); } catch (e) {
+        const f = `sprint-5A-${id}-fail.png`;
+        await page?.()?.screenshot({ path: `${L.ART}/${f}` }).catch(() => {});
+        say(false, id, `${L.first(e)} → harness/checks/artifacts/${f}`);
+        const p = page?.();
+        // 창·시트·상세를 모두 닫고 다음 검사로 간다 (사용자 설정 화면은 Escape 로 닫히지 않는다)
+        for (let k = 0; p && k < 8; k++) {
+          const names = (await L.nodes(p)).map(label);
+          const x = ['취소', '닫기', '뒤로'].find((n) => names.includes(n));
+          if (!x && !names.some((n) => /^(Dismiss|Scrim)/.test(n)) && (await D.detailOpenCount(p)) === 0) break;
+          if (x) await rawClick(p, x).catch(() => {}); else await p.keyboard.press('Escape');
+          await sleep(500);
+        }
+      } finally { await K.clean().catch((e) => console.log(`INFO ${id} 정리 실패 ${L.first(e)}`)); }
+    },
+  };
+  return K;
 }
 export { D, L };
 
