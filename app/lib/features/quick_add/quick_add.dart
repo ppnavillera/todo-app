@@ -739,7 +739,9 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     } finally {
       _sending--;
       if (id == null) {
-        _closingSend = false;
+        if (closes) {
+          _closingSend = false;
+        }
         widget.drafts.giveBack(
           widget.draftKey,
           sent,
