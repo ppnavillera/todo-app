@@ -913,4 +913,4 @@
 - 창이 상세의 안내를 가려서 상세 안내를 창 안에도 한 줄로 보인다(저장 실패·서버 거절·편집 막힘).
 - 바뀐 코드는 `features/quick_add/quick_add.dart`, `features/task_detail/task_detail_view.dart` 뿐이다. 동기화·저장소·앱 시작·주기 작업 코드는 바꾸지 않았다.
 - 남은 일: 기기에서 G1·G2·G3 와 하위 할 일 추가 다시 확인. 보내기 단추 길의 G2(Q229·Q248). Q233·Q234.
-- 평가자가 맞출 옛 검사(Enter 뒤 하위 상세를 기대): `harness/checks/sprint-4B-2.mjs` 808~810, 1136~1139, 1188~1199, 1390~1393.
+- 평가자가 맞출 옛 검사(Enter 뒤 하위 상세를 기대): `harness/checks/sprint-4B-2.mjs` 808~812, 1136~1139, 1188~1199, 1390~1393 (모두 281줄 `qaSubmit` 의 Enter). `features.json` ITEM-157 과 `contracts/sprint-4B-2.md` A27·225줄에도 옛 기대(저장하면 하위 상세)가 있다.
