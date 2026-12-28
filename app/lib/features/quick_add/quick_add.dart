@@ -27,6 +27,9 @@ typedef QuickAddFocusReturner =
       required int cursor,
     });
 
+/// Enter 뒤에도 이어 치는 칸의 자판 동작을 고르는 함수의 모양 (`platform/input_focus` 의 [keepTypingInputAction]).
+typedef QuickAddInputAction = TextInputAction Function();
+
 /// 칸의 글 [text] 와 그때 고른 일정 [schedule] 을 저장하고 만든 할 일의 ID 를 돌려준다. 거절·실패면 null.
 typedef QuickAddSubmit =
     Future<String?> Function(String text, ScheduleDraft? schedule);
@@ -66,7 +69,7 @@ class QuickAddDate {
 ///
 /// 입력 보관(ITEM-161, H-i): 닫을 때 칸에 남은 글(과 고른 날짜·반복)을 [drafts] 의 [draftKey] 칸에 두었다가 다시 열 때 되살린다.
 /// [origin] 은 하위 할 일 창의 부모다. 다른 부모에게 치던 글이 되살아나면 그 제목을 알리는 줄을 보인다.
-/// [focusReturner] 는 시험이 바꿔 끼우는 자리다(기본값 = 실제 구현).
+/// [focusReturner]·[inputAction] 은 시험이 바꿔 끼우는 자리다(기본값 = 실제 구현).
 Future<String?> showQuickAdd(
   BuildContext context, {
   required bool wide,
@@ -76,6 +79,7 @@ Future<String?> showQuickAdd(
   QuickAddDraftKey draftKey = QuickAddDraftKey.general,
   bool resultMode = false,
   QuickAddFocusReturner focusReturner = returnFocusToTextField,
+  QuickAddInputAction inputAction = keepTypingInputAction,
   QuickAddDate? date,
   QuickAddOrigin? origin,
   ValueListenable<String?>? notice,
@@ -88,6 +92,7 @@ Future<String?> showQuickAdd(
     resultMode: resultMode,
     candidates: candidates,
     focusReturner: focusReturner,
+    inputAction: inputAction,
     date: date,
     origin: origin,
     notice: notice,
@@ -507,6 +512,7 @@ class _QuickAddPanel extends StatefulWidget {
     required this.resultMode,
     required this.candidates,
     required this.focusReturner,
+    required this.inputAction,
     required this.date,
     required this.origin,
     required this.notice,
@@ -522,6 +528,7 @@ class _QuickAddPanel extends StatefulWidget {
   final bool resultMode;
   final _CandidateState candidates;
   final QuickAddFocusReturner focusReturner;
+  final QuickAddInputAction inputAction;
 
   @override
   State<_QuickAddPanel> createState() => _QuickAddPanelState();
@@ -905,7 +912,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
                 controller: _controller,
                 focusNode: _focus,
                 autofocus: true,
-                textInputAction: TextInputAction.done,
+                textInputAction: widget.inputAction(),
                 // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 저장을 기다리는 사이 친 글자가 갈 곳이 없어진다 (Q230). 조합만 끝내고,
                 // 보내는 중인 것이 없는 빈 칸의 Enter 만 자판을 내린다.
                 onEditingComplete: () {

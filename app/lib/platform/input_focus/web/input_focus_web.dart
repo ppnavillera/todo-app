@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/semantics.dart' show SemanticsBinding;
+import 'package:flutter/services.dart' show TextInputAction;
 import 'package:flutter/widgets.dart';
 
 /// 웹 엔진은 입력 요소가 포커스를 잃을 때 그 요소를 화면 뿌리로 넘기는 일을 한 박자 늦게(타이머로) 한다. 단추를 누른 직후 곧바로 칸에
@@ -39,4 +40,15 @@ Timer? returnFocusToTextField({
       );
     });
   });
+}
+
+/// Enter 뒤에도 이어 치는 칸의 자판 동작 (spec §5.5, R1·Q254).
+///
+/// `done` 은 칸이 `onEditingComplete` 로 포커스를 지켜도 Flutter 가 입력 연결을 닫았다 다시 연다. 접근성을 켠 웹은 닫을 때 입력 요소의 포커스를
+/// 빼고, 다시 열 때는 칸의 접근성 노드가 바뀌어야 요소에 붙는다. Flutter 포커스는 그대로라 붙지 않아 친 글이 앱에 닿지 않는다.
+/// `unspecified` 는 연결을 다시 열지 않는다. 접근성이 꺼져 있으면 이 일이 없어 `done` 그대로 둔다.
+TextInputAction keepTypingInputAction({bool Function()? semanticsEnabled}) {
+  final enabled =
+      semanticsEnabled ?? () => SemanticsBinding.instance.semanticsEnabled;
+  return enabled() ? TextInputAction.unspecified : TextInputAction.done;
 }
