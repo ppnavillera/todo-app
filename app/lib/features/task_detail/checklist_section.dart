@@ -7,6 +7,7 @@ import '../../app/screen_strings.dart' as str;
 import '../../core/rules/quick_add/returned_text.dart';
 import '../../data/remote/remote.dart';
 import '../../data/sync/typed_journal.dart';
+import '../../platform/input_focus/input_focus.dart';
 import '../common/labeled_text_field.dart';
 
 /// 아직 저장하지 않은 체크리스트 글. 상세가 갖는다: 칸은 없어질 때 알려 주지 않고 해체 순서가 자식 먼저라, 치는 대로 여기에 둔다 (S18).
@@ -122,6 +123,7 @@ class ChecklistSection extends StatefulWidget {
     required this.onRename,
     required this.onAdd,
     required this.formatter,
+    this.inputAction = keepTypingInputAction,
   });
 
   /// 치던 글. 상세가 할 일마다 새로 만들고, 이 위젯의 `key` 도 할 일마다 다르다.
@@ -136,6 +138,9 @@ class ChecklistSection extends StatefulWidget {
   /// 것은 받는 쪽이 한다: 그 사이 이 칸이 없어질 수 있다.
   final Future<bool> Function(String title) onAdd;
   final TextInputFormatter formatter;
+
+  /// 「항목 추가」 칸의 자판 동작. 시험이 바꿔 끼우는 자리다(기본값 = 실제 구현).
+  final TextInputAction Function() inputAction;
 
   @override
   State<ChecklistSection> createState() => _ChecklistSectionState();
@@ -398,7 +403,7 @@ class _ChecklistSectionState extends State<ChecklistSection> {
                 widget.formatter,
               ],
               style: const TextStyle(fontSize: 17, color: Color(0xFF222222)),
-              textInputAction: TextInputAction.done,
+              textInputAction: widget.inputAction(),
               maxLines: 1,
             ),
           ),
