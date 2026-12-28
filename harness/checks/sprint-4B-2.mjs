@@ -285,6 +285,32 @@ async function qaSubmit(p, text, { delay = 15 } = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// 하위 할 일 창의 두 길 (spec §5.5, Q248·Q228. 2026-12-28·29 사람 결정으로 옛 기대 「저장하면 하위 상세로 들어감」을 바꿨다)
+// Enter: 창이 열린 채 칸이 비고 커서가 그 칸에 남는다. 칸을 다시 누르지 않고 본다(누르면 잃은 커서가 가려진다).
+async function subEnterStays(p) {
+  const r = await until(async () => (await qaGroup(p).count()) > 0 && (await activeName(p)) === '새 할 일 제목' && (await qaField(p).inputValue().catch(() => null)) === '', 3000, 60);
+  await sleep(700);
+  const st = { open: await qaGroup(p).count(), focus: await activeName(p), value: await qaField(p).inputValue().catch(() => null) };
+  if (!r.ok || !st.open || st.focus !== '새 할 일 제목' || st.value !== '') throw new Error(`Enter 뒤 하위 창: 열림 ${st.open}, 커서 「${st.focus}」, 칸 「${st.value}」 (열린 채 빈 칸에 커서여야)`);
+}
+// 보내기 단추: 하나 만들고 창이 닫히며, 있던 상세(title)에 남고 새 하위로 넘어가지 않고, 어느 글 칸에도 커서가 없다.
+async function subSendButton(p, text, title) {
+  const n0 = net.inserts.length;
+  const v = await typeField(p, qaField(p), text);
+  if (v !== text) throw new Error(`빠른 추가 칸 값 「${v}」 ≠ 「${text}」`);
+  await btn(p, '할 일 추가').click();
+  const closed = await until(async () => (await qaGroup(p).count()) === 0, 5000, 60);
+  const r = await until(async () => net.inserts.length > n0 ? net.inserts[net.inserts.length - 1] : null, SYNC_WAIT, 80);
+  const seen = [];
+  for (let i = 0; i < 6; i++) { seen.push([await activeName(p), await tb(p, '상세 제목').inputValue().catch(() => null)]); await sleep(200); }
+  const n = new Set(net.inserts.slice(n0).map((x) => x.id)).size;
+  const stay = seen.every(([, t]) => t === title);
+  const noCursor = seen.every(([a]) => a === null || /^\((?!이름 없음)/.test(a));
+  const row = await btn(p, `하위 ${text} 열기`).count();
+  if (!closed.ok || !r.ok || n !== 1 || !stay || !noCursor || row !== 1 || (await detailCount(p)) !== 1) throw new Error(`단추 뒤: 창 닫힘 ${closed.ok}, 넣기 ${n}번, 상세 제목·커서 ${JSON.stringify(seen)}(「${title}」·커서 없음이어야), 「하위 ${text} 열기」 ${row}, 상세 ${await detailCount(p)}`);
+  return r.value;
+}
+
 // 기본 실행: 새 계정 없이 TEST_EMAIL 로 ⋮·더 보기 안쪽 시트 열고 닫기, 「+」·「#」 단추 있음 (새 행 0)
 async function basic() {
   const { token } = await R.userToken(E.email, E.password);
@@ -802,13 +828,15 @@ async function account1() {
     s = await saveAndNew(p);
     await typeField(p, tb(p, '항목 추가'), 'it4'); await p.keyboard.press('Enter'); await sleep(1200);
     await closeBy(p, 'back'); res['④ 새 체크리스트에 항목'] = { id: s.id, keep: true };
-    // ④ 새 행에서 하위 추가(팝업 저장) → 뒤로 → 부모를 제목 없이 닫음 → 남음
+    // ④ 새 행에서 하위 추가(팝업에서 Enter 저장 → 창이 열린 채) → 창 닫기 → 부모를 제목 없이 닫음 → 남음
     await goList(p, 'Edge');
     s = await newFrom();
     await btn(p, '하위 할일 추가').click(); await sleep(900);
     const child = await qaSubmit(p, 'EdgeKid');
-    await until(async () => (await fieldValue(p, '상세 제목')) === 'EdgeKid', 6000);
-    await btn(p, '상세 뒤로').click(); await sleep(900);
+    await subEnterStays(p);
+    await closeQuickAdd(p, 'esc');
+    const under4 = await fieldValue(p, '상세 제목'); const kidRow = await btn(p, '하위 EdgeKid 열기').count();
+    if (under4 !== '' || kidRow !== 1) throw new Error(`④ 창을 닫은 뒤 부모 상세가 아님: 제목 「${under4}」(빈 제목이어야), 「하위 EdgeKid 열기」 ${kidRow}`);
     await closeBy(p, 'back'); res['④ 새 행에 하위(⑥ 하위가 있으면 남음)'] = { id: s.id, keep: true, child: child.id };
     // ⑥ 새 빈 행 → 하위 팝업을 저장 없이 닫음 → 부모 닫기 → 정리
     s = await newFrom();
@@ -1134,16 +1162,15 @@ async function account1() {
     await D.openDetailByRow(p, 'Groceries');
     const s = await saveAndNew(p);
     await openMoreSheet(p); await mi(p, '하위 할일 추가').click(); await sleep(900);
-    const c = await qaSubmit(p, '하위A25');
-    const inChild = await until(async () => (await fieldValue(p, '상세 제목')) === '하위A25', 6000);
-    await btn(p, '상세 뒤로').click(); await sleep(900);
+    const c = await subSendButton(p, '하위A25', '');
+    const backName = await btn(p, '상세 뒤로').count();
     await closeBy(p, 'back');
     await sleep(2500);
     const par = await taskById(t, s.id, 'id,title,list_id,deleted_at');
     const kid = (await waitSrv(async () => taskById(t, c.id, 'parent_id,list_id,kind,status,sort_order'))).value;
     const tomb = await tombstone(t, s.id);
-    if (!par || par.deleted_at || tomb || kid?.parent_id !== s.id || kid.list_id !== inb.id || kid.kind === 'note' || kid.status !== 'open' || !inChild.ok) throw new Error(`부모 ${JSON.stringify(par)} 묘비 ${tomb}, 하위 ${JSON.stringify(kid)}, 하위 상세로 들어감 ${inChild.ok}`);
-    return `새 빈 할 일 → ⋮ 하위 할일 추가 → 「하위A25」 저장 → 하위 상세 → 뒤로 → 부모(제목 '') 닫음: 부모 서버에 남음(묘비 0), 하위 parent_id=부모·list=기본함·kind ${kid.kind}·status open`;
+    if (!par || par.deleted_at || tomb || kid?.parent_id !== s.id || kid.list_id !== inb.id || kid.kind === 'note' || kid.status !== 'open' || backName) throw new Error(`부모 ${JSON.stringify(par)} 묘비 ${tomb}, 하위 ${JSON.stringify(kid)}, 부모 상세에 「상세 뒤로」 ${backName}(0 이어야)`);
+    return `새 빈 할 일 → ⋮ 하위 할일 추가 → 「하위A25」 단추로 저장 → 창 닫힘·부모 상세(제목 '')에 남음·커서 없음 → 닫음: 부모 서버에 남음(묘비 0), 하위 parent_id=부모·list=기본함·kind ${kid.kind}·status open`;
   }, p);
 
   // ---- A26 깊이 5 에서 막힘 + 서버 T4 ---------------------------------------------------------------------------
@@ -1187,12 +1214,42 @@ async function account1() {
         await typeField(r, tb(r, '상세 제목'), `StackP${k}`, { delay: 10 });
         await btn(r, '하위 할일 추가').click(); await sleep(800);
         const c1 = await qaSubmit(r, `C1-${w}`);
-        const f1 = await until(async () => (await activeName(r)) === '상세 제목' && (await tb(r, '상세 제목').inputValue()) === `C1-${w}`, 6000, 80);
-        const back1 = await btn(r, '상세 뒤로').count();
+        await subEnterStays(r);
         const pSrv = await waitSrv(async () => (await taskById(t, stackP.id, 'title'))?.title === `StackP${k}`, 6000);
+        // 칸을 다시 누르지 않고 이어 친다 → 다음 하위 할 일
+        const nb = net.inserts.length;
+        await r.keyboard.type(`C1b-${w}`, { delay: 15 });
+        const typed = await qaField(r).inputValue().catch(() => null);
+        await r.keyboard.press('Enter');
+        const c1b = (await until(async () => net.inserts[nb] ?? null, SYNC_WAIT, 80)).value;
+        await subEnterStays(r);
+        await closeQuickAdd(r, 'esc');
+        const p1 = await tb(r, '상세 제목').inputValue().catch(() => null);
+        const f1 = await activeName(r);
+        const rows = [await btn(r, `하위 C1-${w} 열기`).count(), await btn(r, `하위 C1b-${w} 열기`).count()];
+        // 하위로 들어가는 길은 부모 상세의 하위 줄이다 (화면 기록에 쌓임)
+        const enter = async (name) => {
+          await btn(r, `하위 ${name} 열기`).click();
+          const x = await until(async () => (await tb(r, '상세 제목').inputValue().catch(() => null)) === name, 6000, 80);
+          await sleep(700);
+          if (!x.ok) throw new Error(`「하위 ${name} 열기」를 눌러도 그 상세로 가지 않음`);
+        };
+        await enter(`C1-${w}`);
+        const back1 = await btn(r, '상세 뒤로').count();
         await btn(r, '하위 할일 추가').click(); await sleep(800);
-        const c2 = await qaSubmit(r, `C2-${w}`);
-        await until(async () => (await tb(r, '상세 제목').inputValue()) === `C2-${w}`, 6000, 80);
+        const c2 = await subSendButton(r, `C2-${w}`, `C1-${w}`);
+        // 단추로 닫힌 뒤 커서가 없는 채로 Esc 한 번 = 한 단계 (C1 → P)
+        await r.keyboard.press('Escape'); await sleep(900);
+        const escAfterSend = await tb(r, '상세 제목').inputValue().catch(() => null);
+        if (escAfterSend !== `StackP${k}`) throw new Error(`${w}: 단추로 창이 닫힌 뒤 Esc 한 번 → 상세 제목 「${escAfterSend}」(「StackP${k}」 여야)`);
+        await enter(`C1-${w}`);
+        await btn(r, '하위 할일 추가').click(); await sleep(800);
+        const c3 = await subSendButton(r, `C3-${w}`, `C1-${w}`);
+        // 닫힌 뒤 이어 친 글은 부모의 제목·본문에 붙지 않는다
+        await r.keyboard.type('zqzq', { delay: 30 }); await sleep(2500);
+        const c1Row = await taskById(t, c1.id, 'title,content');
+        const c1Title = await tb(r, '상세 제목').inputValue().catch(() => null);
+        await enter(`C2-${w}`);
         await btn(r, '상세 뒤로').click(); await sleep(900);
         const at1 = await fieldValue(r, '상세 제목');
         await r.keyboard.press('Escape'); await sleep(900);
@@ -1203,8 +1260,12 @@ async function account1() {
         const closed = await until(async () => (await detailCount(r)) === 0, 5000);
         const s1 = (await waitSrv(async () => taskById(t, c1.id, 'parent_id'))).value;
         const s2 = (await waitSrv(async () => taskById(t, c2.id, 'parent_id'))).value;
-        out.push(`${w}: P 제목 서버 ${pSrv.ok} → C1 상세(포커스 ${f1.ok}·상세 뒤로 ${back1}) → C2 → 뒤로 「${at1}」 → Esc 「${at0}」(상세 닫기 ${closeName}·뒤로 ${backName}) → 닫힘 ${closed.ok}, C1.parent=P ${s1?.parent_id === stackP.id}, C2.parent=C1 ${s2?.parent_id === c1.id}`);
-        if (!pSrv.ok || !f1.ok || !back1 || at1 !== `C1-${w}` || at0 !== `StackP${k}` || (w >= 600 ? !closeName : closeName) || backName || !closed.ok || s1?.parent_id !== stackP.id || s2?.parent_id !== c1.id) throw new Error(out.join(' / '));
+        const s1b = (await waitSrv(async () => taskById(t, c1b?.id, 'title,parent_id'))).value;
+        const s3 = (await waitSrv(async () => taskById(t, c3.id, 'parent_id'))).value;
+        const enterOk = typed === `C1b-${w}` && s1b?.title === `C1b-${w}` && s1b.parent_id === stackP.id && p1 === `StackP${k}` && !/^상세/.test(f1 ?? '') && rows[0] === 1 && rows[1] === 1;
+        const strayOk = c1Title === `C1-${w}` && c1Row?.title === `C1-${w}` && !(c1Row?.content ?? '').includes('zq');
+        out.push(`${w}: P 제목 서버 ${pSrv.ok} → Enter 로 C1, 창 그대로 이어 친 「${typed}」 Enter → Esc 로 닫음 → 「${p1}」(커서 ${f1}, 하위 줄 ${rows}) → 하위 줄로 C1(상세 뒤로 ${back1}) → 단추로 C2, C1 에 남음 → Esc 한 번 → P → C1 → 단추로 C3, 이어 친 글이 C1 에 안 붙음 ${strayOk} → C2 → 뒤로 「${at1}」 → Esc 「${at0}」(상세 닫기 ${closeName}·뒤로 ${backName}) → 닫힘 ${closed.ok}, C1.parent=P ${s1?.parent_id === stackP.id}, C1b ${enterOk}, C2·C3.parent=C1 ${s2?.parent_id === c1.id}·${s3?.parent_id === c1.id}`);
+        if (!pSrv.ok || !enterOk || !strayOk || back1 !== 1 || at1 !== `C1-${w}` || at0 !== `StackP${k}` || (w >= 600 ? !closeName : closeName) || backName || !closed.ok || s1?.parent_id !== stackP.id || s2?.parent_id !== c1.id || s3?.parent_id !== c1.id) throw new Error(out.join(' / '));
       } finally { await cw.close(); }
     }
     return out.join(' / ');
@@ -1389,8 +1450,10 @@ async function account1() {
     await D.openDetailByRow(p, 'OffParent');
     await btn(p, '하위 할일 추가').click(); await sleep(800);
     const c = await qaSubmit(p, 'OffChild');
-    await sleep(800);
-    await btn(p, '상세 뒤로').click(); await sleep(700);
+    await subEnterStays(p);
+    await closeQuickAdd(p, 'esc');
+    const offRow = await btn(p, '하위 OffChild 열기').count();
+    if (offRow !== 1) throw new Error(`오프라인 하위 추가: 부모 상세의 「하위 OffChild 열기」 ${offRow}`);
     await closeBy(p, 'back');
     await openLink(p, { list: 'Off', title: 'OffLink' });
     await typeField(p, tb(p, '부모 검색'), 'P-cand2', { delay: 20 }); await sleep(600);

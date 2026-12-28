@@ -315,6 +315,17 @@ async function rejected(l, title, { before } = {}) {
 }
 const posts = (from, id) => net.slice(from).filter((x) => x.tag === 'B' && x.m === 'POST' && x.path === 'tasks' && (!id || x.body.includes(id))).length;
 
+// 하위 할 일 창의 보내기 단추 (spec §5.5, Q248): 창이 닫히고 부모 상세에 남는다. 그 뒤 커서가 없는 채로 Esc 한 번이 상세를 닫는다.
+// (전에는 Esc 를 다섯 번까지 눌러 어느 화면인지 보지 않았다.)
+async function sentThenEsc(p) {
+  const closed = await until(async () => (await SEL.quickAdd(p).count()) === 0, 5000, 60); await sleep(1200);
+  const open = await D.detailOpenCount(p), back = await btn(p, '상세 뒤로').count();
+  if (!closed.ok || open !== 1 || back) throw new Error(`하위 창 단추 뒤: 창 닫힘 ${closed.ok}, 상세 ${open}, 상세 뒤로 ${back}(0 이어야: 부모 상세에 남음)`);
+  await p.keyboard.press('Escape');
+  const r = await until(async () => (await D.detailOpenCount(p)) === 0, 3000, 60);
+  if (!r.ok) throw new Error('하위 창 단추 뒤 Esc 한 번으로 상세가 닫히지 않음');
+  await sleep(600);
+}
 await group('D2', async () => {
   let l; await check('D2-0', async () => { l = await fullList(`F${st}`); return '97개 넣은 목록 준비'; }, [B]);
   await check('D2-1', async () => {
@@ -335,7 +346,7 @@ await group('D2', async () => {
     return `확인 창 「영구 삭제 / 이러한 내용을…」(${f}), 취소면 그대로, 확인이면 행·줄 없음, 그때 서버 쓰기 ${net.slice(n0).filter((x) => x.tag === 'B').length}번`;
   }, [B]);
   await check('D2-3', async () => {
-    const name = `d2p${st}`; for (let i = 0; i < 3; i++) await freeOne(l); await sleep(7000); await rejected(l, name, { before: async () => { await D.openDetailByRow(B, name); await moreMenu(B, '하위 할일 추가'); await L.typeIntoAny(B, SEL.newItemInput(B), `sub${st}`); await SEL.addButton(B).click(); await sleep(1200); for (let i = 0; i < 5 && ((await SEL.quickAdd(B).count()) || (await D.detailOpenCount(B))); i++) { await B.keyboard.press('Escape'); await sleep(600); } } });
+    const name = `d2p${st}`; for (let i = 0; i < 3; i++) await freeOne(l); await sleep(7000); await rejected(l, name, { before: async () => { await D.openDetailByRow(B, name); await moreMenu(B, '하위 할일 추가'); await L.typeIntoAny(B, SEL.newItemInput(B), `sub${st}`); await SEL.addButton(B).click(); await sentThenEsc(B); } });
     await delBtn(B, name).click(); await sleep(900); const f = await shot(B, 'd2-confirm-many'); const tx = (await L.nodes(B)).map((n) => n.label + '|' + n.all).join('\n');
     await btn(B, '확인').click(); await sleep(2000);
     need({ '본문 「2개의 작업을 삭제하시겠습니까?」': tx.includes('2개의 작업을 삭제하시겠습니까?'), '행 없음': !(await has(B, name)) && !(await has(B, `sub${st}`)), '줄 없음': !(await lineNow(B, '동기화 오류')) });
@@ -373,7 +384,7 @@ await group('C2', async () => {
   // C1: 남은 부모에 하위·태그를 달고 자리가 나면 부모부터 함께 간다
   await check('C2-4', async () => {
     const k = `c1p${st}`; for (let i = 0; i < 4; i++) await freeOne(l); await sleep(7000);
-    await rejected(l, k, { before: async () => { await D.openDetailByRow(B, k); await moreMenu(B, '하위 할일 추가'); await L.typeIntoAny(B, SEL.newItemInput(B), `c1s${st}`); await SEL.addButton(B).click(); await sleep(1200); for (let i = 0; i < 5 && ((await SEL.quickAdd(B).count()) || (await D.detailOpenCount(B))); i++) { await B.keyboard.press('Escape'); await sleep(600); } } });
+    await rejected(l, k, { before: async () => { await D.openDetailByRow(B, k); await moreMenu(B, '하위 할일 추가'); await L.typeIntoAny(B, SEL.newItemInput(B), `c1s${st}`); await SEL.addButton(B).click(); await sentThenEsc(B); } });
     await sleep(2500); const none = !(await byTitle(k)) && !(await byTitle(`c1s${st}`)); for (let i = 0; i < 4; i++) await freeOne(l); await collect(B); const m = net.length;
     await D.openDetailByRow(B, k); await btn(B, '태그 입력').click(); await sleep(600); await typeIn(B, tb(B, '태그').first(), `c1t${st}`); await B.keyboard.press('Enter'); await sleep(900); const before = posts(m); await D.closeDetail(B);
     const r = await srv(async () => { const x = await byTitle(k), y = await byTitle(`c1s${st}`); return x && y ? { x, y } : null; }, SYNC_WAIT + 8000); await sleep(3000); const ord = net.slice(m).filter((x) => x.tag === 'B' && x.m === 'POST' && x.path === 'tasks').map((x) => (x.body.includes(k) ? '부모' : '하위'));

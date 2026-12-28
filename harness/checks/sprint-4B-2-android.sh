@@ -317,7 +317,7 @@ try:
         ys = [y for y in range(max(0, cy - 120), min(h, cy + 120)) if isb(cx, y)]
         if xs and ys: blue = (min(xs), max(xs), min(ys), max(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
     times['send_blue'] = blue
-    # ── 7 부모 P 의 「하위 할일 추가」 → 팝업 → 저장 → 하위 상세 → 뒤로 → 부모 (A27) ──
+    # ── 7 부모 P 의 「하위 할일 추가」 → 팝업 → 보내기 단추 → 창 닫힘·부모 상세에 남음 (spec §5.5, Q248) → 하위 줄로 들어감 → 뒤로 → 부모 (A27) ──
     open_detail_by_row(f'Par{S}'); time.sleep(1.0)
     nodes = dump(); note(nodes, '부모 상세')
     add = find_name(nodes, '하위 할일 추가')
@@ -327,9 +327,16 @@ try:
     CT = f'C{S}'
     nodes = edit_text(lambda x: x[6] or name_is(x[1], '새 할 일 제목'), CT)
     tap(find_name(nodes, '할 일 추가'))
+    qa_open = lambda n: has_name(n, '빠른 추가 태그') or has_name(n, '할 일 추가')
+    at_parent = lambda n: any(x[0] == 'EditText' and x[2] == f'Par{S}' for x in n) and has_name(n, f'하위 {CT} 열기') and not qa_open(n)
+    nodes = wait_screen(at_parent, 20); time.sleep(1.5); ime7 = ime_shown(); nodes = dump(); note(nodes, '단추 뒤 부모 상세')
+    focus7 = [x[2] for x in nodes or [] if x[0] == 'EditText' and x[6]]
+    screencap('after-send')
+    sent_ok = bool(nodes) and at_parent(nodes) and not has_name(nodes, '상세 뒤로') and not focus7 and not ime7
+    step(f'7 단추 뒤: 부모 상세·하위 줄 {bool(nodes) and at_parent(nodes)}, 상세 뒤로 {has_name(nodes, "상세 뒤로")}, 커서 있는 칸 {focus7}, 자판 {ime7}')
+    tap(find_name(nodes, f'하위 {CT} 열기'))
     nodes = wait_screen(lambda n: has_name(n, '상세 뒤로') and any(x[0] == 'EditText' and x[2] == CT for x in n), 20); note(nodes, '하위 상세')
     in_child = has_name(nodes, '상세 뒤로') and any(x[0] == 'EditText' and x[2] == CT for x in nodes or [])
-    child_focus = any(x[0] == 'EditText' and x[6] and x[2] == CT for x in nodes or [])
     screencap('child-detail')
     if ime_shown(): adb('shell', 'input', 'keyevent', '4'); time.sleep(1.0)
     adb('shell', 'input', 'keyevent', '4'); time.sleep(1.2)
@@ -340,8 +347,8 @@ try:
     r7 = until(c_row, 25)
     if r7: ids.append(r7['id'])
     close_detail()
-    res['7 하위 할일 추가 → 팝업 → 하위 상세(뒤로 이름) → 뒤로 → 부모(하위 줄) · REST parent_id'] = in_child and back_parent and bool(r7) and r7['parent_id'] == tP['id'] and r7['list_id'] == LID
-    step(f'7 하위 상세 {in_child}(제목 포커스 {child_focus}), 부모로 {back_parent}, REST {r7}')
+    res['7 하위 할일 추가 → 팝업 → 보내기 단추 → 창 닫힘·부모 상세에 남음·커서 없음·자판 내려감 → 하위 줄로 하위 상세(뒤로 이름) → 뒤로 → 부모(하위 줄) · REST parent_id'] = sent_ok and in_child and back_parent and bool(r7) and r7['parent_id'] == tP['id'] and r7['list_id'] == LID
+    step(f'7 단추 뒤 부모에 남음 {sent_ok}, 하위 상세 {in_child}, 부모로 {back_parent}, REST {r7}')
     # ── 8 부모 작업 연결: 깊이 막힘 안내(상세 안내 이름, 필수 수정 7) → 다른 후보 ✓ → REST parent_id (A30·A31·A32) ──
     open_detail_by_row(f'Self{S}'); time.sleep(1.0)
     tap(find_name(dump(), '상세 더보기'))
