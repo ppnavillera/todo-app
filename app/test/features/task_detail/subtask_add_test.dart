@@ -559,40 +559,42 @@ void main() {
       ('「+ 하위 할일 추가」 줄', false),
       ('⋮ 메뉴', true),
     ]) {
-      testWidgets(
-        '§5.5 Q248 부모 $name 칸에 커서를 둔 채 $way 로 열어도 단추로 닫힌 뒤에는 커서가 어느 칸에도 없다',
-        (tester) async {
-          final bed = await openDetailApp(tester, size: const Size(500, 900));
-          await openRow(tester, '장보기');
-          final field = finder();
-          EditableText editable() => tester.widget<EditableText>(
-            find.descendant(of: field, matching: find.byType(EditableText)),
-          );
-          await tapAt(tester, field);
-          final before = editable().controller.text;
-          expect(editable().focusNode.hasFocus, isTrue);
-          if (fromMenu) {
-            await tapAt(tester, semantics('상세 더보기'));
-            await tapAt(
-              tester,
-              find.descendant(
-                of: find.byKey(const Key('detail-more-sheet')),
-                matching: find.text('하위 할일 추가'),
-              ),
+      for (final size in const [Size(500, 900), Size(1400, 900)]) {
+        testWidgets(
+          '§5.5 Q248 폭 ${size.width.toInt()}: 부모 $name 칸에 커서를 둔 채 $way 로 열어도 단추로 닫힌 뒤에는 커서가 어느 칸에도 없다',
+          (tester) async {
+            final bed = await openDetailApp(tester, size: size);
+            await openRow(tester, '장보기');
+            final field = finder();
+            EditableText editable() => tester.widget<EditableText>(
+              find.descendant(of: field, matching: find.byType(EditableText)),
             );
-          } else {
-            await tapAt(tester, semantics('하위 할일 추가'));
-          }
-          await imeType(tester, '첫째');
-          await tapSend(tester);
-          await finishClosing(tester);
-          expect(qaField(), findsNothing);
-          expect(editable().focusNode.hasFocus, isFalse);
-          expect(tester.testTextInput.hasAnyClients, isFalse);
-          expect(editable().controller.text, before);
-          await closeApp(tester, bed);
-        },
-      );
+            await tapAt(tester, field);
+            final before = editable().controller.text;
+            expect(editable().focusNode.hasFocus, isTrue);
+            if (fromMenu) {
+              await tapAt(tester, semantics('상세 더보기'));
+              await tapAt(
+                tester,
+                find.descendant(
+                  of: find.byKey(const Key('detail-more-sheet')),
+                  matching: find.text('하위 할일 추가'),
+                ),
+              );
+            } else {
+              await tapAt(tester, semantics('하위 할일 추가'));
+            }
+            await imeType(tester, '첫째');
+            await tapSend(tester);
+            await finishClosing(tester);
+            expect(qaField(), findsNothing);
+            expect(editable().focusNode.hasFocus, isFalse);
+            expect(tester.testTextInput.hasAnyClients, isFalse);
+            expect(editable().controller.text, before);
+            await closeApp(tester, bed);
+          },
+        );
+      }
     }
   }
 
