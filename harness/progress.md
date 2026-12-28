@@ -914,3 +914,12 @@
 - 바뀐 코드는 `features/quick_add/quick_add.dart`, `features/task_detail/task_detail_view.dart` 뿐이다. 동기화·저장소·앱 시작·주기 작업 코드는 바꾸지 않았다.
 - 남은 일: 기기에서 G1·G2·G3 와 하위 할 일 추가 다시 확인. 보내기 단추 길의 G2(Q229·Q248). Q233·Q234.
 - 평가자가 맞출 옛 검사(Enter 뒤 하위 상세를 기대): `harness/checks/sprint-4B-2.mjs` 808~812, 1136~1139, 1188~1199, 1390~1393 (모두 281줄 `qaSubmit` 의 Enter). `features.json` ITEM-157 과 `contracts/sprint-4B-2.md` A27·225줄에도 옛 기대(저장하면 하위 상세)가 있다.
+
+## 2026-12-29 3C Q248 하위 할 일 창의 보내기 단추 (generator, 검수 판정 아님)
+
+- 사람 결정대로: 단추는 저장한 뒤 창을 닫고 부모 상세에 남는다. 저장 실패면 창과 글이 남고 안내. 바 꺼짐(새 상세) 갈래와 일반 빠른 추가는 그대로.
+- 위젯 시험에서 찾은 것: 부모 제목·본문에 커서를 둔 채 열면 닫힌 뒤 그 칸이 커서를 돌려받았다(이어 친 글이 부모에 붙는 길). 창을 열기 전에 글 칸의 커서를 푼다. Esc·바깥으로 닫을 때도 커서가 돌아오지 않는다.
+- 바뀐 코드는 `features/task_detail/task_detail_view.dart` 와 `features/quick_add/quick_add.dart`(닫기 직전에 웹의 60ms 포커스 되돌리기 타이머 취소)뿐. 동기화·저장소·앱 시작·주기 작업 코드는 바꾸지 않았다.
+- 문서: spec §5.5·F5 6, Q248·Q229, ITEM-157(steps·설명, `passes` 그대로), original-diffs 17·18.
+- 남은 일: 기기에서 보내기 단추·저장 실패·창 닫기 뒤 글 되살리기·커서 확인. 웹(접근성 켠 모드)에서 닫힌 뒤 Esc 는 확인 안 함.
+- 평가자가 맞출 옛 검사(단추·Enter 뒤 하위 상세를 기대): `harness/checks/sprint-4B-2.mjs` 808~813, 1136~1146, 1188~1199, 1390~1394 (`qaSubmit` 은 Enter), `sprint-4B-2-android.sh` 329~343(단추)과 그 합계 428(A34)·같은 파일 439 의 이름 목록(「상세 뒤로」). `contracts/sprint-4B-2.md` 124·130·225·298·310·352줄에 옛 기대.
