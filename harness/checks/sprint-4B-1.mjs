@@ -373,7 +373,8 @@ async function account1() {
       await D.openDetailByRow(q, 'Groceries'); await q.keyboard.press('Escape'); const esc = await until(async () => (await detailCount(q)) === 0, 4000);
       let back = { ok: true };
       if (w === 900) { await D.openDetailByRow(q, 'Groceries'); await btn(q, '상세 닫기').click(); back = await until(async () => (await detailCount(q)) === 0, 4000); }
-      const still = (await D.rowLocator(q, 'Groceries').count()) > 0;
+      // 창이 닫힌 뒤 행의 접근성 노드는 30~40ms 늦게 돌아올 때가 있다(2026-12-29 실측, cd585f1 도 같음). 바로 세지 않고 1초까지 기다린다.
+      const still = (await until(async () => (await D.rowLocator(q, 'Groceries').count()) > 0, 1000, 30)).ok;
       ways.push(`${w}: 가림막 ${scrim.ok}·Escape ${esc.ok}${w === 900 ? `·← ${back.ok}` : ''}·목록 그대로 ${still}`);
       await c2.close();
       if (!scrim.ok || !esc.ok || !back.ok || !still) throw new Error(ways.join(' / '));
