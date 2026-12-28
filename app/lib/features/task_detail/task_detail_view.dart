@@ -194,7 +194,12 @@ class TaskDetailViewState extends State<TaskDetailView>
   late AutosaveController _autosave;
 
   Timer? _toastTimer;
-  String? _toast;
+
+  /// 지금 떠 있는 안내. 하위 할 일 창이 상세를 가리므로 그 창에도 비춘다.
+  final _toast = ValueNotifier<String?>(null);
+
+  /// 부모마다 하위 할 일 창에서 마지막으로 내준 순서값. 저장이 끝나기 전의 것은 [_children] 에 아직 없다.
+  final _childOrderGiven = <String, double>{};
 
   /// 이 할 일의 「다른 기기에서 바뀜」 (00 §8.3, 5A A20b). 목록의 안내 줄은 상세·달력 시트 뒤에 가린다. 할 일마다 새로 만든다.
   late ValueNotifier<SyncNotice?> _syncNotice;
@@ -311,6 +316,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     widget.session.removeSaveHook(_saveBeforeLogout);
     _leaveAll();
     _toastTimer?.cancel();
+    _toast.dispose();
     _tagFocusTimer?.cancel();
     _title.dispose();
     _body.dispose();
@@ -1271,10 +1277,10 @@ class TaskDetailViewState extends State<TaskDetailView>
 
   void _showToast(String text) {
     _toastTimer?.cancel();
-    setState(() => _toast = text);
+    setState(() => _toast.value = text);
     _toastTimer = Timer(noticeToastDuration, () {
       if (mounted) {
-        setState(() => _toast = null);
+        setState(() => _toast.value = null);
       }
     });
   }
@@ -1860,6 +1866,7 @@ class TaskDetailViewState extends State<TaskDetailView>
 
   /// 「하위 할일 추가」(⋮ 줄·하위 할 일 칸의 「+ 하위 할일 추가」 줄): 조상 수 검사(4 이면 막고 안내) → 지금 할 일 저장(정리 판정은 하지 않는다) →
   /// 「빠른 추가 바」가 켜져 있으면 빠른 추가 팝업(결과 모드, 초기값 = 부모의 목록·부모는 지금 할 일·노트 아님), 꺼져 있으면 빈 하위 행을 만들어 새 상세로 간다.
+  /// 팝업에서 Enter 는 이 상세에 남고, 보내기 단추만 만든 하위 할 일로 들어간다 (§5.5, Q248).
   Future<void> _addSubtask() async {
     final task = _task;
     if (task == null || task['kind'] == 'note' || guardEdit()) {
@@ -1887,10 +1894,10 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (!mounted || _boundId != parentId) {
       return;
     }
-    final order = nextChildOrder([
-      for (final c in _children) c['sort_order'] as num?,
-    ]);
     if (route == SubtaskAddRoute.newDetail) {
+      final order = nextChildOrder([
+        for (final c in _children) c['sort_order'] as num?,
+      ]);
       try {
         final id = await session.engine.createTask(
           '',
@@ -1919,17 +1926,32 @@ class TaskDetailViewState extends State<TaskDetailView>
       resultMode: true,
       date: date,
       origin: (parentId: parentId, title: (_task?['title'] as String?) ?? ''),
+      notice: _toast,
       onSubmit: (text, schedule) async {
+        final here = mounted && _boundId == parentId;
+        if (here && guardEdit()) {
+          return null; // 창을 연 뒤 편집이 막혔다. 글은 칸에 남는다
+        }
+        // Enter 로 이어 만드는 것은 저장이 끝나기를 기다리지 않는다: 부른 순간에 순서값을 정한다.
+        final childOrder = nextChildOrder([
+          if (here)
+            for (final c in _children) c['sort_order'] as num?,
+          _childOrderGiven[parentId],
+        ]);
+        _childOrderGiven[parentId] = childOrder;
         try {
           return await createFromQuickAdd(
             session,
             text,
             initial: QuickAddInitial(listId: listId),
             parentId: parentId,
-            sortOrder: order,
+            sortOrder: childOrder,
             schedule: schedule,
           );
         } on Object {
+          if (mounted) {
+            _showToast(str.saveFailedNotice);
+          }
           return null; // 입력한 글은 지우지 않는다
         }
       },
@@ -2807,7 +2829,7 @@ class TaskDetailViewState extends State<TaskDetailView>
 
   /// 안내(토스트): 상세 안에서 잠깐 뜬다. 자체 타이머로 닫는다 (SnackBar 는 접근성이 켜지면 저절로 닫히지 않는다, 4A-2 교훈).
   Widget _toastLayer() {
-    final text = _toast;
+    final text = _toast.value;
     if (text == null) {
       return const SizedBox.shrink();
     }

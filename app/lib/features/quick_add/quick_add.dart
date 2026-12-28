@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
@@ -59,8 +59,10 @@ class QuickAddDate {
 /// 저장을 기다리는 사이에도 칸은 이어 칠 수 있다 (Q228·Q230). 보내는 순간 글과 날짜를 함께 떼어 칸을 비우고, 저장하지 못하면 둘을 돌려놓는다
 /// ([QuickAddDrafts.giveBack]). 공백뿐이면 아무것도 하지 않는다.
 /// 저장하면 창은 열린 채다 ([quickAddKeepsOpenAfterSave]). 바깥을 누르거나 Esc 로 닫는다.
-/// [resultMode] 이면(하위 할 일 추가) 하나만 만들고, 저장되면 창이 닫히면서 만든 ID 를 호출한 쪽에 돌려준다. 위에 날짜 창이 있으면 그것이
-/// 닫힌 뒤에 닫는다.
+/// [resultMode] 이면(하위 할 일 추가) Enter(✓)는 위와 같이 창을 열어 두고 다음 하위 할 일을 받는다 (§5.5 [확인: 원본 화면], Q228·Q229).
+/// 보내기 단추는 저장되면 창이 닫히면서 만든 ID 를 호출한 쪽에 돌려준다 (Q248 결정 전의 동작). 위에 날짜 창이 있으면 그것이 닫힌 뒤에 닫고,
+/// 그 저장을 기다리는 동안의 Enter·단추는 만들지 않는다.
+/// [notice] 는 호출한 화면의 안내다: 창이 가리므로 창 안에도 한 줄로 보인다.
 ///
 /// 입력 보관(ITEM-161, H-i): 닫을 때 칸에 남은 글(과 고른 날짜·반복)을 [drafts] 의 [draftKey] 칸에 두었다가 다시 열 때 되살린다.
 /// [origin] 은 하위 할 일 창의 부모다. 다른 부모에게 치던 글이 되살아나면 그 제목을 알리는 줄을 보인다.
@@ -76,6 +78,7 @@ Future<String?> showQuickAdd(
   QuickAddFocusReturner focusReturner = returnFocusToTextField,
   QuickAddDate? date,
   QuickAddOrigin? origin,
+  ValueListenable<String?>? notice,
 }) {
   Widget panel(_CandidateState candidates) => _QuickAddPanel(
     onSubmit: onSubmit,
@@ -87,6 +90,7 @@ Future<String?> showQuickAdd(
     focusReturner: focusReturner,
     date: date,
     origin: origin,
+    notice: notice,
   );
   if (wide) {
     return showDialog<String?>(
@@ -505,8 +509,10 @@ class _QuickAddPanel extends StatefulWidget {
     required this.focusReturner,
     required this.date,
     required this.origin,
+    required this.notice,
   });
 
+  final ValueListenable<String?>? notice;
   final QuickAddDate? date;
   final QuickAddOrigin? origin;
   final QuickAddSubmit onSubmit;
@@ -531,6 +537,9 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
 
   /// 저장을 기다리는 보내기의 수.
   int _sending = 0;
+
+  /// 하위 창: 보내기 단추로 보낸 것을 저장하는 중이다 (저장되면 창이 닫힌다).
+  bool _closingSend = false;
 
   /// 하위 창: 저장은 끝났는데 위에 날짜 창이 있어 닫기를 미룬 ID.
   String? _closeAfterSheet;
@@ -702,10 +711,12 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (widget.resultMode && _sending > 0) {
-      return; // 하위 창은 하나만 만든다. 그 뒤에 친 글은 칸에 둔다
+  /// [button] 은 보내기 단추로 보냈다. 거짓이면 Enter(✓)다.
+  Future<void> _submit({required bool button}) async {
+    if (_closingSend) {
+      return; // 곧 닫힌다. 그 뒤에 친 글은 칸에 둔다
     }
+    final closes = widget.resultMode && button;
     final sent = _controller.text;
     if (quickInputBlockBlankTitle && sent.trim().isEmpty) {
       return;
@@ -721,12 +732,14 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     _controller.clear();
     setState(() {}); // 날짜 단추의 색
     _sending++;
+    _closingSend = closes;
     String? id;
     try {
       id = await widget.onSubmit(sent, schedule);
     } finally {
       _sending--;
       if (id == null) {
+        _closingSend = false;
         widget.drafts.giveBack(
           widget.draftKey,
           sent,
@@ -741,8 +754,10 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     if (!mounted || id == null) {
       return;
     }
-    if (widget.resultMode || !quickAddKeepsOpenAfterSave) {
-      _close(widget.resultMode ? id : null);
+    if (closes) {
+      _close(id);
+    } else if (!widget.resultMode && !quickAddKeepsOpenAfterSave) {
+      _close(null);
     } else if (ModalRoute.of(context)?.isCurrent ?? true) {
       _focus.requestFocus();
     }
@@ -762,7 +777,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
   }
 
   void _send() {
-    unawaited(_submit());
+    unawaited(_submit(button: true));
     // 웹 접근성 모드에서는 단추가 입력 요소의 포커스를 가져간다 (도구 줄의 다른 단추와 같다).
     _returnFocusToField(-1);
   }
@@ -847,6 +862,26 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.notice != null)
+              ValueListenableBuilder<String?>(
+                valueListenable: widget.notice!,
+                builder: (context, text, _) => text == null
+                    ? const SizedBox.shrink()
+                    : Semantics(
+                        container: true,
+                        liveRegion: true,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            text,
+                            style: const TextStyle(
+                              color: Color(quickAddHintColor),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
             if (_noteShown)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -875,7 +910,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
                     _focus.unfocus();
                   }
                 },
-                onSubmitted: (_) => unawaited(_submit()),
+                onSubmitted: (_) => unawaited(_submit(button: false)),
                 // 힌트 글자는 접근성 이름에 섞이지 않게 뺀다 (이름은 `새 할 일 제목` 그대로).
                 decoration: const InputDecoration(
                   hint: ExcludeSemantics(
