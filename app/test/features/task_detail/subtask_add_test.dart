@@ -4,7 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart' show TextField;
 import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show Key, Size;
+import 'package:flutter/widgets.dart' show EditableText, Key, Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/screen_strings.dart' show saveFailedNotice;
 import 'package:todo_app/core/errors/error_messages.dart';
@@ -445,6 +445,156 @@ void main() {
     await closePanel(tester);
     await closeApp(tester, bed);
   });
+
+  Future<void> tapSend(WidgetTester tester) async {
+    await tester.tap(quickAddSend);
+    await tester.pump();
+    await settle(tester);
+  }
+
+  /// 저장이 끝나고 창의 닫힘 움직임까지 끝난다.
+  Future<void> finishClosing(WidgetTester tester) async {
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+  }
+
+  Future<List<Map<String, Object?>>> kidsOf(
+    WidgetTester tester,
+    AppTestBed bed,
+  ) async =>
+      [
+        for (final r in await rowsOf(tester, bed))
+          if (r['parent_id'] == 't1') r,
+      ]..sort(
+        (a, b) => (a['sort_order']! as num).compareTo(b['sort_order']! as num),
+      );
+
+  for (final (frame, size) in const [
+    ('아래 시트(500)', Size(500, 900)),
+    ('가운데 팝업(900)', Size(900, 900)),
+    ('오른쪽 패널(1400)', Size(1400, 900)),
+  ]) {
+    testWidgets(
+      '§5.5 Q248 $frame 저장이 늦을 때 단추: 저장 뒤 닫히고, 그 사이 친 글은 어느 제목에도 붙지 않고 다시 열면 있다',
+      (tester) async {
+        final (bed, store) = await openSlow(tester, size: size);
+        store.gate = Completer<void>();
+        await imeType(tester, '첫째');
+        await tapSend(tester);
+        await imeType(tester, '세탁소');
+        expect(qaField(), findsOneWidget, reason: '저장 전에는 열려 있다');
+        store.release();
+        await finishClosing(tester);
+        expect(qaField(), findsNothing);
+        expect(titleText(tester), '장보기');
+        expect(semantics('상세 뒤로'), findsNothing);
+        expect((await kidsOf(tester, bed)).map((r) => r['title']), ['첫째']);
+        expect(
+          (await rowsOf(tester, bed)).map((r) => r['title']),
+          isNot(contains('세탁소')),
+        );
+        await tapAt(tester, semantics('하위 할일 추가'));
+        expect(tester.widget<TextField>(qaField()).controller!.text, '세탁소');
+        await closePanel(tester);
+        await closeApp(tester, bed);
+      },
+    );
+
+    testWidgets(
+      '§5.5 Q248 $frame 단추 저장이 실패하면 창과 글이 남고 안내가 보이며, 다시 누르면 하나만 만들고 닫힌다',
+      (tester) async {
+        final (bed, store) = await openSlow(tester, size: size);
+        store.fail = true;
+        await imeType(tester, '첫째');
+        await tapSend(tester);
+        await finishClosing(tester);
+        expect(tester.widget<TextField>(qaField()).controller!.text, '첫째');
+        expect(
+          find.descendant(
+            of: semantics('빠른 추가'),
+            matching: find.text(saveFailedNotice),
+          ),
+          findsOneWidget,
+        );
+        store.fail = false;
+        await tapSend(tester);
+        await finishClosing(tester);
+        expect(qaField(), findsNothing);
+        expect(titleText(tester), '장보기');
+        expect((await kidsOf(tester, bed)).map((r) => r['title']), ['첫째']);
+        await tester.pump(const Duration(seconds: 5));
+        await closeApp(tester, bed);
+      },
+    );
+  }
+
+  testWidgets('§5.5 Q248 저장 중에 ✓ 다음 단추: 친 순서로 하나씩 만들고 닫혀 부모 상세에 남는다', (
+    tester,
+  ) async {
+    final (bed, store) = await openSlow(tester);
+    store.gate = Completer<void>();
+    await imeType(tester, '첫째');
+    await imeDone(tester);
+    await imeType(tester, '둘째');
+    await tapSend(tester);
+    await imeDone(tester);
+    await tapSend(tester);
+    store.release();
+    await finishClosing(tester);
+    expect(qaField(), findsNothing);
+    final kids = await kidsOf(tester, bed);
+    expect(kids.map((r) => r['title']), ['첫째', '둘째']);
+    expect(kids.map((r) => r['sort_order']).toSet(), hasLength(2));
+    expect(titleText(tester), '장보기');
+    expect(semantics('상세 뒤로'), findsNothing);
+    await closeApp(tester, bed);
+  });
+
+  for (final (name, finder) in <(String, Finder Function())>[
+    ('제목', () => detailTitleField),
+    ('본문', () => detailBodyField),
+  ]) {
+    for (final (way, fromMenu) in const [
+      ('「+ 하위 할일 추가」 줄', false),
+      ('⋮ 메뉴', true),
+    ]) {
+      testWidgets(
+        '§5.5 Q248 부모 $name 칸에 커서를 둔 채 $way 로 열어도 단추로 닫힌 뒤에는 커서가 어느 칸에도 없다',
+        (tester) async {
+          final bed = await openDetailApp(tester, size: const Size(500, 900));
+          await openRow(tester, '장보기');
+          final field = finder();
+          EditableText editable() => tester.widget<EditableText>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          );
+          await tapAt(tester, field);
+          final before = editable().controller.text;
+          expect(editable().focusNode.hasFocus, isTrue);
+          if (fromMenu) {
+            await tapAt(tester, semantics('상세 더보기'));
+            await tapAt(
+              tester,
+              find.descendant(
+                of: find.byKey(const Key('detail-more-sheet')),
+                matching: find.text('하위 할일 추가'),
+              ),
+            );
+          } else {
+            await tapAt(tester, semantics('하위 할일 추가'));
+          }
+          await imeType(tester, '첫째');
+          await tapSend(tester);
+          await finishClosing(tester);
+          expect(qaField(), findsNothing);
+          expect(editable().focusNode.hasFocus, isFalse);
+          expect(tester.testTextInput.hasAnyClients, isFalse);
+          expect(editable().controller.text, before);
+          await closeApp(tester, bed);
+        },
+      );
+    }
+  }
 
   testWidgets('§5.5 A23 노트의 ⋮ 시트에는 「하위 할일 추가」 줄이 없다', (tester) async {
     final bed = await openDetailApp(tester);
