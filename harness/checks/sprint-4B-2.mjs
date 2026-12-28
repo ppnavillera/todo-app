@@ -287,11 +287,12 @@ async function qaSubmit(p, text, { delay = 15 } = {}) {
 // ---------------------------------------------------------------------------------------------------
 // 하위 할 일 창의 두 길 (spec §5.5, Q248·Q228. 2026-12-28·29 사람 결정으로 옛 기대 「저장하면 하위 상세로 들어감」을 바꿨다)
 // Enter: 창이 열린 채 칸이 비고 커서가 그 칸에 남는다. 칸을 다시 누르지 않고 본다(누르면 잃은 커서가 가려진다).
-async function subEnterStays(p) {
-  const r = await until(async () => (await qaGroup(p).count()) > 0 && (await activeName(p)) === '새 할 일 제목' && (await qaField(p).inputValue().catch(() => null)) === '', 3000, 60);
+// cursor: false 는 커서를 보지 않는다: A13·A33 은 정리·오프라인을 보는 기준이라 커서 결함(A27 이 봄)에 가려지지 않게 한다.
+async function subEnterStays(p, { cursor = true } = {}) {
+  const r = await until(async () => (await qaGroup(p).count()) > 0 && (!cursor || (await activeName(p)) === '새 할 일 제목') && (await qaField(p).inputValue().catch(() => null)) === '', 3000, 60);
   await sleep(700);
   const st = { open: await qaGroup(p).count(), focus: await activeName(p), value: await qaField(p).inputValue().catch(() => null) };
-  if (!r.ok || !st.open || st.focus !== '새 할 일 제목' || st.value !== '') throw new Error(`Enter 뒤 하위 창: 열림 ${st.open}, 커서 「${st.focus}」, 칸 「${st.value}」 (열린 채 빈 칸에 커서여야)`);
+  if (!r.ok || !st.open || (cursor && st.focus !== '새 할 일 제목') || st.value !== '') throw new Error(`Enter 뒤 하위 창: 열림 ${st.open}, 커서 「${st.focus}」, 칸 「${st.value}」 (열린 채 빈 칸에 커서여야)`);
 }
 // 보내기 단추: 하나 만들고 창이 닫히며, 있던 상세(title)에 남고 새 하위로 넘어가지 않고, 어느 글 칸에도 커서가 없다.
 async function subSendButton(p, text, title) {
@@ -833,7 +834,7 @@ async function account1() {
     s = await newFrom();
     await btn(p, '하위 할일 추가').click(); await sleep(900);
     const child = await qaSubmit(p, 'EdgeKid');
-    await subEnterStays(p);
+    await subEnterStays(p, { cursor: false });
     await closeQuickAdd(p, 'esc');
     const under4 = await fieldValue(p, '상세 제목'); const kidRow = await btn(p, '하위 EdgeKid 열기').count();
     if (under4 !== '' || kidRow !== 1) throw new Error(`④ 창을 닫은 뒤 부모 상세가 아님: 제목 「${under4}」(빈 제목이어야), 「하위 EdgeKid 열기」 ${kidRow}`);
@@ -1200,7 +1201,7 @@ async function account1() {
 
   // ---- A27 화면 기록 (500·900·1400) -----------------------------------------------------------------------------
   await check('A27', async () => {
-    const out = [];
+    const out = [], curLost = [];
     let k = 0;
     for (const [w, h] of [[1400, 900], [900, 900], [500, 900]]) {
       k++;
@@ -1214,7 +1215,10 @@ async function account1() {
         await typeField(r, tb(r, '상세 제목'), `StackP${k}`, { delay: 10 });
         await btn(r, '하위 할일 추가').click(); await sleep(800);
         const c1 = await qaSubmit(r, `C1-${w}`);
-        await subEnterStays(r);
+        // 커서 결함은 적어 두고 나머지도 본다. 하나라도 있으면 끝에서 FAIL 이다. 다음 글은 창을 새로 열어 친다.
+        const lost = [];
+        const stays = async () => { try { await subEnterStays(r); return true; } catch (e) { lost.push(first(e)); return false; } };
+        if (!(await stays())) { await closeQuickAdd(r, 'esc'); await btn(r, '하위 할일 추가').click(); await sleep(800); }
         const pSrv = await waitSrv(async () => (await taskById(t, stackP.id, 'title'))?.title === `StackP${k}`, 6000);
         // 칸을 다시 누르지 않고 이어 친다 → 다음 하위 할 일
         const nb = net.inserts.length;
@@ -1222,7 +1226,7 @@ async function account1() {
         const typed = await qaField(r).inputValue().catch(() => null);
         await r.keyboard.press('Enter');
         const c1b = (await until(async () => net.inserts[nb] ?? null, SYNC_WAIT, 80)).value;
-        await subEnterStays(r);
+        await stays();
         await closeQuickAdd(r, 'esc');
         const p1 = await tb(r, '상세 제목').inputValue().catch(() => null);
         const f1 = await activeName(r);
@@ -1265,9 +1269,11 @@ async function account1() {
         const enterOk = typed === `C1b-${w}` && s1b?.title === `C1b-${w}` && s1b.parent_id === stackP.id && p1 === `StackP${k}` && !/^상세/.test(f1 ?? '') && rows[0] === 1 && rows[1] === 1;
         const strayOk = c1Title === `C1-${w}` && c1Row?.title === `C1-${w}` && !(c1Row?.content ?? '').includes('zq');
         out.push(`${w}: P 제목 서버 ${pSrv.ok} → Enter 로 C1, 창 그대로 이어 친 「${typed}」 Enter → Esc 로 닫음 → 「${p1}」(커서 ${f1}, 하위 줄 ${rows}) → 하위 줄로 C1(상세 뒤로 ${back1}) → 단추로 C2, C1 에 남음 → Esc 한 번 → P → C1 → 단추로 C3, 이어 친 글이 C1 에 안 붙음 ${strayOk} → C2 → 뒤로 「${at1}」 → Esc 「${at0}」(상세 닫기 ${closeName}·뒤로 ${backName}) → 닫힘 ${closed.ok}, C1.parent=P ${s1?.parent_id === stackP.id}, C1b ${enterOk}, C2·C3.parent=C1 ${s2?.parent_id === c1.id}·${s3?.parent_id === c1.id}`);
+        if (lost.length) curLost.push(`${w}: ${lost.join(' ; ')}`);
         if (!pSrv.ok || !enterOk || !strayOk || back1 !== 1 || at1 !== `C1-${w}` || at0 !== `StackP${k}` || (w >= 600 ? !closeName : closeName) || backName || !closed.ok || s1?.parent_id !== stackP.id || s2?.parent_id !== c1.id || s3?.parent_id !== c1.id) throw new Error(out.join(' / '));
       } finally { await cw.close(); }
     }
+    if (curLost.length) throw new Error(`Enter 뒤 이어 칠 수 없음(커서) ${curLost.join(' / ')} — 나머지는 기대대로: ${out.join(' / ')}`);
     return out.join(' / ');
   }, p);
 
@@ -1450,7 +1456,7 @@ async function account1() {
     await D.openDetailByRow(p, 'OffParent');
     await btn(p, '하위 할일 추가').click(); await sleep(800);
     const c = await qaSubmit(p, 'OffChild');
-    await subEnterStays(p);
+    await subEnterStays(p, { cursor: false });
     await closeQuickAdd(p, 'esc');
     const offRow = await btn(p, '하위 OffChild 열기').count();
     if (offRow !== 1) throw new Error(`오프라인 하위 추가: 부모 상세의 「하위 OffChild 열기」 ${offRow}`);
