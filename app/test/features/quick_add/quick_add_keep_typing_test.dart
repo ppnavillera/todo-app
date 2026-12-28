@@ -8,6 +8,7 @@ import 'package:todo_app/core/rules/quick_date/quick_date.dart';
 import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
 import 'package:todo_app/features/quick_add/quick_add.dart';
 import 'package:todo_app/features/quick_date/date_sheet.dart';
+import 'package:todo_app/platform/input_focus/input_focus.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/memory_local_store.dart';
@@ -95,6 +96,7 @@ Future<Panel> open(
   Future<ScheduleDraft?> Function(BuildContext context)? pick,
   QuickAddDrafts? drafts,
   QuickAddOrigin? origin,
+  QuickAddFocusReturner? focusReturner,
 }) async {
   tester.view.devicePixelRatio = 1.0;
   tester.view.physicalSize = size;
@@ -124,6 +126,7 @@ Future<Panel> open(
                 date: panel.date,
                 origin: panel.origin,
                 onSubmit: panel.submit,
+                focusReturner: focusReturner ?? returnFocusToTextField,
               );
               panel.closed = true;
             },
@@ -603,6 +606,58 @@ void main() {
         await done(tester);
       });
     }
+
+    for (final late in [false, true]) {
+      testWidgets(
+        '§5.5 Q248 웹의 늦은 포커스 되돌리기(60ms): ${late ? '저장이 늦으면 칸이 다시 잡는다' : '창이 닫히기 시작한 뒤에는 돌지 않는다'}',
+        (tester) async {
+          var returned = 0;
+          // 웹 구현의 모양: 놓았다가 60ms 뒤에 다시 잡는다 (platform/input_focus/web).
+          final p = await open(
+            tester,
+            resultMode: true,
+            focusReturner:
+                ({required focusNode, required controller, required cursor}) {
+                  focusNode.unfocus();
+                  return Timer(const Duration(milliseconds: 60), () {
+                    returned++;
+                    focusNode.requestFocus();
+                  });
+                },
+          );
+          await p.type('장보기');
+          await tester.tap(quickAddSend);
+          await tester.pump();
+          if (late) {
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(returned, 1);
+            expect(p.field.focusNode!.hasFocus, isTrue);
+          }
+          p.pending[0].complete('id');
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(returned, late ? 1 : 0);
+          await tester.pump(const Duration(seconds: 1));
+          await settle(tester);
+          expect(p.closed, isTrue);
+          await done(tester);
+        },
+      );
+    }
+
+    testWidgets('§5.5 Q248 단추 저장이 늦게 실패하면 창은 열린 채 보낸 글과 이어 친 글이 남는다', (
+      tester,
+    ) async {
+      final p = await open(tester, resultMode: true);
+      await send(p, button: true);
+      await p.type('세탁소');
+      await p.finish(0, null);
+      expect(p.closed, isFalse);
+      expect(p.text, '장보기 세탁소');
+      expect(p.field.focusNode!.hasFocus, isTrue);
+      await p.esc();
+      await done(tester);
+    });
 
     testWidgets('저장 중에 Enter 를 또 쳐도 둘째를 만들지 않고 글이 남는다', (tester) async {
       final p = await open(tester, resultMode: true);

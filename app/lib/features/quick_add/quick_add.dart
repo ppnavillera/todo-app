@@ -775,6 +775,8 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
       _closeAfterSheet = id;
       return;
     }
+    // 단추 뒤의 늦은 포커스 되돌리기(웹)가 닫히는 창의 칸을 다시 잡지 않게 한다.
+    _refocusTimer?.cancel();
     Navigator.of(context).pop(id);
   }
 
