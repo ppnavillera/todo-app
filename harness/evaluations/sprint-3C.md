@@ -1848,3 +1848,15 @@ B13(주기 작업의 별도 엔진)·B14·B15(R1·R2)·B16(R3)·B19 가 모두 P
 - **근거 파일**: `harness/checks/artifacts/sprint-3C-android-5bwire-p2-1.out`, `…-p2-{steps,logcat,net,host}.log`, `…-p2-{b17a-front,b17b-front,b18-offline-coldstart,b18-online}.png` (git 제외).
 
 300초 창에서 다시 잴 것은 없다. 되돌린 뒤 새 로그인이 3600 인지 확인하는 일(H3-6)이 남는다. 3C 의 최종 통과는 G1(Q228)이 남아 있어 주지 않으며 `passes` 는 바꾸지 않았다.
+
+### 3600 으로 되돌린 뒤의 확인: 계약 H3-6 (2026-12-28 15:12) — **PASS**
+
+사람이 JWT 만료를 3600초로 되돌려 저장하고 새로고침해 확인했다고 알린 뒤에 했다. 앱은 같은 apk(SHA 앞 `9d9d9ffebd8f19fb`)다. 값은 출력하지 않고 참/거짓만 봤다.
+
+| 본 것 | 결과 |
+|---|---|
+| REST 로 새로 로그인: `expires_in` == 3600, 토큰 `exp-iat` == 3600 | 참, 참 |
+| `pm clear` → `android-login.sh` 「PASS LOGIN」, 기기 토큰의 발급 시각이 `pm clear` 앞의 기준 토큰보다 이르지 않음 | 참 |
+| 기기 세션 접근 토큰 `exp-iat` == 3600 | 참 |
+
+근거: `harness/checks/artifacts/a2a11/h36.out` (git 제외). 300초 창은 이것으로 닫혔다. 위의 「H3-6 이 남는다」는 이 절로 바뀐다. 3C 의 최종 통과를 주지 않는 까닭(G1)은 그대로이고 `passes` 는 바꾸지 않았다.
