@@ -118,7 +118,7 @@ void main() {
   ]) {
     group('§5.5 A25 하위 할 일 추가 $frame', () {
       testWidgets(
-        '§5.5 A25 「+ 하위 할일 추가」 → 빠른 추가 → 보내면 하위 할 일이 부모 목록에 만들어지고 그 상세가 열린다',
+        '§5.5 A25 「+ 하위 할일 추가」 → 빠른 추가 → 보내기 단추: 하위 할 일이 부모 목록에 만들어지고 창이 닫혀 부모 상세에 남는다',
         (tester) async {
           final bed = await openDetailApp(tester, size: size);
           await openRow(tester, '장보기');
@@ -134,8 +134,10 @@ void main() {
           expect(child['parent_id'], 't1');
           expect(child['list_id'], SyncHarness.inboxId);
           expect(child['kind'], 'text');
-          expect(titleText(tester), '우유 사기', reason: '하위 할 일의 상세가 열렸다');
-          expect(semantics('상세 뒤로'), findsOneWidget);
+          expect(qaField(), findsNothing, reason: '창이 닫혔다');
+          expect(titleText(tester), '장보기', reason: '부모 상세에 남는다');
+          expect(semantics('상세 뒤로'), findsNothing);
+          expect(semantics('하위 우유 사기 열기'), findsOneWidget);
           await closeApp(tester, bed);
         },
       );

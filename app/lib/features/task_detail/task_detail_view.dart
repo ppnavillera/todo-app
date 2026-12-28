@@ -1866,7 +1866,7 @@ class TaskDetailViewState extends State<TaskDetailView>
 
   /// 「하위 할일 추가」(⋮ 줄·하위 할 일 칸의 「+ 하위 할일 추가」 줄): 조상 수 검사(4 이면 막고 안내) → 지금 할 일 저장(정리 판정은 하지 않는다) →
   /// 「빠른 추가 바」가 켜져 있으면 빠른 추가 팝업(결과 모드, 초기값 = 부모의 목록·부모는 지금 할 일·노트 아님), 꺼져 있으면 빈 하위 행을 만들어 새 상세로 간다.
-  /// 팝업에서 Enter 는 이 상세에 남고, 보내기 단추만 만든 하위 할 일로 들어간다 (§5.5, Q248).
+  /// 팝업에서 Enter 는 창을 열어 두고, 보내기 단추는 저장한 뒤 창을 닫는다. 둘 다 이 상세에 남는다 (§5.5, Q248).
   Future<void> _addSubtask() async {
     final task = _task;
     if (task == null || task['kind'] == 'note' || guardEdit()) {
@@ -1917,7 +1917,13 @@ class TaskDetailViewState extends State<TaskDetailView>
       return;
     }
     final date = quickAddDate(session, startDay: () => null);
-    final childId = await showQuickAdd(
+    // 커서가 있는 글 칸은 창이 닫힐 때 커서를 돌려받는다: 그대로 두면 닫힌 뒤 친 글이 부모의 제목·본문에 붙는다 (§5.5, Q248).
+    // 닫힌 뒤에 푸는 것은 돌려주는 것보다 늦지 않아 열기 전에 푼다.
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {
+      focus!.unfocus();
+    }
+    await showQuickAdd(
       context,
       wide: isWideLayout(MediaQuery.sizeOf(context).width),
       store: session.store,
@@ -1956,9 +1962,6 @@ class TaskDetailViewState extends State<TaskDetailView>
         }
       },
     );
-    if (childId != null && mounted && _boundId == parentId) {
-      _enterChild(childId);
-    }
   }
 
   /// 「부모 작업 연결」 (F5 7, H-j·H-s): 후보를 고르는 화면을 연다. 연결은 그 화면의 ✓ 가 한다 (먼저 이 할 일의 예약된 저장 → 깊이 검사 → 목록 옮김 → `parent_id`).

@@ -149,6 +149,8 @@ void main() {
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 500));
     await settle(tester);
+    // 단추로 닫히면 부모에 남는다 (§5.5, Q248). 하위 줄로 들어간다.
+    await tapAt(tester, semantics('하위 하위 하나 열기'));
     expect(titleText(tester), '하위 하나');
     final purges = bed.harness.remote.rpcCalls
         .where((c) => c.name == 'purge_tasks')
