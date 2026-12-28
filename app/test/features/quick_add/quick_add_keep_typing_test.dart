@@ -9,6 +9,8 @@ import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
 import 'package:todo_app/features/quick_add/quick_add.dart';
 import 'package:todo_app/features/quick_date/date_sheet.dart';
 import 'package:todo_app/platform/input_focus/input_focus.dart';
+import 'package:todo_app/platform/input_focus/input_focus_stub.dart' as stub;
+import 'package:todo_app/platform/input_focus/web/input_focus_web.dart' as web;
 
 import '../../support/app_harness.dart';
 import '../../support/memory_local_store.dart';
@@ -97,6 +99,7 @@ Future<Panel> open(
   QuickAddDrafts? drafts,
   QuickAddOrigin? origin,
   QuickAddFocusReturner? focusReturner,
+  QuickAddInputAction? inputAction,
 }) async {
   tester.view.devicePixelRatio = 1.0;
   tester.view.physicalSize = size;
@@ -127,6 +130,7 @@ Future<Panel> open(
                 origin: panel.origin,
                 onSubmit: panel.submit,
                 focusReturner: focusReturner ?? returnFocusToTextField,
+                inputAction: inputAction ?? keepTypingInputAction,
               );
               panel.closed = true;
             },
@@ -234,6 +238,51 @@ void main() {
     expect(p.calls, hasLength(1));
     await p.esc();
     await done(tester);
+  });
+
+  // 접근성 켠 웹: 입력 연결을 닫았다 다시 열면 브라우저의 입력 요소가 떨어져 나가 친 글이 앱에 닿지 않는다 (R1·Q254).
+  // 브라우저 포커스는 위젯 시험에서 볼 수 없어, 연결을 다시 열지 않는지를 본다.
+  for (final (name, resultMode) in [('일반', false), ('하위 할 일', true)]) {
+    testWidgets('§5.5 R1 접근성 켠 웹의 $name 창: Enter 가 입력 연결을 다시 열지 않는다', (
+      tester,
+    ) async {
+      final p = await open(
+        tester,
+        resultMode: resultMode,
+        inputAction: web.keepTypingInputAction,
+      );
+      await p.type('장보기');
+      final configured = tester.testTextInput.setClientArgs!['inputAction'];
+      tester.testTextInput.log.clear();
+
+      await tester.testTextInput.receiveAction(
+        TextInputAction.values.firstWhere((a) => '$a' == configured),
+      );
+      await tester.pump();
+
+      final methods = [for (final c in tester.testTextInput.log) c.method];
+      expect(methods, isNot(contains('TextInput.clearClient')));
+      expect(methods, isNot(contains('TextInput.setClient')));
+      expect(p.calls.single.$1, '장보기');
+      expect(p.field.focusNode!.hasFocus, isTrue);
+      await p.finish();
+      await done(tester);
+    });
+  }
+
+  testWidgets('§5.5 R1 접근성을 끈 웹·안드로이드의 자판 동작은 「완료」 그대로다', (tester) async {
+    expect(
+      web.keepTypingInputAction(semanticsEnabled: () => false),
+      TextInputAction.done,
+    );
+    expect(
+      web.keepTypingInputAction(semanticsEnabled: () => true),
+      TextInputAction.unspecified,
+    );
+    expect(
+      stub.keepTypingInputAction(semanticsEnabled: () => true),
+      TextInputAction.done,
+    );
   });
 
   testWidgets('§5.7 빈 칸의 Enter 는 전처럼 칸의 포커스를 놓는다', (tester) async {
