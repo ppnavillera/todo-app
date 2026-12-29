@@ -1046,15 +1046,21 @@ async function account2() {
     await L.openLoggedIn(p, openFlutter); await sleep(2000);
     await goList(p, 'Lim');
     await D.openDetailByRow(p, 'C18');
-    await typeField(p, tb(p, '항목 추가'), 's20', { delay: 20 }); await p.keyboard.press('Enter');
-    const n20 = await waitSrv(async () => (await liveItems(t, c18.id)).length === 20);
+    // Q257: 무료에서 막혀 칸에 남은 s20 은 새로 고친 앱이 스스로 더한다. 그것을 기다린 뒤 새 글자 s21 을 치고 제목으로 본다.
+    const titles = async () => (await liveItems(t, c18.id)).map((x) => x.title).sort().join(',');
+    const base = [...Array.from({ length: 18 }, (_, k) => `c${k + 1}`), 's19', 's20'];
+    const n20 = await waitSrv(async () => (await titles()) === [...base].sort().join(','));
+    await typeField(p, tb(p, '항목 추가'), 's21', { delay: 20 }); await p.keyboard.press('Enter');
+    const n21 = await waitSrv(async () => (await titles()) === [...base, 's21'].sort().join(','));
+    await sleep(2500);
+    const got = await titles(), same = got === [...base, 's21'].sort().join(',');
     await D.closeDetail(p);
     await D.openDetailByRow(p, 'T20');
     await btn(p, '체크리스트로 변환').click();
     const t20p = await waitSrv(async () => { const r = await taskById(t, t20.id, 'kind'); return r.kind === 'checklist' && (await liveItems(t, t20.id)).length === 20; });
     await D.closeDetail(p);
-    out.push(`R15 pro + 새로고침 → C18 s20 서버 20 ${n20.ok}, T20(20줄) → 체크리스트 20 ${t20p.ok} (A17 Pro)`);
-    if (!n20.ok || !t20p.ok) throw new Error(out.join(' / '));
+    out.push(`R15 pro + 새로고침 → C18 남은 s20 이 저장돼 서버 20 ${n20.ok}, 새로 친 s21 까지 제목 하나씩 21 ${n21.ok && same}${same ? '' : ` (서버 ${got.split(',').length}: ${got})`}, T20(20줄) → 체크리스트 20 ${t20p.ok} (A17 Pro)`);
+    if (!n20.ok || !n21.ok || !same || !t20p.ok) throw new Error(out.join(' / '));
     return out.join(' / ');
   }, p);
   await ctx.close();
