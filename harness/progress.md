@@ -3,6 +3,16 @@
 새 세션은 이 파일부터 읽습니다. 최신 항목이 위에 옵니다.
 
 ## 현재 상태
+- **2026-12-30 5C 단계 8(웹)·9(전체 점검) (generator, 판정 전. 5C 구현 단계는 끝, 남은 것: 평가자 정식 판정):**
+  - **만든 것**: `platform/notifications/web_reminder_notifier.dart`(순수 Dart, 예약 목록·1분 확인·가장 가까운 시각 타이머) + `web/notifications_web.dart`(`dart:js_interop`: `Notification`·`localStorage`·Web Locks, 새 패키지 없음). `ReminderNotifier` 에 `window`(웹 24시간)·`replanTicks`(웹 1분) 추가, `ReminderScheduler` 가 둘을 씀. 알림 선택 창에 「웹은 탭이 열려 있을 때만 알림」(웹만). 정책 `reminderWebCheckInterval` 1분, `reminderWebShownMemory` 30일. 웹 알림은 제목만(「놓친 할일」 본문 없음), 단추 없음. 커밋 `e97f4d5`~`488a2ce`
+  - **찾아 고친 것**: 탭 둘이 같은 알림의 `Notification` 을 두 번 만듦(W-D2, 두 번째 실행에서). `localStorage` 가 잠금 안에서도 다른 탭에 늦게 보일 수 있어, 알림마다 잠금을 띄운 탭이 쥔다(`488a2ce`). 태그가 같아 화면에는 하나였을 것
+  - **겹침 파일에서 고친 곳**: `production_services.dart` `createProductionServices`(주석만), `sync_session.dart` 필드 주석만. `reminder_scheduler.dart` `start`·`stop`·`_reconcile`, 필드 `_ticks`. `sync_engine*.dart` 안 고침
+  - **검사**: analyze 0. VM 전체 4772 통과 1 건너뜀(서울), `TZ=America/New_York` 전체 4772 통과 1 건너뜀, Chrome `test/core` 1716 통과. `policy-literals.sh` 459건(BASE 와 같고 BASE 뒤 더한 줄의 후보 0). 웹 배포 빌드(`--no-web-resources-cdn`, `.env.test`)·안드로이드 release 빌드 됨(APK 는 지움, 설치·기기 확인 없음). **안 한 것**: `run-all.sh`, `sprint-3C-android.sh`, 에뮬레이터
+  - **웹 확인(Chromium 새 헤드리스, `harness/checks/artifacts/5c-web-wd.mjs`)**: W-D1 뒤 탭(가시성 흉내)에서 시각에 생성, 누르면 그 할 일 상세 / 시계를 20분 넘게 넘기면 뜸 / 연 때보다 앞의 것·완료한 것은 안 뜸. W-D2 두 탭 합 1건, 닫고 75초 뒤에도 그대로. W-D3 다른 탭을 앞에 둔 채 `onclick` → `window.focus` 와 띄운 탭의 상세. 권한은 알림 저장 뒤에만 묻고 거부면 안내+저장. 페이지 예외 0
+  - **못 본 것**: 실제 OS 알림을 눌러 탭이 앞으로 오는 것(`window.focus` 호출까지만), 진짜로 가려진 탭의 타이머 제한(가시성만 흉내, CDP `frozen` 은 헤드리스에서 타이머가 안 멈춤), Safari·Firefox, 휴대폰 웹(`new Notification` 을 못 쓰는 곳은 조용히 안 뜸)
+  - **웹의 한계**: 탭이 24시간 넘게 멈춰 있었으면 그때 예약 구간 밖이던 알림은 안 뜬다. 잠금이 없는 곳(보안 주소가 아님)은 `localStorage` 기록만
+  - **검사 계정**: 만든 할 일은 영구 삭제. 화면에서 알림을 저장한 탓에 `user_settings` 최근 사용 알림에 `-PT5M` 이 남음
+  - **B17**: 이 단계는 안드로이드의 앱 시작·주기 작업 동작을 바꾸지 않았다. 다시 재야 하는 까닭은 단계 7 기록 그대로
 - **2026-12-30 5C 단계 7(놓친 할일, (나))·A64·A65 구현과 재부팅·시간대 기기 확인 (generator, 판정 전. 남은 것: 단계 8 웹, 9):**
   - **만든 것**: `ReminderBootReceiver.kt` + 매니페스트 1곳, `flutter_local_notifications` 22.3.3 고정. 빠른 추가 저장 전 글에 고른 일정 전부와 만들 ID(`createTask` 의 `id`, `newTaskId()`). ITEM-524(passes false)·spec §5.10.5 뒤 한 줄·original-diffs·Q172. 커밋 `2a92bf6`~`3ee8fdc`
   - **검사**: analyze 0. VM `test/app·features·core·architecture·data` 4629 통과, Chrome `test/core` 1716 통과. 뉴욕 시간대 반복·`run-all.sh`·`sprint-3C-android.sh` 는 돌리지 않음
