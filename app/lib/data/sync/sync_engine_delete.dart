@@ -1,0 +1,532 @@
+part of 'sync_engine.dart';
+
+/// 삭제 (spec §5.11.7, 00 §8.5, 6A D3·D6~D8·D21).
+///
+/// [SyncEngineDelete.planDelete] 는 아무것도 쓰지 않고 지울 행과 그때의 version 을 담는다. 대기하는 동안 내 쓰기가 올린
+/// version 만 이어 받는다(`_bumpLaterTrash`). [SyncEngineDelete.confirmDelete] 가 로컬에 반영하고 R4 하나를 대기열에 넣는다.
+
+/// 휴지통 보내기 항목의 로컬 표시: 행 → 고른 뿌리, 충돌로 한 번 다시 보냄.
+const String _rootsKey = 'roots';
+const String _trashRetriedKey = 'trash_retried';
+
+/// 아직 확정하지 않은 삭제 하나.
+class DeletePlan {
+  DeletePlan._({
+    required this.selectedIds,
+    required Map<String, String> rootOf,
+    required Map<String, int> versions,
+    required Set<String> hidden,
+  }) : _rootOf = rootOf,
+       _versions = versions,
+       _hidden = hidden;
+
+  /// 사람이 고른 것 (자손 제외).
+  final List<String> selectedIds;
+
+  /// 지울 행 → 그 행이 속한 고른 뿌리.
+  final Map<String, String> _rootOf;
+
+  /// 지울 때의 version (D6). 확정할 때 로컬에서 새로 읽지 않는다.
+  final Map<String, int> _versions;
+
+  /// 지울 때 화면이 남의 글을 가리고 있던 행 (Q222).
+  final Set<String> _hidden;
+
+  Future<void>? _confirming;
+  String? _journalKey;
+
+  /// 감출 행 (자손까지).
+  Set<String> get rowIds => _rootOf.keys.toSet();
+
+  Map<String, int> get expectedVersions => Map.unmodifiable(_versions);
+
+  Map<String, Object?> _toJson() => {
+    'selected': selectedIds,
+    'roots': _rootOf,
+    'versions': _versions,
+    'hidden': _hidden.toList(),
+  };
+
+  static DeletePlan _fromJson(Map<String, Object?> json) => DeletePlan._(
+    selectedIds: (json['selected']! as List).cast<String>().toList(),
+    rootOf: Map<String, String>.from(json['roots']! as Map),
+    versions: {
+      for (final MapEntry(:key, :value) in (json['versions']! as Map).entries)
+        key as String: (value as num).toInt(),
+    },
+    hidden: (json['hidden']! as List).cast<String>().toSet(),
+  );
+}
+
+extension SyncEngineDelete on SyncEngine {
+  /// [ids] 와 그 자손을 지울 준비를 한다. 아무것도 저장하지 않는다. 지울 것이 없으면 null.
+  Future<DeletePlan?> planDelete(Iterable<String> ids) async {
+    final plan = await _store.transaction(() async {
+      final kept = await _unsavedTaskIds();
+      final entries = await _store.queueEntries();
+      final rows = await _store.allRows('tasks');
+      final byId = {for (final row in rows) row['id']! as String: row};
+      final trashed = _trashedIds(rows, entries);
+      final selected = [
+        for (final id in {...ids})
+          if (byId[id] != null && !trashed.contains(id)) id,
+      ];
+      if (selected.isEmpty) {
+        return null;
+      }
+      final tree = deleteTreeOf(
+        selected,
+        _links(rows),
+        kept: kept,
+        trashed: trashed,
+      );
+      final rowIds = {
+        ...tree.rowIds,
+        // 서버에 없는 할 일을 고른 것은 남은 하위까지 함께 지운다 (`_deleteKept`).
+        for (final id in selected)
+          if (kept.contains(id)) ..._subtree(id, rows, await _queuedTaskIds()),
+      };
+      final rootOf = <String, String>{};
+      for (final id in rowIds) {
+        var root = id;
+        final seen = <String>{};
+        for (
+          var at = byId[id]?['parent_id'];
+          at is String && seen.add(at);
+          at = byId[at]?['parent_id']
+        ) {
+          if (selected.contains(at)) {
+            root = at;
+          }
+        }
+        rootOf[id] = root;
+      }
+      return DeletePlan._(
+        selectedIds: selected,
+        rootOf: rootOf,
+        versions: {
+          for (final id in rowIds)
+            if (byId[id] != null) id: _versionOf(byId[id]!),
+        },
+        hidden: {
+          for (final id in rowIds)
+            if (byId[id] != null && _masks(entries, id, _versionOf(byId[id]!)))
+              id,
+        },
+      );
+    });
+    if (plan != null) {
+      _heldDeletes.add(plan);
+    }
+    return plan;
+  }
+
+  /// ↶: 아무것도 쓰지 않았으므로 버리기만 한다.
+  void discardDelete(DeletePlan plan) => _heldDeletes.remove(plan);
+
+  /// 삭제를 확정한다. 두 번 불러도 한 번만 반영한다. 실패하면 [plan] 은 남아 다시 부를 수 있다.
+  Future<void> confirmDelete(DeletePlan plan) {
+    final running = plan._confirming;
+    if (running != null) {
+      return running;
+    }
+    if (!_heldDeletes.contains(plan)) {
+      return Future.value();
+    }
+    // 첫 await 전에 적는다: 탭이 닫혀도 남는다 (D21).
+    if (_store.isPersistent) {
+      plan._journalKey ??= _deleteJournal?.write(plan._toJson());
+    }
+    return plan._confirming = _confirmPlan(plan).then(
+      (_) {
+        _heldDeletes.remove(plan);
+        final key = plan._journalKey;
+        if (key != null) {
+          _deleteJournal?.remove(key);
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        plan._confirming = null;
+        Error.throwWithStackTrace(error, stack);
+      },
+    );
+  }
+
+  /// 로그아웃·계정 전환·세션 끝 (결A12, D5): 대기 중인 삭제를 모두 확정한다. 하나가 실패해도 나머지는 한다.
+  Future<void> confirmHeldDeletes() async {
+    Object? failure;
+    StackTrace? trace;
+    for (final plan in List.of(_heldDeletes)) {
+      try {
+        await confirmDelete(plan);
+      } catch (error, stack) {
+        failure ??= error;
+        trace ??= stack;
+      }
+    }
+    if (failure != null) {
+      Error.throwWithStackTrace(failure, trace!);
+    }
+  }
+
+  /// 앞 실행이 확정하다 만 삭제를 적어 둔 version 으로 다시 넣는다 (D21). 이미 지워졌거나 대기열에 있으면 건너뛴다.
+  Future<void> replayDeletes() async {
+    final journal = _deleteJournal;
+    if (journal == null || !_store.isPersistent) {
+      return;
+    }
+    for (final record in journal.leftovers()) {
+      await journal.whenGone(record.pageId, () async {
+        final DeletePlan plan;
+        try {
+          plan = DeletePlan._fromJson(record.value);
+        } on Object {
+          journal.remove(record.key);
+          return;
+        }
+        plan._journalKey = record.key;
+        _heldDeletes.add(plan);
+        await confirmDelete(plan);
+      });
+    }
+  }
+
+  /// 「안내 끔」 삭제 (§5.11.7, U14): 대기 없이 휴지통도 거치지 않는 R6. 부르는 화면은 없다 ([미확인]).
+  Future<void> deleteWithoutUndo(Iterable<String> ids) async {
+    final kept = await _unsavedTaskIds();
+    for (final id in ids) {
+      if (kept.contains(id)) {
+        await _deleteKept(id);
+      }
+    }
+    var queued = false;
+    await _store.transaction(() async {
+      final rows = await _store.allRows('tasks');
+      final known = {for (final row in rows) row['id']};
+      final tree = deleteTreeOf(
+        [
+          for (final id in ids)
+            if (!kept.contains(id) && known.contains(id)) id,
+        ],
+        _links(rows),
+        kept: await _unsavedTaskIds(),
+      );
+      if (tree.rowIds.isEmpty) {
+        return;
+      }
+      await _detach(rows, tree.detach);
+      _deletedHere.addAll(tree.rowIds);
+      await _applyRpcInTransaction(
+        Rpc.purgeTasks(taskIds: tree.rowIds, skipTrash: true),
+        targetTable: 'tasks',
+        targetId: tree.rowIds.first,
+        effect: LocalEffect(
+          deletes: [for (final id in tree.rowIds) (table: 'tasks', id: id)],
+        ),
+      );
+      queued = true;
+    });
+    if (queued) {
+      _afterWrite();
+    }
+  }
+
+  Iterable<({String id, String? parentId})> _links(List<JsonRow> rows) => [
+    for (final row in rows)
+      (id: row['id']! as String, parentId: row['parent_id'] as String?),
+  ];
+
+  /// 휴지통이거나 보낼 삭제에 든 할 일.
+  Set<String> _trashedIds(List<JsonRow> rows, List<QueueEntry> entries) => {
+    for (final row in rows)
+      if (row['deleted_at'] != null) row['id']! as String,
+    for (final entry in entries)
+      if (entry.isPending && entry.kind == queueTrashTasks)
+        ...(entry.payload['task_ids']! as List).cast<String>(),
+  };
+
+  /// 저장된 적 없는 하위는 지우지 않고 부모 연결만 끊는다 (3C X9).
+  Future<void> _detach(List<JsonRow> rows, List<String> ids) async {
+    for (final row in rows) {
+      if (ids.contains(row['id'])) {
+        await _store.putRow('tasks', {...row, 'parent_id': null});
+      }
+    }
+  }
+
+  Future<void> _confirmPlan(DeletePlan plan) async {
+    // 확정하는 순간에 다시 판정한다 (D7): 서버에 없는 것을 고른 것은 로컬에서 지운다.
+    final keptNow = await _unsavedTaskIds();
+    for (final id in plan.selectedIds) {
+      if (keptNow.contains(id)) {
+        await _deleteKept(id);
+      }
+    }
+    var queued = false;
+    await _store.transaction(() async {
+      final kept = await _unsavedTaskIds();
+      final rows = await _store.allRows('tasks');
+      final byId = {for (final row in rows) row['id']! as String: row};
+      final tree = deleteTreeOf(
+        [
+          for (final id in plan.selectedIds)
+            if (!kept.contains(id)) id,
+        ],
+        _links(rows),
+        kept: kept,
+        trashed: _trashedIds(rows, await _store.queueEntries()),
+      );
+      final ids = [
+        for (final id in tree.rowIds)
+          if (byId[id] != null && plan._rootOf.containsKey(id)) id,
+      ];
+      await _detach(rows, [
+        for (final id in tree.detach)
+          if (plan._rootOf.containsKey(byId[id]?['parent_id'])) id,
+      ]);
+      if (ids.isEmpty) {
+        return;
+      }
+      _deletedHere.addAll(ids);
+      final now = _nowText();
+      for (final id in ids) {
+        final row = await _store.getRow('tasks', id);
+        await _store.putRow('tasks', {...row!, 'deleted_at': now});
+      }
+      final hidden = [
+        for (final id in ids)
+          if (plan._hidden.contains(id)) id,
+      ];
+      await _store.enqueue(
+        kind: queueTrashTasks,
+        rowIds: ids,
+        payload: {
+          'task_ids': ids,
+          'expected_versions': {
+            for (final id in ids)
+              if (plan._versions[id] case final int version) id: version,
+          },
+          _rootsKey: {for (final id in ids) id: plan._rootOf[id]},
+          if (hidden.isNotEmpty) _hiddenKey: hidden,
+          'target': {'table': 'tasks', 'id': ids.first},
+          'effect': {
+            'inserted': <Object?>[],
+            'changed': [
+              for (final id in ids) {'table': 'tasks', 'id': id},
+            ],
+            'deleted': <Object?>[],
+          },
+          'goal': const RpcGoal.deletedAtSet().toJson(),
+        },
+      );
+      queued = true;
+    });
+    if (queued) {
+      _afterWrite();
+    }
+  }
+
+  /// R4 를 보낸다. 일부만 충돌하거나 이미 없으면 그것만 빼고 나머지를 다시 보낸다 (D8).
+  Future<void> _sendTrash(QueueEntry first, String? mark) async {
+    var entry = first;
+    var since = mark;
+    while (true) {
+      final ids = (entry.payload['task_ids']! as List).cast<String>();
+      try {
+        await _remote.trashTasks(
+          taskIds: ids,
+          expectedVersions: {
+            for (final MapEntry(:key, :value)
+                in (entry.payload['expected_versions']! as Map).entries)
+              key as String: (value as num).toInt(),
+          },
+        );
+        // 지우면서 못 본 남의 글이 휴지통에 갔다: 한 번 알린다 (Q222).
+        final hidden = entry.payload[_hiddenKey];
+        if (hidden is List && hidden.isNotEmpty) {
+          _notice(
+            SyncNoticeKind.changedElsewhere,
+            table: 'tasks',
+            rowId: hidden.first as String,
+          );
+        }
+        return;
+      } on RemoteException catch (e) {
+        final QueueEntry? next;
+        if (e.message.trim() == 'NOT_FOUND') {
+          next = await _dropPurged(entry, e);
+        } else if (_isVersionConflict(e)) {
+          next = await _handleTrashConflict(entry, e, since);
+        } else {
+          rethrow;
+        }
+        if (next == null) {
+          return;
+        }
+        entry = next;
+        since = await _deletionsMark();
+      }
+    }
+  }
+
+  /// 서버에서 영구 삭제된 것을 빼고 남은 항목을 돌려준다. 뺄 것이 없으면 [error] 를 그대로 던진다.
+  Future<QueueEntry?> _dropPurged(
+    QueueEntry entry,
+    RemoteException error,
+  ) async {
+    final gone = <String>{
+      for (final id in (entry.payload['task_ids']! as List).cast<String>())
+        if (await _remote.fetchRow('tasks', id) == null) id,
+    };
+    if (gone.isEmpty) {
+      throw error;
+    }
+    final next = _withoutTrashIds(entry, gone);
+    await _store.transaction(() async {
+      await _writeTrashEntry(next, entry.seq);
+      await _removeLocalTasks(gone);
+    });
+    return next;
+  }
+
+  Future<QueueEntry?> _handleTrashConflict(
+    QueueEntry entry,
+    RemoteException e,
+    String? mark,
+  ) async {
+    final ids = (entry.payload['task_ids']! as List).cast<String>();
+    final versions = entry.payload['expected_versions']! as Map;
+    final roots = (entry.payload[_rootsKey] as Map?) ?? const {};
+    final details = serverRowOf(e);
+    final server = <String, JsonRow?>{
+      for (final id in ids)
+        id: details != null && details['id'] == id
+            ? details
+            : await _remote.fetchRow('tasks', id),
+    };
+    final gone = {
+      for (final id in ids)
+        if (server[id] == null) id,
+    };
+    final done = {
+      for (final id in ids)
+        if (server[id]?['deleted_at'] != null) id,
+    };
+    final bad = {
+      for (final id in ids)
+        if (server[id] != null &&
+            !done.contains(id) &&
+            versions[id] != null &&
+            server[id]!['version'] != versions[id])
+          id,
+    };
+    // 모두 목표 상태(응답만 잃음)이거나, 가릴 수 없거나, 다시 보낸 것이 또 충돌했다: 항목 전체를 판정한다.
+    if (done.length == ids.length ||
+        (gone.isEmpty && done.isEmpty && bad.isEmpty) ||
+        (bad.isNotEmpty && entry.payload[_trashRetriedKey] == true)) {
+      await _handleRpcConflict(entry, e, mark);
+      return null;
+    }
+    final badRoots = {for (final id in bad) roots[id] ?? id};
+    final drop = {
+      ...gone,
+      ...done,
+      for (final id in ids)
+        if (badRoots.contains(roots[id] ?? id)) id,
+    };
+    var next = _withoutTrashIds(entry, drop);
+    if (next != null && bad.isNotEmpty) {
+      next = _withPayload(next, {...next.payload, _trashRetriedKey: true});
+    }
+    final stored = await _storeServerRows(
+      seq: entry.seq,
+      mark: mark,
+      rereadIfOlder: true,
+      read: (attempt) async => [
+        for (final id in drop)
+          if (!gone.contains(id))
+            (
+              table: 'tasks',
+              id: id,
+              row: attempt == 0
+                  ? server[id]
+                  : await _remote.fetchRow('tasks', id),
+            ),
+      ],
+      also: (_, _) async {
+        await _writeTrashEntry(next, entry.seq);
+        await _removeLocalTasks(gone);
+      },
+    );
+    if (!stored) {
+      throw const RemoteException.network('stale server row');
+    }
+    for (final root in badRoots) {
+      _notice(
+        SyncNoticeKind.changedElsewhere,
+        table: 'tasks',
+        rowId: root as String,
+      );
+    }
+    return next;
+  }
+
+  QueueEntry _withPayload(QueueEntry entry, Map<String, Object?> payload) =>
+      QueueEntry(
+        seq: entry.seq,
+        kind: entry.kind,
+        rowIds: (payload['task_ids']! as List).cast<String>(),
+        payload: payload,
+        attempts: entry.attempts,
+        status: entry.status,
+        errorCode: entry.errorCode,
+      );
+
+  /// 휴지통 보내기에서 [drop] 을 뺀다: ID·기대 version·효과·대상·뿌리를 함께 고친다. 남는 것이 없으면 null.
+  QueueEntry? _withoutTrashIds(QueueEntry entry, Set<String> drop) {
+    final payload = entry.payload;
+    final rest = [
+      for (final id in (payload['task_ids']! as List).cast<String>())
+        if (!drop.contains(id)) id,
+    ];
+    if (rest.isEmpty) {
+      return null;
+    }
+    Map<String, Object?> only(Object? map) => {
+      for (final MapEntry(:key, :value) in ((map as Map?) ?? const {}).entries)
+        if (!drop.contains(key)) key as String: value,
+    };
+    final effect = (payload['effect'] as Map?) ?? const {};
+    List<Object?> refs(Object? list) => [
+      for (final ref in (list as List?) ?? const [])
+        if (ref is! Map || !drop.contains(ref['id'])) ref,
+    ];
+    final hidden = payload[_hiddenKey] as List?;
+    return _withPayload(entry, {
+      ...payload,
+      'task_ids': rest,
+      'expected_versions': only(payload['expected_versions']),
+      if (payload[_rootsKey] != null) _rootsKey: only(payload[_rootsKey]),
+      if (hidden != null)
+        _hiddenKey: [
+          for (final id in hidden)
+            if (!drop.contains(id)) id,
+        ],
+      'target': {'table': 'tasks', 'id': rest.first},
+      'effect': {
+        'inserted': refs(effect['inserted']),
+        'changed': refs(effect['changed']),
+        'deleted': refs(effect['deleted']),
+      },
+    });
+  }
+
+  /// [_withoutTrashIds] 의 결과를 대기열에 쓴다 (트랜잭션 안에서 부른다).
+  Future<void> _writeTrashEntry(QueueEntry? next, int seq) => next == null
+      ? _store.removeQueueEntry(seq)
+      : _store.replaceQueueEntry(
+          seq,
+          rowIds: next.rowIds,
+          payload: next.payload,
+        );
+}

@@ -183,6 +183,12 @@ extension SyncEngineTrashVersions on SyncEngine {
     if (from == to) {
       return;
     }
+    for (final plan in _heldDeletes) {
+      if (plan._versions[id] == from &&
+          !(shownOnly && plan._hidden.contains(id))) {
+        plan._versions[id] = to;
+      }
+    }
     for (final other in await _pendingAfter(afterSeq)) {
       final versions = other.payload['expected_versions'];
       if (other.kind != queueTrashTasks ||
@@ -358,11 +364,13 @@ extension SyncEngineTrashVersions on SyncEngine {
         continue;
       }
       final id = ref['id']! as String;
-      final waiting = (await _pendingAfter(entry.seq)).any(
-        (other) =>
-            other.rowIds.contains(id) ||
-            (other.payload['task_ids'] as List?)?.contains(id) == true,
-      );
+      final waiting =
+          _heldDeletes.any((plan) => plan._versions.containsKey(id)) ||
+          (await _pendingAfter(entry.seq)).any(
+            (other) =>
+                other.rowIds.contains(id) ||
+                (other.payload['task_ids'] as List?)?.contains(id) == true,
+          );
       if (!waiting) {
         continue;
       }

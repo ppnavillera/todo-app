@@ -171,19 +171,12 @@ extension SyncEngineReject on SyncEngine {
         case queueDeleteRow:
           drop = tasks.contains(payload['id']) || items.contains(payload['id']);
         case queueTrashTasks:
-          final ids = (payload['task_ids']! as List).cast<String>();
-          final rest = [
-            for (final id in ids)
-              if (!tasks.contains(id)) id,
-          ];
-          if (rest.isEmpty) {
-            drop = true;
-          } else if (rest.length < ids.length) {
-            await _store.replaceQueueEntry(
-              entry.seq,
-              rowIds: rest,
-              payload: {...payload, 'task_ids': rest},
-            );
+          final gone = {
+            for (final id in (payload['task_ids']! as List).cast<String>())
+              if (tasks.contains(id)) id,
+          };
+          if (gone.isNotEmpty) {
+            await _writeTrashEntry(_withoutTrashIds(entry, gone), entry.seq);
           }
         case queueRpc:
           final target = payload['target'] as Map?;

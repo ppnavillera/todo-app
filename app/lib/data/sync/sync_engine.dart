@@ -24,6 +24,7 @@ import '../../core/rules/list_rules/pin_targets.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/schedule/schedule_draft.dart';
+import '../../core/rules/undo/delete_tree.dart';
 import '../../platform/files/file_picker_port.dart';
 import '../../platform/links/link_opener_port.dart';
 import '../local/local_store.dart';
@@ -34,16 +35,19 @@ import '../remote/rpc_calls.dart';
 import '../schedule/schedule_columns.dart';
 import '../schedule/schedule_save.dart';
 import 'conflict.dart';
+import 'delete_journal.dart';
 import 'guarded_remote.dart';
 import 'id_generator.dart';
 import 'run_presence.dart';
 import 'send_lock.dart';
 import 'sync_notice.dart';
 import 'timestamps.dart';
+import 'typed_journal.dart' show JournalStorage;
 import 'write_errors.dart';
 
 part 'sync_engine_attachment.dart';
 part 'sync_engine_create.dart';
+part 'sync_engine_delete.dart';
 part 'sync_engine_detail.dart';
 part 'sync_engine_cleanup.dart';
 part 'sync_engine_kept.dart';
@@ -81,7 +85,11 @@ class SyncEngine {
     SendLock? sendLock,
     RunPresence? runs,
     Future<bool> Function()? isOnline,
-  }) : _remote = GuardedRemote(
+    JournalStorage? deleteStorage,
+  }) : _deleteJournal = deleteStorage == null
+           ? null
+           : DeleteJournal(deleteStorage, userId),
+       _remote = GuardedRemote(
          remote,
          scheduler: scheduler,
          timeout: const Duration(milliseconds: remoteRequestTimeoutMs),
@@ -115,6 +123,12 @@ class SyncEngine {
 
   /// 첨부 올리는 중 표지·서명 주소 보관 (메모리, 4B-3).
   final _AttachmentState _attachmentState = _AttachmentState();
+
+  /// 아직 확정하지 않은 삭제. 내 쓰기가 올린 version 을 함께 받는다 (`_bumpLaterTrash`).
+  final List<DeletePlan> _heldDeletes = [];
+
+  /// 삭제 확정의 동기 기록 (6A D21). 저장소가 없는 곳(안드로이드)은 null.
+  final DeleteJournal? _deleteJournal;
 
   /// 이 실행에서 내가 지운 할 일 ([_deletedByMe]). 삭제 충돌·거절로 살아 있는 서버 행이 들어오면 뺀다.
   final Set<String> _deletedHere = {};
@@ -557,65 +571,14 @@ class SyncEngine {
     return newTaskOrderAtTop(existing);
   }
 
-  /// 삭제 버튼 (**1T 임시**: spec §5.11.7 과 달리 되돌리기 대기 없이 바로 R4. 6단계에서 00 §8.5 로 바꾼다).
-  /// 한 번의 로컬 트랜잭션으로 `deleted_at` 을 켜고(`status` 는 그대로) 대기열에 `trash_tasks` 를 넣고 바로 보낸다.
+  /// 바로 삭제 (**1T 임시 단추**가 부른다. spec §5.11.7 의 ↶ 대기는 화면을 이을 때 [SyncEngineDelete.planDelete] 를 쓴다).
+  /// 준비와 확정을 한 번에 한다: 자손까지 R4 하나 (6A D3).
   ///
-  /// **중복 방지 (Q33 (1))**: 트랜잭션 안에서 행을 다시 읽어 이미 `deleted_at` 이 켜졌거나 같은 행에 보류 중인
-  /// `trash_tasks` 가 있으면 대기열에 다시 넣지 않는다 (같은 DB 를 쓰는 탭 둘이 같은 삭제를 두 번 넣지 않게).
+  /// **중복 방지 (Q33 (1))**: 이미 `deleted_at` 이 켜졌거나 보류 중인 `trash_tasks` 에 든 행은 다시 넣지 않는다.
   Future<void> deleteTask(String id) async {
-    // 서버에 저장된 적 없는 할 일은 로컬에서 바로 지운다 (휴지통 없음, 00 §8.3).
-    final kept = await _unsavedTaskIds();
-    if (kept.contains(id)) {
-      await _deleteKept(id);
-      return;
-    }
-    var queued = false;
-    await _store.transaction(() async {
-      final row = await _store.getRow('tasks', id);
-      if (row == null || row['deleted_at'] != null) {
-        return;
-      }
-      // 그 밑에 남은 하위가 있으면 연결만 끊는다: 저장된 적 없는 글을 말없이 지우지 않는다 (3C X9).
-      for (final child in await _store.allRows('tasks')) {
-        if (child['parent_id'] == id && kept.contains(child['id'])) {
-          await _store.putRow('tasks', {...child, 'parent_id': null});
-        }
-      }
-      for (final entry in await _store.queueEntries()) {
-        if (entry.isPending &&
-            entry.kind == queueTrashTasks &&
-            entry.rowIds.contains(id)) {
-          return;
-        }
-      }
-      final version = (row['version'] as num).toInt();
-      final hidden = _masks(await _store.queueEntries(), id, version);
-      _deletedHere.add(id);
-      row['deleted_at'] = _nowText();
-      await _store.putRow('tasks', row);
-      await _store.enqueue(
-        kind: queueTrashTasks,
-        rowIds: [id],
-        payload: {
-          'task_ids': [id],
-          'expected_versions': {id: version},
-          if (hidden) _hiddenKey: [id],
-          // 충돌 처리용 (단계 5): 대상 행, 로컬 효과로 바꾼 행, 「이미 목표 상태」 판정 (R4 = 서버 행 deleted_at 이 켜짐).
-          'target': {'table': 'tasks', 'id': id},
-          'effect': {
-            'inserted': <Object?>[],
-            'changed': [
-              {'table': 'tasks', 'id': id},
-            ],
-            'deleted': <Object?>[],
-          },
-          'goal': const RpcGoal.deletedAtSet().toJson(),
-        },
-      );
-      queued = true;
-    });
-    if (queued) {
-      _afterWrite();
+    final plan = await planDelete([id]);
+    if (plan != null) {
+      await confirmDelete(plan);
     }
   }
 
@@ -1808,17 +1771,7 @@ class SyncEngine {
           Map<String, Object?>.from(entry.payload['row']! as Map),
         );
       case queueTrashTasks:
-        return _sendWithRpcConflict(entry, mark, () {
-          final ids = [
-            for (final id in entry.payload['task_ids']! as List) id as String,
-          ];
-          final versions = <String, int>{
-            for (final item
-                in (entry.payload['expected_versions']! as Map).entries)
-              item.key as String: (item.value as num).toInt(),
-          };
-          return _remote.trashTasks(taskIds: ids, expectedVersions: versions);
-        });
+        return _sendTrash(entry, mark);
       case queueRpc:
         return _sendRpc(entry, mark);
       case queueUpdateRow:
@@ -2655,6 +2608,27 @@ class SyncEngine {
             if (!waiting) {
               // 서버 행을 받는다. version 이 뒤처진 채면 당겨오기 전에 누른 되돌리기가 충돌로 버려진다.
               await _applyRow(table, row!, later);
+              // 대기 중인 삭제(아직 대기열에 없다)는 함께 닫은 것만큼 올려 준다 (A51).
+              final closed = await _recordedVersion(
+                entry.seq,
+                _closedVersionsKey,
+                child,
+              );
+              final sent = await _recordedVersion(
+                entry.seq,
+                _sentVersionsKey,
+                child,
+              );
+              final from = childVersion.toInt() - 1;
+              if (closed == from || sent == from) {
+                await _bumpLaterTrash(
+                  entry.seq,
+                  child,
+                  from: from,
+                  to: childVersion.toInt(),
+                  shownOnly: closed != from,
+                );
+              }
               return;
             }
             if (await _scheduleMoved(entry.seq, child, row!)) {
@@ -3331,6 +3305,15 @@ class SyncEngine {
       }
     }
     var local = await _store.getRow(table, key);
+    // 내가 지운 할 일이 다른 곳에서 복원됐다: 그 뒤의 삭제는 내 것이 아니다 (Q221, `_putServerRow` 와 같은 조건).
+    if (table == 'tasks' &&
+        server.containsKey('deleted_at') &&
+        server['deleted_at'] == null &&
+        (local == null ||
+            (server['version']! as num) > (local['version']! as num)) &&
+        _pendingDelete(pending, table, key) == _PendingDelete.none) {
+      _deletedHere.remove(key);
+    }
     // 보류 중인 일정 수정을 덮어 입히면 반복인 것이 가려진다: 받은 서버 행을 보고 뒤의 닫기를 먼저 뺀다 (§5.9.7).
     // 로컬보다 낡은 행(내 반복 지우기가 반영되기 전에 읽은 것)은 보지 않는다.
     if (table == 'tasks' &&
