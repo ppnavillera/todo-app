@@ -21,8 +21,10 @@ import '../../support/sync_harness.dart';
 /// - 내가 마지막에 쓴 제목은 서버에 올랐거나, 보관됐거나, 안내가 있다.
 /// - 기기가 하나면 안내가 없고, 확정한 것은 모두 휴지통에 있다.
 ///
-/// 「선택」 편은 선택 모드처럼 움직인다: 여러 개(대기 중인 것은 고를 수 없다)를 한 번에 지우고, 다음 삭제가 앞의 대기를 확정하며
-/// (대기는 하나), 일괄 완료·취소 완료와 그 ↶ 를 섞는다.
+/// 「선택」 편은 선택 모드처럼 움직인다: 여러 개(대기 중인 것은 고를 수 없다)를 한 번에 지우고, 대기는 여럿이 쌓여 오래된
+/// 것부터 확정되며 (§5.11.7 A13·A14), 일괄 완료·취소 완료와 그 ↶, 행 읽기 끊김을 섞는다. 행 읽기가 끊긴 판에서는 한
+/// 기기라도 삭제가 안내와 함께 취소될 수 있다: 함께 닫은 하위의 새 version 을 읽지 못하면 뒤의 삭제가 충돌로 돌아온다
+/// (`_applyRpcResult` 의 「읽기가 실패하면 그대로 두고」). 지워지지 않는 쪽이고 안내 없이는 안 된다.
 const _seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 60);
 const _steps = 16;
 const _ids = ['x', 'c', 'g', 'y', 'z'];
@@ -85,10 +87,14 @@ class _Run {
   late final ConflictBed b;
 
   final log = <String>[];
+  bool readErrors = false;
   final plans = <DeletePlan>[];
 
   /// 확정한 삭제에 든 할 일.
   final confirmed = <String>{};
+
+  /// 할 일 → 그것을 지운 삭제에서 고른 것 가운데 자기와 조상 (안내가 가리켜야 하는 뿌리).
+  final rootsAtDelete = <String, Set<String>>{};
 
   /// 할 일 → 지우기 준비 때 화면에 보인 제목들.
   final seenAtDelete = <String, Set<String>>{};
@@ -139,7 +145,7 @@ class _Run {
     final id = _ids[r.nextInt(_ids.length)];
     final row = await b.h.store.getRow('tasks', id);
     final live = row != null && row['deleted_at'] == null;
-    switch (r.nextInt(selection ? 17 : 15)) {
+    switch (r.nextInt(selection ? 18 : 15)) {
       case 0 || 1:
         final ids = selection
             ? [
@@ -151,23 +157,23 @@ class _Run {
         log.add('plan $ids -> ${plan?.rowIds}');
         if (plan != null) {
           if (selection) {
-            // 앞의 대기를 확정하고, 삭제가 ↶ 를 가져간다 (§5.11.7).
+            // 삭제가 ↶ 를 가져간다 (§5.11.7).
             _actions = null;
-            for (final old in List.of(plans)) {
-              plans.remove(old);
-              log.add('confirm ${old.rowIds}');
-              await b.h.engine.confirmDelete(old);
-              confirmed.addAll(old.rowIds);
-            }
           }
           plans.add(plan);
+          for (final rowId in plan.rowIds) {
+            (rootsAtDelete[rowId] ??= {}).addAll([
+              rowId,
+              ...chain(rowId).where(ids.contains),
+            ]);
+          }
           for (final rowId in plan.rowIds) {
             final shown = await b.h.store.getRow('tasks', rowId);
             (seenAtDelete[rowId] ??= {}).add('${shown?['title']}');
           }
         }
       case 2 when plans.isNotEmpty:
-        final plan = plans.removeAt(r.nextInt(plans.length));
+        final plan = plans.removeAt(selection ? 0 : r.nextInt(plans.length));
         log.add('confirm ${plan.rowIds}');
         await b.h.engine.confirmDelete(plan);
         confirmed.addAll(plan.rowIds);
@@ -230,13 +236,24 @@ class _Run {
       case 15:
         final ids = [
           for (final each in _ids)
-            if (r.nextBool() && !hidden(each)) each,
+            // 부모를 닫으면 하위도 닫힌다. 앱은 대기 중인 하위를 건너뛰는데(`keptFromClosing`) 이 시험은 준비를 엔진에
+            // 바로 만들어 [actions] 가 모른다: 그런 부모는 고르지 않는다.
+            if (r.nextBool() &&
+                !_ids.any((id) => hidden(id) && chain(id).contains(each)))
+              each,
         ];
         log.add('toggle $ids');
         await actions.toggleStatus(ids);
       case 16:
         log.add('undo toggle');
         await actions.undo();
+      case 17:
+        final count = 1 + r.nextInt(3);
+        log.add('row read errors $count');
+        readErrors = true;
+        b.h.remote.fetchRowErrors.addAll([
+          for (var k = 0; k < count; k++) const RemoteException.network(),
+        ]);
       case 11:
         log.add('restart');
         _actions = null;
@@ -274,6 +291,7 @@ class _Run {
     await b.h.engine.confirmHeldDeletes();
     b.h.remote.updateErrors.clear();
     b.h.remote.trashErrors.clear();
+    b.h.remote.fetchRowErrors.clear();
     b.h.remote.loseTrashResponse = false;
     for (var i = 0; i < 4; i++) {
       await b.online();
@@ -311,7 +329,8 @@ class _Run {
         );
       }
       // 서버는 자손을 함께 지운다: 확정한 조상이 있으면 된다.
-      final told = chain(id).any(noticed.contains);
+      // 잃은 할 일 자신이나 그것을 지운 삭제의 뿌리를 가리키는 안내. 고르지 않은 조상의 안내는 치지 않는다.
+      final told = {id, ...?rootsAtDelete[id]}.any(noticed.contains);
       if (serverGone &&
           !chain(id).any(confirmed.contains) &&
           !theirDeletes.contains(id)) {
@@ -334,11 +353,11 @@ class _Run {
           !told) {
         return fail('내 글이 없어짐: $id $mine');
       }
-      if (alone && confirmed.contains(id) && !serverGone) {
+      if (alone && confirmed.contains(id) && !serverGone && !(readErrors && told)) {
         return fail('한 기기인데 지워지지 않음: $id');
       }
     }
-    if (alone && noticed.isNotEmpty) {
+    if (alone && !readErrors && noticed.isNotEmpty) {
       return fail('한 기기인데 안내: $noticed');
     }
     return null;
