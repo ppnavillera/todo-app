@@ -219,9 +219,14 @@ void main() {
         expect(iconOf('목록 기본함', Icons.inbox_outlined), findsOneWidget);
         expect(iconOf('목록 Personal', Icons.menu), findsOneWidget);
         expect(find.byIcon(Icons.folder_outlined), findsOneWidget);
+        // 메뉴와 같은 순서 (A96, `18`): 정렬 값이 앞인 폴더(0)가 Personal(1) 위에 온다.
+        expect(
+          tester.getRect(find.text('Project')).bottom,
+          lessThan(textRect(tester, '목록 Personal', 'Personal').top),
+        );
         expect(
           tester.getRect(find.text('Project')).top,
-          greaterThan(textRect(tester, '목록 Personal', 'Personal').bottom),
+          greaterThan(textRect(tester, '목록 기본함', '기본함').bottom),
         );
         expect(
           textRect(tester, '목록 Work', 'Work').left,

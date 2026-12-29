@@ -228,13 +228,18 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     }
     final picked = await showMoveDialog(
       navigator.context,
+      engine: session.engine,
       store: session.store,
       currentListId: task['list_id'] as String?,
+      draftOf: session.draft,
     );
     if (picked == null) {
       return;
     }
     final result = await session.engine.moveTaskToList(id, picked);
+    if (result == MoveResult.targetGone && mounted) {
+      _toasts.showToast(str.saveFailedNotice);
+    }
     if (result != MoveResult.limitReached) {
       return;
     }
@@ -364,8 +369,10 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     final lists = {for (final t in selected) t.listId};
     final picked = await showMoveDialog(
       navigator.context,
+      engine: session.engine,
       store: session.store,
       currentListId: lists.length == 1 ? lists.single : null,
+      draftOf: session.draft,
     );
     if (picked == null) {
       return false;
@@ -378,6 +385,10 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
         picked,
         gone: ids.length - shown.length,
       );
+      if (result == MoveResult.targetGone && mounted) {
+        // 말없이 끝내지 않는다.
+        _toasts.showToast(str.saveFailedNotice);
+      }
       if (result != MoveResult.limitReached) {
         return;
       }

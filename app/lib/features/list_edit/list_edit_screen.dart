@@ -23,12 +23,14 @@ Future<void> showListEditor(
   required LocalStore store,
   String? listId,
   DraftSlot Function(String key)? draftOf,
+  void Function(Future<String> id)? onCreated,
 }) {
   final screen = ListEditScreen(
     engine: engine,
     store: store,
     listId: listId,
     draftOf: draftOf,
+    onCreated: onCreated,
   );
   if (MediaQuery.sizeOf(context).width >= wideLayoutMinWidth) {
     return showDialog<void>(
@@ -56,7 +58,11 @@ class ListEditScreen extends StatefulWidget {
     required this.store,
     this.listId,
     this.draftOf,
+    this.onCreated,
   });
+
+  /// 새 목록을 저장했다: 로컬에 넣고 나면 그 ID 를 준다 (「이동」 창의 「+ 목록 추가」).
+  final void Function(Future<String> id)? onCreated;
 
   final SyncEngine engine;
   final LocalStore store;
@@ -166,14 +172,14 @@ class _ListEditScreenState extends State<ListEditScreen> {
     final id = widget.listId;
     // 로컬에 먼저 쓰고 바로 닫는다 (낙관적). 서버가 한도로 거절하면 나중에 줄이 사라지고 안내가 뜬다.
     if (id == null) {
-      unawaited(
-        widget.engine.createListWith(
-          name: name,
-          color: _color,
-          groupId: _groupId,
-          smartListMode: _smartMode,
-        ),
+      final created = widget.engine.createListWith(
+        name: name,
+        color: _color,
+        groupId: _groupId,
+        smartListMode: _smartMode,
       );
+      widget.onCreated?.call(created);
+      unawaited(created);
     } else {
       unawaited(
         widget.engine.updateRow('lists', id, {

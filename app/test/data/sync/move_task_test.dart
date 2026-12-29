@@ -73,10 +73,15 @@ void main() {
     test('§5.11.11 지금 목록과 같은 목록·보관 목록·없는 목록으로는 옮길 수 없다 (아무것도 쓰지 않음)', () async {
       await start();
       await addServerTask(h, 'x');
-      for (final target in [SyncHarness.inboxId, 'old', 'nowhere']) {
+      // 없어졌거나 보관한 목록은 화면이 알릴 수 있게 따로 돌려준다 (A96).
+      for (final (target, result) in [
+        (SyncHarness.inboxId, MoveResult.notAllowed),
+        ('old', MoveResult.targetGone),
+        ('nowhere', MoveResult.targetGone),
+      ]) {
         expect(
           await h.engine.moveTaskToList('x', target),
-          MoveResult.notAllowed,
+          result,
           reason: target,
         );
       }

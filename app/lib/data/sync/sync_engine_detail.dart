@@ -20,7 +20,8 @@ enum ModeSwitchResult {
 enum AddItemResult { added, limitReached, notAllowed }
 
 /// 목록 이동 결과.
-enum MoveResult { moved, limitReached, notAllowed }
+/// 이동의 결과. [targetGone] 은 고른 목록이 그사이 지워졌거나 보관된 것이다 (화면이 알린다, A96).
+enum MoveResult { moved, limitReached, targetGone, notAllowed }
 
 /// 항목 체크 결과: 부모가 같이 바뀌었는가.
 class CheckResult {
@@ -640,7 +641,10 @@ extension SyncEngineDetail on SyncEngine {
     final moved = <String>[];
     await _store.transaction(() async {
       final target = await _store.getRow('lists', listId);
-      if (target == null || target['is_closed'] == true) {
+      if (target == null ||
+          target['deleted_at'] != null ||
+          target['is_closed'] == true) {
+        result = MoveResult.targetGone;
         return;
       }
       final nodes = await _childNodes();

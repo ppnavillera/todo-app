@@ -1827,13 +1827,18 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
     final picked = await showMoveDialog(
       context,
+      engine: widget.session.engine,
       store: widget.session.store,
       currentListId: task['list_id'] as String?,
+      draftOf: widget.session.draft,
     );
     if (picked == null || !mounted) {
       return;
     }
     final result = await widget.session.engine.moveTaskToList(_boundId, picked);
+    if (mounted && result == MoveResult.targetGone) {
+      _showToast(str.saveFailedNotice);
+    }
     if (!mounted || result != MoveResult.limitReached) {
       return;
     }

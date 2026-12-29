@@ -1,6 +1,5 @@
-/// 「이동」 창 (§5.11.11, `18`, 6A 계약 A96): 밀기·선택·상세가 같이 쓸 것. 데이터와 「목록 추가」 동작을 인자로 받는다.
-///
-/// 지금의 `task_detail/move_dialog.dart` 와 모양·이름은 같고, 메뉴 순서·폴더 접기·「+ 목록 추가」가 다르다.
+/// 「이동」 창 (§5.11.11, `18`, 6A 계약 A96): 밀기·선택·상세가 같이 쓴다. 데이터와 「목록 추가」 동작을 인자로 받는다.
+/// 로컬 행을 잇는 것은 `task_detail/move_dialog.dart` 다.
 library;
 
 import 'dart:math' as math;
@@ -33,7 +32,7 @@ Future<String?> showMoveSheet(
   backgroundColor: Colors.transparent,
   barrierColor: popupScrimColor,
   constraints: const BoxConstraints(maxWidth: popupSheetMaxWidth),
-  builder: (_) => _MoveSheet(
+  builder: (_) => MoveSheet(
     lists: lists,
     groups: groups,
     currentListId: currentListId,
@@ -42,13 +41,15 @@ Future<String?> showMoveSheet(
   ),
 );
 
-class _MoveSheet extends StatefulWidget {
-  const _MoveSheet({
+/// 창의 몸. 로컬 행을 따라 다시 그리는 쪽(`move_dialog.dart`)은 이것을 바로 쓴다: 접은 폴더와 검색 글은 남는다.
+class MoveSheet extends StatefulWidget {
+  const MoveSheet({
+    super.key,
     required this.lists,
     required this.groups,
     required this.currentListId,
-    required this.onAddList,
-    required this.collapsedGroupIds,
+    this.onAddList,
+    this.collapsedGroupIds = const {},
   });
 
   final List<MenuListRow> lists;
@@ -58,10 +59,10 @@ class _MoveSheet extends StatefulWidget {
   final Set<String> collapsedGroupIds;
 
   @override
-  State<_MoveSheet> createState() => _MoveSheetState();
+  State<MoveSheet> createState() => _MoveSheetState();
 }
 
-class _MoveSheetState extends State<_MoveSheet> {
+class _MoveSheetState extends State<MoveSheet> {
   final _search = TextEditingController();
   late final Set<String> _collapsed = {...widget.collapsedGroupIds};
   bool _adding = false;
@@ -101,6 +102,7 @@ class _MoveSheetState extends State<_MoveSheet> {
     return Padding(
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
       child: Container(
+        key: const Key('move-sheet'),
         height: height,
         decoration: const BoxDecoration(
           color: popupSheetBackground,
@@ -119,6 +121,7 @@ class _MoveSheetState extends State<_MoveSheet> {
               children: [
                 _header(),
                 Container(
+                  key: const Key('move-search-box'),
                   margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
@@ -203,7 +206,8 @@ class _MoveSheetState extends State<_MoveSheet> {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: rows.isEmpty
           ? const SizedBox.shrink()
-          : DecoratedBox(
+          : Container(
+              key: const Key('move-card'),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(popupCardRadius),

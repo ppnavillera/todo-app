@@ -193,11 +193,11 @@ class MenuModel extends ChangeNotifier {
     final hidden = deletes?.hiddenAmong(taskRows) ?? const <String>{};
     return MenuInputs(
       lists: [
-        for (final row in _rows['lists'] ?? const <JsonRow>[]) _listOf(row),
+        for (final row in _rows['lists'] ?? const <JsonRow>[]) listRowOf(row),
       ],
       groups: [
         for (final row in _rows['list_groups'] ?? const <JsonRow>[])
-          _groupOf(row),
+          groupRowOf(row),
       ],
       tags: [for (final row in _rows['tags'] ?? const <JsonRow>[]) _tagOf(row)],
       pins: [for (final row in _rows['pins'] ?? const <JsonRow>[]) _pinOf(row)],
@@ -250,7 +250,7 @@ class MenuModel extends ChangeNotifier {
 
   static double _number(Object? value) => value is num ? value.toDouble() : 0;
 
-  static MenuListRow _listOf(JsonRow row) => MenuListRow(
+  static MenuListRow listRowOf(JsonRow row) => MenuListRow(
     id: _text(row['id']),
     name: _text(row['name']),
     groupId: row['group_id'] as String?,
@@ -265,7 +265,7 @@ class MenuModel extends ChangeNotifier {
     sortDir: row['sort_dir'] as String?,
   );
 
-  static MenuGroupRow _groupOf(JsonRow row) => MenuGroupRow(
+  static MenuGroupRow groupRowOf(JsonRow row) => MenuGroupRow(
     id: _text(row['id']),
     name: _text(row['name']),
     sortOrder: _number(row['sort_order']),
