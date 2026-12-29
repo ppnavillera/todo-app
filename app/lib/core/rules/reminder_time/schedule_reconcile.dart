@@ -167,9 +167,11 @@ ReminderReconciliation reconcileReminders({
   Duration window = reminderScheduleWindow,
   int maxCount = reminderScheduleMaxCount,
   void Function(String taskId, Object error)? onSourceError,
+  Set<String> unreadable = const {},
 }) {
   final byTask = {for (final s in sources) s.taskId: s};
-  final failed = <String>{};
+  // 읽지 못한 할 일은 계산에 실패한 것과 같이 다룬다: 있던 예약을 지우지 않는다.
+  final failed = <String>{...unreadable};
   void fail(String taskId, Object error) {
     if (failed.add(taskId)) {
       onSourceError?.call(taskId, error);

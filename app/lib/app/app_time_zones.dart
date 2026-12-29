@@ -41,6 +41,9 @@ class AppTimeZones extends ChangeNotifier {
   DeviceTimeZones get _device =>
       deviceTimeZones(_name, offsetNow: clock.now().timeZoneOffset);
 
+  /// 저장할 수 있는 기기 시간대 이름. 모르면 null.
+  String? get storableName => _device.storableName;
+
   /// 규칙과 화면에 넘기는 시간대.
   TimeZones get zones => _device;
 
