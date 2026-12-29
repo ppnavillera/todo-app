@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/core/rules/quick_add/draft.dart';
 import 'package:todo_app/core/rules/quick_add/returned_text.dart';
+import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
 
 /// 빠른 추가 입력 보관 (spec §5.7·F2 4, Q119 (4), H-i, 4B-2 A20).
 void main() {
@@ -101,13 +102,13 @@ void main() {
     test('창이 열려 있으면 보관함이 아니라 그 창이 받는다', () {
       final drafts = QuickAddDrafts();
       final got = <String>[];
-      ({String text, QuickAddOrigin? origin}) receive(
+      ({String text, QuickAddOrigin? origin, ScheduleDraft? schedule}) receive(
         String failed,
         Object? schedule,
         Object? origin,
       ) {
         got.add(failed);
-        return (text: failed, origin: null);
+        return (text: failed, origin: null, schedule: null);
       }
 
       drafts.listen(key, receive);

@@ -5,14 +5,18 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/sync_session.dart';
+import 'package:todo_app/core/rules/quick_add/initial_values.dart';
 import 'package:todo_app/core/rules/quick_date/quick_date.dart';
+import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/schedule/schedule_save.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
+import 'package:todo_app/features/quick_add/quick_add_create.dart';
 
 import '../support/app_harness.dart' show FakeBackgroundSync;
 import '../support/reminder_bed.dart';
 import '../support/rows.dart';
+import '../support/sync_harness.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -145,6 +149,36 @@ void main() {
     await bed.harness.engine.idle();
     await bed.drain();
     expect(bed.alarms, [('제목', seoul(10))]);
+    await opened.dispose();
+  });
+
+  test('§5.7·§5.10.3 A65 되살려 보낸 글은 미리 정한 ID 와 일정으로 만들고 예약이 하나 걸린다', () async {
+    await bed.harness.seedInbox();
+    // 가짜 원격은 보낸 일정 열을 돌려주지 않는다: 보내기가 닿지 않는 동안을 본다.
+    bed.harness.remote.insertErrors.addAll(
+      List.filled(5, const RemoteException.network()),
+    );
+    final opened = session()..start();
+    await bed.drain();
+    final taskId = opened.quickAddDrafts.newId!();
+    final created = await createFromQuickAdd(
+      opened,
+      '우유',
+      initial: QuickAddInitial(listId: SyncHarness.inboxId),
+      schedule: ScheduleDraft(
+        date: DateSpec(start: DateTime.utc(2027, 6, 10, 10)),
+        reminders: const ['TRIGGER:PT0S'],
+      ),
+      taskId: taskId,
+    );
+    await bed.drain();
+    expect(created, taskId);
+    expect((await bed.harness.localTask(taskId))?['title'], '우유');
+    expect(bed.alarms, [('우유', seoul(10))]);
+    final sent = (await bed.harness.store.queueEntries()).single.payload;
+    expect(sent['id'], taskId);
+    expect(sent['start_local'], '2027-06-10T10:00');
+    expect(sent['reminders'], ['TRIGGER:PT0S']);
     await opened.dispose();
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app_theme.dart';
+import 'package:todo_app/app/screen_strings.dart' as str;
 import 'package:todo_app/core/rules/quick_add/draft.dart';
 import 'package:todo_app/core/rules/quick_date/quick_date.dart';
 import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
@@ -41,7 +42,11 @@ class Panel {
   String? result;
   bool closed = false;
 
-  Future<String?> submit(String text, ScheduleDraft? schedule) {
+  /// 저장으로 넘어온 만들 할 일 ID.
+  final ids = <String?>[];
+
+  Future<String?> submit(String text, ScheduleDraft? schedule, String? taskId) {
+    ids.add(taskId);
     calls.add((text, schedule));
     final done = Completer<String?>();
     pending.add(done);
@@ -1002,5 +1007,46 @@ void main() {
       expect(kept['general'], isNull);
       await done(tester);
     });
+  });
+
+  testWidgets('§5.7 A64 글을 친 뒤에 날짜만 골라도 그 일정이 적는 줄에 들어간다', (tester) async {
+    final saved = <String, Map<String, String>?>{};
+    final drafts = QuickAddDrafts()..save = saved.addAll;
+    final panel = await open(
+      tester,
+      drafts: drafts,
+      pick: (context) async => day(12),
+    );
+    await panel.type('우유');
+    await tapOn(tester, find.bySemanticsLabel(str.a11yQuickAddDate));
+    await settle(tester);
+    expect(saved['general']?['text'], '우유');
+    expect(saved['general']?['schedule'], day(12).encode());
+  });
+
+  testWidgets('§5.7 A65 보내면 만들 할 일 ID 를 「만드는 중」 줄에 적고 저장에 넘긴다', (tester) async {
+    final rows = <Map<String, Map<String, String>?>>[];
+    var next = 0;
+    final drafts = QuickAddDrafts()
+      ..save = rows.add
+      ..newId = () => 'task-${++next}';
+    final panel = await open(tester, drafts: drafts);
+    await panel.type('우유');
+    await panel.enter();
+    expect(panel.ids, ['task-1']);
+    expect(
+      rows.expand((r) => r.entries).where((e) => e.key == 'general:send:1'),
+      [
+        isA<MapEntry<String, Map<String, String>?>>().having(
+          (e) => e.value?['task'],
+          'task',
+          'task-1',
+        ),
+      ],
+    );
+    await panel.finish(0, null); // 실패: 되살려 다시 보낼 때는 새 ID
+    await panel.enter();
+    expect(panel.ids, ['task-1', 'task-2']);
+    await panel.finish(1);
   });
 }

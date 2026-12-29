@@ -5,10 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/draft_rows.dart';
 import 'package:todo_app/app/unsaved_texts.dart';
 import 'package:todo_app/core/rules/quick_add/draft.dart';
+import 'package:todo_app/core/rules/quick_date/quick_date.dart';
+import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
 import 'package:todo_app/data/local/app_database.dart';
 import 'package:todo_app/data/local/drift_local_store.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart' show JsonRow;
+
+import '../support/rows.dart';
 
 /// 첫 읽기를 붙잡거나 실패시킨다.
 class _SlowStore extends DriftLocalStore {
@@ -175,6 +179,146 @@ void main() {
     final texts = UnsavedTexts();
     await r.load(texts);
     expect(texts.checklistAdd, isEmpty);
+  });
+
+  group('§5.7·§5.10.3 되살린 빠른 추가 글의 일정과 만들 ID (A64·A65, D-차)', () {
+    const key = QuickAddDraftKey.general;
+    final timed = ScheduleDraft(
+      date: DateSpec(
+        start: DateTime.utc(2027, 6, 10, 10),
+        due: DateTime.utc(2027, 6, 11, 18, 30),
+      ),
+      rule: 'RRULE:FREQ=DAILY',
+      basis: '0',
+      reminders: const ['TRIGGER:PT0S'],
+    );
+    final allDay = ScheduleDraft(
+      date: DateSpec(start: DateTime.utc(2027, 6, 12), isAllDay: true),
+    );
+
+    QuickAddDrafts saving(DraftRows r) => QuickAddDrafts()..save = r.quick;
+
+    test('§5.7 S23 친 글과 고른 날짜·시각·마감·반복·알림이 함께 되살아난다', () async {
+      saving(rows()).note(key, '우유', schedule: timed);
+      final texts = await loaded();
+      expect(texts.quickAdd.restore(key), '우유');
+      expect(texts.quickAdd.restoreSchedule(key), timed);
+      // 한 번 더 읽어도 (줄을 다시 적은 뒤에도) 남는다.
+      expect((await loaded()).quickAdd.restoreSchedule(key), timed);
+    });
+
+    test('§5.7 S23 날짜를 지운 선택(빈 일정)도 고른 것으로 되살린다', () async {
+      saving(rows()).note(key, '우유', schedule: ScheduleDraft());
+      expect((await loaded()).quickAdd.restoreSchedule(key), ScheduleDraft());
+    });
+
+    test('§5.7 S23 하위 할 일 창의 일정도 부모와 함께 되살린다', () async {
+      saving(rows()).note(
+        QuickAddDraftKey.subtask,
+        '우유',
+        origin: (parentId: 'p1', title: '장보기'),
+        schedule: allDay,
+      );
+      final texts = await loaded();
+      expect(texts.quickAdd.restoreSchedule(QuickAddDraftKey.subtask), allDay);
+      expect(
+        texts.quickAdd.restoreOrigin(QuickAddDraftKey.subtask)?.parentId,
+        'p1',
+      );
+    });
+
+    test('§5.7 S23 「만드는 중」에 죽으면 그 글의 일정이 되살아난다', () async {
+      saving(rows()).detached(key, '우유', schedule: timed, taskId: 'new-1');
+      final texts = await loaded();
+      expect(texts.quickAdd.restore(key), '우유');
+      expect(texts.quickAdd.restoreSchedule(key), timed);
+    });
+
+    test('§5.7 S23 합칠 때는 칸에 친 글의 일정이 먼저, 없으면 보낸 것의 일정', () async {
+      final d = saving(rows());
+      d.detached(key, '보낸', schedule: timed, taskId: 'new-1');
+      d.note(key, '친', schedule: allDay);
+      var texts = await loaded();
+      expect(texts.quickAdd.restore(key), '보낸 친');
+      expect(texts.quickAdd.restoreSchedule(key), allDay);
+
+      await store.applyDrafts(remove: (await store.drafts()).keys);
+      final e = saving(rows());
+      e.detached(key, '보낸', schedule: timed, taskId: 'new-2');
+      e.note(key, '친');
+      texts = await loaded();
+      expect(texts.quickAdd.restoreSchedule(key), timed);
+    });
+
+    test('§5.7 S23 일정이 없는 앞 판의 줄, 읽을 수 없는 일정은 글만 되살린다', () async {
+      for (final row in [
+        {'text': '우유'},
+        {'text': '우유', 'schedule': '{"date":'},
+        {'text': '우유', 'schedule': '{"start":"아님"}'},
+        {'text': '우유', 'schedule': '[]'},
+      ]) {
+        await store.applyDrafts(put: {'quick:general': row});
+        final texts = await loaded();
+        expect(texts.quickAdd.restore(key), '우유', reason: '$row');
+        expect(texts.quickAdd.restoreSchedule(key), isNull, reason: '$row');
+        await store.applyDrafts(remove: ['quick:general']);
+      }
+    });
+
+    for (final deletedAt in [null, '2026-11-10T09:00:00.000000Z']) {
+      test('§5.7 S24 이미 만든 할 일의 글은 되살리지 않는다 (휴지통=$deletedAt)', () async {
+        await store.putRow('tasks', {
+          ...serverTask(
+            id: 'new-1',
+            changedAt: '2026-11-10T09:00:00.000000+00:00',
+          ),
+          'deleted_at': deletedAt,
+        });
+        saving(rows()).detached(key, '우유', schedule: timed, taskId: 'new-1');
+        final texts = await loaded();
+        expect(texts.quickAdd.restore(key), '');
+        expect(await store.drafts(), isEmpty);
+      });
+    }
+
+    test('§5.7 S24 만든 것만 빼고 칸의 글은 남는다', () async {
+      await store.putRow(
+        'tasks',
+        serverTask(id: 'new-1', changedAt: '2026-11-10T09:00:00.000000+00:00'),
+      );
+      final d = saving(rows());
+      d.detached(key, '만든 글', schedule: timed, taskId: 'new-1');
+      d.note(key, '친 글');
+      final texts = await loaded();
+      expect(texts.quickAdd.restore(key), '친 글');
+      expect(texts.quickAdd.restoreSchedule(key), isNull);
+    });
+
+    test('§5.7 S23 읽는 동안 고른 일정이 지난 글의 일정보다 먼저다', () async {
+      saving(rows()).note(key, '지난', schedule: timed);
+      await Future.wait(writes);
+      final r = rows();
+      final into = UnsavedTexts();
+      into.quickAdd.save = r.quick;
+      final gate = store.hold = Completer<void>();
+      final done = r.load(into);
+      into.quickAdd.keep(key, '새', schedule: allDay); // 읽는 동안 치고 고른 뒤 닫았다
+      gate.complete();
+      await done;
+      await Future.wait(writes);
+      final texts = await loaded();
+      expect(texts.quickAdd.restore(key), '지난 새');
+      expect(texts.quickAdd.restoreSchedule(key), allDay);
+    });
+
+    test('§5.7 S23 돌려놓은 글의 줄에도 일정이 남는다', () async {
+      final r = rows();
+      final d = saving(r);
+      final ticket = d.detached(key, '우유', schedule: timed, taskId: 'new-1');
+      d.giveBack(key, '우유', schedule: timed, ticket: ticket);
+      final texts = await loaded();
+      expect(texts.quickAdd.restoreSchedule(key), timed);
+    });
   });
 
   group('§5.5 읽는 동안의 쓰기', () {
