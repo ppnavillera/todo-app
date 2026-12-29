@@ -316,10 +316,10 @@ void main() {
 
   test('§8.3 남의 글이 가려진 채 지운 행은 함께 닫은 완료가 올려 주지 않는다', () async {
     final bed = await _bed({'c': 'x'});
-    bed.h.remote.rpcErrors.add(_offline);
-    await bed.h.engine.completeTask('x');
-    await bed.h.engine.idle();
+    bed.h.remote.updateErrors.add(_offline);
     await bed.h.engine.updateTask('c', {'title': '내 하위 제목'});
+    await bed.h.engine.idle();
+    await bed.h.engine.completeTask('x');
     await bed.h.engine.idle();
     bed.other('tasks', 'c', {'content': '남의 하위 본문'});
     await _pull(bed);
