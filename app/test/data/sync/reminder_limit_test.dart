@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/clock/clock.dart';
+import 'package:todo_app/core/errors/error_codes.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_notice.dart';
@@ -28,6 +29,9 @@ class _LimitRemote extends FakeRemote {
 
   @override
   Future<void> insertTask(JsonRow row) async => _refuse();
+
+  @override
+  Future<void> insertRow(String table, JsonRow row) async => _refuse();
 
   @override
   Future<JsonRow> updateRow(
@@ -106,6 +110,23 @@ void main() {
     remote.limit = 99;
     await edit();
     expect(await lastText(), contains('할일의 개수 제한'));
+  });
+
+  test('§7.1 할 일 수 한도 값이 알림 한도 값과 같으면 가리지 않는다', () async {
+    final row = (await h.store.getRow('plan_limits', 'free'))!;
+    await h.store.putRow('plan_limits', {...row, 'max_tasks_per_list': 2});
+    await edit();
+    expect(await lastText(), contains('할일의 개수 제한'));
+  });
+
+  test('§7.1 할 일이 아닌 쓰기의 거절은 알림 한도로 보지 않는다', () async {
+    await h.engine.createList('목록');
+    await h.engine.idle();
+    await pumpEventQueue();
+    expect(
+      [for (final n in notices) n.code],
+      everyElement(isNot(startsWith(reminderLimitCodePrefix))),
+    );
   });
 
   test('§5.10.1 새 할 일이 알림 수로 거절돼 남은 줄도 알림 한도 글', () async {

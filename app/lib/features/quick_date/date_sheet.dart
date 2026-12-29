@@ -170,6 +170,9 @@ class _DateSheetState extends State<DateSheet> {
   /// 「지속 시간」 탭에서 고치는 중인 값 (끝이 시작보다 이른 값도 들고 있다).
   DurationFields? _duration;
 
+  /// 지금 마감이 끝 기준 알림을 고르면서 함께 넣은 것이다. 그 알림을 빼면 마감도 뺀다 (Q259).
+  bool _dueForReminder = false;
+
   /// 「시간 지우기」로 지운 길이. 이 창이 열려 있는 동안만 기억한다 (사람 결정 2026-12-25).
   Duration? _clearedLength;
 
@@ -230,6 +233,7 @@ class _DateSheetState extends State<DateSheet> {
     _clearedLength = null;
     final next = length == null ? fields : fields.withLength(length);
     _duration = next;
+    _dueForReminder = false;
     if (next.isValid) {
       _draft = _draft.withDate(next.toDateSpec());
     }
@@ -243,7 +247,8 @@ class _DateSheetState extends State<DateSheet> {
     final draft = _draft;
     if (_durationShown && draft.date.due == null) {
       final fields = _fields;
-      if (!fields.allDay) {
+      // 끝이 시작보다 이른 값은 저장할 값이 아니다.
+      if (!fields.allDay && fields.isValid) {
         return draft.withDate(fields.toDateSpec());
       }
     }
@@ -251,15 +256,31 @@ class _DateSheetState extends State<DateSheet> {
   }
 
   /// 알림만 [next] 로 바꾼다. 「지속 시간」 탭에 보이는 1시간은 마감으로 고른 것이 아니라서 남기지 않는다. 끝 기준 알림을
-  /// 고른 때만 그 마감이 있어야 해서 함께 둔다 [추정] (Q259). 날짜 없는 할 일은 탭에 보이는 시작만 남긴다.
+  /// 고른 때만 그 마감이 있어야 해서 함께 두고, 그 알림을 빼면 함께 뺀다 [추정] (Q259). 날짜 없는 할 일은 탭에 보이는
+  /// 시작만 남긴다.
   void _applyReminders(List<String> next) {
-    final shown = _resolved;
+    final pending = _duration;
+    if (pending != null && !pending.isValid) {
+      // 끝이 시작보다 이른 동안에는 알림만 바꾼다: 고치던 값·안내·✓ 막힘이 그대로 남는다.
+      setState(() => _draft = _draft.withReminders(next));
+      return;
+    }
     final needsDue = next.any((t) => ReminderTrigger.parse(t).relatedEnd);
-    final base = needsDue || shown.date.due == _draft.date.due
-        ? shown
-        : _draft.date.start != null
-        ? _draft
-        : _draft.withDate(DateSpec(start: shown.date.start));
+    final shown = _resolved;
+    final ScheduleDraft base;
+    if (needsDue) {
+      _dueForReminder = _dueForReminder || _draft.date.due == null;
+      base = shown;
+    } else if (_dueForReminder && !_draft.date.isAllDay) {
+      _dueForReminder = false;
+      base = _draft.withDate(DateSpec(start: _draft.date.start));
+    } else if (shown.date.due == _draft.date.due) {
+      base = shown;
+    } else {
+      base = _draft.date.start != null
+          ? _draft
+          : _draft.withDate(DateSpec(start: shown.date.start));
+    }
     _apply(base.dated(_today).withReminders(next));
   }
 
