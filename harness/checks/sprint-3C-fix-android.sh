@@ -104,7 +104,11 @@ try:
 
     def n1():
         o = sh('dumpsys', 'package', PKG); fl = re.search(r'flags=\[ DEB[^\]]*\]', o).group(0)
-        b = sh('bmgr', 'backupnow', PKG, timeout=120); step(f'bmgr: {b}')
+        # bmgr 는 결과 줄(「Backup is not allowed」)을 찍기 전에 끝날 때가 있다(2026-12-29: 3번 중 2번). 결과 줄이 나올 때까지 다시 한다.
+        for _ in range(8):
+            b = sh('bmgr', 'backupnow', PKG, timeout=120); step(f'bmgr: {b}')
+            if 'result' in b.lower(): break
+            time.sleep(1)
         need({f'ALLOW_BACKUP 없음({fl})': 'ALLOW_BACKUP' not in fl, f'백업 거부({b[-200:]})': 'not allowed' in b.lower() or 'not eligible' in b.lower()})
         return f'설치된 앱 flags 에 ALLOW_BACKUP 없음, bmgr backupnow 거부'
     check('N1', n1)
