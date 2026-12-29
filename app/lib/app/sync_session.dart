@@ -15,6 +15,7 @@ import '../platform/links/link_opener_port.dart';
 import 'app_pro.dart';
 import 'app_time_zones.dart';
 import 'draft_rows.dart';
+import 'task_actions.dart';
 import 'unsaved_texts.dart';
 
 /// 로그인한 사용자 한 명의 로컬 DB·동기화 엔진 묶음. 로그아웃되거나 다른 사용자로 바뀌면 닫는다 (Q32).
@@ -48,6 +49,12 @@ class SyncSession {
   final SyncEngine engine;
 
   /// 삭제 대기와 ↶ (6A D1).
+  late final TaskActions actions = TaskActions(
+    engine: engine,
+    clock: clock,
+    scheduler: scheduler,
+    track: trackClosing,
+  );
 
   /// 네트워크 복구 알림 (웹 `online` 이벤트, 안드로이드 연결 상태의 「연결 없음 → 연결됨」과 연결된 채 연결 종류가 바뀜(`lib/platform/connectivity/`), Q68·Q75). 없으면 재시도 타이머만 쓴다.
   final Stream<void>? networkRecovery;
@@ -321,6 +328,7 @@ class SyncSession {
   UnsavedTexts? end() {
     _ending = true;
     _closed = true;
+    actions.close();
     engine.stopSync();
     for (final hook in [..._endHooks]) {
       trackClosing(hook());
@@ -338,6 +346,7 @@ class SyncSession {
 
   Future<void> dispose() async {
     _closed = true;
+    actions.close();
     if (_started) {
       _lifecycle.detach();
     }
