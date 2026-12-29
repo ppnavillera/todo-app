@@ -294,3 +294,21 @@ Opus 검토의 지적을 고쳤다. 위 절과 다르면 이 절이 맞다.
 
 - 로그아웃이 확정·보내기를 기다리는 동안(길면 5초) 뒤로가기로 설정 화면을 벗어날 수 있다 (Q245 에 해당).
 - 그 사이에 삭제가 충돌로 취소되면 안내를 볼 화면이 곧 사라져 보지 못한다. 할 일은 남는다.
+
+## 별도 고침: 재설정 링크의 `error_description` 을 보이지 않기 (보안 검토 L8, 범위 4A-1, 사람 지시)
+
+- 전: 링크의 `error_description` 이 SDK 오류 문구가 되어 `/reset-password` 화면의 오류 줄에 그대로 나왔다. 남이 만든 링크로 앱 안에 임의의 글을 띄울 수 있었다.
+- 뒤: 링크의 글은 SDK 어댑터(`lib/dev/supabase_probe_auth.dart` `_onError`) 밖으로 나가지 않는다. 안내 한 줄만 바뀐다: 만료·이미 씀이면 「링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요.」, 그 밖이면 지금의 「재설정 링크가 없거나 올바르지 않습니다…」. 오류 줄은 없앴다. `/dev` 확인 화면에는 고정 문구만 간다.
+- 링크를 받는 거름(S1, `isResetPasswordLink`)은 바꾸지 않았다.
+
+근거 (의존 패키지 원본, 설치된 판):
+
+- `gotrue-2.27.3` `gotrue_client.dart` `getSessionFromUrl`: 주소에 `error`·`error_code`·`error_description` 가 있으면 `AuthException(error_description, statusCode: error_code, code: error)`. 그래서 링크의 오류 코드는 `statusCode` 에 있다. `#` 뒤도 질의로 읽는다.
+- 같은 패키지 `types/error_code.dart`: `otp_expired`, `flow_state_expired`, `flow_state_not_found`. `code` 교환 실패는 서버 답의 `code` 로 온다.
+- `supabase_flutter-2.18.3` `supabase_auth.dart` `_handleDeeplink`: 웹의 처음 주소와 안드로이드 앱 링크가 같은 `getSessionFromUrl` 을 지나 `notifyException` 으로 온다. 두 길이 같은 고침을 지난다.
+- 어느 코드가 「만료·이미 씀」인지는 **[추정]**: `policies.dart` `resetLinkExpiredErrorCodes`. 서버의 실제 답은 확인하지 않았다.
+- `code` 검증 값이 없는 경우(다른 브라우저에서 엶, 이미 교환함)는 오류 코드가 없어 「그 밖」 문구가 나온다.
+
+바꾼 것: `features/auth/reset_link.dart`(`ResetLinkFailure`), `auth_link_events.dart`, `reset_password_screen.dart`, `app/auth_link_state.dart`, `app/app.dart` 어댑터, `app/screen_strings.dart`(`resetLinkExpiredGuide`), `lib/dev/auth_probe_auth.dart`·`supabase_probe_auth.dart`.
+
+시험: 실제 SDK 를 지나는 `test/dev/probe_auth_link_test.dart` 와 화면 `test/features/auth/reset_password_test.dart`. 고치기 전 실패는 `harness/checks/artifacts/l8-before.log`. 웹 브라우저와 기기에서는 확인하지 않았다.
