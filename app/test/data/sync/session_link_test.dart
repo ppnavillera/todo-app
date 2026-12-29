@@ -185,6 +185,8 @@ void main() {
       final main = _FakeMainSession(_tokens('access-old', secondsLeft: -5))..refreshError = Exception('network');
       final reply = await rig.responder(main).reply();
       expect(reply['status'], sessionStatusError);
+      expect(reply['userId'], 'user-a'); // 5C X4: 누구의 알림을 맞출지는 알려 준다
+      expect(reply.containsKey('accessToken'), isFalse);
       expect(main.refreshCalls, 1);
       expect(main.session, isNotNull);
       expect(main.session!.accessToken, 'access-old');
@@ -249,8 +251,10 @@ void main() {
       final rig = _Rig();
       rig.channel
         ..port = 'port-1'
-        ..replyWith = const {'status': sessionStatusError};
-      expect((await rig.source().obtain()).kind, SessionOutcomeKind.error);
+        ..replyWith = const {'status': sessionStatusError, 'userId': 'user-a'};
+      final outcome = await rig.source().obtain();
+      expect(outcome.kind, SessionOutcomeKind.error);
+      expect(outcome.userId, 'user-a'); // 5C X4
       expect(rig.storage.reads, 0);
       expect(rig.storage.refreshCalls, 0);
     });
@@ -334,6 +338,7 @@ void main() {
         ..refreshError = Exception('network');
       final outcome = await rig.source().obtain();
       expect(outcome.kind, SessionOutcomeKind.error);
+      expect(outcome.userId, before.tokens.userId); // 5C X4
       expect(rig.storage.refreshCalls, 1);
       expect(rig.storage.writes, 0);
       expect(rig.storage.removals, 0);

@@ -80,6 +80,9 @@ class FakeNotifier implements ReminderNotifier {
 
   void failOn(int id) => _failing.add(id);
 
+  /// 예약이 끝난 직후에 부른다(그 사이에 상태가 바뀌는 틈을 만든다).
+  Future<void> Function()? onSchedule;
+
   Future<void> _enter(String call) async {
     calls.add(call);
     await gate?.future;
@@ -146,6 +149,7 @@ class FakeNotifier implements ReminderNotifier {
       actions: actions,
     );
     alarms.add(id);
+    await onSchedule?.call();
   }
 
   @override
