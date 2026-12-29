@@ -14,7 +14,7 @@ import 'package:todo_app/dev/supabase_probe_auth.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('§6 S1 토큰이 든 링크와 다른 주소의 링크는 SDK 가 처리하지 않는다', () async {
+  test('§6 S1·L8 토큰이 든 링크와 다른 주소의 링크는 SDK 가 처리하지 않고, 링크의 글은 결과에 싣지 않는다', () async {
     SharedPreferences.setMockInitialValues({});
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
