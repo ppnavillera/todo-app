@@ -107,6 +107,23 @@ class TaskActions extends ChangeNotifier {
     return false;
   }
 
+  /// 부모를 완료해도 함께 닫지 않을 행: 대기·확정 중이거나 대기에 들려는 삭제와 그 자손 (§5.11.7: 되돌리면 흔적이 없고, 확정은
+  /// 완료 상태를 바꾸지 않는다). 완료를 부르는 모든 곳이 `SyncEngine.completeTask` 에 넘긴다.
+  Set<String> keptFromClosing(Iterable<JsonRow> tasks) {
+    final doomed = {...hiddenIds, ..._preparing};
+    if (doomed.isEmpty) {
+      return const {};
+    }
+    final parents = {
+      for (final row in tasks)
+        row['id']! as String: row['parent_id'] as String?,
+    };
+    return {
+      for (final id in parents.keys)
+        if (_under(doomed, id, (at) => parents[at])) id,
+    };
+  }
+
   /// [id] 나 그 조상이 대기 중이거나 대기에 들려는 삭제에 들었는가. 조상까지 보므로 대기 중에 생긴 새 하위도 든다.
   bool isPendingDelete(String id, String? Function(String id) parentOf) {
     final hidden = {...hiddenIds, ..._preparing};
@@ -207,7 +224,7 @@ class TaskActions extends ChangeNotifier {
         return const [];
       }
     }
-    final closed = await _engine.completeTask(id);
+    final closed = await _engine.completeTask(id, skip: keptFromClosing);
     if (closed.isNotEmpty) {
       _applied(AppliedKind.complete, closed, (
         id: id,

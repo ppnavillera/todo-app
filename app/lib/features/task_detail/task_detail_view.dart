@@ -1506,7 +1506,11 @@ class TaskDetailViewState extends State<TaskDetailView>
     final engine = widget.session.engine;
     try {
       if (task['status'] == 'open') {
-        await engine.completeTask(_boundId);
+        // ↶ 대상은 되지 않는다. 삭제 대기 중인 하위를 닫지 않는 것만 목록의 완료와 같다.
+        await engine.completeTask(
+          _boundId,
+          skip: widget.session.actions.keptFromClosing,
+        );
       } else {
         await engine.reopenTask(_boundId);
       }

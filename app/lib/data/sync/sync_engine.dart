@@ -709,7 +709,12 @@ class SyncEngine {
   /// 체크 상자로 할 일을 완료한다 (R1 `set_task_status`, 로컬 먼저). 같이 닫을 미완료 하위 할 일(자손 전부, `complete_children`)도
   /// 같은 호출의 `p_completed_child_ids` 로 보내고 로컬에서도 함께 완료로 바꾼다. 닫은 ID 들(자기 + 자손)을 돌려준다.
   /// 이미 열려 있지 않은 것·노트·반복 할 일(6단계)·없는 행이면 아무것도 하지 않고 빈 목록을 돌려준다.
-  Future<List<String>> completeTask(String id) async {
+  /// [skip] 은 지금의 할 일 행 가운데 함께 닫지 않을 하위(삭제 대기 중인 것, §5.11.7)를 고른다. 저장하는 트랜잭션 안에서 부른다.
+  /// 그 아래도 [skip] 에 들어 있어야 한다. [id] 자신에는 적용하지 않는다.
+  Future<List<String>> completeTask(
+    String id, {
+    Set<String> Function(List<JsonRow> tasks)? skip,
+  }) async {
     var closed = <String>[];
     await _store.transaction(() async {
       final row = await _store.getRow('tasks', id);
@@ -723,19 +728,21 @@ class SyncEngine {
         return; // 반복 할 일 완료는 6단계
       }
       final all = await _store.allRows('tasks');
+      final skipped = skip?.call(all) ?? const <String>{};
       final childIds = descendantsToClose(id, [
         for (final task in all)
-          ChildNode(
-            id: task['id']! as String,
-            parentId: task['parent_id'] as String?,
-            status: switch (task['status']) {
-              'completed' => 2,
-              'abandoned' => -1,
-              _ => 0,
-            },
-            isDeleted: task['deleted_at'] != null,
-            hasRepeat: '${task['repeat_rule'] ?? ''}'.isNotEmpty,
-          ),
+          if (!skipped.contains(task['id']))
+            ChildNode(
+              id: task['id']! as String,
+              parentId: task['parent_id'] as String?,
+              status: switch (task['status']) {
+                'completed' => 2,
+                'abandoned' => -1,
+                _ => 0,
+              },
+              isDeleted: task['deleted_at'] != null,
+              hasRepeat: '${task['repeat_rule'] ?? ''}'.isNotEmpty,
+            ),
       ]);
       final now = _nowText();
       final byId = {for (final task in all) task['id']! as String: task};
