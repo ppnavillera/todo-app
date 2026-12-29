@@ -222,13 +222,15 @@ void main() {
     });
 
     testWidgets(
-      '⋮ 메뉴는 「상단 고정」·「노트로 변환」·「첨부」·「태그」와 별도 카드 「더 보기」뿐이다 (공유·삭제 등은 줄 자체가 없다)',
+      '⋮ 메뉴는 「상단 고정」·「계획 취소」·「삭제」·「노트로 변환」·「첨부」·「태그」와 별도 카드 「더 보기」뿐이다 (공유 등은 줄 자체가 없다)',
       (tester) async {
         final bed = await openChecklistApp(tester);
         await openRow(tester, '장보기');
         await openMore(tester);
         for (final name in [
           '상단 고정',
+          '계획 취소',
+          '삭제',
           '하위 할일 추가',
           '부모 작업 연결',
           '노트로 변환',
@@ -245,13 +247,13 @@ void main() {
             reason: name,
           );
         }
-        // 시트 안의 누를 것은 이 일곱뿐이다 (줄마다 InkWell 하나).
+        // 시트 안의 누를 것은 이 아홉뿐이다 (줄마다 InkWell 하나).
         expect(
           find.descendant(
             of: find.byKey(const Key('detail-more-sheet')),
             matching: find.byType(InkWell),
           ),
-          findsNWidgets(7),
+          findsNWidgets(9),
         );
         await closeApp(tester, bed);
       },

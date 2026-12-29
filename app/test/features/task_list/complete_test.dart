@@ -5,6 +5,7 @@ import 'package:todo_app/app/screen_strings.dart' as str;
 import 'package:todo_app/core/rules/list_rules/list_rules.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/features/common/undo_button.dart';
 import 'package:todo_app/features/task_list/completed_card.dart';
 import 'package:todo_app/features/task_list/list_body.dart';
 import 'package:todo_app/features/task_list/task_row.dart';
@@ -14,7 +15,7 @@ import '../../support/menu_steps.dart';
 import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
 
-/// 4A-2 단계 4: 체크 상자·완료 안내·되돌리기·완료 칸 (ITEM-185·188·191·217, A43~A54). 위젯 테스트 시계는 2026-11-10(화).
+/// 4A-2 단계 4: 체크 상자·↶ 되돌리기·완료 칸 (ITEM-185·188·191·217, A43~A54). 위젯 테스트 시계는 2026-11-10(화).
 void main() {
   Finder body() => find.byType(TaskListBody);
   bool inList(String title) => find
@@ -76,42 +77,42 @@ void main() {
     return bed.harness.remote.serverTaskById(id)!['status'] as String?;
   }
 
-  group('§5.11.6 A43 체크 → 완료 모양 → 안내 줄', () {
+  Finder undoButton() => find.bySemanticsLabel('되돌리기');
+
+  /// ↶ 의 시간은 앱의 시계(가짜 Scheduler)로 잰다.
+  Future<void> elapse(WidgetTester tester, AppTestBed bed, Duration by) async {
+    bed.harness.scheduler.advance(by);
+    await tester.pump();
+    await tester.pump();
+  }
+
+  group('§5.11.6 A43 체크 → 완료 모양 → ↶ 단추', () {
     testWidgets(
-      '§5.11.6 A43 체크하면 줄이 바로 완료 모양(체크·취소선)이고 안내 「작업이 완료되었습니다.」와 「되돌리기」가 보이며 서버가 completed 다',
+      '§5.11.6 A43 체크하면 줄이 바로 완료 모양(체크·취소선)이고 글 없는 ↶ 가 보이며 서버가 completed 다',
       (tester) async {
         final bed = await openApp(tester);
-        expect(find.text(str.taskCompletedNotice), findsNothing);
+        expect(undoButton(), findsNothing);
 
         await tapBox(tester, box('A'));
 
         expect(inList('A'), isTrue, reason: '150ms 동안은 목록에 남는다');
         final tile = tester.widget<TaskCheckBox>(box('A'));
         expect(tile.checked, isTrue);
-        expect(find.text('작업이 완료되었습니다.'), findsOneWidget);
-        expect(find.text(str.taskCompletedNotice), findsOneWidget);
-        expect(find.text('되돌리기'), findsOneWidget);
-        expect(find.bySemanticsLabel('완료 안내'), findsOneWidget);
+        expect(undoButton(), findsOneWidget);
+        expect(find.textContaining('완료되었습니다'), findsNothing);
+        expect(find.text('되돌리기'), findsNothing, reason: '결A1: 글 없는 단추');
         expect(await serverStatus(tester, bed, 't-a'), 'completed');
         expect(bed.harness.remote.serverTaskById('t-b')!['status'], 'open');
         await tester.pump(const Duration(seconds: 4));
         await closeApp(tester, bed);
       },
     );
-
-    testWidgets(
-      '§5.11.6 A43 안내 줄 글자는 policies 의 상수를 가져다 쓴다 (screen_strings 에 다시 적지 않는다)',
-      (tester) async {
-        expect(str.taskCompletedNotice, taskCompletedNoticeText);
-        expect(str.undoButton, '되돌리기');
-      },
-    );
   });
 
-  group('§5.11.6 A44 150ms 지연과 안내 자동 닫힘', () {
+  group('§5.11.6 A44 150ms 지연과 ↶ 자동 닫힘', () {
     for (final accessible in [false, true]) {
       testWidgets(
-        '§5.11.6 A44 접근성 탐색 ${accessible ? '켬' : '끔'}: 150ms 전에는 줄이 그대로이고 뒤에 목록에서 빠져 완료 칸으로 간다, 안내는 undoNoticeDuration 뒤 닫힌다',
+        '§5.11.6 A44 접근성 탐색 ${accessible ? '켬' : '끔'}: 150ms 전에는 줄이 그대로이고 뒤에 목록에서 빠져 완료 칸으로 간다, ↶ 는 undoNoticeDuration 뒤 닫힌다',
         (tester) async {
           final handle = accessible ? tester.ensureSemantics() : null;
           final bed = await openApp(tester);
@@ -133,35 +134,32 @@ void main() {
             findsOneWidget,
           );
 
-          // 안내: 막 닫히기 직전까지는 있다.
-          expect(find.text('작업이 완료되었습니다.'), findsOneWidget);
-          await tester.pump(
+          // ↶: 막 닫히기 직전까지는 있다.
+          expect(undoButton(), findsOneWidget);
+          await elapse(
+            tester,
+            bed,
             undoNoticeDuration - const Duration(milliseconds: 400),
           );
-          expect(find.text('작업이 완료되었습니다.'), findsOneWidget);
-          await tester.pump(const Duration(milliseconds: 400));
-          expect(find.text('작업이 완료되었습니다.'), findsNothing);
-          expect(find.bySemanticsLabel('완료 안내'), findsNothing);
+          expect(undoButton(), findsOneWidget);
+          await elapse(tester, bed, const Duration(milliseconds: 400));
+          expect(undoButton(), findsNothing);
           handle?.dispose();
           await closeApp(tester, bed);
         },
       );
 
       testWidgets(
-        '§5.11.6 A44 접근성 탐색 ${accessible ? '켬' : '끔'}: 안내가 떠 있는 동안 「되돌리기」가 눌린다',
+        '§5.11.6 A44 접근성 탐색 ${accessible ? '켬' : '끔'}: ↶ 가 떠 있는 동안 눌린다',
         (tester) async {
           final handle = accessible ? tester.ensureSemantics() : null;
           final bed = await openApp(tester);
           await tapBox(tester, box('A'));
           await tester.pump(const Duration(milliseconds: 500));
 
-          await tester.tap(find.bySemanticsLabel('되돌리기'));
+          await tester.tap(undoButton());
           await settle(tester);
-          expect(
-            find.text('작업이 완료되었습니다.'),
-            findsNothing,
-            reason: '되돌리면 안내가 닫힌다',
-          );
+          expect(undoButton(), findsNothing, reason: '되돌리면 ↶ 가 닫힌다');
           expect(inList('A'), isTrue, reason: 'A45 다시 보인다');
           expect(await serverStatus(tester, bed, 't-a'), 'open');
           handle?.dispose();
@@ -171,138 +169,66 @@ void main() {
     }
   });
 
-  group('§5.11.6 Q100 서랍은 완료 안내 줄을 가리지 않는다 (4A-2 검수 1회차 필수 수정 2)', () {
+  group('§5.11.6 Q100 서랍은 ↶ 를 가리지 않는다', () {
     testWidgets(
-      '§5.11.6 Q100 폭 411 에서 안내가 떠 있을 때 서랍(메뉴)을 열어도 안내 줄이 서랍·가림막 위에 있어 「되돌리기」가 눌린다',
+      '§5.11.6 Q100 폭 411 에서 서랍(메뉴)을 열어도 ↶ 가 서랍·가림막 위에 있고 「추가」 줄을 덮지 않는다',
       (tester) async {
         final bed = await openApp(tester, size: const Size(411, 840));
         await tapBox(tester, box('A'));
         await tester.pump(const Duration(milliseconds: 500));
-        expect(find.text(str.taskCompletedNotice), findsOneWidget);
+        expect(undoButton(), findsOneWidget);
 
         await tester.tap(find.byIcon(Icons.menu));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400)); // 서랍이 다 열린다
         expect(find.text('기본함'), findsWidgets, reason: '서랍이 열렸다');
-        expect(
-          find.text(str.taskCompletedNotice),
-          findsOneWidget,
-          reason: '서랍이 열려도 안내가 남아 있다',
-        );
+        expect(find.byType(UndoButton), findsOneWidget);
 
-        // 안내 줄은 서랍 맨 아래 「추가」 줄을 덮지 않는다 (서랍 위로 올라온 안내가 단추를 가로채지 않게).
-        final noticeRect = tester.getRect(
-          find
-              .ancestor(
-                of: find.byKey(const Key('complete-notice')),
-                matching: find.byType(Material),
-              )
-              .first,
-        );
+        final button = tester.getRect(find.byType(UndoButton));
         final addRect = tester.getRect(find.text('추가').last);
         expect(
-          noticeRect.overlaps(addRect),
+          button.overlaps(addRect),
           isFalse,
-          reason: '안내 $noticeRect 가 서랍의 「추가」 $addRect 를 덮는다',
+          reason: '↶ $button 가 서랍의 「추가」 $addRect 를 덮는다',
         );
 
-        final undo = find.text('되돌리기');
-        await tester.tap(undo, warnIfMissed: false);
+        await tester.tap(find.byType(UndoButton));
         await settle(tester);
-        expect(
-          find.text(str.taskCompletedNotice),
-          findsNothing,
-          reason: '되돌리면 안내가 닫힌다',
-        );
+        expect(find.byType(UndoButton), findsNothing);
         expect(await serverStatus(tester, bed, 't-a'), 'open');
         await closeApp(tester, bed);
       },
     );
   });
 
-  group(
-    '§5.11.6 검수 2회차 필수 수정 2 완료 안내 줄의 접근성 노드 (안드로이드 TalkBack, 계약 3장 `완료 안내`·`되돌리기`)',
-    () {
-      /// 접근성 트리를 위에서 아래로 훑어 이름이 [label] 인 노드를 찾는다 (트리에 붙어 있지 않은 노드는 못 찾는다).
-      SemanticsNode? findNode(WidgetTester tester, String label) {
-        SemanticsNode? hit;
-        void walk(SemanticsNode n) {
-          if (hit == null && n.getSemanticsData().label == label) {
-            hit = n;
-          }
-          n.visitChildren((c) {
-            walk(c);
-            return true;
-          });
-        }
-
-        // 접근성 트리의 맨 위는 안내 글 노드에서 위로 올라가 얻는다 (트리에 붙어 있지 않으면 맨 위가 화면 노드가 아니다).
-        var top = tester.getSemantics(find.byKey(const Key('complete-notice')));
-        while (top.parent != null) {
-          top = top.parent!;
-        }
-        walk(top);
-        return hit;
-      }
-
-      void expectNoticeInRouteScope(WidgetTester tester, String when) {
-        final notice = findNode(tester, '완료 안내');
-        expect(notice, isNotNull, reason: '$when: 접근성 트리에 「완료 안내」 노드가 있다');
-        final undo = findNode(tester, '되돌리기');
-        expect(undo, isNotNull, reason: '$when: 「되돌리기」 노드가 있다');
-        expect(
-          undo!.getSemanticsData().flagsCollection.isButton,
-          isTrue,
-          reason: '$when: 「되돌리기」는 단추',
-        );
-        expect(
-          findNode(tester, str.taskCompletedNotice),
-          isNotNull,
-          reason: '$when: 안내 글 노드',
-        );
-        // 화면의 나머지(목록·제목)와 같은 화면 범위(scopesRoute) 안에 있다. 아무 이름 없는 화면 크기 노드 밑에 따로 달리면
-        // 안드로이드 접근성 트리에서 빠졌다 (OverlayPortal 로 그렸을 때).
-        var inScope = false;
-        for (SemanticsNode? n = notice!.parent; n != null; n = n.parent) {
-          if (n.getSemanticsData().flagsCollection.scopesRoute) {
-            inScope = true;
-          }
-        }
-        expect(
-          inScope,
-          isTrue,
-          reason: '$when: 안내 노드가 화면 범위(scopesRoute) 안에 있다',
-        );
-        // (서랍을 열면 Scaffold 가 목록 쪽 접근성 노드를 빼므로, 안내 줄이 서랍에 가리지 않고 남는 것만 본다.)
-      }
-
-      for (final size in const [Size(411, 840), Size(1000, 900)]) {
-        testWidgets(
-          '§5.11.6 접근성 켠 상태 폭 ${size.width.toInt()}: 체크 뒤 「완료 안내」(글·단추 「되돌리기」)가 화면 범위 접근성 트리에 있다 — 서랍을 열어도 그대로',
-          (tester) async {
-            final handle = tester.ensureSemantics();
-            final bed = await openApp(tester, size: size);
-            await tapBox(tester, box('A'));
-            await tester.pump(const Duration(milliseconds: 500));
-            expectNoticeInRouteScope(tester, '닫힌 서랍');
-            if (size.width < 600) {
-              await tester.tap(find.byIcon(Icons.menu));
-              await tester.pump();
-              await tester.pump(const Duration(milliseconds: 400));
-              expectNoticeInRouteScope(tester, '서랍을 연 채');
+  group('§5.11.6 ↶ 단추의 접근성 노드 (안드로이드 TalkBack)', () {
+    for (final size in const [Size(411, 840), Size(1000, 900)]) {
+      testWidgets(
+        '§5.11.6 접근성 켠 상태 폭 ${size.width.toInt()}: 체크 뒤 「되돌리기」 단추가 화면 범위(scopesRoute) 접근성 트리에 있다',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          final bed = await openApp(tester, size: size);
+          await tapBox(tester, box('A'));
+          await tester.pump(const Duration(milliseconds: 500));
+          final node = tester.getSemantics(undoButton());
+          expect(node.getSemanticsData().flagsCollection.isButton, isTrue);
+          var inScope = false;
+          for (SemanticsNode? n = node.parent; n != null; n = n.parent) {
+            if (n.getSemanticsData().flagsCollection.scopesRoute) {
+              inScope = true;
             }
-            await tester.pump(const Duration(seconds: 4));
-            handle.dispose();
-            await closeApp(tester, bed);
-          },
-        );
-      }
-    },
-  );
+          }
+          expect(inScope, isTrue);
+          handle.dispose();
+          await closeApp(tester, bed);
+        },
+      );
+    }
+  });
 
   group('§5.5 A48 부모와 하위 할 일', () {
     testWidgets(
-      '§5.5 A48 하위 둘(+손자 하나)이 있는 부모를 완료하면 서버에서 모두 completed, 「되돌리기」는 부모만 open 이다',
+      '§5.5 A48 하위 둘(+손자 하나)이 있는 부모를 완료하면 서버에서 모두 completed, ↶ 는 부모만 open 이다',
       (tester) async {
         final bed = await openApp(
           tester,
@@ -397,7 +323,7 @@ void main() {
 
       await tester.tap(box('R'));
       await settle(tester, rounds: 12);
-      expect(find.text('작업이 완료되었습니다.'), findsNothing);
+      expect(undoButton(), findsNothing);
       expect(find.text('반복 할 일은 아직 완료할 수 없습니다.'), findsOneWidget);
       expect(bed.harness.remote.rpcCalls, isEmpty);
       expect(bed.harness.remote.serverTaskById('r')!['status'], 'open');

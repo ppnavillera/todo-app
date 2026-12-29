@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app.dart';
+import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
 
 import '../../support/app_harness.dart';
+import '../../support/detail_steps.dart' show advanceApp;
 import '../../support/rows.dart';
 import '../../support/sync_harness.dart';
 
@@ -78,6 +80,7 @@ void main() {
 
       await _press(tester, '남은 글 삭제');
       await _press(tester, '확인');
+      await advanceApp(tester, bed, undoNoticeDuration);
       expect(await _row(tester, bed, id), isNull);
       expect(find.text('남은 글'), findsNothing);
       expect(semanticsStarting('동기화 오류'), findsNothing);
@@ -105,6 +108,7 @@ void main() {
     await _press(tester, '부모 삭제');
     expect(find.text('3개의 작업을 삭제하시겠습니까?'), findsOneWidget);
     await _press(tester, '확인');
+    await advanceApp(tester, bed, undoNoticeDuration);
     expect(await _row(tester, bed, parent), isNull);
     expect(find.text('하위1'), findsNothing);
     await closeApp(tester, bed);
@@ -116,6 +120,7 @@ void main() {
     final bed = await _open(tester);
     await _press(tester, '서버 글 삭제');
     expect(find.text(_title), findsNothing);
+    await advanceApp(tester, bed, undoNoticeDuration);
     expect(find.text('서버 글'), findsNothing);
 
     bed.harness.remote.insertErrors.add(const RemoteException.network());
@@ -126,6 +131,7 @@ void main() {
     await settle(tester, rounds: 12);
     await _press(tester, '보내기 전 삭제');
     expect(find.text(_title), findsNothing);
+    await advanceApp(tester, bed, undoNoticeDuration);
     expect(find.text('보내기 전'), findsNothing);
     expect(await _row(tester, bed, id), isNotNull, reason: '휴지통으로 간다');
     await closeApp(tester, bed);

@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app.dart';
+import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 
 import '../../support/app_harness.dart';
+import '../../support/detail_steps.dart' show advanceApp;
 import '../../support/fake_probe_auth.dart';
 import '../../support/quick_add_steps.dart';
 import '../../support/rows.dart';
@@ -175,9 +177,9 @@ void main() {
     },
   );
 
-  // 1T 예외: 삭제는 spec §5.11.7 과 다르게 즉시 R4 (6단계에서 00 §8.5 로 교체 예정).
+  // 행의 삭제 단추는 1T 임시다. 지운 줄을 숨기는 것은 6A 의 다음 단계라 여기서는 대기와 확정만 본다.
   testWidgets(
-    '§5.2 R4 삭제 버튼을 누르면 확인 대화상자·되돌리기 안내 없이 그 행이 곧바로 사라지고 대기열에 trash_tasks 1건이 생긴다',
+    '§5.11.7 삭제 버튼은 확인 창 없이 ↶ 를 띄우고, 유지 시간이 지나야 대기열에 trash_tasks 1건이 생긴다',
     (tester) async {
       final bed = await openInbox(
         tester,
@@ -198,9 +200,13 @@ void main() {
       await tester.tap(find.byIcon(Icons.delete_outline));
       await settle(tester);
 
-      expect(find.text('지울 할 일'), findsNothing);
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
+      expect(find.bySemanticsLabel('되돌리기'), findsOneWidget);
+      expect(await tester.runAsync(bed.harness.store.queueEntries), isEmpty);
+
+      await advanceApp(tester, bed, undoNoticeDuration);
+      expect(find.text('지울 할 일'), findsNothing);
       final entries = await tester.runAsync(bed.harness.store.queueEntries);
       expect(entries!.single.kind, queueTrashTasks);
       expect(entries.single.rowIds, ['a']);

@@ -58,9 +58,8 @@ void main() {
       expect(str.a11ySortChip('날짜'), '정렬 날짜');
     });
 
-    test('§5.11.6 완료 안내 본문은 정책 상수 한 곳에 있고 단추만 여기에 있다 (한 값은 한 곳)', () {
-      expect(taskCompletedNoticeText, '작업이 완료되었습니다.');
-      expect(str.undoButton, '되돌리기');
+    test('§5.11.6 6A 결A1: ↶ 단추는 글이 없고 접근성 이름만 「되돌리기」다', () {
+      expect(str.a11yUndo, '되돌리기');
     });
     test('§5.11.2 [확인: 원본 화면 05-next7] 요일은 한 글자(2026-12-10 은 목요일 → 「목」), 행 날짜 글자는 「오늘」·「내일」·「12월 12일」', () {
       expect(str.weekdayShortNames, ['월', '화', '수', '목', '금', '토', '일']);

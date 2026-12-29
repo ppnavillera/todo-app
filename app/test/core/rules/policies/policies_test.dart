@@ -184,16 +184,12 @@ void main() {
       },
     );
 
-    test(
-      '§5.11.9 Q95 (4) [추정] 문구: 완료 안내 본문·「기한 초과」·「날짜 없음」·「태그 없음」과 머리글 꼴',
-      () {
-        expect(taskCompletedNoticeText, '작업이 완료되었습니다.');
-        expect(groupHeaderOverdueText, '기한 초과');
-        expect(groupHeaderNoDateText, '날짜 없음');
-        expect(groupHeaderNoTagText, '태그 없음');
-        expect(groupHeaderDatePattern, '{요일}, {M}월 {d}일');
-        expect(groupHeaderCreatedPattern, '{M}월 {d}일');
-      },
-    );
+    test('§5.11.9 Q95 (4) [추정] 문구: 「기한 초과」·「날짜 없음」·「태그 없음」과 머리글 꼴', () {
+      expect(groupHeaderOverdueText, '기한 초과');
+      expect(groupHeaderNoDateText, '날짜 없음');
+      expect(groupHeaderNoTagText, '태그 없음');
+      expect(groupHeaderDatePattern, '{요일}, {M}월 {d}일');
+      expect(groupHeaderCreatedPattern, '{M}월 {d}일');
+    });
   });
 }
