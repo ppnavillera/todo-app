@@ -190,7 +190,7 @@ Opus 검토의 지적을 고쳤다. 위 절과 다르면 이 절이 맞다.
 - ↶ 가 되돌리지 못하면(확정이 시작됨, 상태가 달라짐) 말 없이 단추만 사라진다. spec 에 문구가 없다. 확정이 실패하면 대기를 버리고 저장소 오류 줄을 보인다.
 - 상세의 체크 상자로 완료한 것은 전처럼 ↶ 가 없다.
 - 반복 할 일의 「계획 취소」는 완료와 같은 막음 안내를 보인다. ⚠1(반복 끝내기와 ↶)은 6A-2 의 조건으로 남는다.
-- `harness/reviews/plan-6-check.md` 는 이 작업 폴더에 없어 읽지 못했다.
+- `harness/reviews/plan-6-check.md` 는 이 작업 폴더에 없다(`git show sprint-e2-pre:harness/reviews/plan-6-check.md`). 아래 「2단계 검토 뒤 고침」에 3단계 몫을 옮겨 적었다.
 
 ### 시험하지 못한 것, 기기와 웹에서 볼 것
 
@@ -204,3 +204,35 @@ Opus 검토의 지적을 고쳤다. 위 절과 다르면 이 절이 맞다.
 1. ↶ 가 되돌리지 못했을 때 알릴 것인가. 추천: 지금은 알리지 않는다(원본 문구 없음).
 2. 「계획 취소」가 하위 할 일도 닫아야 하는가. spec 에 없어 그 할 일만 바꾼다. 추천: 그대로 두고 원본을 확인한다.
 3. 「계획 취소」를 완료된 할 일에도 보일 것인가. 추천: 지금처럼 열린 할 일에만.
+
+## 2단계 검토 뒤 고침
+
+### 고친 것
+
+1. 닫히는 중인 상세에서 지우거나 포기해도 홈이 닫히지 않는다. 닫기를 `_closeSelf()` 하나로 모았다: 경로가 이미 닫히는 중이면 닫지 않고 빠지기만 기다린다.
+2. 삭제를 누른 순간의 ID 를 「준비 중」(`TaskActions._preparing`)으로 두어 `isPendingDelete` 가 함께 본다. 그동안 상세가 다시 열리지 않는다. 취소·실패면 풀린다.
+3. `replayDeletes` 가 문을 닫은 뒤 `ensureOpen` 을 기다리고 `isPersistent` 를 본다. **2단계 기록에 그렇게 적었지만 `c9cc618` 에는 이 고침이 빠져 있었다**(서식 잡음을 되돌리며 이 파일까지 되돌렸다). 그 커밋의 본문도 같은 점이 틀렸다.
+4. `start()` 가 그 전에 받은 `setForeground(false)` 를 덮지 않는다. 뒤에 있으면 구독·당겨오기는 앞으로 올 때 한다.
+5. 남은 삭제 하나를 다시 넣지 못해도 나머지는 넣는다. 못 넣은 것의 기록은 남는다.
+
+시험: `test/features/task_detail/delete_while_closing_test.dart`(시트 500·팝업 900, 닫히기 시작한 지 60ms), `test/app/delete_replay_test.dart` 에 3개. 고치기 전 실패 10개는 `harness/checks/artifacts/6a2-review-before.log`. `flutter analyze` 문제 없음, 2단계와 같은 묶음 통과.
+
+바꾼 함수(5C 와 겹칠 수 있음): `sync_engine.dart` `start()`·`setForeground()`·`_reportedForeground`, `sync_engine_delete.dart` `replayDeletes()`.
+
+### 고치지 않은 것 (한계·다음 단계)
+
+- (6) 태그 칸에 치던 글은 지우거나 포기할 때 붙이지 않고 그 할 일의 보관 글로만 맡긴다.
+- (7) 서버에 없는 할 일의 영구 삭제 확인에서 「취소」할 때: 목록 줄에서 누른 경우 열려 있던 상세는 이미 닫혔고, 그때 넣기 다시 보내기를 건너뛰었다. 다음에 그 상세를 닫거나 다시 보낼 때까지 남는다.
+- (8) `abandon` 이 false 면(상태가 그사이 달라짐 등) 아무 표시가 없다.
+- (9) 답을 잃은 포기의 ↶ 는 6A-2 에서 다룬다.
+
+### 3단계에 옮겨 적는 것 (`plan-6-check.md` 1장 4·5·6)
+
+4. 로그아웃에는 「치던 글 저장」 단계가 있다(`SyncSession.saveTypedText()`·`addSaveHook`, 설정 화면의 확인 창). 대기 중 삭제의 확정(⚠12 `confirmAll()`)은 **그 저장 뒤, `logOut` 앞**에 둔다. 순서를 바꾸면 지운 할 일의 저장이 뒤에 나가 내 삭제와 부딪히거나 `_deletedHere` 로 버려진다. 「취소」를 고르면 확정하지 않는다. `_flushForSessionEnd` 도 확정보다 앞이어야 한다.
+5. 저장 전 글의 'draft' 줄(`app/draft_rows.dart`)은 `queueEntries()` 에 안 보인다. 「항목 추가」 글은 `add:<할 일 ID>` 로 남는다. 삭제를 확정한 할 일의 줄을 언제 지우거나 살릴지 정해야 한다. 특히 상세를 열지 않고 지운 것, 하위를 연 채 지운 부모.
+6. 캘린더 규칙이 `hiddenIds` 를 받는다(7A·7B `calendar/upcoming_list.dart`·`day_buckets.dart`). 숨김을 배선할 때 목록·개수·완료 칸에 일정 목록(`features/calendar/upcoming_screen.dart`)을 더한다.
+
+### 다른 창(5C)이 알아야 할 것
+
+- 엔진 시작이 비동기다: `SyncSession.start()` 는 `replayDeletes()` 를 마친 뒤 `engine.start()` 를 부른다. `start()` 직후에 엔진이 돌고 있다고 가정하면 안 되고, 시험은 한 박자 기다려야 한다.
+- 알림의 「완료」를 화면이 있는 세션에서 처리할 때는 `engine.completeTask` 를 바로 부르지 말고 `session.actions`(`TaskActions.complete`)를 거친다: ↶ 대상이 맞아야 한다.
