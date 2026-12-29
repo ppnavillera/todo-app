@@ -13,7 +13,7 @@ import '../../support/sync_harness.dart';
 /// 두 기기 무작위 순서 시험의 삭제·되돌리기 편 (00 §8.3·§8.5, spec §5.11.7). 씨앗이 고정이다.
 ///
 /// 할 일 `x` > `c` > `g` 와 따로 있는 `y`·`z` 를 두고 지우기 준비·↶·확정, 제목 고치기, 다른 기기의 고치기·복원, 당겨오기,
-/// 끊김·응답 유실, 다시 켜기를 섞는다. 끝나면:
+/// 끊김·응답 유실·늦은 응답, 완료, 다른 기기의 삭제, 다시 켜기를 섞는다. 끝나면:
 /// - 대기열에 보관한 글만 남고, 모든 할 일의 제목·휴지통 여부가 로컬과 서버에서 같다.
 /// - 내가 확정하지 않은 할 일은 휴지통에 없다 (↶ 한 것, 다시 켜서 잃은 준비).
 /// - 내가 지운 할 일이 휴지통에 있고 남의 제목을 담았으면, 지울 때 그 제목을 보았거나 안내가 있다.
@@ -72,6 +72,9 @@ class _Run {
   /// 서버에 오른 적 있는 제목.
   final onServer = <String>{};
 
+  /// 다른 기기가 휴지통에 넣은 것.
+  final theirDeletes = <String>{};
+
   /// 휴지통에 간 뒤에 남이 쓴 제목: 지우면서 덮은 것이 아니다.
   final writtenInTrash = <String>{};
   var n = 0;
@@ -111,7 +114,7 @@ class _Run {
     final id = _ids[r.nextInt(_ids.length)];
     final row = await b.h.store.getRow('tasks', id);
     final live = row != null && row['deleted_at'] == null;
-    switch (r.nextInt(12)) {
+    switch (r.nextInt(15)) {
       case 0 || 1:
         final ids = [id, if (r.nextBool()) _ids[r.nextInt(_ids.length)]];
         final plan = await b.h.engine.planDelete(ids);
@@ -163,7 +166,27 @@ class _Run {
         }
       case 10:
         log.add('online');
+        b.h.remote.applyThenHangUpdates = 0; // 기다리는 동안 새로 걸리면 끝나지 않는다
+        release();
         await b.online();
+      case 12:
+        log.add('next answer is late');
+        b.h.remote.applyThenHangUpdates = 1;
+      case 13 when live && !plans.any((p) => p.rowIds.contains(id)):
+        log.add('complete $id');
+        await b.h.engine.completeTask(id);
+      case 14 when !alone && b.h.remote.serverTaskById(id) != null:
+        if (b.h.remote.serverTaskById(id)!['deleted_at'] == null) {
+          log.add('other deletes $id');
+          // 서버처럼 자손까지.
+          for (final each in _ids) {
+            if (chain(each).contains(id) &&
+                b.h.remote.serverTaskById(each)!['deleted_at'] == null) {
+              theirDeletes.add(each);
+              b.other('tasks', each, {'deleted_at': b.h.remote.nowText});
+            }
+          }
+        }
       case 11:
         log.add('restart');
         final old = b.h;
@@ -182,7 +205,18 @@ class _Run {
     }
   }
 
+  void release() {
+    for (final hung in b.h.remote.hung) {
+      if (!hung.isCompleted) {
+        hung.complete();
+      }
+    }
+  }
+
   Future<String?> finish() async {
+    b.h.remote.applyThenHangUpdates = 0;
+    release();
+    await pumpEventQueue(times: 20);
     for (final plan in plans) {
       confirmed.addAll(plan.rowIds);
     }
@@ -226,13 +260,16 @@ class _Run {
       }
       // 서버는 자손을 함께 지운다: 확정한 조상이 있으면 된다.
       final told = chain(id).any(noticed.contains);
-      if (serverGone && !chain(id).any(confirmed.contains)) {
+      if (serverGone &&
+          !chain(id).any(confirmed.contains) &&
+          !theirDeletes.contains(id)) {
         return fail('지우지 않은 것이 휴지통: $id');
       }
       final title = '${server['title']}';
       if (serverGone &&
           title.startsWith('남') &&
           !writtenInTrash.contains(title) &&
+          !theirDeletes.contains(id) &&
           seenAtDelete[id] != null &&
           !seenAtDelete[id]!.contains(title) &&
           !told) {

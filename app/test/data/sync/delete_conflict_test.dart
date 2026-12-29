@@ -27,6 +27,19 @@ Future<void> delete(ConflictBed bed, List<String> ids) async {
   await bed.h.engine.idle();
 }
 
+/// 서버에서 영구 삭제하고 삭제 기록을 남긴다 (T9).
+void purge(ConflictBed bed, String id) {
+  bed.h.remote.tables['tasks']!.removeWhere((t) => t['id'] == id);
+  bed.h.remote.addDeletion({
+    ...serverDeletion(
+      id: 'del-$id',
+      changedAt: bed.h.remote.nowText,
+      tableName: 'tasks',
+      rowId: id,
+    ),
+  });
+}
+
 Future<bool> localTrashed(ConflictBed bed, String id) async =>
     (await bed.h.localTask(id))!['deleted_at'] != null;
 
@@ -91,7 +104,7 @@ void main() {
 
   test('§8.3 하나가 영구 삭제됐으면 그것만 사라지고 나머지는 휴지통에 간다 (A101)', () async {
     final bed = await threeTasks();
-    bed.h.remote.tables['tasks']!.removeWhere((t) => t['id'] == 'b');
+    purge(bed, 'b');
     await delete(bed, ['a', 'b', 'c']);
     expect(serverTrashed(bed, 'a'), isTrue);
     expect(serverTrashed(bed, 'c'), isTrue);

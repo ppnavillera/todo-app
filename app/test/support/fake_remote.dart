@@ -101,6 +101,9 @@ class FakeRemote implements Remote {
   /// 휴지통 보내기마다 서버가 받기 직전에 부른다 (그 사이 다른 기기의 쓰기를 넣으려고).
   void Function()? onTrash;
 
+  /// 행 읽기가 아무것도 돌려주지 않는다 (세션에 행이 안 보인다).
+  bool hideRows = false;
+
   /// 다음 휴지통 보내기는 서버에 반영되고 응답만 잃는다.
   bool loseTrashResponse = false;
   Completer<void>? fetchGate;
@@ -771,7 +774,7 @@ class FakeRemote implements Remote {
     if (fetchRowErrors.isNotEmpty) {
       throw fetchRowErrors.removeAt(0);
     }
-    final row = serverRow(table, id);
+    final row = hideRows ? null : serverRow(table, id);
     return row == null ? null : Map<String, Object?>.from(row);
   }
 

@@ -81,6 +81,17 @@ void main() {
     });
   });
 
+  test('§5.9.4 기준 "1"(완료일)의 밀린 COUNT 는 완료한 다음 날로 가고 한 번 줄어든다', () {
+    final r = completeAt(
+      'RRULE:FREQ=DAILY;COUNT=3',
+      '2026-10-11T00:00',
+      basis: '1',
+    );
+    expect(r.seriesEnded, isFalse);
+    expect(r.original.start, parseWall('2026-10-22T00:00'));
+    expect(r.original.rule, contains('COUNT=2'));
+  });
+
   group('§5.9.7 마지막 회차의 하위 (6A 결A6·A13)', () {
     test('§5.9.7 마지막 회차를 완료해도 반복 하위와 그 아래는 열려 있다', () {
       final r = last([

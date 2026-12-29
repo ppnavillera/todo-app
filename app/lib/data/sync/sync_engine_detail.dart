@@ -174,6 +174,11 @@ extension SyncEngineDetail on SyncEngine {
           // R10 성공 뒤에 보낼 본문 비우기 (§5.4 순서).
           if (hadContent) 'then': {'content': ''},
           _fromContentKey: '${row['content'] ?? ''}',
+          // 본문 비우기의 답을 잃었는지 가릴 때 견준다: 그 사이 남이 다른 값을 바꾸지 않았는가.
+          _fromTaskKey: {
+            for (final field in SyncEngine._userFields)
+              if (field != 'content' && field != 'kind') field: row[field],
+          },
         },
       );
       result = ModeSwitchResult.switched;
@@ -726,6 +731,27 @@ extension SyncEngineDetail on SyncEngine {
 
   // ── 보내기 쪽 ───────────────────────────────────────────────────────
 
+  /// 전환을 누를 때의 값([_fromTaskKey])이 서버 행 [task] 에 그대로인가.
+  bool _unchangedSince(QueueEntry entry, Map<Object?, Object?> task) {
+    final from = entry.payload[_fromTaskKey];
+    if (from is! Map) {
+      return false;
+    }
+    for (final MapEntry(:key, :value) in from.entries) {
+      final field = key as String;
+      if (!task.containsKey(field)) {
+        continue;
+      }
+      final same = field == 'tags'
+          ? deepEquals(value ?? const [], task[field] ?? const [])
+          : _sameColumn(field, task[field], value);
+      if (!same) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// RPC 한 건 보내기와 그 결과 처리. R9·R10 은 자기 결과 모양(`item`/`task`/`parentTask`)이 있어 따로 처리한다.
   Future<Object?> _sendRpcBody(QueueEntry entry, String? mark) async {
     final name = entry.payload['name']! as String;
@@ -925,7 +951,9 @@ extension SyncEngineDetail on SyncEngine {
         1;
     if (entry.attempts > 0 &&
         version == switched + 1 &&
-        (result['task'] as Map)['content'] == then['content']) {
+        (result['task'] as Map)['content'] == then['content'] &&
+        // 그 한 번이 남의 다른 수정이면 올리지 않는다.
+        _unchangedSince(entry, result['task'] as Map)) {
       await _store.transaction(
         () => _bumpLaterTrash(entry.seq, id, from: switched, to: version),
       );

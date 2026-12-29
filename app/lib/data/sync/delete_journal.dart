@@ -29,8 +29,12 @@ class DeleteJournal {
 
   /// 적고 그 열쇠를 돌려준다. 적지 못하면 null (확정은 그대로 한다).
   String? write(Map<String, Object?> value) {
-    final key = '$_prefix|$userId|${_storage.pageId}|${_next++}';
     try {
+      // 같은 페이지의 앞 묶음(다시 로그인)이 남긴 줄을 덮지 않는다.
+      var key = '$_prefix|$userId|${_storage.pageId}|${_next++}';
+      while (_storage.read(key) != null) {
+        key = '$_prefix|$userId|${_storage.pageId}|${_next++}';
+      }
       _storage.write(key, jsonEncode(value));
       return key;
     } on Object {

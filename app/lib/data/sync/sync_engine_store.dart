@@ -184,16 +184,67 @@ extension SyncEngineTrashVersions on SyncEngine {
       return;
     }
     for (final plan in _heldDeletes) {
-      if (plan._versions[id] == from &&
-          !(shownOnly && plan._hidden.contains(id))) {
-        plan._versions[id] = to;
-      }
+      _raisePlan(
+        plan._versions,
+        plan._hidden,
+        plan._unseen,
+        id,
+        from: from,
+        to: to,
+        shownOnly: shownOnly,
+      );
     }
+    // 저장소의 줄: 다른 엔진이 준비한 삭제도 내 쓰기만큼 올린다.
+    await _store.transaction(() async {
+      final put = <String, JsonRow>{};
+      for (final MapEntry(:key, :value) in (await _planRows()).entries) {
+        final versions = {
+          for (final row in (value['versions']! as Map).entries)
+            row.key as String: (row.value as num).toInt(),
+        };
+        final hidden = (value['hidden']! as List).cast<String>().toSet();
+        final unseen = (value['unseen']! as List).cast<String>().toSet();
+        if (_raisePlan(
+          versions,
+          hidden,
+          unseen,
+          id,
+          from: from,
+          to: to,
+          shownOnly: shownOnly,
+        )) {
+          put[key] = {
+            'versions': versions,
+            'hidden': hidden.toList(),
+            'unseen': unseen.toList(),
+          };
+        }
+      }
+      if (put.isNotEmpty) {
+        await _store.applyDrafts(put: put);
+      }
+    });
     for (final other in await _pendingAfter(afterSeq)) {
       final versions = other.payload['expected_versions'];
-      if (other.kind != queueTrashTasks ||
-          versions is! Map ||
-          (versions[id] as num?)?.toInt() != from ||
+      if (other.kind != queueTrashTasks || versions is! Map) {
+        continue;
+      }
+      // 지운 뒤에 늦은 답이 온 내 쓰기: 가린 것이 아니었다.
+      if (!shownOnly && (versions[id] as num?)?.toInt() == to) {
+        final payload = {...other.payload};
+        for (final key in [_hiddenKey, _unseenKey]) {
+          if (payload[key] case final List<Object?> list
+              when list.contains(id)) {
+            payload[key] = [
+              for (final other in list)
+                if (other != id) other,
+            ];
+          }
+        }
+        await _store.replaceQueueEntry(other.seq, payload: payload);
+        continue;
+      }
+      if ((versions[id] as num?)?.toInt() != from ||
           (shownOnly &&
               (other.payload[_hiddenKey] as List?)?.contains(id) == true)) {
         continue;
@@ -275,7 +326,9 @@ extension SyncEngineTrashVersions on SyncEngine {
         (entry.attempts > 0 &&
             to == from + 2 &&
             then is Map &&
-            task['content'] == then['content']);
+            task['content'] == then['content'] &&
+            // 남이 본문을 비우며 다른 값도 바꾼 것은 내 비우기가 아니다.
+            _unchangedSince(entry, task));
   }
 
   /// [afterSeq] 뒤의 같은 행 수정 가운데 [from] 을 기대하는 것만 [to] 로 올린다. 다른 값을 기대하는 것은 두어
@@ -365,7 +418,9 @@ extension SyncEngineTrashVersions on SyncEngine {
       }
       final id = ref['id']! as String;
       final waiting =
-          _heldDeletes.any((plan) => plan._versions.containsKey(id)) ||
+          (await _planRows()).values.any(
+            (row) => (row['versions']! as Map).containsKey(id),
+          ) ||
           (await _pendingAfter(entry.seq)).any(
             (other) =>
                 other.rowIds.contains(id) ||

@@ -188,6 +188,9 @@ class DraftRows {
     final sends = <String, List<String>>{};
     final fields = <String, JsonRow>{};
     for (final MapEntry(:key, :value) in rows.entries) {
+      if (!key.startsWith('add:') && !key.startsWith('quick:')) {
+        continue; // 다른 쓰임의 줄 (대기 중인 삭제)
+      }
       final parts = key.split(':');
       final field = '${parts[0]}:${parts[1]}';
       if (parts.length > 2) {
@@ -218,7 +221,10 @@ class DraftRows {
     }
     // 다음에 또 읽을 때를 위해 칸의 줄 하나로 모은다. 읽는 동안의 쓰기와 함께 한 번에 옮긴다.
     final put = {...composed};
-    final remove = {...rows.keys};
+    final remove = {
+      for (final key in rows.keys)
+        if (key.startsWith('add:') || key.startsWith('quick:')) key,
+    };
     for (final MapEntry(:key, :value) in held.entries) {
       final old = composed[key];
       if (old == null || had.contains(key)) {

@@ -32,6 +32,7 @@ const String _runKey = 'run';
 
 /// 체크리스트 전환 RPC 의 `payload`(인자 밖)에 적는 전환 직전 본문. 전환은 본문을 비우므로, 다른 곳이 그사이 본문을 바꿨는지 본다.
 const String _fromContentKey = 'from_content';
+const String _fromTaskKey = 'from_task';
 
 /// 다른 곳이 본문을 바꾼 것을 알게 된 전환 RPC. 이 항목과 그 뒤의 같은 행 쓰기는 version 을 올려 주지 않는다:
 /// 올리면 전환이 남의 본문을 지운다. 충돌로 돌아와 「다른 기기에서 바뀜」으로 끝난다.
@@ -653,6 +654,11 @@ extension SyncEngineReject on SyncEngine {
                   (other.payload['task_ids']! as List).contains(id)) ||
               (other.kind == queueDeleteRow && other.payload['id'] == id),
         );
+    // 고른 것이 아니라 함께 지우던 새 하위다: 글은 보관되는데 알리지 않으면 모른다.
+    final deletedAlong = (await _pendingAfter(entry.seq)).any((other) {
+      final root = (other.payload[_rootsKey] as Map?)?[id];
+      return other.kind == queueTrashTasks && root != null && root != id;
+    });
     if (await _remote.fetchRow('tasks', id) != null) {
       // 다시 보내기의 차이 수정이 거절됐다.
       if (entry.payload[fromKeptKey] == true) {
@@ -666,7 +672,7 @@ extension SyncEngineReject on SyncEngine {
     final purged = await _remote.hasDeletion('tasks', id);
     if (userDeleted || purged) {
       // 올라가기 전에 지운 할 일: 오류 줄 없이 버리고 글만 보관한다. 다른 곳에서 영구 삭제된 것은 되살리지 않고 안내한다.
-      if (!userDeleted) {
+      if (!userDeleted || deletedAlong) {
         _notice(
           SyncNoticeKind.saveFailed,
           table: 'tasks',

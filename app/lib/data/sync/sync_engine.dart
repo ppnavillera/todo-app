@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:timezone/timezone.dart' as tz;
@@ -2903,6 +2904,9 @@ class SyncEngine {
     );
     if (!stored) {
       throw const RemoteException.network('stale server row');
+    }
+    if (entry.kind == queueTrashTasks && !reachedGoal) {
+      await _store.transaction(() => _reattach(payload));
     }
     // 앞 충돌이 이미 알린 전환은 취소만 한다 (Q227).
     final told =
