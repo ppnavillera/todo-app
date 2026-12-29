@@ -70,24 +70,18 @@ RepeatCompleteResult completeRepeating({
     snoozedAt: null,
   );
   // 2. 다음 발생일.
-  final next = isClosed
-      ? null
-      : nextOccurrence(
-          ruleText: task.rule,
-          start: start,
-          basis: task.basis,
-          today: today,
-          completedAt: now,
-          exDates: task.exDates,
-        );
+  final next = isClosed ? null : _nextForCompletion(task, now, today);
   // 3. 다음 발생일이 없거나 닫힌 할 일이면 원본 자체를 완료(포기)로 저장하고 하위 할 일도 완료한다. 반복 규칙은 지우지 않는다.
+  // 반복 하위(와 그 아래)는 남기고, 이미 끝난 하위의 완료 시각은 덮지 않는다 (6A 결A6·A13).
   if (next == null || start == null) {
+    final kept = _repeatingSubtrees(children);
     return RepeatCompleteResult(
       seriesEnded: true,
       original: completedOriginal.copyWith(status: status),
       childrenReset: [
         for (final c in children)
-          if (!c.isCompletedCopy) c.copyWith(status: status, completedAt: now),
+          if (!c.isCompletedCopy && c.status == 0 && !kept.contains(c.id))
+            c.copyWith(status: status, completedAt: now),
       ],
     );
   }
@@ -160,6 +154,7 @@ RepeatCompleteResult completeRepeating({
         parentId: copy.id,
         status: status,
         completedAt: now,
+        rule: null,
         isCompletedCopy: true,
       ),
     );
@@ -184,6 +179,43 @@ RepeatCompleteResult completeRepeating({
     resetFocus: true,
     rescheduleReminders: true,
   );
+}
+
+/// §5.9.4 완료 처리의 다음 발생일. 밀려서 횟수가 하나 줄어 셈해지는 바람에 다음이 없어졌고 남은 `COUNT` 가 2 이상이면
+/// 오늘 이후의 첫 발생일이다 (6A 결A5, Q171). `COUNT` 를 1 줄이는 것은 부르는 쪽이 한다. 종료일이 지났으면 없다.
+DateTime? _nextForCompletion(RepeatTask task, DateTime now, DateTime today) {
+  DateTime? of(String? rule) => nextOccurrence(
+    ruleText: rule,
+    start: task.start,
+    basis: task.basis,
+    today: today,
+    completedAt: now,
+    exDates: task.exDates,
+  );
+  final next = of(task.rule);
+  final rule = task.parsedRule;
+  if (next != null || rule == null || (rule.count ?? 0) < 2) {
+    return next;
+  }
+  return of(formatLike(task.rule, rule.withoutPart('COUNT')));
+}
+
+/// 반복 규칙이 있는 하위와 그 아래의 ID.
+Set<String> _repeatingSubtrees(List<RepeatTask> children) {
+  final ids = {
+    for (final c in children)
+      if ((c.rule ?? '').isNotEmpty) c.id,
+  };
+  var grew = ids.isNotEmpty;
+  while (grew) {
+    grew = false;
+    for (final c in children) {
+      if (ids.contains(c.parentId) && ids.add(c.id)) {
+        grew = true;
+      }
+    }
+  }
+  return ids;
 }
 
 /// 「이 회차만」 경로 (캘린더에서 뒷 회차를 완료) 결과.
