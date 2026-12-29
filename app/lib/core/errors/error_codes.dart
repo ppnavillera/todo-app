@@ -63,6 +63,10 @@ enum ErrorCode {
 }
 
 /// `LIMIT_EXCEEDED` 의 detail (JSON 문자열, 00 §7·Q23): `{"limit":99,"attempted":99}`.
+/// 알림 수 한도(T3)의 `LIMIT_EXCEEDED` 를 안내·대기열에 남길 때 쓰는 앱 안의 코드 (Q258). 뒤에 그때의 한도를 붙인다.
+/// 서버는 할 일 수 한도(T5)에도 같은 코드를 써서 `limit` 값으로만 가릴 수 있다.
+const String reminderLimitCodePrefix = 'REMINDER_LIMIT:';
+
 class LimitDetail {
   const LimitDetail({required this.limit, required this.attempted});
 

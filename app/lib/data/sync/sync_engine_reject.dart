@@ -395,7 +395,7 @@ extension SyncEngineReject on SyncEngine {
             return await _rejectedNewItem(entry, e);
           }
           return await _retargetWrite(entry, e) ??
-              await _rejectedWrite(entry, code);
+              await _rejectedWrite(entry, await _noticeCode(entry, e));
         case queueRpc:
           return await _rejectedRpc(entry, code);
         default:
@@ -403,12 +403,31 @@ extension SyncEngineReject on SyncEngine {
             return _Handled.done;
           }
           return await _retargetWrite(entry, e) ??
-              await _rejectedWrite(entry, code);
+              await _rejectedWrite(entry, await _noticeCode(entry, e));
       }
     } on RemoteException {
       // 진단에 필요한 읽기가 실패했다: 아무것도 바꾸지 않고 다시 보낸다.
       return _Handled.resend;
     }
+  }
+
+  /// 안내·남은 줄에 적을 코드. 할 일 쓰기의 `limit` 이 알림 한도 값이고 할 일 수 한도 값이 아니면 알림 때문의
+  /// 거절이다 (Q258). 가릴 수 없으면 서버가 준 코드 그대로.
+  Future<String> _noticeCode(QueueEntry entry, RemoteException e) async {
+    final code = e.message.trim();
+    final detail = limitDetailOf(e);
+    if (detail == null || entry.rejectedTable != 'tasks') {
+      return code;
+    }
+    var reminder = false;
+    for (final plan in const ['free', 'pro']) {
+      final row = await _store.getRow('plan_limits', plan);
+      if (row?['max_tasks_per_list'] == detail.limit) {
+        return code;
+      }
+      reminder |= row?['max_reminders'] == detail.limit;
+    }
+    return reminder ? '$reminderLimitCodePrefix${detail.limit}' : code;
   }
 
   /// 서버에 없는 체크 항목의 **삭제만** 담은 수정은 이미 끝난 것이다: 글이 없고 누른 대로 없다. 취소된 전환이 만들려던 항목의
@@ -650,6 +669,7 @@ extension SyncEngineReject on SyncEngine {
       await _store.removeQueueEntry(entry.seq);
       return _Handled.done;
     }
+    final noticeCode = await _noticeCode(entry, e);
     final purged = await _remote.hasDeletion('tasks', id);
     if (userDeleted || purged) {
       // 올라가기 전에 지운 할 일: 오류 줄 없이 버리고 글만 보관한다. 다른 곳에서 영구 삭제된 것은 되살리지 않고 안내한다.
@@ -658,11 +678,11 @@ extension SyncEngineReject on SyncEngine {
           SyncNoticeKind.saveFailed,
           table: 'tasks',
           rowId: id,
-          code: code,
+          code: noticeCode,
         );
       }
       await _store.transaction(() async {
-        await _holdOrRemove(entry, await _heldNow(entry), code);
+        await _holdOrRemove(entry, await _heldNow(entry), noticeCode);
         await _holdItemsOf(id);
         await _removeLocalTasks({id});
       });
@@ -673,14 +693,14 @@ extension SyncEngineReject on SyncEngine {
         _revertOnRejectInserts.contains(id) &&
         await _isStillEmpty(id)) {
       _revertOnRejectInserts.remove(id);
-      return await _revert(entry, code: code) ? _Handled.done : _Handled.resend;
+      return await _revert(entry, code: noticeCode) ? _Handled.done : _Handled.resend;
     }
     // 없어진 목록·부모를 가리키면 RLS(42501)로 거절된다.
     if (e.code == _rlsCode) {
       return _retargetNewTask(entry);
     }
     _revertOnRejectInserts.remove(id);
-    await _markKept(entry, code);
+    await _markKept(entry, noticeCode);
     return _Handled.done;
   }
 
@@ -754,7 +774,7 @@ extension SyncEngineReject on SyncEngine {
     if (_isVersionConflict(e)) {
       return _Handled.resend;
     }
-    final code = e.message.trim();
+    final code = await _noticeCode(entry, e);
     final mine =
         (entry.kind == queueInsertTask ? entry.payload : entry.payload['row'])!
             as Map;
