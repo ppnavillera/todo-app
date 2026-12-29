@@ -453,6 +453,7 @@ class SyncEngine {
 
   /// 목록에 할 일을 만든다. 한 번의 로컬 트랜잭션으로 행과 대기열 `insert_task` 1건을 넣고
   /// 서버를 기다리지 않는다. [listId] 를 주지 않으면 받은편지함에 넣고, 받은편지함 행이 로컬에 아직 없으면 만들지 않고 null.
+  /// [id] 를 주면 그 ID 로 만든다([newTaskId]).
   /// [atTop] 이면 그 목록 보이는 줄들의 순서 값(`sort_orders` 의 `list:{id}` 값이 있으면 그것, 없으면 `tasks.sort_order`)의 최솟값보다 작은 값을
   /// `tasks.sort_order` 로 함께 넣는다 — 새 할 일은 목록 맨 위 (`custom_order.dart` 의 `newTaskOrderAtTop`, Q83 4·D-20). 같은 로컬 트랜잭션에서 읽어
   /// 바로 앞에 넣은 할 일도 센다. 끄면 서버 기본값(0)이다.
@@ -464,6 +465,7 @@ class SyncEngine {
   /// 거절 코드를 실은 안내를 낸다 (새 상세를 열 때 만든 행, Q125). 표시는 메모리에만 있어 앱을 다시 켜면 이 행은 기존 규칙(항목을 실패로 표시)을 따른다.
   Future<String?> createTask(
     String title, {
+    String? id,
     String? listId,
     bool atTop = false,
     double? sortOrder,
@@ -480,7 +482,7 @@ class SyncEngine {
     if (targetListId == null) {
       return null;
     }
-    final id = _newId();
+    final taskId = id ?? _newId();
     final now = _nowText();
     await _store.transaction(() async {
       final order =
@@ -496,7 +498,7 @@ class SyncEngine {
         ...schedule,
       };
       await _store.putRow('tasks', {
-        'id': id,
+        'id': taskId,
         'user_id': userId,
         'created_at': now,
         'updated_at': now,
@@ -511,9 +513,9 @@ class SyncEngine {
       // 서버로 보내는 내용: ID 는 클라이언트가 만든 것, user_id 는 보내지 않는다 (서버 기본값 = 로그인 사용자).
       await _store.enqueue(
         kind: queueInsertTask,
-        rowIds: [id],
+        rowIds: [taskId],
         payload: {
-          'id': id,
+          'id': taskId,
           'list_id': targetListId,
           'title': title,
           'status': 'open',
@@ -522,11 +524,14 @@ class SyncEngine {
       );
     });
     if (revertOnReject) {
-      _revertOnRejectInserts.add(id);
+      _revertOnRejectInserts.add(taskId);
     }
     _afterWrite();
-    return id;
+    return taskId;
   }
+
+  /// [createTask] 의 `id` 로 넘길 새 ID. 만들기 전에 어디에 적어 둘 때 쓴다.
+  String newTaskId() => _newId();
 
   /// 서버 거절 때 로컬 행을 되돌릴 넣기들 (메모리에만 있다, [createTask] 의 `revertOnReject`).
   final Set<String> _revertOnRejectInserts = {};
