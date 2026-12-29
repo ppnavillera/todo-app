@@ -147,6 +147,7 @@ class ReminderReconciliation {
 /// [exact] 는 지금 정확한 알람을 걸 수 있는가. [freshStart] 는 프로세스가 새로 시작했거나 주기 작업인가: 강제 종료나 권한
 /// 회수로 시스템 알람이 없을 수 있어, 계획의 것은 모두 다시 걸고 막 지난 것은 바로 띄운다.
 ///
+/// 옛 알람이 아직 앞이어도 지금 시간대로 지난 벽시계면 「놓친 할일」로 띄우고 옛 알람은 지운다 (2026-12-29 결정).
 /// 계획에 같은 ID 가 있으면 대기 목록의 시점이 지났어도 다시 건다(시간대가 바뀌면 같은 ID 가 앞에 있다).
 ReminderReconciliation reconcileReminders({
   required Iterable<ReminderSource> sources,
@@ -181,9 +182,21 @@ ReminderReconciliation reconcileReminders({
       }
     }
   }
+  // 옛 알람은 아직 앞인데 지금 시간대로는 벽시계가 지난 것 (기기를 동쪽으로 옮김).
+  final passedHere = <int>{
+    for (final MapEntry(key: id, value: p) in payloads.entries)
+      if (p.at.isAfter(now))
+        if ((byTask[p.taskId], p.wall)
+            case (final ReminderSource source, final DateTime wall)
+            when !instantOf(
+              wall,
+              reminderZoneOf(source, deviceZone),
+            ).isAfter(now))
+          id,
+  };
   final late = {
     for (final MapEntry(key: id, value: p) in payloads.entries)
-      if (!p.at.isAfter(now)) id,
+      if (!p.at.isAfter(now) || passedHere.contains(id)) id,
   };
   List<PlannedReminder> plan(Set<int> reserved) => planReminders(
     sources: byTask.values,
@@ -227,7 +240,7 @@ ReminderReconciliation reconcileReminders({
     }
     final source = byTask[payload.taskId];
     final lateBy = now.difference(payload.at);
-    final current = lateBy.isNegative || source == null
+    final current = source == null || !late.contains(entry.id)
         ? null
         : _stillValid(source, entry.id, payload, deviceZone, fail);
     if (current == null) {
@@ -239,7 +252,7 @@ ReminderReconciliation reconcileReminders({
     }
     final allowed = payload.exact ? reminderLateExact : reminderLateInexact;
     final ImmediateReminderKind kind;
-    if (lateBy > allowed) {
+    if (passedHere.contains(entry.id) || lateBy > allowed) {
       kind = ImmediateReminderKind.missed;
     } else if (freshStart) {
       kind = ImmediateReminderKind.normal;
