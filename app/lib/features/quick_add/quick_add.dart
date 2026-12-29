@@ -902,7 +902,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Color(quickAddHintColor),
+                    color: popupTextColor,
                     fontSize: 13,
                   ),
                 ),

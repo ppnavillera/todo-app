@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/app/app_theme.dart';
 import 'package:todo_app/core/rules/quick_add/draft.dart';
 import 'package:todo_app/core/rules/quick_date/quick_date.dart';
 import 'package:todo_app/core/rules/schedule/schedule_draft.dart';
@@ -782,6 +783,16 @@ void main() {
       p.origin = origin;
       await reopen(p.tester);
     }
+
+    testWidgets('Q251 어느 부모의 글인지 알리는 줄은 본문 글자색이다', (tester) async {
+      final p = await openA(tester);
+      await send(p, button: true);
+      await p.type('세탁소');
+      await p.finish();
+      await openUnder(p, b);
+      expect(tester.widget<Text>(note).style!.color, popupTextColor);
+      await done(tester);
+    });
 
     testWidgets('저장 중에 친 글: 다른 부모에서는 줄이 보이고 같은 부모에서는 없다', (tester) async {
       final p = await openA(tester);
