@@ -283,6 +283,21 @@ void main() {
   });
 
   group('§8.3 Q178·Q179 표 밖', () {
+    test('§8.3 Q215 치는 글이 아닌 항목 저장(autosave 없음)은 켜 둔 채 충돌해도 서버 글이 남는다', () async {
+      final w = await _World.create(kind: 'checklist');
+      w.offline('i1');
+      await w.h.engine.renameChecklistItem('i1', 'B');
+      await w.h.engine.idle();
+      w.serverEdits('checklist_items', 'i1', {'title': 'T'});
+      await w.reconnect(restart: false);
+
+      expect(w.serverRow('checklist_items', 'i1')['title'], 'T');
+      expect(w.changed, 1);
+      expect(await w.held('title'), ['B']);
+      expect(await w.pending(), isEmpty);
+      await w.dispose();
+    });
+
     for (final restart in const [false, true]) {
       final when = restart ? '다시 켬' : '다시 안 켬';
       test('§8.3 첫 수정은 반영되고 응답만 잃었다($when): 둘째 수정을 남의 변경으로 보지 않는다', () async {
