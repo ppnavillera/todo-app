@@ -120,6 +120,9 @@ int _hashId(String key) {
   return hash % 0x80000000;
 }
 
+/// 알림을 가리키는 열쇠: 할 일, 회차 시작, 울릴 벽시계. 시간대가 바뀌어도 같다.
+typedef ReminderKey = (String taskId, DateTime occurrenceStart, DateTime wall);
+
 /// [now](시점)부터 [window] 안에 울릴 알림을 가까운 순으로 최대 [maxCount] 건.
 ///
 /// - 완료·포기·삭제된 것은 없다. 미완료 노트는 할 일과 같다.
@@ -137,6 +140,8 @@ List<PlannedReminder> planReminders({
   Duration window = reminderScheduleWindow,
   int maxCount = reminderScheduleMaxCount,
   void Function(String taskId, Object error)? onSourceError,
+  Map<ReminderKey, int> keepIds = const {},
+  Set<int> reservedIds = const {},
 }) {
   final until = now.add(window);
   // 열쇠는 (할 일, 회차, 시점).
@@ -155,17 +160,36 @@ List<PlannedReminder> planReminders({
     });
   return _separateLowBits(
     sorted.length > maxCount ? sorted.sublist(0, maxCount) : sorted,
+    keepIds,
+    reservedIds,
   );
 }
 
 /// 플러그인은 알림 단추의 요청 번호를 `id * 16` 으로 만들어 아래 28비트만 남는다. 겹치면 다른 할 일의 「완료」가 간다.
-/// 가까운 것이 원래 ID 를 갖고, 뒤의 것은 열쇠에 번호를 붙여 다시 만든다.
-List<PlannedReminder> _separateLowBits(List<PlannedReminder> sorted) {
+/// 이미 건 것([keepIds])은 그 ID 를 지키고, [reserved](늦게 대기 중인 알림의 ID)는 쓰지 않는다. 새것은 가까운 것이
+/// 원래 ID 를 갖고, 뒤의 것은 열쇠에 번호를 붙여 다시 만든다. 앞의 것이 울려도 뒤의 것의 ID 가 되돌아가지 않는다.
+List<PlannedReminder> _separateLowBits(
+  List<PlannedReminder> sorted,
+  Map<ReminderKey, int> keepIds,
+  Set<int> reserved,
+) {
   const low = 0x10000000;
-  final used = <int>{};
+  final used = {for (final id in reserved) id % low};
+  final kept = <PlannedReminder, int>{};
+  for (final p in sorted) {
+    final id = keepIds[(p.taskId, p.occurrenceStart, p.wall)];
+    if (id != null && used.add(id % low)) {
+      kept[p] = id;
+    }
+  }
   return [
     for (final p in sorted)
-      if (used.add(p.id % low)) p else _withFreeId(p, used, low),
+      if (kept[p] case final int id)
+        _withId(p, id)
+      else if (used.add(p.id % low))
+        p
+      else
+        _withFreeId(p, used, low),
   ];
 }
 
@@ -181,18 +205,20 @@ PlannedReminder _withFreeId(PlannedReminder p, Set<int> used, int low) {
   while (!used.add(id % low)) {
     id = _hashId('$key:${++salt}');
   }
-  return PlannedReminder(
-    id: id,
-    taskId: p.taskId,
-    title: p.title,
-    trigger: p.trigger,
-    occurrenceStart: p.occurrenceStart,
-    wall: p.wall,
-    at: p.at,
-    repeating: p.repeating,
-    isNote: p.isNote,
-  );
+  return _withId(p, id);
 }
+
+PlannedReminder _withId(PlannedReminder p, int id) => PlannedReminder(
+  id: id,
+  taskId: p.taskId,
+  title: p.title,
+  trigger: p.trigger,
+  occurrenceStart: p.occurrenceStart,
+  wall: p.wall,
+  at: p.at,
+  repeating: p.repeating,
+  isNote: p.isNote,
+);
 
 /// [now] 뒤에 울릴 알림이 하나라도 있는가 (줄·상세의 ⏰). 판정은 [planReminders] 와 같다: 완료·포기·삭제된 것, 지금이거나
 /// 지난 시각, 기준이 없는 알림(마감 없는 끝 기준)은 울리지 않는다. 계산하지 못한 것도 없음으로 친다.
@@ -312,6 +338,10 @@ int _compareTriggers(ReminderTrigger a, ReminderTrigger b) {
   }
   return a.format().compareTo(b.format());
 }
+
+/// [source] 의 벽시계 값을 읽는 시간대 (00 §8.4).
+tz.Location reminderZoneOf(ReminderSource source, tz.Location deviceZone) =>
+    _zoneOf(source, deviceZone);
 
 tz.Location _zoneOf(ReminderSource source, tz.Location deviceZone) {
   if (source.isFloating) {

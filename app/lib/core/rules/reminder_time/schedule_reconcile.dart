@@ -20,6 +20,7 @@ class ReminderPayload {
     required this.userId,
     required this.taskId,
     required this.occurrenceStart,
+    this.wall,
     required this.at,
     required this.exact,
     required this.actions,
@@ -34,7 +35,10 @@ class ReminderPayload {
   /// 회차 시작 (벽시계).
   final DateTime occurrenceStart;
 
-  /// 울릴 시점 (UTC).
+  /// 울릴 벽시계 값. 앞 판에는 없다.
+  final DateTime? wall;
+
+  /// 걸 때의 울릴 시점 (UTC). 시스템 알람의 시각이다.
   final DateTime at;
 
   /// 정확한 알람으로 걸었는가.
@@ -48,6 +52,7 @@ class ReminderPayload {
         userId: userId,
         taskId: taskId,
         occurrenceStart: occurrenceStart,
+        wall: wall,
         at: at ?? this.at,
         exact: exact ?? this.exact,
         actions: actions ?? this.actions,
@@ -58,6 +63,7 @@ class ReminderPayload {
     'u': userId,
     't': taskId,
     'o': formatWall(occurrenceStart),
+    if (wall case final DateTime w) 'w': formatWall(w),
     'at': at.millisecondsSinceEpoch,
     'x': exact,
     'a': actions,
@@ -77,6 +83,7 @@ class ReminderPayload {
         userId: map['u'] as String,
         taskId: map['t'] as String,
         occurrenceStart: parseWall(map['o'] as String),
+        wall: map['w'] == null ? null : parseWall(map['w'] as String),
         at: DateTime.fromMillisecondsSinceEpoch(map['at'] as int, isUtc: true),
         exact: map['x'] as bool? ?? false,
         actions: map['a'] as bool? ?? false,
@@ -156,41 +163,74 @@ ReminderReconciliation reconcileReminders({
   final byTask = {for (final s in sources) s.taskId: s};
   final failed = <String>{};
   void fail(String taskId, Object error) {
-    failed.add(taskId);
-    onSourceError?.call(taskId, error);
+    if (failed.add(taskId)) {
+      onSourceError?.call(taskId, error);
+    }
   }
 
-  final planned = planReminders(
+  final booked = <int, PendingReminder>{for (final e in pending) e.id: e};
+  final payloads = <int, ReminderPayload>{};
+  // 이미 건 알림은 같은 ID 를 지키고, 시각이 지났는데 남은 알림의 ID 는 새 알림이 덮지 않는다.
+  final keepIds = <ReminderKey, int>{};
+  for (final entry in booked.values) {
+    final payload = ReminderPayload.tryParse(entry.payload);
+    if (payload != null && payload.userId == userId) {
+      payloads[entry.id] = payload;
+      if (payload.wall case final DateTime wall) {
+        keepIds[(payload.taskId, payload.occurrenceStart, wall)] = entry.id;
+      }
+    }
+  }
+  final late = {
+    for (final MapEntry(key: id, value: p) in payloads.entries)
+      if (!p.at.isAfter(now)) id,
+  };
+  List<PlannedReminder> plan(Set<int> reserved) => planReminders(
     sources: byTask.values,
     now: now,
     deviceZone: deviceZone,
     window: window,
     maxCount: maxCount,
     onSourceError: fail,
+    keepIds: keepIds,
+    reservedIds: reserved,
   );
-  final plannedIds = {for (final p in planned) p.id: p};
-  final booked = <int, PendingReminder>{for (final e in pending) e.id: e};
+  // 지난 시각의 열쇠가 계획에 다시 나오면(시간대가 바뀜) 그 ID 는 비워 두지 않는다.
+  final first = plan(const {});
+  final again = {for (final p in first) (p.taskId, p.occurrenceStart, p.wall)};
+  final planned = late.isEmpty
+      ? first
+      : plan({
+          for (final id in late)
+            if (!again.contains((
+              payloads[id]!.taskId,
+              payloads[id]!.occurrenceStart,
+              payloads[id]!.wall,
+            )))
+              id,
+        });
+  final plannedIds = {for (final p in planned) p.id};
 
   final cancel = <int>[];
   final show = <ImmediateReminder>[];
   for (final entry in booked.values) {
-    final payload = ReminderPayload.tryParse(entry.payload);
-    final mine = payload != null && payload.userId == userId;
-    if (plannedIds.containsKey(entry.id)) {
+    if (plannedIds.contains(entry.id)) {
       continue;
     }
-    if (!mine) {
+    final payload = payloads[entry.id];
+    if (payload == null) {
       cancel.add(entry.id);
       continue;
     }
-    final source = byTask[payload.taskId];
-    final late = now.difference(payload.at);
     if (failed.contains(payload.taskId)) {
       continue;
     }
-    if (late.isNegative ||
-        source == null ||
-        !_stillValid(source, entry.id, payload, deviceZone, fail)) {
+    final source = byTask[payload.taskId];
+    final lateBy = now.difference(payload.at);
+    final current = lateBy.isNegative || source == null
+        ? null
+        : _stillValid(source, entry.id, payload, deviceZone, fail);
+    if (current == null) {
       // 다시 계산하다 실패한 것은 지우지 않는다.
       if (!failed.contains(payload.taskId)) {
         cancel.add(entry.id);
@@ -199,7 +239,7 @@ ReminderReconciliation reconcileReminders({
     }
     final allowed = payload.exact ? reminderLateExact : reminderLateInexact;
     final ImmediateReminderKind kind;
-    if (late > allowed) {
+    if (lateBy > allowed) {
       kind = ImmediateReminderKind.missed;
     } else if (freshStart) {
       kind = ImmediateReminderKind.normal;
@@ -207,7 +247,14 @@ ReminderReconciliation reconcileReminders({
       continue; // 시스템 알람이 곧 울린다.
     }
     cancel.add(entry.id);
-    show.add(ImmediateReminder(entry.id, source.title, payload, kind));
+    show.add(
+      ImmediateReminder(
+        entry.id,
+        current.title,
+        payload.copyWith(actions: _hasDoneAction(current)),
+        kind,
+      ),
+    );
   }
   show.sort((a, b) {
     final byTime = a.payload.at.compareTo(b.payload.at);
@@ -220,9 +267,10 @@ ReminderReconciliation reconcileReminders({
       userId: userId,
       taskId: p.taskId,
       occurrenceStart: p.occurrenceStart,
+      wall: p.wall,
       at: p.at,
       exact: exact,
-      actions: !p.isNote && !p.repeating,
+      actions: _hasDoneAction(p),
     );
     final entry = booked[p.id];
     final same =
@@ -236,24 +284,35 @@ ReminderReconciliation reconcileReminders({
   return ReminderReconciliation(cancel: cancel, schedule: schedule, show: show);
 }
 
-/// 시각이 지난 예약이 아직 그 할 일의 알림인가: 시점 1분 전으로 다시 계획해 같은 알림이 나오는지 본다. 새 규칙을 두지 않는다.
+/// 「완료」 단추는 반복이 아닌 할 일에만 (§5.11.6, 계약 결13).
+bool _hasDoneAction(PlannedReminder p) => !p.isNote && !p.repeating;
+
+/// 시각이 지난 예약이 아직 그 할 일의 알림이면 지금 계획의 그 알림, 아니면 null. 그 벽시계를 **지금의 시간대**로 읽은 시점
+/// 1분 전으로 다시 계획해 같은 알림이 나오는지 본다(기기 시간대가 바뀌어도 할 일이 그대로면 유효하다). 새 규칙을 두지 않는다.
 /// ID 가 겹쳐 다시 만든 알림은 혼자 계획하면 원래 ID 로 나오므로 회차와 시점으로도 견준다.
-bool _stillValid(
+PlannedReminder? _stillValid(
   ReminderSource source,
   int id,
   ReminderPayload payload,
   tz.Location deviceZone,
   void Function(String taskId, Object error) onError,
-) =>
-    planReminders(
-      sources: [source],
-      now: payload.at.subtract(const Duration(minutes: 1)),
-      deviceZone: deviceZone,
-      window: const Duration(minutes: 1),
-      onSourceError: onError,
-    ).any(
-      (p) =>
-          p.id == id ||
-          (p.occurrenceStart == payload.occurrenceStart &&
-              p.at.isAtSameMomentAs(payload.at)),
-    );
+) {
+  final wall = payload.wall;
+  final at = wall == null
+      ? payload.at
+      : instantOf(wall, reminderZoneOf(source, deviceZone)).toUtc();
+  for (final p in planReminders(
+    sources: [source],
+    now: at.subtract(const Duration(minutes: 1)),
+    deviceZone: deviceZone,
+    window: const Duration(minutes: 1),
+    onSourceError: onError,
+  )) {
+    if (p.id == id ||
+        (p.occurrenceStart == payload.occurrenceStart &&
+            p.at.isAtSameMomentAs(at))) {
+      return p;
+    }
+  }
+  return null;
+}
