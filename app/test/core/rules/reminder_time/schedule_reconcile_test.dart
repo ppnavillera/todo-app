@@ -435,4 +435,125 @@ void main() {
       expect(r.cancel, isEmpty);
     });
   });
+
+  group('검토(2026-12-29)에서 나온 길', () {
+    setUpAll(initZones);
+
+    ReminderReconciliation at(
+      DateTime now,
+      List<ReminderSource> sources,
+      List<PendingReminder> pending, {
+      String device = seoul,
+      bool exact = false,
+      bool freshStart = false,
+    }) => reconcileReminders(
+      sources: sources,
+      pending: pending,
+      now: now,
+      deviceZone: zoneOf(device),
+      userId: 'user-a',
+      exact: exact,
+      freshStart: freshStart,
+    );
+
+    test('00 §8.4 기기 시간대가 바뀌어도 아직 안 울린 지난 알림은 취소하지 않는다', () {
+      final floating = [task('t1', floating: true)];
+      // 뉴욕의 09:00 = 13:00Z.
+      final pending = booked(zoneOf(newYork), floating, exact: false);
+      final late20 = DateTime.utc(2027, 6, 10, 13, 20);
+      final late120 = DateTime.utc(2027, 6, 10, 15);
+      expectNothing(at(late20, floating, pending));
+      expect(
+        at(late20, floating, pending, freshStart: true).show.single.kind,
+        ImmediateReminderKind.normal,
+      );
+      for (final fresh in [false, true]) {
+        final r = at(late120, floating, pending, freshStart: fresh);
+        expect(r.show.single.kind, ImmediateReminderKind.missed);
+      }
+    });
+
+    test('§5.10.3 새 시작이어도 허용 시간을 넘기면 놓친 것이다', () {
+      final pending = booked(zoneOf(seoul), [task('t1')], exact: false);
+      final r = at(
+        DateTime.utc(2027, 6, 10, 2),
+        [task('t1')],
+        pending,
+        freshStart: true,
+      );
+      expect(r.show.single.kind, ImmediateReminderKind.missed);
+    });
+
+    test('§5.10.3 정확으로 건 것은 지금 권한이 없어도 15분이다', () {
+      final pending = booked(zoneOf(seoul), [task('t1')]);
+      final r = at(DateTime.utc(2027, 6, 10, 0, 30), [task('t1')], pending);
+      expect(r.show.single.kind, ImmediateReminderKind.missed);
+    });
+
+    test('§5.10.3 놓친 것은 대기 목록의 순서와 상관없이 시각 순서다', () {
+      final sources = [task('late', start: '2027-06-10T09:30'), task('early')];
+      final pending = booked(zoneOf(seoul), sources);
+      final r = at(
+        DateTime.utc(2027, 6, 10, 3),
+        sources,
+        pending.reversed.toList(),
+      );
+      expect([for (final s in r.show) s.title], ['early', 'late']);
+    });
+
+    test('§5.10.5 같은 시점의 다른 회차가 남아 있어도 없앤 회차의 예약은 취소한다', () {
+      ReminderSource daily({List<DateTime> exDates = const []}) =>
+          ReminderSource(
+            taskId: 'r',
+            title: 'r',
+            reminders: const ['TRIGGER:PT0S', 'TRIGGER:-P1D'],
+            date: DateSpec(start: parseWall('2027-06-10T09:00')),
+            rule: 'RRULE:FREQ=DAILY',
+            exDates: exDates,
+          );
+      final pending = booked(zoneOf(seoul), [daily()]);
+      final removed = pending.singleWhere((p) {
+        final x = ReminderPayload.tryParse(p.payload)!;
+        return x.occurrenceStart == parseWall('2027-06-11T09:00') &&
+            x.at == DateTime.utc(2027, 6, 11);
+      });
+      final r = at(DateTime.utc(2027, 6, 11, 3), [
+        daily(exDates: [parseWall('2027-06-11')]),
+      ], pending);
+      expect(r.cancel, contains(removed.id));
+      expect([for (final s in r.show) s.id], isNot(contains(removed.id)));
+    });
+
+    test('§5.11.6 바로 띄우는 알림의 「완료」 단추는 지금의 할 일을 따른다', () {
+      final pending = booked(zoneOf(seoul), [task('t1')]);
+      for (final changed in [
+        task('t1', note: true),
+        task('t1', rule: 'RRULE:FREQ=DAILY'),
+      ]) {
+        final r = at(DateTime.utc(2027, 6, 10, 2), [changed], pending);
+        expect(r.show.single.payload.actions, isFalse);
+      }
+    });
+
+    test('B §4.1 겹치던 앞의 것이 울린 뒤에도 뒤의 것은 다시 만든 ID 를 지킨다', () {
+      final pair = [task('a134355'), task('b1896', start: '2027-06-10T10:00')];
+      final pending = booked(zoneOf(seoul), pair);
+      final second = pending.last;
+      // a 는 울려서 대기 목록에 없다.
+      final r = at(DateTime.utc(2027, 6, 10, 0, 5), pair, [
+        second,
+      ], exact: true);
+      expectNothing(r);
+    });
+
+    test('B §4.1 늦게 대기 중인 알림의 ID 를 다른 알림이 덮지 않는다', () {
+      // a104036 09:00 과 b5268 10:00 은 ID 31비트가 같다.
+      final pair = [task('a104036'), task('b5268', start: '2027-06-10T10:00')];
+      final first = booked(zoneOf(seoul), [pair.first]).single;
+      final r = at(DateTime.utc(2027, 6, 10, 0, 5), pair, [first], exact: true);
+      expect(r.schedule.single.payload.taskId, 'b5268');
+      expect(r.schedule.single.id, isNot(first.id));
+      expect(r.cancel, isEmpty);
+    });
+  });
 }

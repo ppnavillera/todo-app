@@ -31,6 +31,9 @@ class FakeNotification {
 /// 정확한 알람 권한이 없는데 정확으로 걸었다.
 class ExactAlarmDenied implements Exception {}
 
+/// 대기 목록의 한 줄. 시각·방식·단추는 없다.
+typedef FakePending = ({int id, String title, String? body, String? payload});
+
 /// 누름: 알림 ID, payload, 단추인지.
 typedef FakeTap = ({int id, String? payload, bool action});
 
@@ -67,9 +70,14 @@ class FakeNotifier {
     await gate?.future;
   }
 
-  Future<List<FakeNotification>> pending() async {
+  /// 플러그인처럼 ID·제목·본문·payload 만 준다. 목록을 뜬 **뒤에** [gate] 에 선다(읽은 뒤 울리는 틈을 만들 수 있게).
+  Future<List<FakePending>> pending() async {
+    final snapshot = [
+      for (final n in listed.values)
+        (id: n.id, title: n.title, body: n.body, payload: n.payload),
+    ];
     await _enter('pending');
-    return [...listed.values];
+    return snapshot;
   }
 
   Future<void> schedule({

@@ -1,4 +1,6 @@
 // 받침이 플러그인과 같은 뜻인지 — 틀리면 뒤의 앱 시험이 틀린 구현을 통과시킨다 (plan-5c-check 3.1).
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_notifier.dart';
@@ -49,6 +51,16 @@ void main() {
     expect(fake.alerts, [1]);
     await fake.cancel(1);
     expect(fake.shown, isEmpty);
+  });
+
+  test('B §4.1 목록을 읽은 뒤 멈춘 사이에 울려도 읽은 것을 돌려준다', () async {
+    await fake.schedule(id: 1, title: 'a', at: later);
+    final gate = fake.gate = Completer<void>();
+    final read = fake.pending();
+    fake.fire(1);
+    gate.complete();
+    expect((await read).single.id, 1);
+    expect(fake.listed, isEmpty);
   });
 
   test('§5.11.6 「완료」를 누르면 기본값에서는 알림이 사라진다', () async {
