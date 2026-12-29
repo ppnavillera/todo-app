@@ -141,7 +141,7 @@ class AppTestBed {
       auth: auth,
       openSession: (userId) {
         openSessionCalls++;
-        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, reminderNotifier: reminderNotifier, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: openJournal?.call() ?? journalStorage, readTimeZoneName: readTimeZoneName);
+        return session = SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, reminderNotifier: reminderNotifier, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: openJournal?.call() ?? journalStorage, readTimeZoneName: readTimeZoneName);
       },
     );
   }
@@ -158,6 +158,9 @@ class AppTestBed {
   /// 첨부 플랫폼 포트의 가짜 (4B-3): 고르기 호출·열린 주소를 시험이 본다.
   final FakeFilePicker filePicker = FakeFilePicker();
   final FakeLinkOpener linkOpener = FakeLinkOpener();
+
+  /// 마지막으로 연 묶음.
+  SyncSession? session;
 
   /// 로컬 DB·동기화 엔진 묶음을 연 횟수 (같은 사용자의 묶음이 둘 쌓이지 않는지 보려고).
   int openSessionCalls = 0;

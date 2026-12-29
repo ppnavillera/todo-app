@@ -112,6 +112,9 @@ Future<void> rememberReminders(
   if (date.start == null) {
     return;
   }
+  if (draft.reminders.isNotEmpty) {
+    session.noteReminderSaved(); // 권한 요청·안내 (B-flutter §4.1)
+  }
   try {
     final rows = await session.store.allRows('user_settings');
     final recent = _recentOf(rows.isEmpty ? null : rows.first['data']);

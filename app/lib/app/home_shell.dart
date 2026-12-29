@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/rules/list_rules/list_rules.dart' show MenuTarget, SpecialList;
 import '../features/menu/menu_data.dart';
 import '../features/menu/menu_panel.dart';
+import '../features/reminder/reminder_prompts.dart';
 import '../features/task_list/complete_notice.dart';
 import '../features/task_list/inbox_screen.dart';
 import 'app_services.dart';
@@ -48,10 +49,31 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       me: _session.userId,
       timeZones: _session.timeZones,
     )..start();
+    _reminderSaved = _session.reminderSaved.listen((_) => _askPermissions());
+  }
+
+  StreamSubscription<void>? _reminderSaved;
+  final _reminderNotices = ReminderNotices();
+
+  /// 알림을 저장했다: 권한을 묻고 안내한다 (B-flutter §4.1).
+  void _askPermissions() {
+    unawaited(
+      _session.reminderPermissions?.onReminderSaved(
+        askExact: () async => mounted ? askExactAlarm(context) : null,
+        notice: (text) {
+          if (mounted) {
+            _reminderNotices.show(context, text);
+          }
+        },
+        changed: () => unawaited(_session.reminders?.request()),
+      ),
+    );
   }
 
   @override
   void dispose() {
+    unawaited(_reminderSaved?.cancel());
+    _reminderNotices.dispose();
     _model.dispose();
     _noticeHost.dispose();
     super.dispose();
