@@ -7,6 +7,7 @@ import '../../app/unsaved_texts.dart';
 import '../../core/rules/list_rules/tag_name.dart';
 import '../../data/local/local_store.dart';
 import '../../data/remote/remote.dart';
+import '../../platform/input_focus/input_focus.dart';
 import '../common/labeled_text_field.dart';
 
 /// 지워지지 않은 태그 이름들 (이름 순, 대소문자 무시).
@@ -27,11 +28,15 @@ class TagInputField extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.onAttach,
+    this.inputAction = keepTypingInputAction,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final ValueChanged<String> onAttach;
+
+  /// 칸의 자판 동작. 시험이 바꿔 끼우는 자리다(기본값 = 실제 구현).
+  final TextInputAction Function() inputAction;
 
   @override
   Widget build(BuildContext context) {
@@ -47,12 +52,14 @@ class TagInputField extends StatelessWidget {
         hint: str.tagFieldHint,
         controller: controller,
         focusNode: focusNode,
+        // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 붙이기를 기다리는 사이, 또는 빈 칸의 Enter 뒤에 친 글이 갈 곳이 없어진다 (Q256).
+        onEditingComplete: controller.clearComposing,
         onSubmitted: (value) {
           if (normalizeTagName(value) != null) {
             onAttach(value);
           }
         },
-        textInputAction: TextInputAction.done,
+        textInputAction: inputAction(),
         style: const TextStyle(fontSize: 16),
       ),
     );

@@ -30,6 +30,7 @@ import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/quick_add/draft.dart';
 import '../../core/rules/quick_add/initial_values.dart';
+import '../../core/rules/quick_add/returned_text.dart';
 import '../../core/rules/recurrence/repeat_rule.dart';
 import '../../core/rules/time/wall_clock.dart';
 import '../../data/local/local_store.dart';
@@ -227,6 +228,12 @@ class TaskDetailViewState extends State<TaskDetailView>
   final FocusNode _tagFocus = FocusNode();
   Timer? _tagFocusTimer;
 
+  /// 태그 칸에서 보낸 것의 저장 순서: 친 순서대로 붙고, 같은 새 이름을 빠르게 두 번 보내도 태그가 하나다.
+  Future<void> _tagWrites = Future<void>.value();
+
+  /// 붙이지 못해 태그 칸에 돌려놓은 글 (보낸 순서를 지키는 데 쓴다).
+  final ReturnedText _tagReturned = ReturnedText();
+
   @override
   void initState() {
     super.initState();
@@ -246,7 +253,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       return false;
     }
     _autosave.flushNow();
-    await Future.wait([_lastSave, _itemWrites]);
+    await Future.wait([_lastSave, _itemWrites, _tagWrites]);
     return _drafts.add.trim().isNotEmpty;
   }
 
@@ -256,7 +263,11 @@ class TaskDetailViewState extends State<TaskDetailView>
       _tagDraft.keep(_tagText.text);
     }
     _autosave.flushNow();
-    await Future.wait([_lastSave, _flushItems()]);
+    await Future.wait([_lastSave, _flushItems(), _tagWrites]);
+    // 기다리는 사이 붙이지 못해 돌아온 글도 맡긴다.
+    if (mounted && _tagOpen) {
+      _tagDraft.keep(_tagText.text);
+    }
   }
 
   /// 로그아웃을 누른 뒤, 끊기 전: 치던 제목·본문·항목을 저장하고 저장하지 못한 곳을 돌려준다. 취소하면 상세는 그대로다.
@@ -268,6 +279,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     // 앞의 저장이 실패했으면 한 번 더 한다.
     await (_lastSave = _save(id, _title.text, _body.text));
     await _flushItems(blanks: false);
+    await _tagWrites;
     if (!mounted || _boundId != id) {
       return {};
     }
@@ -1707,18 +1719,44 @@ class TaskDetailViewState extends State<TaskDetailView>
       if (t is String) t,
   ];
 
-  Future<void> _attachTag(String name) async {
+  /// 태그 칸의 Enter·후보 누름. 저장을 기다리지 않고 칸을 비워, 그사이 친 글이 남게 한다 (Q256). 편집이 막혀 있으면 글을 그대로 둔다.
+  void _attachTagFromInput(String name) {
     if (guardEdit()) {
       return;
     }
-    await widget.session.engine.attachTag(_boundId, name);
+    final typed = _tagText.text;
+    _tagReturned.reset();
+    _tagText.clear();
+    _tagFocus.requestFocus();
+    final id = _boundId;
+    final session = widget.session;
+    final slot = _tagDraft;
+    final previous = _tagWrites;
+    _tagWrites = () async {
+      await previous;
+      try {
+        if (await session.engine.attachTag(id, name) != null) {
+          return;
+        }
+      } on Object {
+        if (mounted && _boundId == id) {
+          _showToast(str.saveFailedNotice);
+        }
+      }
+      _giveBackTag(id, typed, slot);
+    }();
   }
 
-  Future<void> _attachTagFromInput(String name) async {
-    await _attachTag(name);
-    if (mounted && _tagOpen) {
-      _tagText.clear();
-      _tagFocus.requestFocus();
+  /// 붙이지 못한 글 [typed] 를 그 뒤에 친 글 앞에 돌려놓는다. 칸이 닫혔거나 다른 할 일을 보고 있으면 맡겨 두었다가 다시 열 때 보인다.
+  void _giveBackTag(String id, String typed, DraftSlot slot) {
+    if (mounted && _boundId == id && _tagOpen) {
+      final text = _tagReturned.merge(typed, _tagText.text);
+      _tagText.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    } else {
+      slot.keep(_tagReturned.merge(typed, slot.take() ?? ''));
     }
   }
 
