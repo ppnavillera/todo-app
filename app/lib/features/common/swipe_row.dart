@@ -33,6 +33,13 @@ const double _pinPillWidth = 90;
 const double _unpinPillWidth = 112;
 const double _hoverButtonSize = 32;
 
+/// 밀기를 듣는 입력. 마우스·트랙패드는 끌어도 밀지 않는다: PC 는 올림 단추를 쓴다 (spec-ext §15.5, 6A A1).
+const Set<PointerDeviceKind> _swipeDevices = {
+  PointerDeviceKind.touch,
+  PointerDeviceKind.stylus,
+  PointerDeviceKind.invertedStylus,
+};
+
 /// 한 번에 한 줄만 열려 있게 같은 목록의 [SwipeRow] 들이 나눠 갖는다.
 class SwipeRowGroup extends ValueNotifier<Object?> {
   SwipeRowGroup() : super(null);
@@ -645,6 +652,9 @@ class _SwipeRowState extends State<SwipeRow> {
             onExit: (_) => setState(() => _hovered = false),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
+              supportedDevices: _swipeDevices,
+              // 접근성 동작(좌우 스크롤)은 만들지 않는다: 한 번 보내면 끝까지 민 것과 같아 완료나 날짜 창이 된다.
+              excludeFromSemantics: true,
               onHorizontalDragDown: widget.enabled
                   ? (details) => _downX = details.globalPosition.dx
                   : null,
