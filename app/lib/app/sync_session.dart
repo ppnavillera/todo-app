@@ -64,7 +64,7 @@ class SyncSession {
   /// 기기의 IANA 시간대 이름 읽기 (플랫폼, 00 §8.4). 없으면(일부 시험) 읽기 실패와 같다.
   final Future<String?> Function()? readTimeZoneName;
 
-  /// 기기 알림 (B-flutter §4.1). 웹과 대부분의 시험은 없다.
+  /// 기기 알림 (B-flutter §4.1). 대부분의 시험은 없다.
   final ReminderNotifier? reminderNotifier;
 
   /// 알림을 할 일에 맞춘다. 알림이 없는 곳에서는 null.

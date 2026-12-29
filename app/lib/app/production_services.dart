@@ -34,7 +34,7 @@ AppServices createProductionServices({
     client,
     redirectTo: resetPasswordRedirectUrl(),
   );
-  // 로그인 전의 누름도 받아야 하므로 묶음 밖에 하나 둔다. 안드로이드가 아니면 null.
+  // 로그인 전의 누름도 받아야 하므로 묶음 밖에 하나 둔다. 안드로이드도 웹도 아니면 null.
   final tapNotifier = createReminderNotifier();
   return AppServices(
     auth: auth,
@@ -80,7 +80,8 @@ AppServices createProductionServices({
         filePicker: createFilePicker(),
         linkOpener: createLinkOpener(),
         readTimeZoneName: readDeviceTimeZoneName,
-        reminderNotifier: createReminderNotifier(), // 안드로이드 알림 (B-flutter §4.1)
+        reminderNotifier:
+            createReminderNotifier(), // 안드로이드·웹 알림 (B-flutter §4.1)
         backgroundSync:
             createBackgroundSync(), // 안드로이드: 주기 당겨오기 작업 등록 + 본체 세션 응답 (Q65·Q70), 웹: 아무것도 안 함
       );
