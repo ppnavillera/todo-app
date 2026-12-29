@@ -15,7 +15,7 @@ import '../closed_lists/closed_strings.dart' as cs;
 import '../common/confirm_dialogs.dart';
 import '../common/selection_widgets.dart';
 import 'list_body.dart' show headerTexts;
-import 'task_row.dart' show priorityColorOf, rowIndentStep;
+import 'task_row.dart' show priorityColorOf, rowIndentStep, ChecklistProgressRing, showsProgressRing;
 
 const Color _paleColor = Color(0xFF9A9CA6);
 const Color _textColor = Color(0xFF222222);
@@ -463,6 +463,8 @@ class _TaskSelectionScreenState extends State<TaskSelectionScreen> {
                       ],
                     ),
                   ),
+                if (task != null && showsProgressRing(task))
+                  ChecklistProgressRing(task: task),
               ],
             ),
           ),

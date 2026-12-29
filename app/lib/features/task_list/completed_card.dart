@@ -14,7 +14,11 @@ class CompletedCard extends StatefulWidget {
     required this.tasks,
     required this.onReopen,
     this.onEnterSelection,
+    this.dateLabelOf,
   });
+
+  /// 줄 오른쪽의 날짜·시각 글자 (없으면 null). 옅게 보인다 (A93).
+  final String? Function(MenuTaskRow task)? dateLabelOf;
 
   /// 완료 칸 줄들 전체 (`completedTasksOf`, 닫은 시각이 늦은 것부터).
   final List<MenuTaskRow> tasks;
@@ -59,6 +63,7 @@ class _CompletedCardState extends State<CompletedCard> {
                   _CompletedRow(
                     key: ValueKey('done:${task.id}'),
                     task: task,
+                    dateLabel: widget.dateLabelOf?.call(task),
                     onReopen: widget.onReopen,
                     onEnterSelection: widget.onEnterSelection,
                   ),
@@ -91,9 +96,11 @@ class _CompletedRow extends StatelessWidget {
     required this.task,
     required this.onReopen,
     this.onEnterSelection,
+    this.dateLabel,
   });
 
   final MenuTaskRow task;
+  final String? dateLabel;
   final void Function(String id) onReopen;
   final void Function(String id)? onEnterSelection;
 
@@ -127,13 +134,28 @@ class _CompletedRow extends StatelessWidget {
                       task.title,
                       style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                         fontSize: 16,
-                        color: const Color(0xFF9A9CA6),
-                        decoration: TextDecoration.lineThrough,
+                        color: doneRowColor,
                       ),
                     ),
                   ),
                 ),
               ),
+              if (dateLabel != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Semantics(
+                    container: true,
+                    label: dateLabel,
+                    excludeSemantics: true,
+                    child: Text(
+                      dateLabel!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: doneRowColor,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

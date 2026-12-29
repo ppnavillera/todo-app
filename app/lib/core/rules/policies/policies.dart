@@ -555,6 +555,9 @@ const bool weekRowDateFollowsHeader = true;
 /// (`harness/original-diffs.md` N1, 2026-12-25 사람 결정 차1).
 const int rowDateOverdueColor = 0xFFE13E39;
 
+/// §5.11.2 진행률이 0 인 체크리스트 할 일의 줄에는 진행률 원을 그리지 않는다 — [추정] (상세 `64c` 에서만 봄). 6A 계약 A95.
+const bool checklistRowHidesZeroProgressRing = true;
+
 /// §5.11.2 상세의 날짜 줄에서 「다음 {요일}」을 붙이는 「다음 주」의 뜻: 참이면 [defaultWeekStartDay] 로 시작하는 달력의 다음 주 [추정].
 /// 거짓이면 오늘에서 7~13일 뒤. 원본에서 본 것은 목요일에 연 그다음 일요일 한 경우(`62b`)뿐이다.
 const bool detailNextWeekIsCalendarWeek = true;

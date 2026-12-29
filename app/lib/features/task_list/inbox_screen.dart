@@ -412,7 +412,11 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
           sections: _viewOf(target).sections,
           completed: [
             for (final task in completed.take(_selectLimit))
-              ViewRow(key: 'done:${task.id}', task: task),
+              ViewRow(
+                key: 'done:${task.id}',
+                task: task,
+                dateLabel: _doneDateLabel(task, widget.model.inputs.today),
+              ),
           ],
           completedCount: completed.length,
           onLoadMore: completed.length > _selectLimit
@@ -1128,6 +1132,7 @@ class _TaskList extends ConsumerWidget {
                 ? null
                 : CompletedCard(
                     tasks: completed,
+                    dateLabelOf: (task) => _doneDateLabel(task, input.today),
                     onReopen: onReopen,
                     onEnterSelection: onEnterSelection,
                   ),
@@ -1326,3 +1331,12 @@ class SessionUndoLayer extends StatelessWidget {
     );
   }
 }
+
+/// 완료한 줄의 날짜·시각 글자 (목록 줄과 같은 규칙, A93).
+String? _doneDateLabel(MenuTaskRow task, DateTime today) => taskDateLabel(
+  start: task.start,
+  due: task.due,
+  isAllDay: task.isAllDay,
+  today: today,
+  texts: rowDateTexts,
+);

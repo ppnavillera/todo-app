@@ -88,7 +88,7 @@ void main() {
 
   group('§5.11.6 A43 체크 → 완료 모양 → ↶ 단추', () {
     testWidgets(
-      '§5.11.6 A43 체크하면 줄이 바로 완료 모양(체크·취소선)이고 글 없는 ↶ 가 보이며 서버가 completed 다',
+      '§5.11.6 A43·A93 체크하면 줄이 바로 완료 모양(체크·옅은 글자, 취소선 없음)이고 글 없는 ↶ 가 보이며 서버가 completed 다',
       (tester) async {
         final bed = await openApp(tester);
         expect(undoButton(), findsNothing);
@@ -98,6 +98,9 @@ void main() {
         expect(inList('A'), isTrue, reason: '150ms 동안은 목록에 남는다');
         final tile = tester.widget<TaskCheckBox>(box('A'));
         expect(tile.checked, isTrue);
+        final title = tester.widget<Text>(find.text('A'));
+        expect(title.style!.decoration, isNot(TextDecoration.lineThrough));
+        expect(title.style!.color, doneRowColor);
         expect(undoButton(), findsOneWidget);
         expect(find.textContaining('완료되었습니다'), findsNothing);
         expect(find.text('되돌리기'), findsNothing, reason: '결A1: 글 없는 단추');

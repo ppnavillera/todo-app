@@ -141,6 +141,8 @@ class MenuTaskRow {
     this.completedAtWall,
     this.pinned = false,
     this.completing = false,
+    this.isChecklist = false,
+    this.progress = 0,
   });
 
   final String id;
@@ -193,6 +195,10 @@ class MenuTaskRow {
   /// 방금 체크해 완료됐지만 150ms 동안은 목록에 그대로 두는 줄 (§5.11.6): 완료 모양으로 그린다. [heldCompleting] 이 만든다.
   final bool completing;
 
+  /// 체크리스트 할 일인가(`tasks.kind`)와 그 진행률 0~100(`tasks.progress`). 줄의 상자 모양과 진행률 원 (A95).
+  final bool isChecklist;
+  final int progress;
+
   /// 이 줄을 미완료 줄로 되돌려 150ms 동안 목록에 그대로 두는 복사본 (완료 모양으로 그린다, §5.11.6).
   MenuTaskRow heldCompleting() => MenuTaskRow(
     id: id,
@@ -220,6 +226,8 @@ class MenuTaskRow {
     completedAtWall: completedAtWall,
     pinned: pinned,
     completing: true,
+    isChecklist: isChecklist,
+    progress: progress,
   );
 }
 

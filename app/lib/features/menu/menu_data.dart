@@ -350,6 +350,8 @@ class MenuModel extends ChangeNotifier {
       hasReminder: rings(row),
       completedAtWall: _instantWall(row['completed_at']),
       pinned: row['pinned_at'] != null,
+      isChecklist: row['kind'] == 'checklist',
+      progress: (row['progress'] as num?)?.toInt() ?? 0,
     );
   }
 

@@ -21,6 +21,9 @@ Color priorityColorOf(int priority) =>
 /// 완료를 막은 체크 상자의 흐림 (5A 계약 3.2).
 const double blockedCheckOpacity = 0.4;
 
+/// 완료·포기한 줄의 글자·날짜 색. 취소선은 없다 (`6-03`·`62`·`6-21a`, 6A A93).
+const Color doneRowColor = Color(0xFF9A9CA6);
+
 /// 행 한 줄의 들여쓰기 한 단계 폭.
 const double rowIndentStep = 24;
 
@@ -72,10 +75,7 @@ class TaskRowTile extends StatelessWidget {
           shown,
           style: textTheme.bodyLarge?.copyWith(
             fontSize: 16,
-            color: done || blank
-                ? const Color(0xFF9A9CA6)
-                : const Color(0xFF222222),
-            decoration: done ? TextDecoration.lineThrough : null,
+            color: done || blank ? doneRowColor : const Color(0xFF222222),
           ),
         ),
       ),
@@ -157,6 +157,7 @@ class TaskRowTile extends StatelessWidget {
                     color: boxColor,
                     checked: done,
                     faded: blocked,
+                    lined: task.isChecklist,
                     enabled:
                         !task.completing &&
                         (blocked ? onBlockedComplete : onComplete) != null,
@@ -181,8 +182,10 @@ class TaskRowTile extends StatelessWidget {
                               row.childCount > 0)
                             Padding(
                               padding: const EdgeInsets.only(left: 8),
-                              child: _RightColumn(row: row),
+                              child: _RightColumn(row: row, done: done),
                             ),
+                          if (task != null && showsProgressRing(task))
+                            ChecklistProgressRing(task: task),
                         ],
                       ),
                       if (hover != null)
@@ -228,11 +231,42 @@ class TaskRowTile extends StatelessWidget {
   }
 }
 
-/// 날짜 글자와 그 아래 반복 그림·본문 아이콘·하위 할 일 개수.
+/// 줄에 진행률 원을 그리는 체크리스트 할 일인가 (A95).
+bool showsProgressRing(MenuTaskRow task) =>
+    task.isChecklist &&
+    (!checklistRowHidesZeroProgressRing || task.progress > 0);
+
+/// 줄 오른쪽의 진행률 원 (`13`·`15`).
+class ChecklistProgressRing extends StatelessWidget {
+  ChecklistProgressRing({required this.task})
+    : super(key: Key('row-progress-${task.id}'));
+
+  final MenuTaskRow task;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: SizedBox(
+        width: 14,
+        height: 14,
+        child: CircularProgressIndicator(
+          value: task.progress / 100,
+          strokeWidth: 2.5,
+          color: doneRowColor,
+          backgroundColor: const Color(0xFFE6E7EB),
+        ),
+      ),
+    ),
+  );
+}
+
+/// 날짜 글자와 그 아래 반복 그림·본문 아이콘·하위 할 일 그림(개수 숫자 없음, A94).
 class _RightColumn extends StatelessWidget {
-  const _RightColumn({required this.row});
+  const _RightColumn({required this.row, required this.done});
 
   final ViewRow row;
+  final bool done;
 
   @override
   Widget build(BuildContext context) {
@@ -251,7 +285,9 @@ class _RightColumn extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 // 지난 날짜는 빨강, 오늘·앞으로의 날짜는 앱 파랑 [확인: 원본 화면].
-                color: row.dateIsPast
+                color: done
+                    ? doneRowColor
+                    : row.dateIsPast
                     ? const Color(rowDateOverdueColor)
                     : appPrimaryColor,
               ),
@@ -285,20 +321,12 @@ class _RightColumn extends StatelessWidget {
                       color: Color(0xFF9A9CA6),
                     ),
                   ),
-                if (row.childCount > 0) ...[
+                if (row.childCount > 0)
                   const Icon(
                     Icons.subdirectory_arrow_right,
                     size: 14,
                     color: Color(0xFF9A9CA6),
                   ),
-                  Text(
-                    '${row.childCount}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF9A9CA6),
-                    ),
-                  ),
-                ],
                 if (task?.hasContent ?? false)
                   const Padding(
                     padding: EdgeInsets.only(left: 2),
@@ -329,6 +357,7 @@ class TaskCheckBox extends StatelessWidget {
     this.completedRow = false,
     this.label,
     this.faded = false,
+    this.lined = false,
   });
 
   final String title;
@@ -339,6 +368,9 @@ class TaskCheckBox extends StatelessWidget {
 
   /// 접근성 이름을 이 글자로 쓴다 (상세의 체크 상자처럼 목록 행의 `{제목} 완료` 와 겹치면 안 될 때). 없으면 `{제목} 완료`·`{제목} 완료 해제`.
   final String? label;
+
+  /// 체크리스트 할 일의 줄 그어진 상자 (A95). 체크되면 다른 상자와 같이 채운다.
+  final bool lined;
 
   /// 흐리게 그린다 (눌리지만 완료하지 않는 상자).
   final bool faded;
@@ -382,6 +414,14 @@ class TaskCheckBox extends StatelessWidget {
                 ),
                 child: checked
                     ? const Icon(Icons.check, size: 13, color: Colors.white)
+                    : lined
+                    ? Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          for (var i = 0; i < 3; i++)
+                            Container(width: 9, height: 1.4, color: color),
+                        ],
+                      )
                     : null,
               ),
             ),
