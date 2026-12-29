@@ -41,6 +41,8 @@ AppServices createProductionServices({
         openAppDatabase(userId, mode: mode),
         mode: mode,
       );
+      // 웹: 치던 글의 임시 기록(Q176)과 삭제 확정의 동기 기록(6A D21)이 같은 페이지로 적는다.
+      final journalStorage = createTypedJournalStorage();
       final engine = SyncEngine(
         userId: userId,
         // 행·RPC 요청은 자기 연결 묶음을 가진 REST 전용 클라이언트로 보낸다. 복구·시간 초과 때 새로 만든다 (Q74).
@@ -63,13 +65,14 @@ AppServices createProductionServices({
         runs: createRunPresence(), // 웹: 자동 저장을 친 탭이 켜져 있는가 (00 §8.3, Q179)
         sendLock: createSendLock(userId), // 웹: 탭 둘 중 한 탭만 대기열을 보낸다 (Q33)
         isOnline: networkIsOnline, // 첨부는 온라인에서만 올린다 (Q122 (1))
+        deleteStorage: journalStorage,
       );
       return SyncSession(
         userId: userId,
         store: store,
         engine: engine,
         networkRecovery: networkRecoveryEvents(),
-        journalStorage: createTypedJournalStorage(), // 웹: 치던 글의 임시 기록 (Q176)
+        journalStorage: journalStorage,
         filePicker: createFilePicker(),
         linkOpener: createLinkOpener(),
         readTimeZoneName: readDeviceTimeZoneName,

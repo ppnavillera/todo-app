@@ -38,6 +38,7 @@ void main() {
 
   test('§8.1 Q68 복구 이벤트 1번 → 보류 쓰기가 없어도 당겨오기 호출이 1번 나간다', () async {
     session.start();
+    await pumpEventQueue(); // 엔진은 남은 삭제를 다시 넣은 뒤에 시작한다
     await h.engine.idle();
     h.remote.fetches.clear();
     expect(await h.store.queueEntries(), isEmpty);
@@ -52,6 +53,7 @@ void main() {
 
   test('§8.1 Q68 복구 이벤트 → 끊긴 동안 쌓인 보류 쓰기도 보낸다', () async {
     session.start();
+    await pumpEventQueue(); // 엔진은 남은 삭제를 다시 넣은 뒤에 시작한다
     await h.engine.idle();
     h.remote.insertErrors.add(const RemoteException.network());
     final id = await h.engine.createTask('끊긴 동안 쓴 글');

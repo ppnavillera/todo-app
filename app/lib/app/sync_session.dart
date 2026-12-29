@@ -47,6 +47,8 @@ class SyncSession {
   final LocalStore store;
   final SyncEngine engine;
 
+  /// 삭제 대기와 ↶ (6A D1).
+
   /// 네트워크 복구 알림 (웹 `online` 이벤트, 안드로이드 연결 상태의 「연결 없음 → 연결됨」과 연결된 채 연결 종류가 바뀜(`lib/platform/connectivity/`), Q68·Q75). 없으면 재시도 타이머만 쓴다.
   final Stream<void>? networkRecovery;
 
@@ -138,12 +140,24 @@ class SyncSession {
       }
     }();
     trackClosing(_draftsLoaded);
-    engine.start();
+    trackClosing(_startEngine());
     pro.watch();
     unawaited(timeZones.refresh()); // 기다리지 않는다: 읽기 전의 「오늘」은 기기 시계의 달력이다
     unawaited(backgroundSync?.start());
     journal?.eraseOtherUsers();
     unawaited(_restoreTyped());
+  }
+
+  /// 앞 실행이 확정하다 만 삭제를 먼저 다시 넣고 동기화를 시작한다 (6A D21). 다시 넣기가 실패해도 시작한다: 기록은 남는다.
+  Future<void> _startEngine() async {
+    try {
+      await engine.replayDeletes(); // 첫 await 전에 불러야 화면의 당겨오기가 앞서지 않는다
+    } on Object {
+      // 저장소·기록 오류.
+    }
+    if (!_closed) {
+      engine.start();
+    }
   }
 
   Future<void>? _restoring;
