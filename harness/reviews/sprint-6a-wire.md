@@ -90,3 +90,48 @@
 
 1. `plan-6-check.md` 의 실패 시험 4 는 반복 기준 `"0"`(마감 기준)으로 「열흘 밀린 `COUNT=3` 을 완료하면 오늘」을 기대한다. 계약 3장의 §5.9.4 문장은 「횟수가 하나 줄어 셈해져 다음 발생일이 없어질 때」만이고 기준 `"0"` 은 줄지 않는다(Q48). **추천: 계약대로.** 기준 `"0"` 은 지금처럼 다음 회차(지난 날짜)로 간다. 프리셋(`"2"`)과 빈 기준은 오늘로 간다. 다르게 원하면 `_nextForCompletion` 한 곳이다.
 2. Q222 안내를 위 가정처럼 좁힌 것. **추천: 그대로.**
+
+## 1단계 검토 뒤 고침 (2026-12-29)
+
+Opus 검토의 지적을 고쳤다. 위 절과 다르면 이 절이 맞다.
+
+### 고친 것
+
+1. 서버 행이 안 보이는 세션에서 `NOT_FOUND`·빈 읽기를 영구 삭제로 보던 것. 세션 확인과 삭제 기록이 모두 있을 때만 빼고, 아니면 항목을 두고 다시 보낸다.
+2. 확정 때 준비에 없던 자손(남이 만들거나 옮겨 온 것)이 있으면 그 뿌리는 지우지 않고 「다른 기기에서 바뀜」. 충돌한 것을 남이 다른 것 밑으로 옮겼으면 그 위의 뿌리도 뺀다.
+3. R4 의 답을 잃었거나 이미 휴지통인 것을 뺄 때도 못 본 글 안내(Q222).
+4. 늦게 온 내 답이 지울 때의 version 과 같으면 가림 표시를 지운다(기기 하나에서 뜨던 안내).
+5. `discardDelete` 가 동기 기록도 지우고, 확정이 시작됐거나 끝났으면 false.
+6. 대기 중인 삭제의 version 을 저장 전 글 표의 `delete-plan:` 줄에도 둔다(다른 엔진의 저장이 올려 줌). 새 엔진의 동기 기록이 앞 줄을 덮지 않는다. `replayDeletes` 는 `start()` 보다 먼저 불러야 한다(함수 주석).
+7. 안내는 한 번, 취소되면 떼어 낸 남은 하위의 부모 연결을 되돌림, 함께 지우던 새 하위의 넣기가 거절되면 안내.
+
+검토에 없던 것 하나: 전환의 답을 잃은 사이 남이 본문을 비우고 제목을 바꾸면, 다시 받은 행을 내 것으로 보아 남의 제목째 지웠다. 전환을 누를 때의 값(`from_task`)과 견주게 했다(`_isOwnRpcVersion`, `_sendContentClear`).
+
+### 더 고친 파일
+
+`data/sync/sync_engine_delete.dart`(`_planDelete`, `_confirmPlan`, `_handleTrashConflict`, `_dropPurged`, `_confirmPurged`, `_reattach`, `_raisePlan`, `discardDelete`), `sync_engine_store.dart`(`_bumpLaterTrash`, `_bumpAfterTagRpc`, `_isOwnRpcVersion`), `sync_engine_detail.dart`(전환의 `from_task`, `_unchangedSince`, `_sendContentClear`), `sync_engine_reject.dart`(`_rejectedNewTask`), `sync_engine.dart`(`deleteTask`, `_handleRpcConflict`), `delete_journal.dart`(`write`), **`app/draft_rows.dart`(`load` 가 `add:`·`quick:` 줄만 다룸. 앱 시작과 겹칠 수 있다)**.
+
+### 시험
+
+- 새 `delete_guard_test.dart`. 고치기 전 코드(`fefaea8` 의 `app/lib`)에서 16개 실패를 봤다(`6a-guard-before.log`, `discardDelete` 의 반환값 줄은 빼고 돌림).
+- A101 시험은 삭제 기록을 남기게 고쳤다. 기준 `"1"` 의 밀린 `COUNT` 시험을 더했다.
+- 지적된 갈래는 그 부분만 빼면 실패하는 것을 봤다(`6a-mut2-<이름>.log`). 예외 하나: `_sendContentClear` 의 `attempts > 0` 은 첫 보내기의 응답으로는 뒤 삭제에 닿는 차이를 만들 수 없어 빼도 통과한다. 방어로 남겼다.
+- 두 기기·한 기기 무작위에 늦은 응답·완료·남의 삭제를 더함. 2000 씨앗 통과.
+- 마지막 코드에서 `flutter analyze lib test` 0, `test/data`·`test/core`·`test/architecture`, `test/features/task_list`·`task_detail`, `test/app` 통과. 전체 시험·Chrome 은 돌리지 않았다.
+
+### 남는 한계 (고치지 않음)
+
+- 중요도처럼 가짓수가 적은 값은 남의 값이 우연히 내 중간 값과 같으면 덮는다.
+- 이 기기가 당겨오지 않은 자손, 그리고 확정해 대기열에 넣은 **뒤에** 당겨온 새 자손은 서버가 함께 휴지통에 넣는다.
+- 대기 중에 내가 만들어 이미 보낸 하위는 남의 것으로 보여 그 뿌리를 지우지 않는다.
+- 서버에 없는데 삭제 기록도 없는 ID 가 있으면 휴지통 보내기가 계속 다시 보내며 뒤의 쓰기를 막는다.
+- 다른 탭이 남긴 `delete-plan:` 줄은 스스로 로그아웃할 때까지 남는다(해는 없다).
+- 다른 엔진이 저장을 보내는 동안의 가림 표시까지 모두 맞추지는 않는다: version 을 올리는 길(`_bumpLaterTrash`)만 저장소를 본다.
+
+### 다음 단계에 남긴 것 (더함)
+
+- `confirmHeldDeletes` 는 하나라도 실패하면 던진다. 로그아웃이 막히지 않게 받는다.
+- 서버에 없는 할 일(kept)의 삭제는 확정 때 영구 삭제다: 확인 창(A21).
+- `plan.rowIds` 는 준비 때로 고정이다. 대기 중에 생긴 새 하위를 화면에서 숨기지 않는다.
+- `↶` 는 확정이 시작되면 없앤다(`discardDelete` 가 false).
+- `planDelete` 는 저장소에 쓴다. 화면 시험에서 `tester.runAsync` 로 감싼 삭제는 대기열 감시와 맞물려 끝나지 않을 수 있다(`deleteTask` 는 줄을 두지 않아 해당 없음).
