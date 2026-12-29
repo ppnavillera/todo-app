@@ -23,11 +23,20 @@ class _SlowStore extends DriftLocalStore {
   /// 이 제목의 행은 쓰지 못한다.
   String? broken;
 
+  /// 있으면 두 번째 실패부터는 이것이 끝난 뒤에 실패한다.
+  Completer<void>? slowFailure;
+  int _failures = 0;
+
   @override
-  Future<void> putRow(String table, JsonRow row) =>
-      broken != null && row['title'] == broken
-      ? Future<void>.error(StateError('disk'))
-      : super.putRow(table, row);
+  Future<void> putRow(String table, JsonRow row) async {
+    if (broken != null && row['title'] == broken) {
+      if (_failures++ > 0) {
+        await slowFailure?.future;
+      }
+      throw StateError('disk');
+    }
+    return super.putRow(table, row);
+  }
 
   @override
   Future<T> transaction<T>(Future<T> Function() action) async {
@@ -169,6 +178,43 @@ void main() {
       );
     }
   }
+
+  testWidgets('§5.11.7 ⋮ 「삭제」: 제목 저장이 실패하고 뒤의 본문 저장이 성공해도 지우지 않는다', (
+    tester,
+  ) async {
+    final store = _SlowStore();
+    final bed = await _open(tester, const Size(500, 900), store: store);
+    await openRow(tester, '장보기');
+    await tester.tap(detailTitleField);
+    await tester.pump();
+    await tester.enterText(detailTitleField, '치던 제목');
+    await tester.pump();
+    await tester.tap(semantics('상세 더보기'));
+    await _later(tester);
+    // 제목의 첫 저장은 바로 실패하고, 다시 하는 저장은 실패하기 전에 오래 걸린다.
+    store.broken = '치던 제목';
+    store.slowFailure = Completer<void>();
+    await tester.tap(semantics('삭제'));
+    await _later(tester);
+    await tester.tap(detailBodyField);
+    await tester.pump();
+    await tester.enterText(detailBodyField, '치던 본문');
+    await tester.pump();
+    await tester.binding.handlePopRoute(); // 본문만 담은 저장이 뒤에 선다
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(detailRoot, findsNothing);
+    store.slowFailure!.complete();
+    await _later(tester);
+    await advanceApp(tester, bed, undoNoticeDuration);
+    final row = bed.harness.remote.serverTaskById('t1')!;
+    expect(row['content'], '치던 본문', reason: '뒤의 본문 저장은 성공했다');
+    expect(row['title'], '장보기');
+    expect(row['deleted_at'], isNull);
+    expect(find.text(str.saveFailedNotice), findsOneWidget);
+    store.broken = null;
+    await closeApp(tester, bed);
+  });
 
   testWidgets('§5.11.7 삭제를 준비하는 동안 같은 줄을 눌러도 상세가 열리지 않는다', (tester) async {
     final store = _SlowStore();

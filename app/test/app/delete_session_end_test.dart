@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/sync_session.dart';
 import 'package:todo_app/app/unsaved_texts.dart';
+import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
 
-import '../support/fake_journal_storage.dart';
 import '../support/memory_local_store.dart';
 import '../support/rows.dart';
 import '../support/sync_harness.dart';
@@ -15,6 +15,18 @@ class _FlakyStore extends MemoryLocalStore {
   @override
   Future<T> transaction<T>(Future<T> Function() action) =>
       broken ? Future<T>.error(StateError('disk')) : super.transaction(action);
+}
+
+/// 세션이 닫아도 다음 로그인이 이어 쓰는 DB 파일.
+class _KeptStore extends MemoryLocalStore {
+  @override
+  Future<void> close() async {}
+}
+
+/// 웹 메모리 DB 모드.
+class _VolatileStore extends MemoryLocalStore {
+  @override
+  bool get isPersistent => false;
 }
 
 void main() {
@@ -87,58 +99,86 @@ void main() {
     await s.dispose();
   });
 
-  test('§1 D5 지운 할 일의 「항목 추가」 글은 로그아웃 확인에 세지 않고, ↶ 하면 다시 센다', () async {
-    final (_, s) = await open();
-    s.checklistAddDrafts['x'] = '치던 항목';
-    expect(await s.saveTypedText(), {TypedPlace.add});
-    await s.actions.delete(['x']);
-    expect(await s.saveTypedText(), isEmpty);
-    await s.actions.undo();
-    expect(await s.saveTypedText(), {TypedPlace.add});
-    expect(s.checklistAddDrafts['x'], '치던 항목');
-    await s.actions.delete(['x']);
-    await s.confirmDeletesForLogout();
-    expect(await s.saveTypedText(), isEmpty, reason: '확정한 뒤에도');
-    s.end();
-    await s.dispose();
-  });
-
-  test('§1 D5 적어 둔 줄(add:)도 지운 할 일의 것은 세지 않고 남긴다', () async {
+  test('§1 D5 삭제는 「항목 추가」 글을 지우지 않고, 로그아웃 확인은 지우려는 할 일의 글도 센다', () async {
     final (h, s) = await open();
+    s.checklistAddDrafts['x'] = '치던 항목';
     await h.store.applyDrafts(
       put: {
-        'add:x': {'text': '적어 둔 글'},
+        'add:y': {'text': '적어 둔 글'},
       },
     );
-    await s.actions.delete(['x']);
-    expect(await s.saveTypedText(), isEmpty);
-    expect((await h.store.drafts()).keys, contains('add:x'));
-    await s.actions.undo();
+    await s.actions.delete(['x', 'y']);
+    // 삭제는 로그아웃 때 충돌·실패로 취소될 수 있다: 그러면 살아 있는 할 일의 글이 지워지므로 미리 묻는다.
     expect(await s.saveTypedText(), {TypedPlace.add});
+    await s.confirmDeletesForLogout();
+    expect(await s.saveTypedText(), {TypedPlace.add});
+    expect(s.checklistAddDrafts['x'], '치던 항목');
+    expect((await h.store.drafts()).keys, contains('add:y'));
     s.end();
     await s.dispose();
   });
 
-  test('§1 D5 웹 기록에 남은 것이 지운 할 일의 「항목 추가」 글뿐이면 묻지 않는다', () async {
-    final h = SyncHarness.create();
-    await h.seedInbox();
-    h.remote.addTask(serverTask(id: 'x', changedAt: h.remote.nowText, title: 'x'));
-    final s = SyncSession(
-      userId: 'user-a',
-      store: h.store,
-      engine: h.engine,
+  test('§5.11.7 D5 끊긴 채 로그아웃하면 다시 로그인했을 때 삭제가 나간다', () async {
+    final store = _KeptStore();
+    final (h, s) = await open(store: store);
+    h.remote.trashErrors.addAll(
+      List.filled(3, const RemoteException.network()),
+    );
+    await s.actions.delete(['x']);
+    await s.confirmDeletesForLogout();
+    s.end();
+    await s.dispose();
+    expect(deletedAt(h, 'x'), isNull);
+    h.remote.trashErrors.clear();
+
+    final again = SyncHarness.create(
+      store: store,
+      remote: h.remote,
       clock: h.clock,
-      scheduler: h.scheduler,
-      journalStorage: JournalDisk().open(),
+    );
+    final next = SyncSession(
+      userId: 'user-a',
+      store: store,
+      engine: again.engine,
+      clock: again.clock,
+      scheduler: again.scheduler,
     )..start();
     await pumpEventQueue(times: 100);
+    await again.engine.idle();
+    expect(deletedAt(h, 'x'), isNotNull);
+    next.end();
+    await next.dispose();
+  });
+
+  test('§5.11.7 D5 메모리 DB 모드의 로그아웃: 보낼 수 있으면 지우고, 못 보내면 할 일이 서버에 남는다', () async {
+    for (final offline in [false, true]) {
+      final (h, s) = await open(store: _VolatileStore());
+      if (offline) {
+        h.remote.trashErrors.addAll(
+          List.filled(3, const RemoteException.network()),
+        );
+      }
+      await s.actions.delete(['x']);
+      await s.confirmDeletesForLogout();
+      s.end();
+      await s.dispose();
+      expect(deletedAt(h, 'x'), offline ? isNull : isNotNull);
+    }
+  });
+
+  test('§5.11.7 삭제 대기 중인 할 일의 하위는 완료하지 않는다', () async {
+    final (h, s) = await open();
+    h.remote.installSetTaskStatus();
+    h.remote.addTask({
+      ...serverTask(id: 'c', changedAt: h.remote.nowText, title: 'c'),
+      'parent_id': 'x',
+    });
+    await h.engine.pull();
     await h.engine.idle();
-    s.journal!.forTask('x').typeAdd('치던 항목');
-    expect(await s.saveTypedText(), {TypedPlace.pending});
     await s.actions.delete(['x']);
-    expect(await s.saveTypedText(), isEmpty);
-    await s.actions.undo();
-    expect(await s.saveTypedText(), {TypedPlace.pending});
+    expect(await s.actions.complete('c'), isEmpty);
+    await h.engine.idle();
+    expect(h.remote.serverTaskById('c')!['status'], 'open');
     s.end();
     await s.dispose();
   });

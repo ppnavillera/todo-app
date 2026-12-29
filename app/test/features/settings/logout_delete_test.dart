@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,11 +9,25 @@ import 'package:todo_app/app/home_shell.dart';
 import 'package:todo_app/app/screen_strings.dart' as str;
 import 'package:todo_app/app/sync_session.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
+import 'package:todo_app/data/local/app_database.dart';
+import 'package:todo_app/data/local/drift_local_store.dart';
+import 'package:todo_app/data/local/local_store.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
+import '../../support/sync_harness.dart';
 
 /// 설정 화면의 로그아웃과 삭제 대기 (6A D5, 결A12).
+class _BreakableStore extends DriftLocalStore {
+  _BreakableStore() : super(AppDatabase(NativeDatabase.memory()));
+
+  bool broken = false;
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) =>
+      broken ? Future<T>.error(StateError('disk')) : super.transaction(action);
+}
+
 Future<void> _press(WidgetTester tester, Finder f) async {
   await tester.tap(f);
   await settle(tester, rounds: 10);
@@ -22,9 +37,18 @@ Future<void> _press(WidgetTester tester, Finder f) async {
 
 /// 둘을 지우고 설정 화면으로 간다. 설정 화면이 뜨면 최근 묶음(책 반납)은 확정되고 앞의 것(장보기)은 대기한다.
 Future<(AppTestBed, SyncSession)> _deleteTwoThenSettings(
-  WidgetTester tester,
-) async {
-  final bed = await openDetailApp(tester, size: const Size(900, 900));
+  WidgetTester tester, {
+  LocalStore? store,
+}) async {
+  late SyncHarness harness;
+  await tester.runAsync(
+    () async => harness = SyncHarness.create(store: store),
+  );
+  final bed = await openDetailApp(
+    tester,
+    size: const Size(900, 900),
+    harness: harness,
+  );
   final session = ProviderScope.containerOf(
     tester.element(find.byType(HomeShell)),
   ).read(syncSessionProvider);
@@ -63,12 +87,60 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('§1 D5 지운 할 일의 「항목 추가」 글만 남았으면 묻지 않고 로그아웃한다', (tester) async {
-    final (bed, session) = await _deleteTwoThenSettings(tester);
-    session.checklistAddDrafts['t1'] = '지운 것의 글';
-    await _press(tester, _logout);
-    expect(find.text(str.logoutUnsavedTitle), findsNothing);
-    expect(bed.auth.signOutCalls, 1);
+  for (final (name, spoil) in <(String, void Function(AppTestBed))>[
+    (
+      '다른 기기가 고쳐 삭제가 취소된다',
+      (bed) => bed.harness.remote.serverTaskById('t1')!
+        ..['title'] = '남이 고친 제목'
+        ..['version'] = 99
+        ..['changed_at'] = bed.harness.remote.nowText,
+    ),
+    ('확정하지 못한다', (bed) => (bed.harness.store as _BreakableStore).broken = true),
+  ]) {
+    testWidgets('§1 D5 로그아웃 때 $name: 살아 남는 할 일의 「항목 추가」 글을 말없이 지우지 않는다', (
+      tester,
+    ) async {
+      final (bed, session) = await _deleteTwoThenSettings(
+        tester,
+        store: _BreakableStore(),
+      );
+      session.checklistAddDrafts['t1'] = '남은 글';
+      spoil(bed);
+      await _press(tester, _logout);
+      expect(find.text(str.logoutUnsavedTitle), findsOneWidget);
+      await _press(tester, semantics(str.a11yLogoutUnsavedCancel));
+      expect(session.checklistAddDrafts['t1'], '남은 글');
+      (bed.harness.store as _BreakableStore).broken = false;
+      await closeApp(tester, bed);
+    });
+  }
+
+  testWidgets('§5.11.7 D5 대기 중에 다른 계정으로 바로 바뀌면 앞 계정의 대기열에만 넣는다', (tester) async {
+    final (bed, _) = await _deleteTwoThenSettings(tester);
+    final before = bed.harness;
+    var queued = <Object?>[];
+    final watch = before.store.watchQueue().listen((_) async {
+      final entries = await before.store.queueEntries();
+      final ids = [
+        for (final e in entries)
+          if (e.payload['task_ids'] != null)
+            ...(e.payload['task_ids']! as List),
+      ];
+      if (ids.isNotEmpty) {
+        queued = ids;
+      }
+    });
+    await tester.runAsync(() async => bed.harness = SyncHarness.create());
+    bed.auth.signedInUserId = 'user-b';
+    await tester.runAsync(
+      () => bed.auth.signIn(email: 'b@example.com', password: 'x'),
+    );
+    await settle(tester, rounds: 16);
+    expect(queued, ['t1']);
+    expect(before.remote.serverTaskById('t1')!['deleted_at'], isNull);
+    expect(bed.harness.remote.trashCalls, 0);
+    expect(bed.openSessionCalls, 2);
+    unawaited(watch.cancel());
     await closeApp(tester, bed);
   });
 
