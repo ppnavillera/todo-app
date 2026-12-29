@@ -197,6 +197,9 @@ class SyncEngine {
   }
 
   bool _foreground = false;
+
+  /// [setForeground] 로 마지막에 받은 값. [start] 전에 받은 「뒤」를 시작이 덮지 않는다.
+  bool? _reportedForeground;
   bool _disposed = false;
 
   /// [stopSync] 를 불렀다.
@@ -248,10 +251,12 @@ class SyncEngine {
 
   /// 앱 시작 (로그인된 상태로 열림): 구독하고 한 번 당겨오며, 지난 실행에서 남은 대기열을 다시 보낸다.
   void start() {
-    _foreground = true;
+    _foreground = _reportedForeground ?? true;
     _startSending();
-    _subscribe();
-    unawaited(pull());
+    if (_foreground) {
+      _subscribe();
+      unawaited(pull()); // 뒤에 있으면 앞으로 올 때 당겨온다 ([setForeground])
+    }
     unawaited(flush(force: true));
   }
 
@@ -328,6 +333,7 @@ class SyncEngine {
   /// 숨겨지면 구독을 해제하고, 다시 보이면 (재)구독하며 당겨온다.
   /// Flutter 생명주기 → 이 값의 변환은 `sync_lifecycle.dart` (`hidden`·`paused`·`detached` 만 숨김, `inactive` 는 유지).
   void setForeground(bool foreground) {
+    _reportedForeground = foreground;
     if (_foreground == foreground) {
       return;
     }

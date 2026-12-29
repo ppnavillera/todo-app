@@ -276,29 +276,35 @@ extension SyncEngineDelete on SyncEngine {
 
   /// 앞 실행이 확정하다 만 삭제를 적어 둔 version 으로 다시 넣는다 (D21). 이미 지워졌거나 대기열에 있으면 건너뛴다.
   /// **첫 보내기·당겨오기([SyncEngine.start])보다 먼저 부른다**: 앞의 저장이 먼저 나가면 version 이 어긋나 삭제가 취소된다.
-  /// 도는 동안 화면이 부르는 당겨오기·보내기는 지나친다.
+  /// 도는 동안 화면이 부르는 당겨오기·보내기는 지나친다. 하나를 넣지 못해도 나머지는 넣는다: 못 넣은 것의 기록은 남는다.
   Future<void> replayDeletes() async {
-    if (!_store.isPersistent) {
-      return;
-    }
     final journal = _deleteJournal;
     var replayed = false;
+    // 첫 await 전에 켠다: 부른 직후 화면이 당겨오기를 부른다.
     _replaying = true;
     try {
+      await _store.ensureOpen(); // 메모리 DB 인지는 열린 뒤에 정해진다
+      if (!_store.isPersistent) {
+        return;
+      }
       for (final record in journal?.leftovers() ?? const <DeleteRecord>[]) {
-        await journal!.whenGone(record.pageId, () async {
-          final DeletePlan plan;
-          try {
-            plan = DeletePlan._fromJson(record.value);
-          } on Object {
-            journal.remove(record.key);
-            return;
-          }
-          plan._journalKey = record.key;
-          _heldDeletes.add(plan);
-          replayed = true;
-          await confirmDelete(plan);
-        });
+        try {
+          await journal!.whenGone(record.pageId, () async {
+            final DeletePlan plan;
+            try {
+              plan = DeletePlan._fromJson(record.value);
+            } on Object {
+              journal.remove(record.key);
+              return;
+            }
+            plan._journalKey = record.key;
+            _heldDeletes.add(plan);
+            replayed = true;
+            await confirmDelete(plan);
+          });
+        } on Object {
+          // 저장소 오류: 기록이 남아 다음 시작이나 [confirmHeldDeletes] 가 다시 한다.
+        }
       }
       await _removeOrphanPlanRows();
     } finally {

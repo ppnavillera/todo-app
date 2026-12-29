@@ -324,6 +324,21 @@ class TaskDetailViewState extends State<TaskDetailView>
     return true;
   }
 
+  /// 이 상세를 닫는다. 위에 연 창이 있으면 그것부터 닫고, 이미 닫히는 중이면 아무것도 하지 않는다 (없는 경로를 닫으면
+  /// 아래의 화면이 닫힌다).
+  void _closeSelf() {
+    final route = ModalRoute.of(context);
+    if (widget.frame != DetailFrame.panel && route != null) {
+      if (!route.isActive) {
+        return;
+      }
+      if (!route.isCurrent) {
+        Navigator.of(context).popUntil((r) => r == route);
+      }
+    }
+    widget.onClose();
+  }
+
   /// [roots] 를 지우려 한다: 그 트리의 할 일이 이 상세에 열려 있으면 저장하고 닫는다. 저장하지 못했으면 false.
   Future<bool> _closeForDelete(Set<String> roots) async {
     final rows = await widget.session.store.allRows('tasks');
@@ -355,13 +370,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       return true;
     }
     final gone = _leavingForDelete = Completer<void>();
-    final route = ModalRoute.of(context);
-    if (widget.frame != DetailFrame.panel &&
-        route != null &&
-        !route.isCurrent) {
-      Navigator.of(context).popUntil((r) => r == route);
-    }
-    widget.onClose();
+    _closeSelf();
     await gone.future;
     return true;
   }
@@ -414,7 +423,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       if (await widget.session.actions.abandon(id) &&
           mounted &&
           _boundId == id) {
-        widget.onClose();
+        _closeSelf();
       }
     } on Object {
       if (mounted) {
@@ -2176,7 +2185,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     await _flushSave();
     if (!mounted ||
         _boundId != parentId ||
-        widget.session.actions.hiddenIds.contains(childId)) {
+        widget.session.actions.isPendingDelete(childId, (_) => null)) {
       return;
     }
     _enterChild(childId);

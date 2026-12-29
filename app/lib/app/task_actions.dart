@@ -56,9 +56,9 @@ class TaskActions extends ChangeNotifier {
   /// 대기 중이거나 확정하는 중인 삭제의 행 (자손까지).
   Set<String> get hiddenIds => _queue.hiddenIds;
 
-  /// [id] 나 그 조상이 대기 중인 삭제에 들었는가. 조상까지 보므로 대기 중에 생긴 새 하위도 든다.
+  /// [id] 나 그 조상이 대기 중이거나 대기에 들려는 삭제에 들었는가. 조상까지 보므로 대기 중에 생긴 새 하위도 든다.
   bool isPendingDelete(String id, String? Function(String id) parentOf) {
-    final hidden = hiddenIds;
+    final hidden = {...hiddenIds, ..._preparing};
     if (hidden.isEmpty) {
       return false;
     }
@@ -71,6 +71,9 @@ class TaskActions extends ChangeNotifier {
     return false;
   }
 
+  /// 대기에 들기 전인 삭제의 ID.
+  final _preparing = <String>{};
+
   void addDeleteCloser(DeleteCloser closer) => _closers.add(closer);
 
   void removeDeleteCloser(DeleteCloser closer) => _closers.remove(closer);
@@ -82,9 +85,25 @@ class TaskActions extends ChangeNotifier {
     Future<bool> Function(PermanentDelete target)? confirmPermanent,
   }) async {
     final wanted = {...ids};
-    if (_disposed || wanted.every(hiddenIds.contains)) {
+    if (_disposed ||
+        wanted.every(
+          (id) => hiddenIds.contains(id) || _preparing.contains(id),
+        )) {
       return false;
     }
+    // 첫 await 전에 적는다: 닫기·확인·준비를 기다리는 동안에도 다시 열지 못한다. 취소·실패면 풀린다.
+    _preparing.addAll(wanted);
+    try {
+      return await _delete(wanted, confirmPermanent);
+    } finally {
+      _preparing.removeAll(wanted);
+    }
+  }
+
+  Future<bool> _delete(
+    Set<String> wanted,
+    Future<bool> Function(PermanentDelete target)? confirmPermanent,
+  ) async {
     for (final closer in [..._closers]) {
       if (!await closer(wanted)) {
         return false;
