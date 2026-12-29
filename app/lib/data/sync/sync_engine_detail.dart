@@ -917,6 +917,19 @@ extension SyncEngineDetail on SyncEngine {
       await keepTheirs(version);
       return;
     }
+    // 다시 보낸 전환의 행이 전환 뒤 한 번 더 올랐고 본문이 비어 있으면 앞 시도의 비우기가 반영되고 답만 잃은 것이다:
+    // 뒤의 삭제에 그만큼 올려 준다 (A120).
+    final switched =
+        ((entry.payload['args']! as Map)['p_expected_version']! as num)
+            .toInt() +
+        1;
+    if (entry.attempts > 0 &&
+        version == switched + 1 &&
+        (result['task'] as Map)['content'] == then['content']) {
+      await _store.transaction(
+        () => _bumpLaterTrash(entry.seq, id, from: switched, to: version),
+      );
+    }
     var since = mark;
     for (var attempt = 0; ; attempt++) {
       if (attempt > 0) {
