@@ -655,32 +655,52 @@ extension SyncEngineDelete on SyncEngine {
   }
 
   /// 항목에 없는 살아 있는 자손(남은 것·보낼 넣기 제외)이 있는 뿌리. 로컬은 낡은 당겨오기로 방금 지운 것이 살아 보일 수
-  /// 있어, 찾은 것은 서버에서도 살아 있을 때만 센다.
+  /// 있어, 찾은 것은 서버에서도 살아 있을 때만 센다. 보류 중인 다른 휴지통 항목에 든 하위는 서버에서 살아 있고 version 이
+  /// 그 항목의 기대값과 다를 때만 센다: 같으면 지우기로 하며 본 그대로라 함께 지워져도 된다.
   Future<Set<String>> _rootsWithNewDescendants(QueueEntry entry) async {
     final candidates = await _localNewDescendants(entry);
     final found = <String>{};
-    for (final (:id, :parentId, :root) in candidates) {
+    for (final (:id, :parentId, :root, :expected) in candidates) {
       final server = await _remote.fetchRow('tasks', id);
       if (server != null &&
           server['deleted_at'] == null &&
-          server['parent_id'] == parentId) {
+          server['parent_id'] == parentId &&
+          !expected.contains(server['version'])) {
         found.add(root);
       }
     }
     return found;
   }
 
-  Future<List<({String id, Object? parentId, String root})>>
+  /// 로컬의 `deleted_at` 은 서버의 삭제가 아닐 수 있다: 뒤에 선 휴지통 항목(다른 탭의 것도)이 입힌 것은 건너뛰지 않는다.
+  /// `expected` 는 그런 항목들이 그 행에 건 기대 version 이다.
+  Future<
+    List<({String id, Object? parentId, String root, Set<Object?> expected})>
+  >
   _localNewDescendants(QueueEntry entry) => _store.transaction(() async {
     final ids = (entry.payload['task_ids']! as List).cast<String>().toSet();
     final roots = (entry.payload[_rootsKey] as Map?) ?? const {};
     final skip = {...await _unsavedTaskIds(), ...await _queuedTaskIds()};
+    final queued = <String, Set<Object?>>{};
+    for (final other in await _store.queueEntries()) {
+      if (other.seq != entry.seq &&
+          other.isPending &&
+          other.kind == queueTrashTasks) {
+        final versions = other.payload['expected_versions']! as Map;
+        for (final id in (other.payload['task_ids']! as List).cast<String>()) {
+          (queued[id] ??= {}).add(versions[id]);
+        }
+      }
+    }
     final rows = await _store.allRows('tasks');
     final byId = {for (final row in rows) row['id']! as String: row};
-    final found = <({String id, Object? parentId, String root})>[];
+    final found =
+        <({String id, Object? parentId, String root, Set<Object?> expected})>[];
     for (final row in rows) {
       final id = row['id']! as String;
-      if (ids.contains(id) || skip.contains(id) || row['deleted_at'] != null) {
+      if (ids.contains(id) ||
+          skip.contains(id) ||
+          (row['deleted_at'] != null && !queued.containsKey(id))) {
         continue;
       }
       final seen = <String>{};
@@ -694,6 +714,7 @@ extension SyncEngineDelete on SyncEngine {
             id: id,
             parentId: row['parent_id'],
             root: (roots[at] ?? at) as String,
+            expected: queued[id] ?? const {},
           ));
         }
       }
