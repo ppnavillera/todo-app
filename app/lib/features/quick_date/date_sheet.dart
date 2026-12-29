@@ -250,6 +250,19 @@ class _DateSheetState extends State<DateSheet> {
     return draft;
   }
 
+  /// 알림만 [next] 로 바꾼다. 「지속 시간」 탭에 보이는 1시간은 마감으로 고른 것이 아니라서 남기지 않는다. 끝 기준 알림을
+  /// 고른 때만 그 마감이 있어야 해서 함께 둔다 [추정] (Q259). 날짜 없는 할 일은 탭에 보이는 시작만 남긴다.
+  void _applyReminders(List<String> next) {
+    final shown = _resolved;
+    final needsDue = next.any((t) => ReminderTrigger.parse(t).relatedEnd);
+    final base = needsDue || shown.date.due == _draft.date.due
+        ? shown
+        : _draft.date.start != null
+        ? _draft
+        : _draft.withDate(DateSpec(start: shown.date.start));
+    _apply(base.dated(_today).withReminders(next));
+  }
+
   void _save() {
     final draft = _resolved;
     _close(
@@ -295,7 +308,7 @@ class _DateSheetState extends State<DateSheet> {
     if (picked == null || !mounted || listEquals(picked, base.reminders)) {
       return;
     }
-    _apply(base.dated(_today).withReminders(picked));
+    _applyReminders(picked);
   }
 
   Future<void> _pickRepeat() async {
@@ -631,7 +644,7 @@ class _DateSheetState extends State<DateSheet> {
                     ].join(', '),
               onTap: _pickReminders,
               clearName: ds.clearReminders,
-              onClear: () => _apply(_resolved.withReminders(const [])),
+              onClear: () => _applyReminders(const []),
             ),
             _row(
               glyph: LineGlyph.repeat,
