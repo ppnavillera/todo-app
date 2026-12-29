@@ -1,0 +1,92 @@
+# 6A-1 앱 연결 (브랜치 `sprint-6a-wire`)
+
+계약 `harness/contracts/sprint-6A.md`. 판정이 아니라 만든 사람의 기록이다.
+
+## 1단계: 반복 규칙과 저장 경로 (2026-12-29)
+
+화면은 바꾸지 않았다. `↶` 단추, 로그아웃·세션 끝 연결, 숨기기, 밀기, 선택 모드는 다음 단계다. 반복 할 일의 완료·포기 막음은 그대로다. 서버는 바꾸지 않았다(초안 `sprint-6a-sql-draft.md`).
+
+### 만든 것
+
+- 반복 완료 규칙: 밀린 `COUNT` 2 이상은 오늘 이후 첫 발생일, 마지막 회차는 반복 하위와 그 아래를 남기고 끝난 하위를 덮지 않음, 하위 사본에 규칙 없음.
+- 삭제를 준비(`planDelete`, 쓰지 않음)와 확정(`confirmDelete`)으로 나눔. `discardDelete`(↶), `confirmHeldDeletes`(세션 끝), `replayDeletes`(웹 다음 실행), `deleteWithoutUndo`(안내 끔).
+- 1T 임시 삭제 단추가 부르는 `deleteTask` 는 「준비 + 확정」이다. **지금 화면의 삭제도 바뀐다**: 자손이 함께 감춰지고 R4 에 실린다.
+- 대기 중인 삭제는 엔진이 쥐고 내 쓰기가 올린 version 만 이어 받는다. `UndoQueue.bumpExpectedVersion` 은 쓰지 않는다(화면은 `DeletePlan` 을 `PendingDelete.payload` 에 담으면 된다).
+- R4 충돌: 충돌한 고른 뿌리의 트리만 빼고 한 번 다시 보냄. 영구 삭제된 것은 빼고 보냄. 두 번째 충돌은 남은 것 모두 되돌림.
+- 태그·중요도·목록도 쌓인 수정 전체로 판정(Q211, ⚠19).
+- 웹의 삭제 확정 동기 기록 `todo.delete.v1|사용자|페이지|번호`. **앱 시작에는 아직 잇지 않았다**(`deleteStorage` 를 넘기는 곳이 없다).
+
+### 고친 파일과 함수 (`app/lib/`)
+
+다른 작업(5C)과 겹칠 수 있는 것은 `data/sync/sync_engine*.dart` 뿐이다. `sync_session.dart` 와 앱 시작은 건드리지 않았다.
+
+| 파일 | 함수 |
+|---|---|
+| `data/sync/sync_engine.dart` | 생성자(`deleteStorage`), 필드 `_heldDeletes`·`_deleteJournal`, `deleteTask`, `_send`(휴지통 갈래), `_settleTextChain`, `_applyRow`(복원을 받으면 지운 표시 풂), `_applyRpcResult`(함께 닫은 하위) |
+| `data/sync/sync_engine_delete.dart` (새) | `DeletePlan`, `planDelete`·`discardDelete`·`confirmDelete`·`confirmHeldDeletes`·`replayDeletes`·`deleteWithoutUndo`·`_sendTrash`·`_dropPurged`·`_handleTrashConflict`·`_withoutTrashIds` |
+| `data/sync/sync_engine_detail.dart` | `_sendContentClear` |
+| `data/sync/sync_engine_store.dart` | `_bumpLaterTrash`, `_bumpAfterTagRpc` |
+| `data/sync/sync_engine_reject.dart` | `_dropWritesFor`(휴지통 갈래) |
+| `data/sync/conflict.dart` | `chainValueFields`, `judgeTextChain` |
+| `data/sync/delete_journal.dart` (새) | `DeleteJournal` |
+| `core/rules/recurrence/complete.dart` | `completeRepeating`, `_nextForCompletion`, `_repeatingSubtrees` |
+
+시험 도구: `test/support/fake_remote.dart`(휴지통 보내기가 자손까지, `onTrash`, `loseTrashResponse`), `sync_harness.dart`(`deleteStorage`).
+
+### 시험
+
+고치기 전 실패 (로그는 `harness/checks/artifacts/`, git 에 없음)
+
+| 로그 | 실패한 것 |
+|---|---|
+| `6a-repeat-before.log` | 밀린 `COUNT` 3건, 마지막 회차 하위 2건, 하위 사본의 규칙 1건 |
+| `6a-delete-before.log` | 태그·중요도·목록 6건 |
+| `6a-delete-before2.log` | 자손 R4, Q221, 서버에 없는 손자 |
+| `content_clear_test.dart` (로그 없음) | A120 의 답 잃은 비우기 뒤 삭제가 취소됨. main 에 있던 것 |
+
+새 저장 경로의 「뺀 실행」(V1): 그 부분만 뺀 뒤 해당 시험이 실패하는 것을 봤다. `6a-mut-<이름>.log`.
+
+| 이름 | 뺀 것 | 실패 |
+|---|---|---|
+| `m6-version` | 대기 중 삭제의 version 올리기 (⚠6) | ⚠6 2건, A51 2건 |
+| `m7-set-on-plan` | 지운 표시를 준비 때 켬 (⚠7) | ↶ 뒤 친 글 보관 |
+| `m7-no-release` | 복원을 받고 표시 풀기 | Q221 |
+| `m8-reread` | 확정 때 version 새로 읽기 (⚠8) | 남의 본문 |
+| `m13-prefix` | 기록의 열쇠 앞머리 (⚠13) | A16 |
+| `m16-whole` | 트리만 빼기 (⚠16) | A22·A99·A100 |
+
+마지막 결과: `flutter analyze lib test` 0, `test/data` 통과, `test/core`·`test/architecture` 통과, `test/features/task_list`·`task_detail`·`test/app` 통과. 두 기기 삭제·↶ 무작위(`two_device_delete_fuzz_test.dart`) 2000 씨앗 통과. 전체 시험은 돌리지 않았다. 남은 실패 없음.
+
+48칸 표(`queued_conflict_test.dart`)의 6칸 기대값을 「둘째 값이 덮음」에서 「서버 값」으로 바꿨다(결B14).
+
+### 가정
+
+- 고른 것 가운데 부모·자식이 함께 있으면 맨 위의 것이 뿌리다.
+- 이 기기가 아직 당겨오지 않은 자손은 서버가 함께 휴지통에 넣는다(D3 의 한계).
+- Q222 「지우고 한 번 알림」은 지울 때 내 **제목·본문** 수정이 더 새 서버 행을 가리고 있던 경우로 좁혔다. 그때 남이 바꾼 칸이 화면에 보이던 다른 칸이어도 알린다.
+- 목록 이동이 충돌에서 지면 함께 바꾼 `parent_id` 도 뺀다.
+- 저장 전 글의 'draft' 줄은 삭제를 확정해도 지우지 않는다(복원하면 칸에 돌아온다). 스스로 로그아웃하면 지금처럼 지워진다.
+- `deleteWithoutUndo` 는 version 없이 영구 삭제한다. 부르는 화면이 없다.
+
+### 시험하지 않은 것
+
+- Chrome(`--platform chrome`). `test/core/rules/recurrence` 의 새 시험과 `queued_conflict_web_test.dart` 포함.
+- 실제 서버, 웹·기기, 실제 `localStorage` 의 탭 닫기.
+- 메모리 DB 모드의 새 삭제 경로.
+- 동기 기록의 다시 넣기를 앱 시작에서 부르는 것(연결 전).
+- A23 의 「거절」은 `VALIDATION` 하나만.
+
+### 다음 단계에 남긴 것
+
+- 화면: `UndoQueue` 를 세션에 두고 `planDelete` → `PendingDelete(rowIds: plan.rowIds, rootIds: plan.selectedIds, payload: plan)`, 확정에 `confirmDelete`, ↶ 에 `discardDelete`. 목록·개수·완료 칸·부모 후보·일정 목록에서 `hiddenIds` 빼기.
+- `SyncSession`/로그아웃/세션 만료: 치던 글 저장 뒤 `confirmHeldDeletes` 와 보내기 1회(⚠12). 앱 시작: `deleteStorage` 와 `replayDeletes`, 탭 숨김에서 최근 묶음 확정(D4).
+- 상세 ⋮ 「삭제」(D20, ⚠10·⚠11): `_save`·`_flushItems`·`_sendAdd` 가 성공 여부를 돌려주고, 실패하면 닫지도 지우지도 않는다(`decisions-6.md` 20). **저장 실패한 글을 막는 시험은 화면이 있어야 해서 아직 없다.**
+- 상태 바꾸기(포기, 일괄, D11), 일괄 작업의 실패 개수 안내, 반복이 섞인 일괄 완료.
+- Q215(체크 항목은 치던 글이 이김)·Q220(글 모드에 남은 항목 안내·보관): `decisions-6.md` 바 에서 6A-1 로 정해졌고 이 단계에서 하지 않았다.
+- 서버1 인덱스·서버2 마이그레이션 (승인 뒤).
+- **6A-2 의 조건 (⚠1)**: `_bumpLaterRpcs` 는 뒤에 선 RPC 의 `p_expected_version` 을 날짜를 견주지 않고 올린다. `p_repeat_result` 를 싣는 R1 을 만들기 전에, 계산한 바탕 version 을 `extra` 에 적고 「적은 값 + 내가 올린 수」일 때만 올리게 해야 한다. 새 상태 RPC 는 `_seenStatusKey` 도 싣는다.
+
+### 물을 것
+
+1. `plan-6-check.md` 의 실패 시험 4 는 반복 기준 `"0"`(마감 기준)으로 「열흘 밀린 `COUNT=3` 을 완료하면 오늘」을 기대한다. 계약 3장의 §5.9.4 문장은 「횟수가 하나 줄어 셈해져 다음 발생일이 없어질 때」만이고 기준 `"0"` 은 줄지 않는다(Q48). **추천: 계약대로.** 기준 `"0"` 은 지금처럼 다음 회차(지난 날짜)로 간다. 프리셋(`"2"`)과 빈 기준은 오늘로 간다. 다르게 원하면 `_nextForCompletion` 한 곳이다.
+2. Q222 안내를 위 가정처럼 좁힌 것. **추천: 그대로.**
