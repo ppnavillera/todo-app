@@ -5,7 +5,7 @@ import 'package:todo_app/core/rules/policies/policies.dart';
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
 
-/// 목록의 삭제 대기와 ↶ (6A A10·A11·A13·A14, A6, §5.11.6·§5.11.7, 00 §8.5). 목록에서 숨기는 것은 다음 단계다.
+/// 목록의 삭제 대기와 ↶ (6A A10·A11·A13·A14, A6, §5.11.6·§5.11.7, 00 §8.5). 목록에서 빼는 것은 `delete_hidden_test.dart`.
 void main() {
   Future<AppTestBed> open(
     WidgetTester tester, {
@@ -63,7 +63,7 @@ void main() {
     final bed = await open(tester);
     await press(tester, '장보기 삭제');
     await press(tester, '책 반납 삭제');
-    await press(tester, '장보기 삭제'); // 이미 대기 중이면 새 묶음이 아니다
+    expect(semantics('장보기 삭제'), findsNothing); // 대기 중인 줄은 뺀다
     await press(tester, '되돌리기');
     await advanceApp(tester, bed, undoNoticeDuration);
     expect(deletedAt(bed, 't1'), isNotNull);

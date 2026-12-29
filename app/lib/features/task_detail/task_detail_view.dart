@@ -175,6 +175,9 @@ class TaskDetailViewState extends State<TaskDetailView>
   /// 체크리스트 칸에 치던 글 (지금 묶인 할 일의 것).
   ChecklistDrafts _drafts = ChecklistDrafts();
   List<JsonRow> _children = const [];
+
+  /// 마지막으로 읽은 할 일 행 전부. 삭제 대기 중인 하위를 칸에서 뺄 때 조상을 따진다.
+  List<JsonRow> _allTasks = const [];
   bool _seen = false;
   bool _closeRequested = false;
 
@@ -247,6 +250,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     widget.session.addEndHook(_flushForSessionEnd);
     widget.session.addSaveHook(_saveBeforeLogout);
     widget.session.actions.addDeleteCloser(_closeForDelete);
+    widget.session.actions.addListener(_onPendingDeletes);
     _titleFocus.addListener(_onTitleFocus);
     _bodyFocus.addListener(_onBodyFocus);
     _autosave = _makeAutosave(widget.taskId, '', '');
@@ -486,6 +490,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     widget.session.removeEndHook(_flushForSessionEnd);
     widget.session.removeSaveHook(_saveBeforeLogout);
     widget.session.actions.removeDeleteCloser(_closeForDelete);
+    widget.session.actions.removeListener(_onPendingDeletes);
     _leaveAll();
     _toastTimer?.cancel();
     _toast.dispose();
@@ -499,6 +504,13 @@ class TaskDetailViewState extends State<TaskDetailView>
     _tagText.dispose();
     _tagFocus.dispose();
     super.dispose();
+  }
+
+  /// 삭제 대기가 바뀌었다: 하위 할 일 칸을 다시 그린다.
+  void _onPendingDeletes() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   AutosaveController _makeAutosave(String id, String title, String content) =>
@@ -1227,6 +1239,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     walk(_boundId);
     setState(() {
       _task = row;
+      _allTasks = rows;
       _children = children;
       _descendants = descendants;
       if (!_seen) {
@@ -2969,6 +2982,12 @@ class TaskDetailViewState extends State<TaskDetailView>
     ),
   );
 
+  /// 하위 할 일 칸에 보일 줄: 삭제 대기 중인 것은 뺀다 (00 §8.5). [_children] 은 새 하위의 순서값을 정하므로 그대로 둔다.
+  Iterable<JsonRow> get _shownChildren {
+    final hidden = widget.session.actions.hiddenAmong(_allTasks);
+    return _children.where((c) => !hidden.contains(c['id']));
+  }
+
   /// 하위 할 일 칸 (캡처 `14`): 연한 파랑 카드 안에 하위 줄들(체크 모양 + 제목)과 맨 아래 「+ 하위 할일 추가」 줄.
   /// 하위 줄은 체크 모양을 포함해 줄 전체가 `하위 {제목} 열기` 단추 하나다 (H-l, 체크 모양은 표시만 — 체크 동작은 스프린트 6). 제목 글자 노드는 따로 남는다.
   Widget _childrenCard() => Container(
@@ -2980,7 +2999,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final child in _children) _childRow(child),
+        for (final child in _shownChildren) _childRow(child),
         Semantics(
           label: str.menuSubtaskAdd,
           button: true,

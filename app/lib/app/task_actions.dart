@@ -6,6 +6,7 @@ import '../core/clock/clock.dart';
 import '../core/clock/scheduler.dart';
 import '../core/rules/undo/undo_queue.dart';
 import '../data/local/local_store.dart';
+import '../data/remote/remote.dart';
 import '../data/sync/sync_engine.dart';
 
 /// ↶ 가 되돌릴 상태 바꾸기 하나: [now] 로 만든 것을 [was] 로.
@@ -30,7 +31,9 @@ class TaskActions extends ChangeNotifier {
       scheduler: scheduler,
       confirm: (batch) {
         // 첫 await 전에 동기 기록을 적어야 한다 (D21): 사이에 아무것도 기다리지 않는다.
-        final work = _engine.confirmDelete(batch.payload! as DeletePlan);
+        final work = _engine
+            .confirmDelete(batch.payload! as DeletePlan)
+            .then((_) => _rereadTasks());
         _track(work);
         return work;
       },
@@ -41,6 +44,16 @@ class TaskActions extends ChangeNotifier {
       },
       onChanged: _changed,
     );
+  }
+
+  /// 확정한 뒤 할 일을 한 번 읽고 나서 대기를 푼다: 화면의 읽기 스트림이 지운 표시를 받기 전에 풀면 줄이 잠깐 다시 보인다.
+  /// 읽지 못해도 확정은 끝난 것이다.
+  Future<void> _rereadTasks() async {
+    try {
+      await _store.allRows('tasks');
+    } on Object {
+      // 대기를 그대로 푼다.
+    }
   }
 
   final SyncEngine _engine;
@@ -63,19 +76,41 @@ class TaskActions extends ChangeNotifier {
   /// 대기 중이거나 확정하는 중인 삭제의 행 (자손까지).
   Set<String> get hiddenIds => _queue.hiddenIds;
 
-  /// [id] 나 그 조상이 대기 중이거나 대기에 들려는 삭제에 들었는가. 조상까지 보므로 대기 중에 생긴 새 하위도 든다.
-  bool isPendingDelete(String id, String? Function(String id) parentOf) {
-    final hidden = {...hiddenIds, ..._preparing};
-    if (hidden.isEmpty) {
-      return false;
+  /// 목록·메뉴 개수·후보에서 뺄 행 (00 §8.5, 6A D1): [tasks] 가운데 자신이나 조상이 대기·확정 중인 것. 대기 중에 당겨온 새
+  /// 하위도 화면에서만 뺀다. 지우는 대상([hiddenIds])에는 넣지 않는다. 갖고 있지 않고 그때그때 센다: 삭제가 없어지면 바로 보인다.
+  Set<String> hiddenAmong(Iterable<JsonRow> tasks) {
+    final pending = hiddenIds;
+    if (pending.isEmpty) {
+      return const {};
     }
+    final parents = {
+      for (final row in tasks)
+        row['id']! as String: row['parent_id'] as String?,
+    };
+    return {
+      for (final id in parents.keys)
+        if (_under(pending, id, (at) => parents[at])) id,
+    };
+  }
+
+  static bool _under(
+    Set<String> ids,
+    String id,
+    String? Function(String id) parentOf,
+  ) {
     final seen = <String>{};
     for (String? at = id; at != null && seen.add(at); at = parentOf(at)) {
-      if (hidden.contains(at)) {
+      if (ids.contains(at)) {
         return true;
       }
     }
     return false;
+  }
+
+  /// [id] 나 그 조상이 대기 중이거나 대기에 들려는 삭제에 들었는가. 조상까지 보므로 대기 중에 생긴 새 하위도 든다.
+  bool isPendingDelete(String id, String? Function(String id) parentOf) {
+    final hidden = {...hiddenIds, ..._preparing};
+    return hidden.isNotEmpty && _under(hidden, id, parentOf);
   }
 
   /// 대기에 들기 전인 삭제의 ID.

@@ -228,11 +228,14 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
                 builder: (context, tasksSnapshot) =>
                     StreamBuilder<List<JsonRow>>(
                       stream: store.watchRows('lists'),
-                      builder: (context, listsSnapshot) {
-                        final taskRows = tasksSnapshot.data ?? const [];
-                        final listRows = listsSnapshot.data ?? const [];
-                        return _content(context, taskRows, listRows);
-                      },
+                      builder: (context, listsSnapshot) => ListenableBuilder(
+                        listenable: widget.session.actions,
+                        builder: (context, _) {
+                          final taskRows = tasksSnapshot.data ?? const [];
+                          final listRows = listsSnapshot.data ?? const [];
+                          return _content(context, taskRows, listRows);
+                        },
+                      ),
                     ),
               ),
             ),
@@ -254,11 +257,15 @@ class _ParentLinkScreenState extends State<ParentLinkScreen> {
       for (final l in listRows)
         if (l['is_closed'] == true) l['id']! as String,
     };
+    // 삭제 대기 중인 할 일 밑에는 붙이지 않는다 (00 §8.5).
+    final pending = widget.session.actions.hiddenAmong(taskRows);
     final all = parentCandidates(
       selfId: widget.selfId,
       tasks: _toTasks([
         for (final r in taskRows)
-          if (!_kept.contains(r['id']) || _kept.contains(widget.selfId)) r,
+          if (!pending.contains(r['id']) &&
+              (!_kept.contains(r['id']) || _kept.contains(widget.selfId)))
+            r,
       ]),
       closedListIds: closed,
     );

@@ -46,6 +46,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       clock: _session.clock,
       me: _session.userId,
       timeZones: _session.timeZones,
+      deletes: _session.actions,
     )..start();
     WidgetsBinding.instance.addObserver(this);
   }
@@ -84,8 +85,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   /// 행의 제목 영역을 눌렀다: 폭에 따라 패널(1200 이상)·가운데 팝업(600~1199)·아래 시트(600 미만)로 상세를 연다 (B-flutter §4.4).
   void _openDetail(String taskId) {
-    // 삭제 대기 중인 할 일의 상세는 열지 않는다 (숨기기 전까지 줄은 보인다).
-    final parents = {for (final t in _model.inputs.tasks) t.id: t.parentId};
+    // 삭제 대기 중이거나 대기에 들려는 할 일의 상세는 열지 않는다.
+    final parents = _model.parentIds;
     if (_session.actions.isPendingDelete(taskId, (id) => parents[id])) {
       return;
     }

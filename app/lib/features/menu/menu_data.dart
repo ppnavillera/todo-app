@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../app/app_time_zones.dart';
 import '../../app/screen_strings.dart' as str;
+import '../../app/task_actions.dart';
 import '../../core/clock/clock.dart';
 import '../../core/clock/device_time_zones.dart';
 import '../../core/rules/list_rules/list_rules.dart';
@@ -31,6 +32,7 @@ class MenuModel extends ChangeNotifier {
     required this.clock,
     required this.me,
     this.timeZones,
+    this.deletes,
   });
 
   final LocalStore store;
@@ -38,6 +40,9 @@ class MenuModel extends ChangeNotifier {
 
   /// 「오늘」을 정하는 앱 시간대 (00 §8.4). 없으면 시계의 날짜.
   final AppTimeZones? timeZones;
+
+  /// 삭제 대기 중인 할 일을 [inputs] 에서 뺀다 (00 §8.5). 목록·개수·완료 칸이 모두 그 입력에서 나온다.
+  final TaskActions? deletes;
 
   /// 로그인한 사용자 ID (§5.11.2 「사용자 본인 것」).
   final String me;
@@ -72,6 +77,7 @@ class MenuModel extends ChangeNotifier {
 
   void start() {
     timeZones?.addListener(_changed);
+    deletes?.addListener(_changed);
     for (final table in _tables) {
       _subscriptions.add(
         store
@@ -164,6 +170,12 @@ class MenuModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 삭제 대기 중인 것까지 본 부모 (화면에서 뺀 할 일인지 따질 때 쓴다).
+  Map<String, String?> get parentIds => {
+    for (final row in _rows['tasks'] ?? const <JsonRow>[])
+      _text(row['id']): row['parent_id'] as String?,
+  };
+
   /// 지금까지 읽은 값으로 만든 메뉴 규칙 입력. 「오늘 0시」는 앱 시간대의 날짜다 (벽시계 값).
   MenuInputs get inputs {
     final now = clock.now();
@@ -177,6 +189,8 @@ class MenuModel extends ChangeNotifier {
     // 만들 때(자료가 바뀜·당겨오기) 사라진다. 「오늘」·날짜 색과 같다.
     bool rings(JsonRow row) =>
         rowHasUpcomingReminder(row, now: now, deviceZone: zone);
+    final taskRows = _rows['tasks'] ?? const <JsonRow>[];
+    final hidden = deletes?.hiddenAmong(taskRows) ?? const <String>{};
     return MenuInputs(
       lists: [
         for (final row in _rows['lists'] ?? const <JsonRow>[]) _listOf(row),
@@ -189,10 +203,11 @@ class MenuModel extends ChangeNotifier {
       pins: [for (final row in _rows['pins'] ?? const <JsonRow>[]) _pinOf(row)],
       visibility: _visibilityOf(_rows['user_settings'] ?? const <JsonRow>[]),
       tasks: [
-        for (final row in _rows['tasks'] ?? const <JsonRow>[])
-          _held.contains(row['id'])
-              ? _taskOf(row, rings).heldCompleting()
-              : _taskOf(row, rings),
+        for (final row in taskRows)
+          if (!hidden.contains(row['id']))
+            _held.contains(row['id'])
+                ? _taskOf(row, rings).heldCompleting()
+                : _taskOf(row, rings),
       ],
       checklistItems: [
         for (final row in _rows['checklist_items'] ?? const <JsonRow>[]) _checklistOf(row),
@@ -218,6 +233,7 @@ class MenuModel extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     timeZones?.removeListener(_changed);
+    deletes?.removeListener(_changed);
     for (final timer in _holdTimers.values) {
       timer.cancel();
     }
