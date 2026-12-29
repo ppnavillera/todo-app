@@ -17,8 +17,109 @@ class _DyingStore extends MemoryLocalStore {
       : super.transaction(action);
 }
 
+/// 웹 메모리 모드: DB 가 열리기 전에는 영속으로 보이고, 열린 뒤에야 메모리임이 드러난다.
+class _LateMemoryStore extends MemoryLocalStore {
+  bool opened = false;
+
+  @override
+  bool get isPersistent => !opened;
+
+  @override
+  Future<void> ensureOpen() async {
+    await null;
+    opened = true;
+  }
+}
+
+/// [failures] 번은 트랜잭션이 실패한다.
+class _FlakyStore extends MemoryLocalStore {
+  int failures = 0;
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) => failures > 0
+      ? (failures--, Future<T>.error(StateError('disk'))).$2
+      : super.transaction(action);
+}
+
+/// [ids] 를 하나씩 확정하려다 실패한 앞 실행을 만든다: 기록만 남는다.
+Future<SyncHarness> _diedConfirming(
+  JournalDisk disk,
+  _FlakyStore store,
+  List<String> ids,
+) async {
+  final page = disk.open();
+  final before = SyncHarness.create(store: store, deleteStorage: page);
+  for (final id in ids) {
+    before.remote.addTask(
+      serverTask(id: id, changedAt: before.remote.nowText, title: id),
+    );
+  }
+  await before.engine.pull();
+  await before.engine.idle();
+  for (final id in ids) {
+    final plan = (await before.engine.planDelete([id]))!;
+    store.failures = 1;
+    await expectLater(before.engine.confirmDelete(plan), throwsStateError);
+  }
+  before.engine.dispose();
+  disk.kill(page);
+  return before;
+}
+
+Iterable<String> _records(JournalDisk disk) =>
+    disk.data.keys.where((k) => k.startsWith('todo.delete'));
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('00 §8.5 DB 가 열리며 메모리 모드로 드러나면 남은 삭제 기록을 건드리지 않는다', () async {
+    final disk = JournalDisk();
+    await _diedConfirming(disk, _FlakyStore(), ['x']);
+    final next = SyncHarness.create(
+      store: _LateMemoryStore(),
+      deleteStorage: disk.open(),
+    );
+    await next.engine.replayDeletes();
+    expect(_records(disk), hasLength(1));
+    next.engine.dispose();
+  });
+
+  test('00 §8.5 다시 넣기 중에 앱이 뒤로 가면 시작이 그 상태를 덮지 않는다', () async {
+    final h = SyncHarness.create();
+    await h.seedInbox();
+    h.engine.setForeground(false);
+    h.remote.fetches.clear();
+    h.engine.start();
+    await h.engine.idle();
+    expect(h.remote.fetchCount('tasks'), 0);
+    h.engine.setForeground(true);
+    await h.engine.idle();
+    expect(h.remote.fetchCount('tasks'), 1);
+    h.engine.dispose();
+  });
+
+  test('00 §8.5 남은 삭제 하나를 다시 넣지 못해도 나머지는 넣는다', () async {
+    final disk = JournalDisk();
+    final store = _FlakyStore();
+    final before = await _diedConfirming(disk, store, ['x', 'y']);
+    expect(_records(disk), hasLength(2));
+    final next = SyncHarness.create(
+      store: store,
+      remote: before.remote,
+      clock: before.clock,
+      deleteStorage: disk.open(),
+    );
+    store.failures = 1;
+    await next.engine.replayDeletes();
+    await next.engine.idle();
+    final trashed = [
+      for (final id in ['x', 'y'])
+        if (before.remote.serverTaskById(id)!['deleted_at'] != null) id,
+    ];
+    expect(trashed, hasLength(1));
+    expect(_records(disk), hasLength(1), reason: '실패한 것은 다음 시작에 다시');
+    next.engine.dispose();
+  });
 
   test('§5.11.7 A16 대기열에 넣기 전에 닫힌 삭제는 다음 시작의 첫 당겨오기보다 먼저 다시 넣는다', () async {
     final disk = JournalDisk();
