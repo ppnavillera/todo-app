@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/app_theme.dart';
 import '../../app/layout.dart';
@@ -19,6 +20,11 @@ List<String> liveTagNames(Iterable<JsonRow> rows) {
   ]..sort((a, b) => tagKey(a).compareTo(tagKey(b)));
   return names;
 }
+
+/// 한 줄 칸은 `\n` 만 지운다. 윈도우에서 복사한 글의 `\r` 도 이름에 넣지 않는다.
+final TextInputFormatter _noCarriageReturn = FilteringTextInputFormatter.deny(
+  '\r',
+);
 
 /// 입력 막대 자리의 태그 입력 칸 (spec §5.11.11, 캡처 `17`): 회색으로 채운 칸 `태그`(힌트 「태그를 입력하세요」).
 /// 이름을 넣고 Enter 하면 [onAttach] 로 붙인다. 기존 태그 후보는 [TagCandidateCard] 가 칸 위에 띄운다.
@@ -52,6 +58,9 @@ class TagInputField extends StatelessWidget {
         hint: str.tagFieldHint,
         controller: controller,
         focusNode: focusNode,
+        // 여러 줄 칸이면 자판의 Enter 가 줄을 바꾼다 (Q260). 한 줄 칸은 붙여 넣은 줄바꿈도 지운다.
+        maxLines: 1,
+        inputFormatters: [_noCarriageReturn],
         // 기본 동작은 Enter 에 칸의 포커스를 뺀다: 붙이기를 기다리는 사이, 또는 빈 칸의 Enter 뒤에 친 글이 갈 곳이 없어진다 (Q256).
         onEditingComplete: controller.clearComposing,
         onSubmitted: (value) {
@@ -326,6 +335,8 @@ class _TagDialogState extends State<_TagDialog> {
                       label: str.a11yNewTagName,
                       hint: str.newTagFieldHint,
                       controller: _name,
+                      maxLines: 1,
+                      inputFormatters: [_noCarriageReturn],
                       onSubmitted: (_) => _addName(existing),
                       textInputAction: TextInputAction.done,
                       style: const TextStyle(fontSize: 16),
