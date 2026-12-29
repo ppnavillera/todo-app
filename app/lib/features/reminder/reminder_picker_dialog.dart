@@ -286,11 +286,17 @@ class _ReminderPickerDialogState extends State<ReminderPickerDialog> {
             ),
           ),
           if (widget.openTabNotice)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
-              child: Text(
-                rm.webOpenTabNotice,
-                style: TextStyle(fontSize: 13, color: dateFaintColor),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+              child: Semantics(
+                container: true,
+                label: rm.webOpenTabNotice,
+                child: const ExcludeSemantics(
+                  child: Text(
+                    rm.webOpenTabNotice,
+                    style: TextStyle(fontSize: 13, color: dateFaintColor),
+                  ),
+                ),
               ),
             ),
           DialogActions(

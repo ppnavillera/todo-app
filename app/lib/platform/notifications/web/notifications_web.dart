@@ -1,6 +1,7 @@
 /// 웹 알림의 브라우저 연동 (B-flutter §4.1, 5C 계약 D-아): `Notification`·`localStorage`·Web Locks 를 직접 부른다.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
@@ -82,7 +83,11 @@ class _Handle implements WebNotificationHandle {
 external _LockManager? get _locks;
 
 extension type _LockManager(JSObject _) implements JSObject {
-  external JSPromise<JSAny?> request(String name, JSFunction callback);
+  external JSPromise<JSAny?> request(
+    String name,
+    JSObject options,
+    JSFunction callback,
+  );
 }
 
 @JS('localStorage')
@@ -93,16 +98,18 @@ extension type _Storage(JSObject _) implements JSObject {
   external void setItem(String key, String value);
 }
 
-/// 띄운 기록을 `localStorage` 에 두고 Web Lock 안에서 확인하고 적는다. 잠금이 없으면(보안 주소가 아님) 그냥 한다.
+/// 띄운 기록. 알림마다 Web Lock 하나를 쓰고, 띄운 탭은 **놓지 않는다**: 다른 탭은 그 잠금을 못 얻어 띄우지 않는다.
+/// `localStorage` 는 잠금 안에서 적어도 다른 탭에 늦게 보일 수 있어(W-D2 에서 두 번 만듦) 그것만으로는 막지 못한다. 적어 두는
+/// 것은 띄운 탭이 닫힌 뒤를 위한 것이다. 잠금이 없으면(보안 주소가 아님) `localStorage` 만 본다.
 class _LocalShownRecord implements WebShownRecord {
   static const String _name = 'todo-reminders-shown';
 
   @override
-  Future<void> once(String key, DateTime now, bool Function() show) async {
-    void run() {
+  Future<void> once(String key, DateTime now, bool Function() show) {
+    bool claim() {
       final shown = _read();
       if (shown.containsKey(key) || !show()) {
-        return;
+        return false;
       }
       final oldest = now
           .subtract(reminderWebShownMemory)
@@ -113,23 +120,40 @@ class _LocalShownRecord implements WebShownRecord {
       try {
         _storage.setItem(_name, jsonEncode(shown));
       } on Object {
-        // 저장소가 막혔다: 태그로 합쳐지는 것만 남는다.
+        // 저장소가 막혔다: 잠금과 태그만 남는다.
       }
+      return true;
     }
 
     final locks = _locks;
     if (locks == null) {
-      run();
-      return;
+      claim();
+      return Future<void>.value();
     }
-    await locks
-        .request(
-          _name,
-          ((JSAny? _) {
-            run();
-          }).toJS,
-        )
-        .toDart;
+    final done = Completer<void>();
+    final options = JSObject()..setProperty('ifAvailable'.toJS, true.toJS);
+    final request = locks.request(
+      '$_name:$key',
+      options,
+      ((JSAny? lock) {
+        final held = lock != null && claim();
+        done.complete();
+        // 띄웠으면 탭이 닫힐 때까지 쥔다.
+        return (held ? Completer<JSAny?>().future : Future<JSAny?>.value())
+            .toJS;
+      }).toJS,
+    );
+    unawaited(
+      request.toDart.then<void>(
+        (_) {},
+        onError: (Object error) {
+          if (!done.isCompleted) {
+            done.completeError(error);
+          }
+        },
+      ),
+    );
+    return done.future;
   }
 
   Map<String, dynamic> _read() {
