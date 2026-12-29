@@ -20,6 +20,7 @@ Future<List<List<String>?>> open(
   int limit = 2,
   int proLimit = 5,
   Size size = const Size(420, 900),
+  bool openTabNotice = false,
 }) => openFrom<List<String>>(
   tester,
   (context) => showReminderPicker(
@@ -32,6 +33,7 @@ Future<List<List<String>?>> open(
     limit: limit,
     proLimit: proLimit,
     now: now,
+    openTabNotice: openTabNotice,
   ),
   size: size,
 );
@@ -58,6 +60,17 @@ List<String> rowNames(WidgetTester tester) => [
 
 void main() {
   group('§5.10.2 알림 선택 창', () {
+    testWidgets('B §4.1 A37 웹은 「웹은 탭이 열려 있을 때만 알림」을 적고, 다른 곳은 적지 않는다', (
+      tester,
+    ) async {
+      await open(tester, openTabNotice: true);
+      expect(find.text('웹은 탭이 열려 있을 때만 알림'), findsOneWidget);
+      await tester.tap(find.text('취소'));
+      await tester.pumpAndSettle();
+      await open(tester);
+      expect(find.text('웹은 탭이 열려 있을 때만 알림'), findsNothing);
+    });
+
     testWidgets('§5.10.2 시간 지정(마감 없음): 없음 + 프리셋 5 + 사용자 설정. 5분 일찍 → -PT5M', (
       tester,
     ) async {

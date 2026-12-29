@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 
+import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/core/rules/reminder_time/schedule_reconcile.dart';
 import 'package:todo_app/platform/notifications/reminder_notifier.dart';
 
@@ -39,6 +40,17 @@ class FakeNotifier implements ReminderNotifier {
 
   DateTime Function() now;
   bool exactAllowed = true;
+
+  @override
+  Duration window = reminderScheduleWindow;
+
+  final StreamController<void> _ticks = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get replanTicks => _ticks.stream;
+
+  /// 웹의 1분 확인.
+  void tick() => _ticks.add(null);
 
   /// 앱의 알림 권한과 알림 채널.
   bool notificationsAllowed = true;

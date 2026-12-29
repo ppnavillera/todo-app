@@ -58,7 +58,10 @@ void main() {
     bed.scheduler().start();
     await pumpEventQueue(); // 첫 맞추기만 본다
     expect(bed.notifier.listed.values.single.exact, isFalse);
-    expect(bed.notifier.calls.where((c) => c.startsWith('schedule')), hasLength(2));
+    expect(
+      bed.notifier.calls.where((c) => c.startsWith('schedule')),
+      hasLength(2),
+    );
   });
 
   test('B §4.1 P1 S27 알림 권한이 없어도 예약은 한다', () async {
@@ -230,5 +233,19 @@ void main() {
     await bed.put({...reminderRow('t1'), 'start_local': '읽을 수 없음'});
     await bed.drain();
     expect(bed.alarms, [('할 일 t1', seoul(10))]);
+  });
+
+  test('B §4.1 구간이 24시간인 곳(웹)은 그 안의 것만 걸고, 다시 맞추라는 알림에 뒤의 것이 들어온다', () async {
+    bed.notifier.window = const Duration(hours: 24);
+    await bed.put(reminderRow('t1'));
+    await bed.put(reminderRow('t2', day: 12));
+    bed.scheduler().start();
+    await bed.drain();
+    expect(bed.alarms.map((a) => a.$1), ['할 일 t1']);
+
+    bed.clock.advance(const Duration(hours: 30));
+    bed.notifier.tick();
+    await bed.drain();
+    expect(bed.alarms.map((a) => a.$1), contains('할 일 t2'));
   });
 }
