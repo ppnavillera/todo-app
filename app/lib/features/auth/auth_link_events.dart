@@ -19,11 +19,12 @@ class AuthLinkRecoveryCaught extends AuthLinkEvent {
   const AuthLinkRecoveryCaught();
 }
 
-/// 링크의 `code` 교환이 실패했다. [message] 에 토큰·코드 값은 없다.
+/// 링크를 처리하지 못했다 (오류가 실린 링크·`code` 교환 실패). [expired] 는 오류 코드가 「만료·이미 씀」인가. 링크의 글은
+/// 넘기지 않는다 (보안 검토 L8).
 class AuthLinkCodeFailed extends AuthLinkEvent {
-  const AuthLinkCodeFailed(this.message);
+  const AuthLinkCodeFailed({this.expired = false});
 
-  final String message;
+  final bool expired;
 }
 
 /// 링크 결과 이벤트를 내보낸다. 처음 듣는 쪽에게는 이번 실행에서 이미 일어난 링크 결과를 먼저 다시 보내 준다

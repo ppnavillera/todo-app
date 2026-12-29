@@ -44,7 +44,7 @@ void main() {
       expect(results, 1, reason: '로그아웃은 링크 결과가 아니다');
     });
 
-    test('00 §6 링크 코드 교환 실패 → 오류 문구만 남고 링크 결과로 센다', () async {
+    test('00 §6 링크 처리 실패 → 갈래만 남고 링크 결과로 센다', () async {
       final source = _FakeLinkEvents();
       final state = AuthLinkState(source);
       addTearDown(state.dispose);
@@ -52,13 +52,18 @@ void main() {
       state.linkResults.listen((_) => results++);
       await Future<void>.delayed(Duration.zero);
 
-      source.emit(const AuthLinkCodeFailed('Code verifier could not be found'));
+      source.emit(const AuthLinkCodeFailed());
       expect(
         state.value,
-        const ResetLinkStatus(error: 'Code verifier could not be found'),
+        const ResetLinkStatus(failure: ResetLinkFailure.invalid),
       );
       expect(state.hadLinkResult, isTrue);
       expect(results, 1);
+      source.emit(const AuthLinkCodeFailed(expired: true));
+      expect(
+        state.value,
+        const ResetLinkStatus(failure: ResetLinkFailure.expired),
+      );
     });
 
     test('00 §6 듣기 전에 이미 끝난 링크 결과는 듣는 순간 다시 받아 hadLinkResult 가 켜진다', () async {

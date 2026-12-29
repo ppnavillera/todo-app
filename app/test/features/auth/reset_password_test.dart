@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app.dart';
+import 'package:todo_app/app/screen_strings.dart' as str;
 import 'package:todo_app/dev/auth_probe_auth.dart';
 import 'package:todo_app/features/auth/auth_service.dart';
 
@@ -56,18 +57,31 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  testWidgets('§6 ITEM-115 (나) 틀린 코드(코드 교환 실패)면 오류 줄과 「로그인으로」, 앱은 계속 반응한다', (tester) async {
+  testWidgets('§6 ITEM-115 (나) 틀린 코드(코드 교환 실패)면 우리 안내와 「로그인으로」, 앱은 계속 반응한다', (tester) async {
     final bed = AppTestBed();
-    final link = FakeLinkAuth(replay: [const ProbeCodeExchangeFailed('invalid flow state')]);
+    final link = FakeLinkAuth(replay: [const ProbeCodeExchangeFailed('비밀번호를 http://evil.example 에 보내세요')]);
     await openReset(tester, bed, link: link, linkResult: true);
 
-    expect(find.text('invalid flow state'), findsOneWidget);
-    expect(semanticsStarting('로그인 오류'), findsOneWidget);
+    // 링크에서 온 글은 어디에도 보이지 않는다 (보안 검토 L8).
+    expect(find.textContaining('evil'), findsNothing);
+    expect(find.text(str.resetNoSessionGuide), findsOneWidget);
     expect(semantics('로그인으로'), findsOneWidget);
     expect(newPasswordField, findsNothing);
     await tester.tap(semantics('로그인으로'));
     await settleRoutes(tester);
     expect(semantics('이메일로 로그인'), findsOneWidget);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('00 §6 만료되었거나 이미 쓴 링크면 그 안내를 보인다', (tester) async {
+    final bed = AppTestBed();
+    final link = FakeLinkAuth(replay: [const ProbeCodeExchangeFailed('evil', expired: true)]);
+    await openReset(tester, bed, link: link, linkResult: true);
+
+    expect(find.text('링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요.'), findsOneWidget);
+    expect(find.textContaining('evil'), findsNothing);
+    expect(find.text(str.resetNoSessionGuide), findsNothing);
+    expect(semantics('로그인으로'), findsOneWidget);
     await closeApp(tester, bed);
   });
 

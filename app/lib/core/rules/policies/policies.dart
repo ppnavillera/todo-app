@@ -948,3 +948,12 @@ const Duration swipeHoverRepressGuard = Duration(milliseconds: 500);
 
 /// §5.11.6 [swipeHoverRepressGuard] 동안이라도 앞에 누른 자리에서 이 거리(논리 픽셀)보다 멀리 누르면 일부러 누른 것으로 본다 — [추정].
 const double swipeHoverRepressSlop = 8;
+
+/// §1 · 00 §6 재설정 링크의 오류 코드 가운데 「만료되었거나 이미 쓴 링크」로 안내하는 것 — [추정]. `otp_expired` 는 인증 서버의
+/// `verify` 가 만료·사용한 메일 링크를 돌려보낼 때의 `error_code`, `flow_state_*` 는 `code` 교환 때의 것 (이름은 gotrue
+/// `ErrorCode`). 서버의 실제 답은 확인하지 않았다.
+const Set<String> resetLinkExpiredErrorCodes = {
+  'otp_expired',
+  'flow_state_expired',
+  'flow_state_not_found',
+};

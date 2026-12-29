@@ -29,8 +29,12 @@ class AuthLinkState extends ValueNotifier<ResetLinkStatus> {
       case AuthLinkRecoveryCaught():
         value = const ResetLinkStatus(recoveryCaught: true);
         _linkResult();
-      case AuthLinkCodeFailed(:final message):
-        value = ResetLinkStatus(error: message);
+      case AuthLinkCodeFailed(:final expired):
+        value = ResetLinkStatus(
+          failure: expired
+              ? ResetLinkFailure.expired
+              : ResetLinkFailure.invalid,
+        );
         _linkResult();
     }
   }

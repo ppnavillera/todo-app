@@ -92,6 +92,9 @@ const String resetNewPasswordLabel = '새 비밀번호';
 const String resetPasswordHint = '8~64자';
 const String resetNoSessionGuide =
     '재설정 링크가 없거나 올바르지 않습니다. 로그인 화면에서 비밀번호 찾기를 다시 하세요.';
+/// 사람 결정 2026-12-30 (보안 검토 L8): 링크의 `error_description` 대신 보인다.
+const String resetLinkExpiredGuide =
+    '링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요.';
 const String resetNeedMailGuide =
     '비밀번호는 재설정 메일의 링크로만 바꿀 수 있습니다. 로그인 화면의 비밀번호 찾기에서 메일을 받으세요.';
 const String resetToLoginButton = '로그인으로';

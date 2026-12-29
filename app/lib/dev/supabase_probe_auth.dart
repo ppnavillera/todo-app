@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/rules/policies/policies.dart';
 import '../platform/auth_redirect/auth_redirect.dart';
 import 'auth_probe_auth.dart';
 
@@ -83,7 +84,16 @@ class SupabaseProbeAuth implements ProbeAuth {
       return;
     }
     _linkPending = false;
-    _emit(ProbeCodeExchangeFailed(_messageOf(error)), isLinkResult: true);
+    // SDK 는 링크의 `error_description` 을 오류 문구로, `error_code` 를 statusCode 로, `error` 를 code 로 옮긴다
+    // (gotrue `getSessionFromUrl`). 모두 남이 고를 수 있는 글이라 내보내지 않고 아는 코드인지만 본다.
+    final expired =
+        error is AuthException &&
+        (resetLinkExpiredErrorCodes.contains(error.statusCode) ||
+            resetLinkExpiredErrorCodes.contains(error.code));
+    _emit(
+      ProbeCodeExchangeFailed('링크를 처리하지 못했습니다.', expired: expired),
+      isLinkResult: true,
+    );
   }
 
   void _emit(ProbeAuthEvent event, {bool isLinkResult = false}) {
@@ -92,9 +102,6 @@ class SupabaseProbeAuth implements ProbeAuth {
     }
     _live.add(event);
   }
-
-  static String _messageOf(Object error) =>
-      error is AuthException ? error.message : error.toString();
 
   @override
   String? get currentUserEmail => _auth.currentUser?.email;

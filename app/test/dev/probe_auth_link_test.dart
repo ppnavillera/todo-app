@@ -56,6 +56,18 @@ void main() {
     // 재설정 주소의 오류는 SDK 까지 간다 (거름이 모두 막는 것이 아니다).
     await open('$app?error=access_denied&error_description=expired');
     expect(events.single, isA<ProbeCodeExchangeFailed>());
+
+    // 링크에 넣은 글은 결과에 실리지 않는다 (보안 검토 L8). `#` 뒤에 실어도 같다.
+    for (final link in [
+      '$app?error=EVIL&error_code=EVIL&error_description=EVIL',
+      '$app#error=access_denied&error_code=otp_expired&error_description=EVIL',
+    ]) {
+      events.clear();
+      await open(link);
+      final failed = events.whereType<ProbeCodeExchangeFailed>().last;
+      expect(failed.message, isNot(contains('EVIL')), reason: link);
+      expect(failed.expired, link.contains('otp_expired'), reason: link);
+    }
     await sub.cancel();
   });
 }

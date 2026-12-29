@@ -156,8 +156,11 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     return [
       Text(s.resetTitle, style: textTheme.titleLarge, textAlign: TextAlign.center),
       const SizedBox(height: 16),
-      Text(s.resetNoSessionGuide, key: const Key('reset-guide'), textAlign: TextAlign.center),
-      ..._errorLine(status.error),
+      Text(
+        status.failure == ResetLinkFailure.expired ? s.resetLinkExpiredGuide : s.resetNoSessionGuide,
+        key: const Key('reset-guide'),
+        textAlign: TextAlign.center,
+      ),
       const SizedBox(height: 24),
       _button(label: s.a11yToLogin, text: s.resetToLoginButton, onPressed: _toApp),
     ];

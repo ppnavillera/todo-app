@@ -43,10 +43,13 @@ class ProbeCodeExchangeSucceeded extends ProbeAuthEvent {
   final String? email;
 }
 
-/// 이번 실행에서 링크의 `code` 교환이 실패했다. [message] 에 토큰·코드 값은 없다.
+/// 이번 실행에서 링크를 처리하지 못했다. [message] 에 토큰·코드 값과 링크에 실려 온 글은 없다 (보안 검토 L8).
 class ProbeCodeExchangeFailed extends ProbeAuthEvent {
-  const ProbeCodeExchangeFailed(this.message);
+  const ProbeCodeExchangeFailed(this.message, {this.expired = false});
   final String message;
+
+  /// 오류 코드가 「만료·이미 씀」이다.
+  final bool expired;
 }
 
 abstract class ProbeAuth {

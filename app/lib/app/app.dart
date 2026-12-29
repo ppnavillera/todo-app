@@ -181,8 +181,8 @@ class _ProbeAuthLinkEvents implements AuthLinkEvents {
         ProbeSignedOut() => const [AuthLinkSignedOut()],
         ProbePasswordRecovery() ||
         ProbeCodeExchangeSucceeded() => const [AuthLinkRecoveryCaught()],
-        ProbeCodeExchangeFailed(:final message) => [
-          AuthLinkCodeFailed(message),
+        ProbeCodeExchangeFailed(:final expired) => [
+          AuthLinkCodeFailed(expired: expired),
         ],
       };
 }
