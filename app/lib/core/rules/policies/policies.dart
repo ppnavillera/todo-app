@@ -844,6 +844,13 @@ const Duration reminderScheduleWindow = Duration(days: 14);
 /// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 한 번에 예약하는 알림의 최대 수 (기기 예약 상한 대비).
 const int reminderScheduleMaxCount = 400;
 
+/// §5.10.3 (plan-5c 4.1, 새로 정함 〔바뀔 수 있음〕) 시각이 지났는데 대기 목록에 남은 알림을 지우지 않고 기다리는 시간.
+/// 정확한 알람은 절전 중 빈도 제한("such as 15 minutes"), 부정확 알람은 "within one hour" 에 맞췄다. 넘으면 「놓친 할일」.
+const Duration reminderLateExact = Duration(minutes: 15);
+
+/// §5.10.3 (plan-5c 4.1, 새로 정함 〔바뀔 수 있음〕) 위와 같고 부정확 알람일 때.
+const Duration reminderLateInexact = Duration(minutes: 60);
+
 /// §5.10.3 (새로 정함) 줄·상세의 ⏰ 를 정할 때 「앞으로 울릴 알림」을 찾는 구간. 가까운 구간에서 먼저 보고 없을 때만 넓힌다
 /// (반복 계산이 길어지지 않게). 〔바뀔 수 있음〕
 const List<Duration> reminderMarkSearchWindows = [

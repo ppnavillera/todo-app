@@ -97,9 +97,19 @@ int reminderNotificationId({
   required ReminderTrigger trigger,
   required DateTime wall,
 }) {
-  final key =
-      'task:$taskId:${formatWall(occurrenceStart)}:'
-      '${trigger.relatedEnd ? 'E' : 'S'}:${formatWall(wall)}';
+  return _hashId(_idKey(taskId, occurrenceStart, trigger, wall));
+}
+
+String _idKey(
+  String taskId,
+  DateTime occurrenceStart,
+  ReminderTrigger trigger,
+  DateTime wall,
+) =>
+    'task:$taskId:${formatWall(occurrenceStart)}:'
+    '${trigger.relatedEnd ? 'E' : 'S'}:${formatWall(wall)}';
+
+int _hashId(String key) {
   var hash = 0x811c9dc5;
   for (final unit in key.codeUnits) {
     final mixed = hash ^ unit;
@@ -116,7 +126,8 @@ int reminderNotificationId({
 /// - 지금이거나 지난 시각은 넣지 않는다. 구간의 끝은 넣는다.
 /// - 반복(마감일·프리셋·날짜 기준)은 §5.10.5 대로이되 알림마다 **아직 지나지 않은 것** 3개다 (Q180). 「오늘」은 할 일의 시간대로
 ///   구한다 (Q183, 알림 계획에서만). 지금 회차의 시작일은 규칙에 맞지 않아도 울린다 (Q181). 완료일 기준은 지금 회차에만 건다.
-/// - 같은 할 일·회차의 같은 시각 알림은 한 건이다.
+/// - 같은 할 일·회차의 같은 시점 알림은 한 건이다(시작 기준과 끝 기준이 겹쳐도). 회차가 다르면 둘이다.
+/// - 아래 28비트가 겹치는 ID 는 뒤의 것을 다시 만든다 (B-flutter §4.1: 알림 단추의 요청 번호가 겹치지 않게).
 /// - 한 건의 계산이 실패해도 나머지는 계획한다. 실패한 것은 [onSourceError] 로 알린다. 부르는 쪽은 「결과에 없는 예약은 지운다」를
 ///   실패한 할 일에는 적용하지 않는다.
 List<PlannedReminder> planReminders({
@@ -128,7 +139,8 @@ List<PlannedReminder> planReminders({
   void Function(String taskId, Object error)? onSourceError,
 }) {
   final until = now.add(window);
-  final planned = <int, PlannedReminder>{};
+  // 열쇠는 (할 일, 회차, 시점).
+  final planned = <(String, DateTime, DateTime), PlannedReminder>{};
   for (final source in sources) {
     try {
       _planSource(source, planned, now, until, deviceZone);
@@ -141,7 +153,45 @@ List<PlannedReminder> planReminders({
       final byTime = a.at.compareTo(b.at);
       return byTime != 0 ? byTime : a.id.compareTo(b.id);
     });
-  return sorted.length > maxCount ? sorted.sublist(0, maxCount) : sorted;
+  return _separateLowBits(
+    sorted.length > maxCount ? sorted.sublist(0, maxCount) : sorted,
+  );
+}
+
+/// 플러그인은 알림 단추의 요청 번호를 `id * 16` 으로 만들어 아래 28비트만 남는다. 겹치면 다른 할 일의 「완료」가 간다.
+/// 가까운 것이 원래 ID 를 갖고, 뒤의 것은 열쇠에 번호를 붙여 다시 만든다.
+List<PlannedReminder> _separateLowBits(List<PlannedReminder> sorted) {
+  const low = 0x10000000;
+  final used = <int>{};
+  return [
+    for (final p in sorted)
+      if (used.add(p.id % low)) p else _withFreeId(p, used, low),
+  ];
+}
+
+PlannedReminder _withFreeId(PlannedReminder p, Set<int> used, int low) {
+  final key = _idKey(
+    p.taskId,
+    p.occurrenceStart,
+    ReminderTrigger.parse(p.trigger),
+    p.wall,
+  );
+  var salt = 1;
+  var id = _hashId('$key:$salt');
+  while (!used.add(id % low)) {
+    id = _hashId('$key:${++salt}');
+  }
+  return PlannedReminder(
+    id: id,
+    taskId: p.taskId,
+    title: p.title,
+    trigger: p.trigger,
+    occurrenceStart: p.occurrenceStart,
+    wall: p.wall,
+    at: p.at,
+    repeating: p.repeating,
+    isNote: p.isNote,
+  );
 }
 
 /// [now] 뒤에 울릴 알림이 하나라도 있는가 (줄·상세의 ⏰). 판정은 [planReminders] 와 같다: 완료·포기·삭제된 것, 지금이거나
@@ -163,7 +213,7 @@ bool hasUpcomingReminder(
 /// 할 일 한 건의 알림을 [planned] 에 더한다.
 void _planSource(
   ReminderSource source,
-  Map<int, PlannedReminder> planned,
+  Map<(String, DateTime, DateTime), PlannedReminder> planned,
   DateTime now,
   DateTime until,
   tz.Location deviceZone,
@@ -191,7 +241,14 @@ void _planSource(
       trigger: trigger,
       wall: wall,
     );
-    planned[id] = PlannedReminder(
+    final key = (source.taskId, occurrence, at);
+    final other = planned[key];
+    // 겹치면 시작 기준, 그다음 글자 순서가 앞인 것을 남긴다. 알림을 넣은 순서와 무관해야 한다.
+    if (other != null &&
+        _compareTriggers(ReminderTrigger.parse(other.trigger), trigger) <= 0) {
+      return;
+    }
+    planned[key] = PlannedReminder(
       id: id,
       taskId: source.taskId,
       title: source.title,
@@ -247,6 +304,13 @@ void _planSource(
   )) {
     add(r.trigger, r.occurrenceStart, r.at);
   }
+}
+
+int _compareTriggers(ReminderTrigger a, ReminderTrigger b) {
+  if (a.relatedEnd != b.relatedEnd) {
+    return a.relatedEnd ? 1 : -1;
+  }
+  return a.format().compareTo(b.format());
 }
 
 tz.Location _zoneOf(ReminderSource source, tz.Location deviceZone) {
