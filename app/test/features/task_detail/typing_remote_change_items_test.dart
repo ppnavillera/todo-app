@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/data/local/local_store.dart';
+import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_notice.dart';
 
 import '../../support/app_harness.dart';
@@ -105,6 +106,29 @@ void main() {
       await closeApp(tester, bed);
     });
   }
+
+  testWidgets('§8.3 Q215 보내지 못한 항목 글이 version 충돌을 만나면: 내 글, 남의 글 보관·안내 1번', (
+    tester,
+  ) async {
+    final bed = await openChecklist(tester);
+    final notices = listen(bed);
+    bed.harness.remote.rejectUpdateFor['c1-i0'] = const RemoteException.network();
+    await type(tester, itemFields.first, '두유');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await advanceApp(tester, bed, d(500));
+    // 당겨오지 않은 채 다른 기기가 고쳤다: 다시 보낼 때 version 충돌이 난다.
+    final row = bed.harness.remote.serverRow('checklist_items', 'c1-i0')!;
+    row
+      ..['title'] = '저지방 우유'
+      ..['version'] = (row['version']! as int) + 1;
+    bed.harness.remote.rejectUpdateFor.clear();
+    await advanceApp(tester, bed, const Duration(minutes: 10));
+    await settle(tester, rounds: 12);
+    expect(itemTitle(bed, 'c1-i0'), '두유');
+    expect(await held(tester, bed, 'title'), ['저지방 우유']);
+    expect(notices, hasLength(1));
+    await closeApp(tester, bed);
+  });
 
   testWidgets('§8.3 Q210 같은 항목을 비워 지울 때도 남의 글을 보관한다', (tester) async {
     final bed = await openChecklist(tester);

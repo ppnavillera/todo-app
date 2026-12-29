@@ -842,6 +842,7 @@ class TaskDetailViewState extends State<TaskDetailView>
               itemId,
               draft.text,
               seen: draft.seen,
+              autosave: true,
             );
           }
           drafts.journal?.saved(itemSlot(itemId), draft.text);
@@ -2594,7 +2595,12 @@ class TaskDetailViewState extends State<TaskDetailView>
       try {
         await (blocked
             ? engine.keepTypedItem(taskId, title, itemId: id)
-            : engine.renameChecklistItem(id, title, seen: seen));
+            : engine.renameChecklistItem(
+                id,
+                title,
+                seen: seen,
+                autosave: true,
+              ));
         drafts.journal?.saved(itemSlot(id), title);
       } on Object {
         await _returnTitle(taskId, drafts, id, title, seen);

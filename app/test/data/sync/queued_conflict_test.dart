@@ -162,7 +162,9 @@ _Spec _spec(_Field field) => switch (field) {
     theirs: 'T',
     otherColumn: 'is_checked',
     otherValue: true,
-    edit: (w, v) => w.h.engine.renameChecklistItem('i1', v! as String),
+    // Q215: 화면의 항목 저장은 치는 글이다 (제목·본문과 같다).
+    edit: (w, v) =>
+        w.h.engine.renameChecklistItem('i1', v! as String, autosave: true),
   ),
   _Field.priority => (
     table: 'tasks',
@@ -237,10 +239,9 @@ void main() {
               await w.reconnect(restart: restart);
 
               final mine = spec.mine[edits - 1];
-              // 자동 저장 중인 제목·본문(앱을 켠 동안)만 내 값이 이긴다 (§8.3 예외).
-              final typing =
-                  (field == _Field.title || field == _Field.content) &&
-                  !restart;
+              // 자동 저장 중인 글(제목·본문, 체크 항목의 글 — 사람 결정 2026-12-25 Q215)은 앱을 켠 동안만 내 값이 이긴다
+              // (§8.3 예외).
+              final typing = _textFields.contains(field) && !restart;
               // 글이 아닌 필드를 2번 고친 칸도 서버 값이 남는다 (6B D18·결B14, Q211 — 6A-1 에서 고쳤다).
               final lost = same && !typing;
               // 치는 글이 이길 때 덮이는 남의 글은 보관하고 알린다 (사람 결정 2026-12-25, Q210).

@@ -326,11 +326,13 @@ extension SyncEngineDetail on SyncEngine {
   }
 
   /// 항목 제목 고치기. 비우면 삭제 표시한다 (H-i). 같은 값이면 아무것도 하지 않는다. [seen] 은 [updateRow] 의 것과 같다:
-  /// 치던 칸이 보던 제목.
+  /// 치던 칸이 보던 제목. [autosave] 는 화면에서 치던 글이다: 앱을 켠 동안은 version 충돌에서도 내 글이 이기고 덮이는
+  /// 남의 글은 보관·안내한다 (00 §8.3, 사람 결정 2026-12-25 Q215). 되살린 기록(`typed_replay`)은 넘기지 않는다.
   Future<void> renameChecklistItem(
     String itemId,
     String title, {
     String? seen,
+    bool autosave = false,
   }) async {
     final text = title.trim();
     final seenTitle = seen == null ? null : {'title': seen};
@@ -353,9 +355,13 @@ extension SyncEngineDetail on SyncEngine {
       await deleteChecklistItem(itemId);
       return;
     }
-    await updateRow('checklist_items', itemId, {
-      'title': text,
-    }, seen: seenTitle);
+    await updateRow(
+      'checklist_items',
+      itemId,
+      {'title': text},
+      autosave: autosave,
+      seen: seenTitle,
+    );
   }
 
   /// 다시 읽은 치던 글을 저장하지 않았다(다른 곳에서 바뀌었거나 지워졌다, Q176): 글은 보관하고(00 §8.3) 알린다.
