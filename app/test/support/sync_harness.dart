@@ -10,6 +10,7 @@ import 'package:todo_app/data/sync/id_generator.dart';
 import 'package:todo_app/data/sync/run_presence.dart';
 import 'package:todo_app/data/sync/send_lock.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
+import 'package:todo_app/data/sync/typed_journal.dart' show JournalStorage;
 
 import 'fake_remote.dart';
 import 'rows.dart';
@@ -54,6 +55,7 @@ class SyncHarness {
     SendLock? sendLock,
     RunPresence? runs,
     NetSwitch? net,
+    JournalStorage? deleteStorage,
   }) {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     final theClock = clock ?? FakeClock(DateTime.utc(2026, 11, 10, 9));
@@ -75,6 +77,7 @@ class SyncHarness {
       sendLock: sendLock,
       runs: runs,
       isOnline: () async => theNet.online,
+      deleteStorage: deleteStorage,
     );
     return SyncHarness._(
       theClock,

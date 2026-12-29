@@ -97,6 +97,12 @@ class FakeRemote implements Remote {
   /// 설정하면 해당 호출이 이 Completer 가 끝날 때까지 서버 응답을 기다린다 (응답 전 상태를 만들려고).
   Completer<void>? insertGate;
   Completer<void>? trashGate;
+
+  /// 휴지통 보내기마다 서버가 받기 직전에 부른다 (그 사이 다른 기기의 쓰기를 넣으려고).
+  void Function()? onTrash;
+
+  /// 다음 휴지통 보내기는 서버에 반영되고 응답만 잃는다.
+  bool loseTrashResponse = false;
   Completer<void>? fetchGate;
 
   // ── 오류 주입 ────────────────────────────────────────────────────
@@ -674,6 +680,7 @@ class FakeRemote implements Remote {
     callLog.add('trash:${taskIds.join(',')}');
     trashedVersions.add(Map<String, int>.from(expectedVersions));
     await trashGate?.future;
+    onTrash?.call();
     final error = _nextError(
       'trash:${taskIds.join(',')}:$expectedVersions',
       trashErrors,
@@ -696,11 +703,29 @@ class FakeRemote implements Remote {
         );
       }
     }
-    for (final id in taskIds) {
+    // 서버는 자손까지 휴지통에 넣는다 (R4).
+    final tree = {...taskIds};
+    var grew = true;
+    while (grew) {
+      grew = false;
+      for (final row in tables['tasks']!) {
+        if (tree.contains(row['parent_id']) && tree.add(row['id']! as String)) {
+          grew = true;
+        }
+      }
+    }
+    for (final id in tree) {
       final row = serverTaskById(id)!;
+      if (row['deleted_at'] != null) {
+        continue;
+      }
       row['deleted_at'] = nowText;
       row['version'] = (row['version']! as int) + 1;
       row['changed_at'] = nowText;
+    }
+    if (loseTrashResponse) {
+      loseTrashResponse = false;
+      throw const RemoteException.network('response lost');
     }
   }
 
