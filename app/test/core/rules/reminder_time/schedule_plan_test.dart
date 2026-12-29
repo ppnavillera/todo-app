@@ -664,6 +664,85 @@ void main() {
     });
   });
 
+  group('§5.10.5·B §4.1 같은 시점 합치기와 ID 겹침', () {
+    setUpAll(initZones);
+
+    List<PlannedReminder> plan(
+      List<ReminderSource> sources, {
+      String now = '2027-06-10T07:00',
+    }) => planReminders(
+      sources: sources,
+      now: instantOf(w(now), zoneOf(seoul)).toUtc(),
+      deviceZone: zoneOf(seoul),
+    );
+
+    test('§5.10.5 같은 할 일·같은 회차의 같은 시점은 한 건 (시작 1시간 뒤와 끝날 때)', () {
+      List<PlannedReminder> ordered(List<String> reminders) => plan([
+        source(
+          'e',
+          start: '2027-06-10T10:00',
+          due: '2027-06-10T11:00',
+          reminders: reminders,
+        ),
+      ]);
+      const after = 'TRIGGER:PT1H';
+      const end = 'TRIGGER;RELATED=END:PT0S';
+      final a = ordered([after, end]);
+      final b = ordered([end, after]);
+      expect(a.length, 1);
+      expect(formatWall(a.single.wall), '2027-06-10T11:00');
+      expect(b.single.id, a.single.id);
+      expect(b.single.trigger, a.single.trigger);
+    });
+
+    test('§5.10.5 회차가 다르면 같은 시점이어도 둘', () {
+      final list = plan([
+        source(
+          'r',
+          rule: 'RRULE:FREQ=DAILY;INTERVAL=1',
+          reminders: ['TRIGGER:PT0S', 'TRIGGER:-P1D'],
+        ),
+      ]);
+      expect(
+        list.where((p) => formatWall(p.wall) == '2027-06-11T09:00').length,
+        2,
+      );
+    });
+
+    test('B §4.1 아래 28비트가 같은 두 알림의 ID 가 갈리고, 넣는 순서와 무관하다', () {
+      int raw(String id) => reminderNotificationId(
+        taskId: id,
+        occurrenceStart: w('2027-06-10T09:00'),
+        trigger: ReminderTrigger.parse('TRIGGER:PT0S'),
+        wall: w('2027-06-10T09:00'),
+      );
+      const low = 0x10000000;
+      expect(raw('c59574') % low, raw('c98450') % low);
+      Map<String, int> ids(List<String> order) => {
+        for (final p in plan([for (final id in order) source(id)]))
+          p.taskId: p.id,
+      };
+      final a = ids(['c59574', 'c98450']);
+      expect(a['c59574']! % low, isNot(a['c98450']! % low));
+      expect(ids(['c98450', 'c59574']), a);
+      for (final id in a.values) {
+        expect(id, inInclusiveRange(0, 0x7fffffff));
+      }
+    });
+
+    test('§5.10.5 하루가 지나면 매일 알림이 다시 3개가 된다', () {
+      for (var day = 10; day <= 13; day++) {
+        final list = plan([
+          source('r', rule: 'RRULE:FREQ=DAILY;INTERVAL=1'),
+        ], now: '2027-06-${day}T07:00');
+        expect(
+          [for (final p in list) formatWall(p.wall)],
+          [for (var i = 0; i < 3; i++) '2027-06-${day + i}T09:00'],
+        );
+      }
+    });
+  });
+
   test('B-flutter §4.1 14일·400건·웹 24시간', () {
     expect(reminderScheduleWindow, const Duration(days: 14));
     expect(reminderScheduleMaxCount, 400);
