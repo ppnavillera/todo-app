@@ -3,14 +3,16 @@
 새 세션은 이 파일부터 읽습니다. 최신 항목이 위에 옵니다.
 
 ## 현재 상태
-- **2026-12-30 5C 단계 2 기기 관문: G1·G2 통과, G3 는 반만, G4 못 잼 (에뮬레이터가 01:09:02 에 꺼짐).** 버리는 앱(별도 패키지 `…halilapp.gate`, 저장소 밖)으로 봤다. 원본 앱 `halilapp` 과 그 권한·데이터는 건드리지 않았다. 서버·계정은 쓰지 않았다. 기록·초안: `harness/checks/artifacts/5C-gate/`
-  - **G1 됨**(디버그, API 35): 주기 작업의 별도 엔진에서 `initialize`(2~4ms)·대기 목록·예약·취소(본체가 건 것 포함)·바로 띄우기·「완료」 단추가 됐고, 거기서 건 알람이 울렸다. 앱이 앞에 있을 때와 `am kill` 뒤(새 프로세스) 둘 다
-  - **G2 됨**: 별도 엔진의 `DateTime.now().timeZoneOffset` 은 앱이 살아 있든 죽었든 바뀐 시간대를 바로 따른다(서울 540 → 뉴욕 −300). 시간대 DB 초기화 35~41ms(598곳). 시간대 이름 채널은 `MissingPluginException`. 시간대·자동 시간대는 되돌렸다(Asia/Seoul, 1)
-  - **G3 (갈래 아직 안 고름).** 지금 수신기: 유효 1회(`stock2`, 예약 01:00:21 이 재부팅 명령 ~ boot_completed 사이) → boot_completed 13초 뒤 **본문 없는 보통 알림**으로 뜨고 대기 목록에서 빠짐, 뒤의 2건은 남음, 앱을 열어도 또 안 뜸. `stock1` 은 부팅이 21초라 시각 전에 켜져 무효. 즉 적힌 그대로의 (가)는 안 된다. (나) 초안(하위 클래스)은 배포 빌드에서 `adb install -r`(MY_PACKAGE_REPLACED) 때 돌고(`items=1 missed=0`) 예약이 남는 것까지만 봤다. **재부팅 회차 0**: 첫 회차의 재부팅 중 에뮬레이터가 죽었다(환경, 시도 횟수에 안 셈)
-  - **G4 못 잼**
-  - **에뮬레이터**: `qemu-system-aarch64-headless` SIGSEGV, `libgfxstream_backend` 의 `EglContext::~EglContext`(재부팅으로 게스트 GL 정리 중, `-gpu host`). 새로 띄우지 말라는 지시라 다시 띄우지 않았다
-  - **남은 순서**: H4 로 다시 띄움 → `h.sh`·`trial.sh`(버리는 앱 소스는 `gate_*.dart/kt`)로 (나) 재부팅 3회(`trial na1 12`, 배포 빌드 포함)·권한 끈 재부팅 1회 → G4(`g bulk <이름> 400` 두 번 + 400건 상태로 재부팅) → `adb uninstall io.github.ppnavillera.halilapp.gate`(지금 설치·권한 허용 상태로 남음)
-  - **구현에 영향**: 알림 채널은 예약할 때가 아니라 첫 알림이 뜰 때 생긴다(그 전 `getNotificationChannels` 는 빔 → A62 를 위해 앱이 채널을 먼저 만든다). 플러그인은 예약 시각을 초 아래를 버려 건다. 배포 빌드(R8)에서 예약·대기 조회는 오류 없음
+- **2026-12-30 5C 단계 2 기기 관문 통과: G1·G2 됨, G3 은 (나), G4 는 화면이 멈추지 않음 (generator, 다음은 단계 3).** 버리는 앱(별도 패키지 `…halilapp.gate`, 저장소 밖, API 35)으로 보고 끝에 지웠다(그 패키지의 알람 0). 원본 앱 `halilapp` 과 그 데이터·권한은 건드리지 않았고 서버·계정은 쓰지 않았다. 기록·버리는 소스: `harness/checks/artifacts/5C-gate/`(git 제외)
+  - **01:09 크래시, 01:15 부팅은 에이전트가 띄운 것(H4 인정은 사람이 아직 안 함).** `qemu-system-aarch64-headless` SIGSEGV(`libgfxstream_backend` `EglContext::~EglContext`, `adb reboot` 중, `-gpu host`). 그 뒤 재부팅 6번에서는 죽지 않았다(PRI 31~97/NI 0, ANR 0). 크래시 뒤 버리는 앱은 APK 경로가 사라져 다시 깔았다(데이터는 남음)
+  - **G1 됨**(디버그): 주기 작업의 별도 엔진에서 `initialize`(2~4ms)·대기 목록·예약·취소(본체가 건 것 포함)·바로 띄우기·「완료」 단추가 됐고 거기서 건 알람이 울렸다. 앱이 앞에 있을 때와 `am kill` 뒤 새 프로세스 둘 다
+  - **G2 됨**: 별도 엔진의 `timeZoneOffset` 은 바뀐 시간대를 바로 따른다(서울 540 → 뉴욕 −300, 앱이 살아 있든 죽었든). 시간대 DB 35~41ms(598곳). 시간대 이름 채널은 `MissingPluginException`. 시간대·자동 시간대 되돌림(Asia/Seoul, 1)
+  - **G3, 지금 수신기**: 유효 1회(`stock2`). 지난 것이 boot_completed 13초 뒤 **본문 없는 보통 알림**으로 뜨고 목록에서 빠짐(`stock1` 은 부팅이 먼저 끝나 무효). 적힌 그대로의 (가)는 안 됨
+  - **G3, (나)**(하위 클래스 수신기, 모두 **배포 빌드**, 재부팅 명령 < 알림 시각 < boot_completed, 1분 부하 3.0~5.4): `na1`·`na2`·`na3` 모두 boot_completed 12·13·13초 뒤 「놓친 할일」+「완료」 하나, 앱을 안 열었음, 뒤의 2건 남음, 앱을 열어도 늘지 않고 대기 목록 2건. 권한을 끈 재부팅(`na-noexact2`, `downgraded=3`): 13초 뒤 「놓친 할일」, 뒤의 2건이 부정확 알람(창 18분·1시간)으로 남음. 첫 `na-noexact` 는 `appops write-settings` 없이 재부팅해 권한 끄기가 저장되지 않았다(무효)
+  - **갈래: (나).** 6.2 의 1(2분 안) 3/3, 2(겹침·다시 뜸) 0, 3(앞으로의 예약 잃음) 0, 4(배포 빌드) 통과, 5(허락) 2026-12-26·12-30 사람 허락
+  - **G4**(배포 빌드, 부하 약 6): 400건 처음 걸기 3.9초, 400건이 있는 채 모두 다시 걸기 6.6초. 한 호출 최대 21ms, 프레임 간격 최대 66ms(쉴 때 16ms) → **나눠 걸 필요 없음**. 401건 상태의 재부팅: 수신기가 고친 뒤 지난 것이 뜨기까지 5.8초(그 사이 401건을 다시 검, 본 스레드), 400건 남음, ANR 0
+  - **단계 7 에 넣을 수신기(확인한 방법)**: `ReminderBootReceiver : ScheduledNotificationBootReceiver`, 매니페스트의 수신기 이름을 `.ReminderBootReceiver` 로. 켜짐·`MY_PACKAGE_REPLACED` 면 `SharedPreferences("scheduled_notifications")` 의 같은 키 JSON 배열을 `org.json` 으로 고친 뒤 `super.onReceive`: `scheduledDateTime`+`timeZoneName` 이 지났으면 `body`=「놓친 할일」, `canScheduleExactAlarms()` 가 거짓이면 정확 방식을 `inexactAllowWhileIdle` 로. 읽기에 실패하면 아무것도 안 씀. 초안 `artifacts/5C-gate/ReminderBootReceiver.kt`
+  - **구현에 영향**: 알림 채널은 예약이 아니라 첫 알림이 뜰 때 생김(A62 를 위해 앱이 먼저 만들 것) · 플러그인은 예약 시각의 초 아래를 버림 · 앱 업데이트(`MY_PACKAGE_REPLACED`) 때도 지난 항목(부정확이라 늦는 중인 것 포함)이 「놓친 할일」이 됨(계약에 따로 정한 것 없음) · 권한을 adb 로 끄고 재부팅하려면 `cmd appops write-settings` 가 먼저(A61 검사)
 - **2026-12-29 S1 메일 사람 확인 통과 (웹, main, 검사용 프로젝트):** 재설정 메일 → 새 비밀번호 저장 → 새 비밀번호 로그인, 로그인한 채 링크를 열면 「…링크로만 바꿀 수 있습니다」+「목록으로」, 로그아웃 뒤 쓴 링크를 열면 「재설정 링크가 없거나 올바르지 않습니다」+오류 줄+「로그인으로」. 안드로이드 메일 링크와 토큰 링크 차단은 사람이 보지 않았다(자동 시험만). 남은 것: 오류 줄이 서버의 영어 글 그대로 나온다(보안 검토 L8, `harness/reviews/merge-5b-progress.md` S1 절)
 - **2026-12-29 3C·5A·5B 통과, main 에 합침 (다음은 5C, 시작 안 함):** `sprint-5b-wire` 를 `--ff-only` 로, 이어서 `docs-7` 을 합쳤다(되돌릴 자리: 태그 `before-merge-5b`). 합친 뒤 `flutter analyze` 0, `flutter test` 4628 통과·1 건너뜀(VM). Chrome·뉴욕·`run-all.sh` 는 다시 돌리지 않았다. 통과 182/435(백로그 88 제외). push·DB 반영 안 함. Q258~Q260 과 빈 ✓ 는 다른 창(`sprint-5b-fix`)이 맡는다. 아래 두 줄은 지난 기록이다
 - **2026-12-29 저녁 재검수 (앱 코드 `1f6479d`):** 3C 실패(정식 세 번째, 멈춤 · 필수 1: 하위 할 일 창의 「…에 추가하려던 글입니다.」 줄 글자색, 고치지 않음, 사람 결정 대기) · 5A 대기(필수 0, H4 cold boot 인정만 남음) · 5B 통과. 실행 폴더 `../todo-app` 은 `e816ee9` detached 그대로(끝나면 `git switch main`)
