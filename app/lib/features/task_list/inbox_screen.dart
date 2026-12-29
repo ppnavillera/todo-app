@@ -16,11 +16,11 @@ import '../../data/local/local_store.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../common/permanent_delete_dialog.dart';
+import '../common/undo_button.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
 import '../quick_date/schedule_actions.dart';
-import 'complete_notice.dart';
 import 'completed_card.dart';
 import 'list_body.dart';
 import 'rejection_text.dart';
@@ -31,14 +31,14 @@ import 'sync_notice_line.dart';
 /// **평평하게** 보여 주는 바탕이다 (4A-1 계약 Q-b (가): 체크 상자·우선순위 색·정렬·묶음·접기·완료 칸은 4A-2). 파일 이름은 1T 때 그대로 둔다.
 ///
 /// 화면 데이터 = 로컬 DB (B-flutter §4.3). 제목 입력은 빠른 추가(아래 시트·가운데 대화상자)에서 받고 서버 응답을 기다리지 않고 바로 목록에 보인다.
-/// 삭제 버튼은 **1T 임시**로 되돌리기 안내 없이 바로 R4 를 보낸다 (spec §5.11.7 과 다름, 6단계에서 00 §8.5 로 교체).
+/// 삭제 버튼은 **1T 임시**다(밀기가 들어오면 없앤다). 누르면 삭제 대기에 넣고 ↶ 를 띄운다 (spec §5.11.7, 00 §8.5).
 class InboxScreen extends ConsumerStatefulWidget {
   const InboxScreen({
     super.key,
     required this.model,
     required this.wide,
     this.onOpenMenu,
-    this.noticeHost,
+    this.undoOutside = false,
     this.onOpenTask,
   });
 
@@ -54,8 +54,8 @@ class InboxScreen extends ConsumerStatefulWidget {
   /// ☰(메뉴 열기)를 눌렀다. 넓은 화면은 메뉴가 고정이라 단추가 없다.
   final VoidCallback? onOpenMenu;
 
-  /// 완료 안내 줄을 위쪽 틀이 서랍 위에 그릴 때 그 틀이 준 상태 (좁은 화면). 없으면 이 화면 안에서 그린다 (넓은 화면).
-  final CompleteNoticeHost? noticeHost;
+  /// ↶ 단추를 위쪽 틀이 서랍 위에 그린다 (좁은 화면). 아니면 이 화면 안에서 그린다 (넓은 화면).
+  final bool undoOutside;
 
   @override
   ConsumerState<InboxScreen> createState() => _InboxScreenState();
@@ -88,9 +88,14 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   final _notice = ValueNotifier<SyncNotice?>(null);
   StreamSubscription<SyncNotice>? _noticeSubscription;
 
+  late final SyncSession _session = ref.read(syncSessionProvider);
+
+  void _onDeleteFailed() => _actionFailed.value = true;
+
   @override
   void initState() {
     super.initState();
+    _session.actions.failures.addListener(_onDeleteFailed);
     // 화면 진입 (00 §8.1 당겨오는 때).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -103,24 +108,14 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     });
   }
 
-  /// 완료 직후 안내 줄 (「작업이 완료되었습니다.」 + 「되돌리기」). 닫는 시간은 `undoNoticeDuration` 을 이 화면의 타이머로 센다 (SnackBar 는 접근성 탐색이 켜지면 저절로 닫히지 않는다).
-  Timer? _completeNoticeTimer;
-
-  /// 안내 줄 상태. 좁은 화면에서는 위쪽 틀이 주고(서랍 위에 그린다, Q100), 아니면 이 화면이 갖고 안에서 그린다.
-  CompleteNoticeHost? _ownNoticeHost;
-  CompleteNoticeHost get _noticeHost =>
-      widget.noticeHost ?? (_ownNoticeHost ??= CompleteNoticeHost());
-
-  void _closeCompleteNotice() {
-    _completeNoticeTimer?.cancel();
-    _completeNoticeTimer = null;
-    _noticeHost.value = null;
-  }
-
   /// 체크 상자: 행을 바로 완료 모양으로 붙잡고(150ms) R1 을 로컬 먼저 보낸다. 같이 닫히는 하위 할 일도 같이 붙잡는다.
   Future<void> _complete(String id) async {
     final model = widget.model;
-    final engine = ref.read(syncSessionProvider).engine;
+    final actions = _session.actions;
+    final parents = {for (final t in model.inputs.tasks) t.id: t.parentId};
+    if (actions.isPendingDelete(id, (taskId) => parents[taskId])) {
+      return;
+    }
     final ids = [
       id,
       ...descendantsToClose(id, [
@@ -136,7 +131,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     ];
     model.holdCompleting(ids);
     try {
-      final closed = await engine.completeTask(id);
+      final closed = await actions.complete(id);
       if (closed.isEmpty) {
         model.releaseHeld(ids);
         return;
@@ -144,20 +139,10 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     } on Object {
       model.releaseHeld(ids);
       _actionFailed.value = true;
-      return;
     }
-    if (!mounted) {
-      return;
-    }
-    _noticeHost.value = () {
-      _closeCompleteNotice();
-      unawaited(_reopen(id));
-    };
-    _completeNoticeTimer?.cancel();
-    _completeNoticeTimer = Timer(undoNoticeDuration, _closeCompleteNotice);
   }
 
-  /// 「되돌리기」·완료 칸의 체크 해제: 그 할 일만 미완료로 (Q85). 한도에 닿으면 아무것도 바뀌지 않는다 (안내 문구 없음, §5.11.5).
+  /// 완료 칸의 체크 해제: 그 할 일만 미완료로 (Q85). 한도에 닿으면 아무것도 바뀌지 않는다 (안내 문구 없음, §5.11.5).
   Future<void> _reopen(String id) async {
     widget.model.releaseHeld([id]);
     try {
@@ -186,10 +171,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
 
   @override
   void dispose() {
-    _completeNoticeTimer?.cancel();
-    _ownNoticeHost?.dispose();
-    widget.noticeHost
-        ?.clearLater(); // 화면이 바뀌면(넓은↔좁은) 남은 안내 줄의 되돌리기가 죽은 화면을 가리키지 않게 한다
+    _session.actions.failures.removeListener(_onDeleteFailed);
     _actionFailed.dispose();
     _repeatBlockedTimer?.cancel();
     _repeatBlocked.dispose();
@@ -452,14 +434,9 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                           ),
                         ),
                       ),
-                      // 완료 안내 줄: 아래 왼쪽, 「+」 단추 자리를 비운다. 좁은 화면은 위쪽 틀이 서랍 위에 그린다 (Q100).
-                      if (widget.noticeHost == null)
-                        CompleteNoticeLayer(
-                          host: _noticeHost,
-                          rightGap: _canQuickAdd
-                              ? completeNoticeRightGapWithAdd
-                              : completeNoticeRightGap,
-                        ),
+                      // ↶ 단추: 아래 왼쪽. 좁은 화면은 위쪽 틀이 서랍 위에 그린다 (Q100).
+                      if (!widget.undoOutside)
+                        SessionUndoLayer(session: session, model: model),
                     ],
                   ),
                 ),
@@ -999,18 +976,19 @@ class _TaskRowActions extends ConsumerWidget {
 
   /// 삭제 호출이 던진 오류는 오류 줄로 보인다 (Q61).
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    // 상세를 저장하고 닫는 사이 이 줄이 다시 그려질 수 있어 창은 Navigator 의 context 로 연다.
+    final navigator = Navigator.of(context);
     try {
-      final engine = ref.read(syncSessionProvider).engine;
-      // 서버에 저장된 적 없는 할 일은 휴지통이 없어 먼저 묻는다 (00 §8.3).
-      final permanent = await engine.permanentDeleteOf(task.id);
-      if (permanent != null) {
-        if (!context.mounted ||
-            !await confirmPermanentDelete(context, permanent)) {
-          return;
-        }
-      }
-      // 창이 떠 있는 사이 저장됐으면 deleteTask 가 일반 삭제(휴지통)로 한다.
-      await engine.deleteTask(task.id);
+      await ref
+          .read(syncSessionProvider)
+          .actions
+          .delete(
+            [task.id],
+            // 서버에 저장된 적 없는 할 일은 휴지통이 없어 먼저 묻는다 (00 §8.3). 확정할 때 저장돼 있으면 휴지통으로 간다 (6A D7).
+            confirmPermanent: (target) async =>
+                navigator.mounted &&
+                await confirmPermanentDelete(navigator.context, target),
+          );
     } on Object {
       onActionError();
     }
@@ -1115,6 +1093,36 @@ class _EditTitleDialogState extends State<_EditTitleDialog> {
           child: FilledButton(onPressed: _save, child: const Text('저장')),
         ),
       ],
+    );
+  }
+}
+
+/// 세션의 ↶ 단추 (§5.11.6·§5.11.7). 화면 `Stack` 위에 둔다.
+class SessionUndoLayer extends StatelessWidget {
+  const SessionUndoLayer({
+    super.key,
+    required this.session,
+    required this.model,
+    this.bottomLift = 0,
+  });
+
+  final SyncSession session;
+  final MenuModel model;
+  final double bottomLift;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = session.actions;
+    return ListenableBuilder(
+      listenable: actions,
+      builder: (context, _) => UndoButtonLayer(
+        bottomLift: bottomLift,
+        onUndo: actions.canUndo
+            ? () => unawaited(
+                actions.undo(onRestore: (id) => model.releaseHeld([id])),
+              )
+            : null,
+      ),
     );
   }
 }

@@ -43,6 +43,7 @@ import '../../data/sync/typed_journal.dart';
 import '../../platform/files/file_picker_port.dart';
 import '../../platform/input_focus/input_focus.dart';
 import '../common/labeled_text_field.dart';
+import '../common/permanent_delete_dialog.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
 import '../quick_date/date_strings.dart' show timeText;
@@ -58,6 +59,7 @@ import 'attach_dialog.dart';
 import 'attachment_section.dart';
 import 'checklist_section.dart';
 import 'detail_frame.dart';
+import 'detail_status_entries.dart';
 import 'markdown_confirm.dart';
 import 'more_inner_sheet.dart';
 import 'more_sheet.dart';
@@ -241,6 +243,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     widget.session.engine.addInputFlusher(_flushForJudgment);
     widget.session.addEndHook(_flushForSessionEnd);
     widget.session.addSaveHook(_saveBeforeLogout);
+    widget.session.actions.addDeleteCloser(_closeForDelete);
     _titleFocus.addListener(_onTitleFocus);
     _bodyFocus.addListener(_onBodyFocus);
     _autosave = _makeAutosave(widget.taskId, '', '');
@@ -296,6 +299,130 @@ class TaskDetailViewState extends State<TaskDetailView>
     };
   }
 
+  /// 지우려고 닫는 중이다. 상세에서 다 빠지면(마지막 저장까지) 끝낸다.
+  Completer<void>? _leavingForDelete;
+
+  /// 지우거나 포기하기 전에: 치던 제목·본문·항목을 저장하고 더하지 않은 「항목 추가」 글은 항목으로 더한다 (6A D20). 하나라도
+  /// 저장하지 못했으면 알리고 false: 글을 칸에 둔 채 아무것도 하지 않는다. 태그 칸의 글은 저장하는 칸이 아니라 맡겨 둔다.
+  Future<bool> _saveForLeaving() async {
+    final id = _boundId;
+    await widget.session.draftsLoaded;
+    if (!mounted || _boundId != id) {
+      return false;
+    }
+    final left = await _saveBeforeLogout();
+    if (!mounted || _boundId != id) {
+      return false;
+    }
+    if (left.any((place) => place != TypedPlace.tag)) {
+      _showToast(str.saveFailedNotice);
+      return false;
+    }
+    if (_tagOpen) {
+      _tagDraft.keep(_tagText.text);
+    }
+    return true;
+  }
+
+  /// [roots] 를 지우려 한다: 그 트리의 할 일이 이 상세에 열려 있으면 저장하고 닫는다. 저장하지 못했으면 false.
+  Future<bool> _closeForDelete(Set<String> roots) async {
+    final rows = await widget.session.store.allRows('tasks');
+    if (!mounted) {
+      return true;
+    }
+    final parentOf = {
+      for (final r in rows) r['id']! as String: r['parent_id'] as String?,
+    };
+    bool doomed(String id) {
+      final seen = <String>{};
+      for (String? at = id; at != null && seen.add(at); at = parentOf[at]) {
+        if (roots.contains(at)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (![_boundId, ..._trail].any(doomed)) {
+      return true;
+    }
+    if (!await _saveForLeaving() || !mounted) {
+      return false;
+    }
+    final already = _leavingForDelete;
+    if (already != null) {
+      await already.future; // 두 번 눌렀다: 먼저 부른 쪽이 닫고 있다
+      return true;
+    }
+    final gone = _leavingForDelete = Completer<void>();
+    final route = ModalRoute.of(context);
+    if (widget.frame != DetailFrame.panel &&
+        route != null &&
+        !route.isCurrent) {
+      Navigator.of(context).popUntil((r) => r == route);
+    }
+    widget.onClose();
+    await gone.future;
+    return true;
+  }
+
+  /// ⋮ 「삭제」: 저장 → (서버에 없는 할 일은 영구 삭제 확인) → 상세 닫기 → 삭제 대기와 ↶ (6A D20).
+  Future<void> _deleteFromMenu() async {
+    if (_task == null || guardEdit()) {
+      return;
+    }
+    final id = _boundId;
+    final session = widget.session;
+    try {
+      if (!await _saveForLeaving()) {
+        return;
+      }
+      final permanent = await session.engine.permanentDeleteOf(id);
+      if (!mounted || _boundId != id) {
+        return;
+      }
+      if (permanent != null &&
+          !await confirmPermanentDelete(context, permanent)) {
+        return;
+      }
+      if (!mounted || _boundId != id) {
+        return;
+      }
+      await session.actions.delete([id]);
+    } on Object {
+      if (mounted) {
+        _showToast(str.saveFailedNotice);
+      }
+    }
+  }
+
+  /// ⋮ 「계획 취소」: 저장 → 포기 → 상세 닫기. 반복 할 일은 6A-2 까지 막는다.
+  Future<void> _abandon() async {
+    final task = _task;
+    if (task == null || guardEdit()) {
+      return;
+    }
+    if ('${task['repeat_rule'] ?? ''}'.isNotEmpty) {
+      _showToast(str.repeatCompleteBlockedNotice);
+      return;
+    }
+    final id = _boundId;
+    try {
+      if (!await _saveForLeaving()) {
+        return;
+      }
+      if (await widget.session.actions.abandon(id) &&
+          mounted &&
+          _boundId == id) {
+        widget.onClose();
+      }
+    } on Object {
+      if (mounted) {
+        _showToast(str.saveFailedNotice);
+      }
+    }
+  }
+
   DraftSlot get _tagDraft => widget.session.draft('tag-input:$_boundId');
 
   /// 앱이 가려지면(hidden·paused, 웹은 탭 숨김) 치던 제목·본문·항목 제목을 내보내고 「항목 추가」 줄의 글은 항목으로 더한다: 그대로
@@ -326,6 +453,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     widget.session.engine.removeInputFlusher(_flushForJudgment);
     widget.session.removeEndHook(_flushForSessionEnd);
     widget.session.removeSaveHook(_saveBeforeLogout);
+    widget.session.actions.removeDeleteCloser(_closeForDelete);
     _leaveAll();
     _toastTimer?.cancel();
     _toast.dispose();
@@ -478,6 +606,10 @@ class TaskDetailViewState extends State<TaskDetailView>
           )
         : saving.then<void>((_) {}, onError: (Object _) {});
     // 화면에 남은 것(00 §8.3)은 상세에서 빠질 때 바뀐 것이 있으면 한 번 다시 보낸다 (C2). 저장과 빈 행 정리 뒤다.
+    // 지우려고 닫을 때는 다시 보내지 않는다: 서버에 없는 것을 넣고 바로 지우게 된다.
+    if (_leavingForDelete != null) {
+      return purged;
+    }
     return purged.then((_) => engine.resendKept([id]));
   }
 
@@ -499,8 +631,12 @@ class TaskDetailViewState extends State<TaskDetailView>
       }
     }
     _trail.clear();
-    if (parked.isNotEmpty) {
+    final leaving = _leavingForDelete;
+    if (parked.isNotEmpty && leaving == null) {
       chain = chain.then((_) => engine.resendKept(parked));
+    }
+    if (leaving != null && !leaving.isCompleted) {
+      leaving.complete(chain.then<void>((_) {}, onError: (Object _) {}));
     }
     if (widget.session.ending) {
       widget.session.trackClosing(chain);
@@ -1841,6 +1977,12 @@ class TaskDetailViewState extends State<TaskDetailView>
         tile: true,
         onSelected: () => unawaited(_togglePin()),
       ),
+      ...detailStatusEntries(
+        onAbandon: kind != 'note' && task['status'] == 'open'
+            ? () => unawaited(_abandon())
+            : null,
+        onDelete: () => unawaited(_deleteFromMenu()),
+      ),
       // 원본 순서(캡처 `19`): 하위 할일 추가 → 부모 작업 연결 → 노트로 변환 → 태그. 노트에는 앞 두 줄이 없다 (Q120 (2)).
       if (kind != 'note')
         DetailMenuEntry(
@@ -2032,7 +2174,9 @@ class TaskDetailViewState extends State<TaskDetailView>
   Future<void> _openChild(String childId) async {
     final parentId = _boundId;
     await _flushSave();
-    if (!mounted || _boundId != parentId) {
+    if (!mounted ||
+        _boundId != parentId ||
+        widget.session.actions.hiddenIds.contains(childId)) {
       return;
     }
     _enterChild(childId);

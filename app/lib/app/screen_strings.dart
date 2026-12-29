@@ -5,7 +5,6 @@
 library;
 
 import '../core/errors/error_messages.dart';
-import '../core/rules/policies/policies.dart' as policies;
 
 /// 앱 이름 자리 [임시].
 const String appName = '할일앱';
@@ -184,7 +183,7 @@ const String inboxRetryButton = '다시 시도';
 // ════════════════════════════════════════════════════════════════════
 // 스프린트 4A-2 (계약 2장 「단계 0」, 8장 새 값 표). 표시는 줄마다 하나다.
 // [확인: 원본 화면] = 캡처·spec 문구 그대로, [임시, Q84] = 캡처도 명세 문구도 없어 지은 것, (새로 정함) = 문서에 적힌 대로.
-// `[추정]` 표시인 문구(「기한 초과」·「날짜 없음」·「태그 없음」·완료 안내 본문 등)는 `policies.dart` 에 있고 여기서 다시 적지 않는다.
+// `[추정]` 표시인 문구(「기한 초과」·「날짜 없음」·「태그 없음」 등)는 `policies.dart` 에 있고 여기서 다시 적지 않는다.
 // ════════════════════════════════════════════════════════════════════
 
 // ── 접근성 이름 (계약 3장 「새로」) ──────────────────────────────────────
@@ -207,7 +206,6 @@ const String a11yHideCompleted = '완료된 할일 숨기기';
 const String a11yShowCompleted = '완료된 할일 보이기';
 const String a11yCompletedSection = '완료 칸';
 const String a11yLoadMore = '더 불러오기';
-const String a11yCompleteNotice = '완료 안내';
 const String a11yUndo = '되돌리기';
 const String a11yConfirm = '확인';
 const String a11yCancel = '취소';
@@ -339,12 +337,6 @@ const String completedSectionTitle = '완료됨';
 /// [임시, Q84] ⋮ 메뉴 「완료된 할일 숨기기」와 켜져 있을 때의 문구.
 const String menuHideCompleted = '완료된 할일 숨기기';
 const String menuShowCompleted = '완료된 할일 보이기';
-
-/// [추정] 완료 직후 안내 줄의 본문 (ITEM-185). 글자는 `policies.dart` 한 곳에 있고 여기서는 가져다 쓴다.
-const String taskCompletedNotice = policies.taskCompletedNoticeText;
-
-/// (새로 정함, ITEM-185) 완료 안내 줄의 단추. 본문은 `policies.dart` 의 `taskCompletedNoticeText`.
-const String undoButton = '되돌리기';
 
 /// [임시, Q84] 완료 칸의 「더 불러오기」.
 const String completedLoadMore = '더 불러오기';

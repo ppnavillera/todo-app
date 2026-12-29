@@ -96,6 +96,21 @@ class _DetailSheetFrameState extends State<_DetailSheetFrame> {
   bool _expanded = false;
   double _drag = 0;
 
+  /// 전체 화면은 목록을 다 덮는다: 그동안은 목록 화면을 떠난 것이다 (결A15).
+  void _setExpanded(bool expanded) {
+    setState(() => _expanded = expanded);
+    final actions = widget.session.actions;
+    expanded ? actions.listLeft() : actions.listShown();
+  }
+
+  @override
+  void dispose() {
+    if (_expanded) {
+      widget.session.actions.listShown();
+    }
+    super.dispose();
+  }
+
   void _onDragEnd(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
     final up =
@@ -106,11 +121,11 @@ class _DetailSheetFrameState extends State<_DetailSheetFrame> {
         velocity >= detailSheetFlingVelocity;
     if (up) {
       if (!_expanded) {
-        setState(() => _expanded = true);
+        _setExpanded(true);
       }
     } else if (down) {
       if (_expanded) {
-        setState(() => _expanded = false);
+        _setExpanded(false);
       } else {
         Navigator.of(context).pop();
       }

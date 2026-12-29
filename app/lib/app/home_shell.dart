@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/rules/list_rules/list_rules.dart' show MenuTarget, SpecialList;
 import '../features/menu/menu_data.dart';
 import '../features/menu/menu_panel.dart';
-import '../features/task_list/complete_notice.dart';
 import '../features/task_list/inbox_screen.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
@@ -26,9 +25,9 @@ class HomeShell extends ConsumerStatefulWidget {
   ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends ConsumerState<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell>
+    with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
-  final _noticeHost = CompleteNoticeHost();
 
   /// 폭 1200 이상에서 오른쪽 패널로 열려 있는 할 일 (열었을 때만 패널이 있다, D-62). 없으면 null.
   String? _panelTaskId;
@@ -48,24 +47,48 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       me: _session.userId,
       timeZones: _session.timeZones,
     )..start();
+    WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _model.dispose();
-    _noticeHost.dispose();
     super.dispose();
+  }
+
+  /// 앱이 안 보이게 되면(웹은 탭 숨김·닫기) 가장 최근 삭제를 확정한다 (§5.11.7, 00 §8.5).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _session.actions.listLeft();
+    } else if (state == AppLifecycleState.resumed) {
+      _session.actions.listShown();
+    }
   }
 
   void _openSettings({required bool closeDrawer}) {
     if (closeDrawer) {
       _scaffoldKey.currentState?.closeDrawer();
     }
-    Navigator.of(context).push(settingsRoute(_session));
+    final actions = _session.actions;
+    // 설정 화면은 목록을 다 덮는다 (결A15).
+    actions.listLeft();
+    unawaited(
+      Navigator.of(
+        context,
+      ).push(settingsRoute(_session)).whenComplete(actions.listShown),
+    );
   }
 
   /// 행의 제목 영역을 눌렀다: 폭에 따라 패널(1200 이상)·가운데 팝업(600~1199)·아래 시트(600 미만)로 상세를 연다 (B-flutter §4.4).
   void _openDetail(String taskId) {
+    // 삭제 대기 중인 할 일의 상세는 열지 않는다 (숨기기 전까지 줄은 보인다).
+    final parents = {for (final t in _model.inputs.tasks) t.id: t.parentId};
+    if (_session.actions.isPendingDelete(taskId, (id) => parents[id])) {
+      return;
+    }
     final width = MediaQuery.sizeOf(context).width;
     // 「전체」 보기에서 연 상세는 「저장 후 새로 만들기」의 한도 검사가 무료도 Pro 한도로 본다 (§5.3 1).
     final fromAll = _model.selected == MenuTarget.smart(SpecialList.all);
@@ -179,7 +202,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             ],
           );
         }
-        // 완료 안내 줄은 서랍(Scaffold 안)과 그 가림막 위에 있어야 해서 Scaffold 밖에서 겹쳐 그린다 (Q100).
+        // ↶ 단추는 서랍(Scaffold 안)과 그 가림막 위에 있어야 해서 Scaffold 밖에서 겹쳐 그린다 (Q100).
         // 서랍 맨 아래 「추가」 줄을 덮지 않게 그 높이만큼 올린다.
         final scaffold = Scaffold(
           key: _scaffoldKey,
@@ -196,7 +219,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             model: _model,
             wide: false,
             onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
-            noticeHost: _noticeHost,
+            undoOutside: true,
             onOpenTask: _openDetail,
           ),
         );
@@ -204,15 +227,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           fit: StackFit.expand,
           children: [
             scaffold,
-            ListenableBuilder(
-              listenable: _model,
-              builder: (context, _) => CompleteNoticeLayer(
-                host: _noticeHost,
-                rightGap: inboxCanQuickAdd(_model)
-                    ? completeNoticeRightGapWithAdd
-                    : completeNoticeRightGap,
-                bottomLift: completeNoticeNarrowLift,
-              ),
+            SessionUndoLayer(
+              session: _session,
+              model: _model,
+              bottomLift: undoButtonNarrowLift,
             ),
           ],
         );

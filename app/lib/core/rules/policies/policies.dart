@@ -58,7 +58,7 @@
 /// 표에 없는 새 갈래(새로 정함): Q39 [defaultWeekStartDay], Q41 정렬 방향 상수들, Q44 [chipBottomTrimAppliedOnce],
 /// Q45 [creationModifiedTimeChoicesEnabled], §5.11.2 [추정] 갈래 [smartListUnknownModeShown]·[smartListMode3HiddenForSoloUse].
 /// 스프린트 4A-2: Q87 [defaultShowCompleted]·[showChecklistItemsInSmartLists], Q95 (5) [weekOverdueGroupedTogether]·[weekSpanningGroupDay]·[weekRowDateFollowsHeader]·[rowDateOverdueColor]·[detailNextWeekIsCalendarWeek],
-/// Q96 [priorityColors]·[listColorChoices], Q95 (4)·ITEM-185 의 [추정] 문구 [taskCompletedNoticeText]·[groupHeaderOverdueText]·[groupHeaderNoDateText]·
+/// Q96 [priorityColors]·[listColorChoices], Q95 (4)의 [추정] 문구 [groupHeaderOverdueText]·[groupHeaderNoDateText]·
 /// [groupHeaderNoTagText]·[groupHeaderDatePattern]·[groupHeaderCreatedPattern].
 /// 스프린트 4B-1: Q112 [unpinAlsoUnpinsDescendants], Q107 [markdownMarkersForConfirm]·[markdownConfirmDontAskAgain], Q106 [checklistToTextAppendsItemsToBody],
 /// Q105 [movedTaskTakesDescendants], Q108 [closeFlushesPendingAutosave], Q110 [detailPanelOnlyWhenOpen]·[noticeToastDuration], 4A-2 권장 8 [inputHintColor].
@@ -587,9 +587,6 @@ const Map<String, String> listColorChoices = {
 };
 
 // ── [추정] 화면 문구 (screen_strings.dart 가 가져다 쓴다, Q95 (4)) ────
-
-/// §5.11.6 ITEM-185 완료 직후 안내 줄의 본문 — [추정] (Q7 결정 2026-11-08). 단추 「되돌리기」는 (새로 정함)이라 `screen_strings.dart` 에 있다.
-const String taskCompletedNoticeText = '작업이 완료되었습니다.';
 
 /// §5.11.2 「다음 7일」 지난 미완료 묶음의 머리글 — [추정] (원본 문자열 `overdue` 「기한 초과」). Q95 (4)(5).
 const String groupHeaderOverdueText = '기한 초과';
