@@ -51,6 +51,7 @@ class SyncSession {
   /// 삭제 대기와 ↶ (6A D1).
   late final TaskActions actions = TaskActions(
     engine: engine,
+    store: store,
     clock: clock,
     scheduler: scheduler,
     track: trackClosing,
@@ -268,7 +269,11 @@ class SyncSession {
     if (quickAddDrafts.unsent(QuickAddDraftKey.subtask)) {
       left.add(TypedPlace.subtask);
     }
-    if (checklistAddDrafts.values.any((text) => text.trim().isNotEmpty)) {
+    // 지웠거나 지우려는 할 일의 「항목 추가」 글은 세지 않는다. 글은 두므로 삭제를 되돌리면 그대로 있다.
+    final gone = await _goneTasks();
+    if (checklistAddDrafts.entries.any(
+      (e) => e.value.trim().isNotEmpty && !gone(e.key),
+    )) {
       left.add(TypedPlace.add);
     }
     if (unsaved.windows.isNotEmpty) {
@@ -279,14 +284,27 @@ class SyncSession {
       left.add(TypedPlace.otherPage);
     }
     // 이 탭이 적었는데 화면에서 걸리지 않고 남은 것 (닫은 상세의 저장 실패).
-    if (left.isEmpty && (journal?.hasEntries ?? false)) {
+    if (left.isEmpty && (journal?.hasEntriesBesidesAddsOf(gone) ?? false)) {
       left.add(TypedPlace.pending);
     }
     return left;
   }
 
+  Future<bool Function(String taskId)> _goneTasks() async {
+    try {
+      final rows = {
+        for (final row in await store.allRows('tasks'))
+          row['id']! as String: row,
+      };
+      return (String id) => actions.isGone(id, rows[id]);
+    } on Object {
+      return (String _) => false; // 못 읽으면 모두 센다
+    }
+  }
+
   Future<void> _saveInto(Set<TypedPlace> left) async {
     await _draftsLoaded;
+    final gone = await _goneTasks();
     for (final hook in [..._saveHooks]) {
       left.addAll(await hook());
     }
@@ -298,13 +316,28 @@ class SyncSession {
       // 읽지 못해 화면에 되살리지 못한 지난 글이 남아 있을 수 있다.
       for (final key in (await store.drafts()).keys) {
         if (key.startsWith('add:')) {
-          left.add(TypedPlace.add);
+          if (!gone(key.split(':')[1])) {
+            left.add(TypedPlace.add);
+          }
         } else if (key.startsWith('quick:${QuickAddDraftKey.general.name}')) {
           left.add(TypedPlace.quickAdd);
         } else if (key.startsWith('quick:${QuickAddDraftKey.subtask.name}')) {
           left.add(TypedPlace.subtask);
         }
       }
+    }
+  }
+
+  /// 로그아웃을 누르고 [saveTypedText] 뒤, 끊기 **전에** (6A D5, 결A12): 대기 중인 삭제를 모두 대기열에 넣고 한 번 보낸다.
+  /// 오프라인이면 대기열에 남아 같은 계정으로 다시 들어오면 보낸다. 실패·시간 초과는 로그아웃을 막지 않는다.
+  Future<void> confirmDeletesForLogout() async {
+    try {
+      await () async {
+        await actions.confirmAll();
+        await engine.flush(force: true);
+      }().timeout(const Duration(milliseconds: logoutSendTimeoutMs));
+    } on Object {
+      // 보내지 못한 것은 대기열에 남는다.
     }
   }
 
@@ -328,11 +361,13 @@ class SyncSession {
   UnsavedTexts? end() {
     _ending = true;
     _closed = true;
-    actions.close();
     engine.stopSync();
     for (final hook in [..._endHooks]) {
       trackClosing(hook());
     }
+    // 화면의 저장을 부른 뒤에 대기 중인 삭제를 대기열에 넣는다 (D5: 만료·계정 전환). DB 는 이것이 끝난 뒤에 닫는다.
+    trackClosing(actions.confirmAll());
+    actions.close();
     quickAddDrafts.flushOpen();
     final journal = this.journal;
     if (_loggedOut || (journal?.erasedSinceOpened ?? false)) {

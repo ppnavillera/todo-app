@@ -302,16 +302,35 @@ class TaskDetailViewState extends State<TaskDetailView>
   /// 지우려고 닫는 중이다. 상세에서 다 빠지면(마지막 저장까지) 끝낸다.
   Completer<void>? _leavingForDelete;
 
+  /// 상세에서 다 빠질 때의 마지막 저장.
+  Future<void>? _closingSaves;
+
+  /// 마지막 제목·본문 저장이 실패했다 / 「항목 추가」 글을 더하지 못했다.
+  bool _textSaveFailed = false;
+  bool _addSaveFailed = false;
+
   /// 지우거나 포기하기 전에: 치던 제목·본문·항목을 저장하고 더하지 않은 「항목 추가」 글은 항목으로 더한다 (6A D20). 하나라도
-  /// 저장하지 못했으면 알리고 false: 글을 칸에 둔 채 아무것도 하지 않는다. 태그 칸의 글은 저장하는 칸이 아니라 맡겨 둔다.
+  /// 저장하지 못했으면 알리고 false: 그러면 아무것도 하지 않는다. 태그 칸의 글은 저장하는 칸이 아니라 맡겨 둔다. 저장하는 사이
+  /// 상세가 닫혔으면 (뒤로가기) 마지막 저장을 기다린 결과다: 누른 것을 말없이 버리지 않는다.
   Future<bool> _saveForLeaving() async {
     final id = _boundId;
-    await widget.session.draftsLoaded;
-    if (!mounted || _boundId != id) {
+    final session = widget.session;
+    _textSaveFailed = false;
+    _addSaveFailed = false;
+    await session.draftsLoaded;
+    if (mounted && _boundId != id) {
       return false;
     }
-    final left = await _saveBeforeLogout();
-    if (!mounted || _boundId != id) {
+    final left = mounted ? await _saveBeforeLogout() : const <TypedPlace>{};
+    if (!mounted) {
+      await _closingSaves;
+      if (_textSaveFailed || _addSaveFailed) {
+        session.actions.reportFailure();
+        return false;
+      }
+      return true;
+    }
+    if (_boundId != id) {
       return false;
     }
     if (left.any((place) => place != TypedPlace.tag)) {
@@ -361,8 +380,11 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (![_boundId, ..._trail].any(doomed)) {
       return true;
     }
-    if (!await _saveForLeaving() || !mounted) {
+    if (!await _saveForLeaving()) {
       return false;
+    }
+    if (!mounted) {
+      return true;
     }
     final already = _leavingForDelete;
     if (already != null) {
@@ -382,19 +404,18 @@ class TaskDetailViewState extends State<TaskDetailView>
     }
     final id = _boundId;
     final session = widget.session;
+    final navigator = Navigator.of(context);
     try {
       if (!await _saveForLeaving()) {
         return;
       }
       final permanent = await session.engine.permanentDeleteOf(id);
-      if (!mounted || _boundId != id) {
+      if (mounted && _boundId != id) {
         return;
       }
       if (permanent != null &&
-          !await confirmPermanentDelete(context, permanent)) {
-        return;
-      }
-      if (!mounted || _boundId != id) {
+          (!navigator.mounted ||
+              !await confirmPermanentDelete(navigator.context, permanent))) {
         return;
       }
       await session.actions.delete([id]);
@@ -647,6 +668,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     if (leaving != null && !leaving.isCompleted) {
       leaving.complete(chain.then<void>((_) {}, onError: (Object _) {}));
     }
+    _closingSaves = chain.then<void>((_) {}, onError: (Object _) {});
     if (widget.session.ending) {
       widget.session.trackClosing(chain);
     } else {
@@ -817,7 +839,9 @@ class TaskDetailViewState extends State<TaskDetailView>
       if (add.trim().isEmpty) {
         return drafts.add.trim().isEmpty;
       }
-      return _sendAdd(id, drafts, add, addId, blocked: blocked);
+      final added = await _sendAdd(id, drafts, add, addId, blocked: blocked);
+      _addSaveFailed = !added;
+      return added;
     }();
     _itemWrites = done;
     return done;
@@ -1380,6 +1404,7 @@ class TaskDetailViewState extends State<TaskDetailView>
           _showToast(str.saveFailedNotice);
         }
       }
+      _textSaveFailed = !saved;
       for (final MapEntry(key: field, :value) in changes.entries) {
         final slot = slotOf(field);
         if (saved) {

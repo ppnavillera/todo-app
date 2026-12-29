@@ -112,10 +112,6 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   Future<void> _complete(String id) async {
     final model = widget.model;
     final actions = _session.actions;
-    final parents = {for (final t in model.inputs.tasks) t.id: t.parentId};
-    if (actions.isPendingDelete(id, (taskId) => parents[taskId])) {
-      return;
-    }
     final ids = [
       id,
       ...descendantsToClose(id, [

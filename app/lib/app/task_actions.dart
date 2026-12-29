@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../core/clock/clock.dart';
 import '../core/clock/scheduler.dart';
 import '../core/rules/undo/undo_queue.dart';
+import '../data/local/local_store.dart';
 import '../data/sync/sync_engine.dart';
 
 /// ↶ 가 되돌릴 상태 바꾸기 하나: [now] 로 만든 것을 [was] 로.
@@ -17,15 +18,18 @@ typedef DeleteCloser = Future<bool> Function(Set<String> ids);
 class TaskActions extends ChangeNotifier {
   TaskActions({
     required SyncEngine engine,
+    required LocalStore store,
     required Clock clock,
     required Scheduler scheduler,
     required void Function(Future<void> work) track,
   }) : _engine = engine,
+       _store = store,
        _track = track {
     _queue = UndoQueue(
       clock: clock,
       scheduler: scheduler,
       confirm: (batch) {
+        _deleted.addAll(batch.rowIds);
         // 첫 await 전에 동기 기록을 적어야 한다 (D21): 사이에 아무것도 기다리지 않는다.
         final work = _engine.confirmDelete(batch.payload! as DeletePlan);
         _track(work);
@@ -41,6 +45,7 @@ class TaskActions extends ChangeNotifier {
   }
 
   final SyncEngine _engine;
+  final LocalStore _store;
   final void Function(Future<void> work) _track;
   late final UndoQueue _queue;
   final List<DeleteCloser> _closers = [];
@@ -49,6 +54,9 @@ class TaskActions extends ChangeNotifier {
 
   /// 확정에 실패한 횟수. 목록 화면이 듣고 저장 오류 줄을 띄운다.
   final ValueNotifier<int> failures = ValueNotifier(0);
+
+  /// 누른 삭제·포기를 하지 못했는데 누른 화면이 이미 닫혔다: 목록의 오류 줄로 알린다.
+  void reportFailure() => _fail();
 
   /// ↶ 를 보일 것인가.
   bool get canUndo => !_disposed && _queue.undoTarget != null;
@@ -73,6 +81,9 @@ class TaskActions extends ChangeNotifier {
 
   /// 대기에 들기 전인 삭제의 ID.
   final _preparing = <String>{};
+
+  /// 이 세션에서 확정한 삭제의 행. 서버에 없던 할 일은 행도 남지 않는다.
+  final _deleted = <String>{};
 
   void addDeleteCloser(DeleteCloser closer) => _closers.add(closer);
 
@@ -144,8 +155,32 @@ class TaskActions extends ChangeNotifier {
     return accepted;
   }
 
-  /// 체크 상자의 완료. 닫은 ID 들 (완료하지 않았으면 빈 목록).
+  /// 로그아웃·세션 끝 (D5): 대기 중인 묶음을 모두 대기열에 넣는다. 던지지 않는다: 못 넣은 것은 버려지고 할 일이 남는다.
+  /// 첫 await 전에 확정을 모두 부르므로 바로 뒤에 [close] 해도 된다.
+  Future<void> confirmAll() async {
+    try {
+      await _queue.confirmAll();
+    } on Object {
+      // [onConfirmError] 가 이미 버리고 알렸다.
+    }
+  }
+
+  /// 지웠거나 지우려는 할 일인가. [row] 는 로컬의 행 (없으면 null). ↶ 하거나 삭제가 취소되면 다시 거짓이다.
+  bool isGone(String id, Map<String, Object?>? row) =>
+      hiddenIds.contains(id) ||
+      (row == null ? _deleted.contains(id) : row['deleted_at'] != null);
+
+  /// 체크 상자·알림의 완료. 닫은 ID 들 (완료하지 않았으면 빈 목록). 지우려는 할 일은 완료하지 않는다.
   Future<List<String>> complete(String id) async {
+    if (hiddenIds.isNotEmpty || _preparing.isNotEmpty) {
+      final parents = {
+        for (final row in await _store.allRows('tasks'))
+          row['id']! as String: row['parent_id'] as String?,
+      };
+      if (isPendingDelete(id, (at) => parents[at])) {
+        return const [];
+      }
+    }
     final closed = await _engine.completeTask(id);
     if (closed.isNotEmpty) {
       _applied(AppliedKind.complete, closed, (

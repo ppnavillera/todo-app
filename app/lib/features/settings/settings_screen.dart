@@ -20,6 +20,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
     required this.pro,
     required this.onSetPro,
     this.onSaveTyped,
+    this.onBeforeSignOut,
     this.onUserLogout,
     this.onLogoutFailed,
   });
@@ -34,6 +35,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
   /// 로그아웃 전에 치던 글을 저장한다. 저장하지 못하고 글이 남은 곳의 이름을 돌려준다.
   final Future<List<String>> Function()? onSaveTyped;
+
+  /// 로그아웃하기로 정했다. 끊기 전에 기다린다 (대기 중인 삭제의 확정, 6A D5).
+  final Future<void> Function()? onBeforeSignOut;
 
   /// 로그아웃을 눌렀다 (`logOut`).
   final void Function()? onUserLogout;
@@ -142,6 +146,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (!mounted || (left.isNotEmpty && !await _confirmUnsaved(left))) {
         return;
       }
+      await widget.onBeforeSignOut?.call();
       if (!mounted) {
         return;
       }

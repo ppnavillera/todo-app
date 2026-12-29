@@ -284,6 +284,15 @@ class TypedJournal {
     }
   }
 
+  /// [gone] 인 할 일의 「항목 추가」 글 말고 남은 것이 있는가.
+  bool hasEntriesBesidesAddsOf(bool Function(String taskId) gone) =>
+      _allKeys().any((key) {
+        final parts = _parts(key);
+        return parts != null &&
+            parts[1] == userId &&
+            !(parts[4].startsWith(_addPrefix) && gone(parts[3]));
+      });
+
   /// 이 계정의 기록이 남아 있는가: 저장이 끝나지 않은 글이다 (다른 탭·닫힌 페이지의 것 포함). [eraseForLogout] 은 모두 지운다.
   bool get hasEntries => _allKeys().any((key) => _parts(key)?[1] == userId);
 
