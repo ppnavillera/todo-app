@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app_services.dart';
+import 'package:todo_app/app/reminder_tap.dart';
 import 'package:todo_app/app/sync_session.dart';
 import 'package:todo_app/data/sync/typed_journal.dart';
 import 'package:todo_app/features/auth/auth_service.dart';
@@ -139,6 +140,7 @@ class AppTestBed {
       harness = harness ?? SyncHarness.create() {
     services = AppServices(
       auth: auth,
+      reminderTaps: reminderNotifier == null ? null : (ReminderTapCenter(reminderNotifier)..start()),
       openSession: (userId) {
         openSessionCalls++;
         return session = SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, reminderNotifier: reminderNotifier, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: openJournal?.call() ?? journalStorage, readTimeZoneName: readTimeZoneName);
