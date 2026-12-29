@@ -216,6 +216,48 @@ void main() {
     await closeApp(tester, bed);
   });
 
+  testWidgets('§5.11.7 ⋮ 「삭제」: 저장에 실패한 제목을 원래 글로 되돌렸으면 남은 글이 없어 지운다', (
+    tester,
+  ) async {
+    final store = _SlowStore();
+    final bed = await _open(tester, const Size(500, 900), store: store);
+    await openRow(tester, '장보기');
+    store.broken = '치던 제목';
+    await tester.tap(detailTitleField);
+    await tester.pump();
+    await tester.enterText(detailTitleField, '치던 제목');
+    await advanceApp(tester, bed, const Duration(seconds: 3)); // 자동 저장이 실패한다
+    expect(find.text(str.saveFailedNotice), findsOneWidget);
+    await tester.enterText(detailTitleField, '장보기');
+    await advanceApp(tester, bed, const Duration(seconds: 3));
+    await tester.pump(noticeToastDuration);
+    await tester.tap(detailBodyField);
+    await tester.pump();
+    await tester.enterText(detailBodyField, '치던 본문');
+    await tester.pump();
+    await tester.tap(semantics('상세 더보기'));
+    await _later(tester);
+    store.gate = Completer<void>(); // 본문 저장이 끝나기 전에 뒤로간다
+    await tester.tap(semantics('삭제'));
+    await _later(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(detailRoot, findsNothing);
+    store.gate!.complete();
+    store.gate = null;
+    await _later(tester);
+    expect(find.text(str.saveFailedNotice), findsNothing);
+    expect(semantics('되돌리기'), findsOneWidget);
+    await advanceApp(tester, bed, undoNoticeDuration);
+    final row = bed.harness.remote.serverTaskById('t1')!;
+    expect(row['title'], '장보기');
+    expect(row['content'], '치던 본문');
+    expect(row['deleted_at'], isNotNull);
+    store.broken = null;
+    await closeApp(tester, bed);
+  });
+
   testWidgets('§5.11.7 삭제를 준비하는 동안 같은 줄을 눌러도 상세가 열리지 않는다', (tester) async {
     final store = _SlowStore();
     final bed = await _open(tester, const Size(500, 900), store: store);

@@ -1382,11 +1382,19 @@ class TaskDetailViewState extends State<TaskDetailView>
   /// 저장 전 검증은 하지 않는다 (`validateTitleBeforeSave` = false: 빈 제목도, 1000자 제목도 그대로 나간다, §5.2 [추정]).
   /// 보낼 것이 없으면 앞의 저장이 끝날 때까지를 돌려준다.
   Future<void> _save(String id, String title, String body) {
+    final texts = _texts;
+    final content = normalizeContent(body);
+    // 저장에 실패한 칸을 원래 글로 되돌렸다: 남은 글이 없으므로 실패도 없다. 남겨 두면 「삭제」가 거절된다.
+    if (texts.title.saving == 0 && title == texts.title.seen) {
+      texts.title.failed = false;
+    }
+    if (texts.content.saving == 0 &&
+        content == normalizeContent(texts.content.seen)) {
+      texts.content.failed = false;
+    }
     if (!_savableTitle(title)) {
       return _lastSave;
     }
-    final texts = _texts;
-    final content = normalizeContent(body);
     final changes = <String, String>{
       if (title != texts.title.seen) 'title': title,
       if (content != normalizeContent(texts.content.seen)) 'content': content,
