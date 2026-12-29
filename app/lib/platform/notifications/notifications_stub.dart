@@ -1,4 +1,6 @@
 import 'reminder_notifier.dart';
 
-/// 웹 알림은 아직 없다.
+/// 알림이 없는 곳.
+const bool remindersNeedOpenTab = false;
+
 ReminderNotifier? createReminderNotifier() => null;

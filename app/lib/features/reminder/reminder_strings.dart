@@ -123,6 +123,9 @@ String? _offsetWords(ReminderTrigger trigger) {
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
+/// 웹의 알림 선택 창에 적는 한계 (B-flutter §4.1, ITEM-183 원문).
+const String webOpenTabNotice = '웹은 탭이 열려 있을 때만 알림';
+
 /// 못 울린 알림의 본문 (§5.10.5 뒤, 원본 기기 알림 기록. 5C 계약 D-다). 보통 알림은 본문이 없다.
 const String missedReminderBody = '놓친 할일';
 

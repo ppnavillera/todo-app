@@ -52,6 +52,7 @@ class ReminderScheduler {
   Future<void> _zoneReady = Future<void>.value();
   ScheduledTask? _later;
   StreamSubscription<List<JsonRow>>? _rows;
+  StreamSubscription<void>? _ticks;
   String? _savedZone;
 
   /// 세션 시작. 할 일 읽기는 여기서 바로 건다(큰 당겨오기의 트랜잭션 뒤에 서지 않게). 계산은 [zoneReady] 뒤에 한다.
@@ -66,11 +67,11 @@ class ReminderScheduler {
       store.setDeviceValue(deviceValueLoggedOut, '').catchError((Object _) {}),
     );
     _zoneReady = _bounded(zoneReady ?? timeZones.refresh(), reminderZoneWait);
-    _rows = store.watchRows('tasks').listen(
-      (_) => _requestSoon(),
-      onError: (Object _) {},
-    );
+    _rows = store
+        .watchRows('tasks')
+        .listen((_) => _requestSoon(), onError: (Object _) {});
     timeZones.addListener(_requestSoon);
+    _ticks = notifier.replanTicks.listen((_) => unawaited(request()));
     unawaited(request());
   }
 
@@ -139,8 +140,11 @@ class ReminderScheduler {
     _later = null;
     timeZones.removeListener(_requestSoon);
     final rows = _rows;
+    final ticks = _ticks;
     _rows = null;
+    _ticks = null;
     await rows?.cancel();
+    await ticks?.cancel();
   }
 
   /// [work] 가 끝나거나 [limit] 이 지나면 끝난다. 오류는 삼킨다.
@@ -209,6 +213,7 @@ class ReminderScheduler {
       userId: userId,
       exact: exact,
       freshStart: _fresh,
+      window: notifier.window,
       unreadable: input.unreadable,
     );
     final failed = await applyReminders(

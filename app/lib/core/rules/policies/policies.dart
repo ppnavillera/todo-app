@@ -884,6 +884,12 @@ const bool detailReminderMarkNeedsUpcoming = true;
 /// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 웹이 예약하는 구간: 다음 24시간.
 const Duration reminderWebWindow = Duration(hours: 24);
 
+/// §5.10.3 (B-flutter §4.1 「1분마다」, ITEM-183) 웹이 지난 알림을 확인하는 간격.
+const Duration reminderWebCheckInterval = Duration(minutes: 1);
+
+/// §5.10.3 (새로 정함 〔바뀔 수 있음〕) 웹이 「띄운 기록」을 남겨 두는 기간. 오래 멈췄던 다른 탭이 같은 것을 다시 띄우지 않게 한다.
+const Duration reminderWebShownMemory = Duration(days: 30);
+
 /// §2 S9 목록 행의 왼쪽 밀기 — [추정] 원본에서 거리를 재지 않았다. 「날짜」 단추 폭의 이 비율 이상 밀고 놓으면 단추가 남는다
 /// (빠르게 튕겨도 남는다). 끝까지 밀어 바로 실행하는 것은 스프린트 6. 사용처: `task_list/row_date_action.dart`.
 const double rowSwipeOpenFraction = 0.5;

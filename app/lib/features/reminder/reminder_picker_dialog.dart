@@ -7,6 +7,7 @@ import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/reminder_time/reminder_time.dart';
+import '../../platform/notifications/notifications.dart';
 import '../quick_date/date_layout.dart';
 import '../quick_date/date_widgets.dart';
 import '../quick_date/line_icons.dart';
@@ -29,6 +30,7 @@ Future<List<String>?> showReminderPicker(
   required int proLimit,
   required DateTime now,
   List<String> recent = const [],
+  bool openTabNotice = remindersNeedOpenTab,
 }) => showDialog<List<String>>(
   context: context,
   barrierColor: popupScrimColor,
@@ -41,6 +43,7 @@ Future<List<String>?> showReminderPicker(
     proLimit: proLimit,
     now: now,
     recent: recent,
+    openTabNotice: openTabNotice,
   ),
 );
 
@@ -55,6 +58,7 @@ class ReminderPickerDialog extends StatefulWidget {
     required this.proLimit,
     required this.now,
     this.recent = const [],
+    this.openTabNotice = false,
   });
 
   final bool isAllDay;
@@ -65,6 +69,9 @@ class ReminderPickerDialog extends StatefulWidget {
   final int proLimit;
   final DateTime now;
   final List<String> recent;
+
+  /// 탭이 열려 있을 때만 알림이 오는 곳(웹)이면 그 안내를 적는다.
+  final bool openTabNotice;
 
   @override
   State<ReminderPickerDialog> createState() => _ReminderPickerDialogState();
@@ -278,6 +285,14 @@ class _ReminderPickerDialogState extends State<ReminderPickerDialog> {
               ),
             ),
           ),
+          if (widget.openTabNotice)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
+              child: Text(
+                rm.webOpenTabNotice,
+                style: TextStyle(fontSize: 13, color: dateFaintColor),
+              ),
+            ),
           DialogActions(
             actions: [
               (str.dialogCancel, () => Navigator.of(context).pop()),

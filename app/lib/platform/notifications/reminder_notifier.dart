@@ -1,6 +1,6 @@
 /// 기기 알림의 인터페이스 (B-flutter §4.1, §2 `lib/platform/`). 화면과 규칙은 플러그인을 모르고 이것만 본다.
 ///
-/// 순수 Dart: 안드로이드 구현은 `android/`, 시험의 가짜는 `test/support/fake_notifier.dart`.
+/// 순수 Dart: 안드로이드 구현은 `android/`, 웹은 `web_reminder_notifier.dart`, 시험의 가짜는 `test/support/fake_notifier.dart`.
 library;
 
 import '../../core/rules/reminder_time/schedule_reconcile.dart';
@@ -18,6 +18,12 @@ class ReminderTap {
 }
 
 abstract interface class ReminderNotifier {
+  /// 예약해 두는 구간 (안드로이드 14일, 웹 24시간 — B-flutter §4.1).
+  Duration get window;
+
+  /// 다시 맞춰야 할 때 (웹의 1분 확인). 안드로이드는 주기 작업이 따로 있어 없다.
+  Stream<void> get replanTicks;
+
   /// 앱이 켜져 있는 동안 누른 것. 앱을 켠 누름은 [launchTap] 이 준다.
   Stream<ReminderTap> get taps;
 

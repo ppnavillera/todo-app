@@ -48,11 +48,19 @@ void _onResponse(NotificationResponse response) {
 /// 정확한 알람 권한이 없을 때 플러그인이 주는 오류 코드.
 const String _exactDenied = 'exact_alarms_not_permitted';
 
+const bool remindersNeedOpenTab = false;
+
 ReminderNotifier? createReminderNotifier() =>
     Platform.isAndroid ? AndroidReminderNotifier() : null;
 
 class AndroidReminderNotifier implements ReminderNotifier {
   AndroidReminderNotifier();
+
+  @override
+  Duration get window => reminderScheduleWindow;
+
+  @override
+  Stream<void> get replanTicks => const Stream<void>.empty();
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
