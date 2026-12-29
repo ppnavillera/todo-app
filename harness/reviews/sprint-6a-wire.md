@@ -147,3 +147,60 @@ Opus 검토의 지적을 고쳤다. 위 절과 다르면 이 절이 맞다.
 - `sprint-5b-fix.md` 의 「끝날 때」 마감 줄을 `ecf7155` 에 맞게 고쳤다.
 
 고치기 전 실패는 `6a-ae-before.log` 8개와 낡은 당겨오기 시험 1개.
+
+## 2단계: 삭제 대기와 ↶ 배선
+
+### 만든 것
+
+- 세션마다 `UndoQueue` 하나(`app/task_actions.dart`, `TaskActions`). 삭제·완료·「계획 취소」와 ↶ 가 여기를 지난다.
+- 앱 시작: `replayDeletes()` 를 마친 뒤에 `engine.start()`. 다시 넣는 동안 `flush`·`pull` 은 아무것도 하지 않는다. 안드로이드 백그라운드 엔진은 `SyncSession` 을 만들지 않아 부르지 않는다. 웹의 `DeleteJournal` 저장소는 엔진과 세션이 같은 것 하나를 쓴다.
+- 완료 안내 줄 대신 왼쪽 아래 글 없는 ↶ (접근성 이름 「되돌리기」).
+- 목록 줄의 삭제 단추는 삭제 대기. 상세 ⋮ 에 「계획 취소」(열린 할 일, 노트 제외)·「삭제」.
+- 상세에서 지우거나 포기할 때: 제목·본문·항목 저장, 안 더한 「항목 추가」 글 더하기, 태그 칸 글 맡기기, 닫기, 그 뒤 처리. 저장하지 못하면 `saveFailedNotice` 를 보이고 아무것도 하지 않는다.
+- 서버에 없는 할 일은 치던 글을 저장한 **뒤에** 영구 삭제를 묻는다 (목록 줄, 상세 ⋮ 모두). 지우려고 닫을 때는 kept 넣기를 다시 보내지 않는다.
+- 확정: 유지 시간이 지남, 앱 숨김(hidden·paused), 설정 화면, 상세 전체 화면.
+
+### 고친 파일과 함수 (`app/lib/`)
+
+5C 와 겹칠 수 있는 곳:
+
+- `app/sync_session.dart`: `actions` 필드, `start()`, `_startEngine()`(새), `end()`, `dispose()`.
+- `app/production_services.dart`: `journalStorage` 하나를 엔진(`deleteStorage`)과 세션이 같이 씀.
+- `data/sync/sync_engine.dart`: `changeStatus()`(새), `_replaying`, `flush()`, `pull()`.
+- `data/sync/sync_engine_delete.dart`: `replayDeletes()` (첫 await 전에 문을 닫고 `ensureOpen` 을 안에서 기다림).
+
+그 밖:
+
+- `app/task_actions.dart`(새), `app/home_shell.dart`(↶ 층, 생명주기, 설정, 대기 중인 할 일 안 열기), `app/detail_host.dart`(`_DetailSheetFrame._setExpanded`·`dispose`), `app/layout.dart`(`undoButtonNarrowLift` 로 이름 바꿈).
+- `features/task_list/inbox_screen.dart`: 완료·삭제를 `actions` 로, `noticeHost` 대신 `undoOutside`, `SessionUndoLayer`(새).
+- `features/task_detail/task_detail_view.dart`: `_saveForLeaving`, `_closeForDelete`, `_deleteFromMenu`, `_abandon`(새), `_unbind`·`_leaveAll`·`_openChild`, `_menuEntries`.
+- 지움: `features/task_list/complete_notice.dart`, `a11yCompleteNotice`·`taskCompletedNotice`·`undoButton` 문구, 정책 `taskCompletedNoticeText`.
+
+### 시험
+
+- 새 시험: `test/data/sync/status_change_test.dart`, `test/app/delete_replay_test.dart`, `test/features/task_list/delete_undo_test.dart`, `test/features/task_detail/delete_from_detail_test.dart`.
+- 구현 전 실패(`harness/checks/artifacts/`, git 제외): `6a2-status-before.log`·`6a2-list-before.log`·`6a2-ui-before.log`·`6a2-replay-before.log`. 목록 시험 7개 중 2개는 구현 전에도 통과했다(실패를 보지 못한 시험이다). A21(저장한 뒤 영구 삭제 묻기)은 배선 중에 따로 써서 실패를 본 뒤 고쳤다.
+- 옛 모양을 보던 시험을 바꿨다: `complete_test`(안내 줄 → ↶, 접근성·서랍 시험도 ↶ 기준), `permanent_delete_test`·`inbox_screen_test`(유지 시간을 흘림), `priority_pin_test`·`popup_shape_test`(⋮ 에 두 줄), `screen_strings_test`·`policies_test`, `sync_session_recovery_test`(엔진 시작이 한 박자 늦음).
+- `flutter analyze` 문제 없음. `test/app test/features test/data/sync test/core/rules/undo test/core/rules/policies test/architecture` 통과. 전체 시험·Chrome 시험은 돌리지 않았다.
+
+### 가정과 지금의 동작 (다음 단계 전까지)
+
+- **대기 중인 줄이 목록·메뉴 개수에 그대로 보인다**(숨기기는 다음 단계). 그 줄의 체크·열기는 무시하고 삭제를 다시 눌러도 아무 일이 없다.
+- **유지 시간 안에 로그아웃·세션 끝이 오면 삭제가 버려지고 할 일이 남는다.** 다음 단계에서 `confirmHeldDeletes` 를 잇는다(D5). 그 전의 1T 단추는 바로 지웠다.
+- ↶ 가 되돌리지 못하면(확정이 시작됨, 상태가 달라짐) 말 없이 단추만 사라진다. spec 에 문구가 없다. 확정이 실패하면 대기를 버리고 저장소 오류 줄을 보인다.
+- 상세의 체크 상자로 완료한 것은 전처럼 ↶ 가 없다.
+- 반복 할 일의 「계획 취소」는 완료와 같은 막음 안내를 보인다. ⚠1(반복 끝내기와 ↶)은 6A-2 의 조건으로 남는다.
+- `harness/reviews/plan-6-check.md` 는 이 작업 폴더에 없어 읽지 못했다.
+
+### 시험하지 못한 것, 기기와 웹에서 볼 것
+
+- 실제 탭 숨김·닫기·새로고침에서 삭제 기록이 남고 다음 시작에 한 번만 지워지는가. 탭 두 개.
+- 안드로이드: 최근 앱에서 밀어 끄기, 백그라운드 전환 때의 확정, TalkBack 에서 ↶.
+- ↶ 의 위치: 서랍의 「추가」 줄, 키보드, 상세 패널·시트와의 겹침. 하단 시트 상세(전체 화면 아님)를 연 동안 ↶ 는 시트 뒤에 있다.
+- 평가자 검사 스크립트 중 안내 줄 글자를 찾는 것(`sprint-4A-2-q100.mjs` 등)과 삭제 뒤 바로 사라짐을 보는 것은 새 동작과 맞지 않는다. 생성자는 고치지 않았다.
+
+### 물을 것
+
+1. ↶ 가 되돌리지 못했을 때 알릴 것인가. 추천: 지금은 알리지 않는다(원본 문구 없음).
+2. 「계획 취소」가 하위 할 일도 닫아야 하는가. spec 에 없어 그 할 일만 바꾼다. 추천: 그대로 두고 원본을 확인한다.
+3. 「계획 취소」를 완료된 할 일에도 보일 것인가. 추천: 지금처럼 열린 할 일에만.
