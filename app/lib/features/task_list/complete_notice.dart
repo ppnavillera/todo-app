@@ -4,6 +4,13 @@ import 'package:flutter/material.dart';
 
 import '../../app/screen_strings.dart' as str;
 
+/// 목록 화면 밖에서 완료한 것. 같은 할 일을 다시 완료해도 알 수 있게 새 객체를 넘긴다.
+class CompletedElsewhere {
+  CompletedElsewhere(this.taskId);
+
+  final String taskId;
+}
+
 /// 완료 직후 안내 줄이 떠 있는지와 「되돌리기」를 눌렀을 때 할 일 (ITEM-185). 값이 있으면 안내가 보인다.
 ///
 /// 안내 줄은 서랍(메뉴)과 그 가림막 **위**에 떠야 한다 (4A-2 계약 단계 4, Q100). 서랍은 위쪽 틀의 `Scaffold` 에 있으므로

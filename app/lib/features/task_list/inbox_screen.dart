@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,6 +40,7 @@ class InboxScreen extends ConsumerStatefulWidget {
     required this.wide,
     this.onOpenMenu,
     this.noticeHost,
+    this.completedElsewhere,
     this.onOpenTask,
   });
 
@@ -56,6 +58,9 @@ class InboxScreen extends ConsumerStatefulWidget {
 
   /// 완료 안내 줄을 위쪽 틀이 서랍 위에 그릴 때 그 틀이 준 상태 (좁은 화면). 없으면 이 화면 안에서 그린다 (넓은 화면).
   final CompleteNoticeHost? noticeHost;
+
+  /// 목록 밖에서 완료했다(알림의 「완료」): 그 할 일의 완료 안내를 띄운다.
+  final ValueListenable<CompletedElsewhere?>? completedElsewhere;
 
   @override
   ConsumerState<InboxScreen> createState() => _InboxScreenState();
@@ -91,6 +96,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   @override
   void initState() {
     super.initState();
+    widget.completedElsewhere?.addListener(_onCompletedElsewhere);
     // 화면 진입 (00 §8.1 당겨오는 때).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -149,6 +155,17 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     if (!mounted) {
       return;
     }
+    _showCompleteNotice(id);
+  }
+
+  void _onCompletedElsewhere() {
+    final completed = widget.completedElsewhere?.value;
+    if (completed != null && mounted) {
+      _showCompleteNotice(completed.taskId);
+    }
+  }
+
+  void _showCompleteNotice(String id) {
     _noticeHost.value = () {
       _closeCompleteNotice();
       unawaited(_reopen(id));
@@ -186,6 +203,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
 
   @override
   void dispose() {
+    widget.completedElsewhere?.removeListener(_onCompletedElsewhere);
     _completeNoticeTimer?.cancel();
     _ownNoticeHost?.dispose();
     widget.noticeHost
