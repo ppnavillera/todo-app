@@ -9,21 +9,16 @@ import 'dart:async';
 import '../core/clock/clock.dart';
 import '../core/clock/scheduler.dart';
 import '../core/rules/policies/policies.dart';
-import '../core/rules/reminder_time/schedule_plan.dart';
 import '../core/rules/reminder_time/schedule_reconcile.dart';
 import '../data/local/local_store.dart';
 import '../data/remote/remote.dart';
-import '../data/schedule/reminder_source.dart';
-import '../data/schedule/schedule_columns.dart';
+import '../data/schedule/reminder_apply.dart';
 import '../features/reminder/reminder_strings.dart' as str;
 import '../platform/notifications/reminder_notifier.dart';
 import 'app_time_zones.dart';
 
-/// 기기 전용 값의 열쇠: 본체가 읽은 기기 시간대 이름. 이름을 읽지 못하는 주기 작업이 쓴다 (00 §8.4).
-const String deviceValueTimeZone = 'timeZoneName';
-
-/// 바로 띄우기 전에 예약만 지울 때 주는 태그: 우리 알림에는 태그가 없어, 방금 뜬 것은 남는다.
-const String _pendingOnlyTag = 'pending-only';
+export '../data/schedule/reminder_apply.dart'
+    show deviceValueLoggedOut, deviceValueTimeZone;
 
 class ReminderScheduler {
   ReminderScheduler({
@@ -66,6 +61,10 @@ class ReminderScheduler {
     }
     _started = true;
     _preloaded = store.allRows('tasks')..ignore();
+    // 로그아웃 표시를 지운다. 기다리지 않는다(큰 당겨오기 뒤에 서지 않게).
+    unawaited(
+      store.setDeviceValue(deviceValueLoggedOut, '').catchError((Object _) {}),
+    );
     _zoneReady = _bounded(zoneReady ?? timeZones.refresh(), reminderZoneWait);
     _rows = store.watchRows('tasks').listen(
       (_) => _requestSoon(),
@@ -122,9 +121,14 @@ class ReminderScheduler {
   Future<void> clear() async {
     final running = _loop;
     await stop();
+    // 도는 주기 작업이 건 뒤에 보고 취소하게 먼저 적는다. 알림 지우기가 이것을 기다리지는 않는다.
+    final marked = store
+        .setDeviceValue(deviceValueLoggedOut, '1')
+        .catchError((Object _) {});
     await _bounded(() async {
       await running;
       await notifier.cancelAll();
+      await marked;
     }(), reminderCloseWait);
   }
 
@@ -195,97 +199,29 @@ class ReminderScheduler {
       await notifier.cancelAll(); // 떠 있는 앞 사람의 알림까지 지운다
       pending = const [];
     }
-    final sources = <ReminderSource>[];
-    final unreadable = <String>{};
-    for (final row in rows) {
-      try {
-        if (ScheduleColumns.fromRow(row).unreadable) {
-          unreadable.add('${row['id']}');
-        }
-        sources.add(reminderSourceFromRow(row));
-      } on Object {
-        unreadable.add('${row['id']}');
-      }
-    }
+    final input = reminderSourcesOf(rows);
     final exact = await notifier.canScheduleExact();
     final result = reconcileReminders(
-      sources: sources,
+      sources: input.sources,
       pending: pending,
       now: clock.now().toUtc(),
       deviceZone: timeZones.zones.deviceZone,
       userId: userId,
       exact: exact,
       freshStart: _fresh,
-      unreadable: unreadable,
+      unreadable: input.unreadable,
     );
-    var failed = false;
-    final shown = {for (final item in result.show) item.id};
-    for (final id in result.cancel) {
-      if (_stopped) {
-        return;
-      }
-      if (!shown.contains(id)) {
-        try {
-          await notifier.cancel(id);
-        } on Object {
-          failed = true;
-        }
-      }
-    }
-    for (final item in result.schedule) {
-      if (_stopped) {
-        return;
-      }
-      try {
-        await _schedule(item, item.payload);
-      } on ExactAlarmDenied {
-        try {
-          await _schedule(item, item.payload.copyWith(exact: false));
-        } on Object {
-          failed = true;
-        }
-      } on Object {
-        failed = true; // 방금 지난 시각 등. 나머지는 건다.
-      }
-    }
-    for (final item in result.show) {
-      if (_stopped) {
-        return;
-      }
-      try {
-        // 그사이 시스템 알람이 울렸으면 목록에 없다.
-        final still = await notifier.pending();
-        if (!still.any((entry) => entry.id == item.id)) {
-          continue;
-        }
-        await notifier.cancel(item.id, tag: _pendingOnlyTag);
-        await notifier.show(
-          id: item.id,
-          title: item.title,
-          body: item.kind == ImmediateReminderKind.missed
-              ? str.missedReminderBody
-              : null,
-          payload: item.payload.encode(),
-          actions: item.payload.actions,
-          onlyAlertOnce: true,
-        );
-      } on Object {
-        failed = true;
-      }
-    }
+    final failed = await applyReminders(
+      result,
+      notifier: notifier,
+      missedBody: str.missedReminderBody,
+      stopped: () => _stopped,
+    );
     // 걸지 못한 것이 있으면 다음에도 모두 다시 건다: 목록에만 남은 것을 「이미 걸림」으로 넘기지 않게.
-    _fresh = failed && _fresh;
+    if (!_stopped) {
+      _fresh = failed && _fresh;
+    }
   }
-
-  Future<void> _schedule(ScheduledReminder item, ReminderPayload payload) =>
-      notifier.schedule(
-        id: item.id,
-        title: item.title,
-        at: payload.at,
-        payload: payload.encode(),
-        exact: payload.exact,
-        actions: payload.actions,
-      );
 
   void _rememberZone() {
     final name = timeZones.storableName;

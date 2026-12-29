@@ -85,8 +85,9 @@ class MainSessionResponder {
   final Duration refreshTimeout;
 
   Future<Map<String, String>> reply() async {
+    SessionTokens? session;
     try {
-      final session = current();
+      session = current();
       if (session == null) {
         return const {_statusKey: sessionStatusNone};
       }
@@ -101,7 +102,11 @@ class MainSessionResponder {
         ),
       );
     } on Object {
-      return const {_statusKey: sessionStatusError};
+      // 사용자 ID 는 알려 준다: 갱신에 실패해도 그 사람의 알림은 다시 맞춘다 (5C, X4).
+      return {
+        _statusKey: sessionStatusError,
+        if (session != null) _userIdKey: session.userId,
+      };
     }
   }
 
@@ -183,10 +188,14 @@ enum SessionOutcomeKind { granted, noSession, error }
 
 /// [BackgroundSessionSource.obtain] 의 결과.
 class SessionOutcome {
-  const SessionOutcome._(this.kind, this.tokens);
+  const SessionOutcome._(this.kind, this.tokens, [this.userId]);
 
   const SessionOutcome.granted(SessionTokens tokens)
     : this._(SessionOutcomeKind.granted, tokens);
+
+  /// 토큰은 못 얻었지만 누구의 세션인지는 안다(갱신 실패).
+  const SessionOutcome.failed(String? userId)
+    : this._(SessionOutcomeKind.error, null, userId);
 
   static const SessionOutcome noSession = SessionOutcome._(
     SessionOutcomeKind.noSession,
@@ -199,6 +208,9 @@ class SessionOutcome {
 
   final SessionOutcomeKind kind;
   final SessionTokens? tokens;
+
+  /// [SessionOutcomeKind.error] 일 때 알면 그 사용자.
+  final String? userId;
 }
 
 /// 백그라운드 작업의 세션 얻기. 어느 경로인지 `[sync-periodic-pull] session main|storage` 로 남긴다 (값 없음).
@@ -268,7 +280,7 @@ class BackgroundSessionSource {
       case sessionStatusNone:
         return SessionOutcome.noSession;
       default:
-        return SessionOutcome.error;
+        return SessionOutcome.failed(answer[_userIdKey]);
     }
   }
 
@@ -283,12 +295,16 @@ class BackgroundSessionSource {
       return SessionOutcome.granted(stored.tokens);
     }
     // 정확히 한 번만 시도한다. 실패(네트워크·서버 거절)면 저장소 세션을 그대로 두고 error 다.
-    final refreshed = await boundedWait(
-      storage.refreshAndSave(stored),
-      scheduler: scheduler,
-      timeout: requestTimeout,
-    );
-    return SessionOutcome.granted(refreshed);
+    try {
+      final refreshed = await boundedWait(
+        storage.refreshAndSave(stored),
+        scheduler: scheduler,
+        timeout: requestTimeout,
+      );
+      return SessionOutcome.granted(refreshed);
+    } on Object {
+      return SessionOutcome.failed(stored.tokens.userId);
+    }
   }
 }
 

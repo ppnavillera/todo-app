@@ -1,7 +1,7 @@
 /// 주기 작업(백그라운드)의 순수 진입 함수 (00 §8.1 당겨오는 때 「주기 작업」, Q65 (2)·Q69·Q76) — 순수 Dart.
 ///
 /// 한 번 실행하면: 세션을 얻고(없으면 아무것도 안 함) → 그 사용자의 로컬 DB 를 열고 → **한 번만 당겨오고**(구독·보내기·재시도
-/// 타이머·알림 재예약 없음) → DB 를 닫는다. 어떤 오류도 밖으로 내지 않고 결과로 돌려준다. 호출한 쪽(WorkManager 어댑터)은 어느
+/// 타이머 없음) → 알림을 다시 맞추고(`replan`, 당겨오기·토큰 갱신이 실패해도) → DB 를 닫는다. 어떤 오류도 밖으로 내지 않고 결과로 돌려준다. 호출한 쪽(WorkManager 어댑터)은 어느
 /// 결과든 「성공」을 돌려준다(Q76: 다음 주기가 재시도, 당겨오기는 같은 행을 두 번 받아도 `version` 큰 쪽만 남아 멱등이다).
 library;
 
@@ -29,6 +29,7 @@ String _neverNewId() => throw StateError('주기 작업은 새 행을 만들지 
 ///
 /// - [obtainSession]: 세션 얻기 (`BackgroundSessionSource.obtain`). 세션이 없으면 DB 도 원격도 건드리지 않는다.
 /// - [openStore]: 그 사용자의 로컬 DB 열기. [createRemote]: 접근 토큰으로 원격 만들기 (구독하지 않는다).
+/// - [replan]: 알림 맞추기(5C). 당겨오기가 실패해도, 세션을 얻지 못했어도 사용자 ID 를 알면 부른다. 오류는 삼킨다.
 Future<BackgroundPullResult> runPeriodicPull({
   required Future<SessionOutcome> Function() obtainSession,
   required Future<LocalStore> Function(String userId) openStore,
@@ -36,6 +37,7 @@ Future<BackgroundPullResult> runPeriodicPull({
   required Clock clock,
   required Scheduler scheduler,
   required void Function(String line) log,
+  Future<void> Function(LocalStore store, String userId)? replan,
 }) async {
   log('$periodicPullTag start');
   final run = await _run(
@@ -44,6 +46,7 @@ Future<BackgroundPullResult> runPeriodicPull({
     createRemote,
     clock,
     scheduler,
+    replan,
   );
   final detail = run.errorDetail;
   log(
@@ -90,6 +93,7 @@ Future<_Run> _run(
   Remote Function(SessionTokens tokens) createRemote,
   Clock clock,
   Scheduler scheduler,
+  Future<void> Function(LocalStore store, String userId)? replan,
 ) async {
   LocalStore? store;
   SyncEngine? engine;
@@ -99,6 +103,11 @@ Future<_Run> _run(
       case SessionOutcomeKind.noSession:
         return const _Run(BackgroundPullResult.noSession);
       case SessionOutcomeKind.error:
+        final userId = session.userId;
+        if (userId != null && replan != null) {
+          store = await openStore(userId);
+          await _quietly(replan, store, userId);
+        }
         return const _Run(BackgroundPullResult.error);
       case SessionOutcomeKind.granted:
         break;
@@ -114,7 +123,13 @@ Future<_Run> _run(
       sessions: const _NoRefresh(),
       newId: _neverNewId,
     );
-    await engine.pullOnce();
+    try {
+      await engine.pullOnce();
+    } finally {
+      if (replan != null) {
+        await _quietly(replan, store, tokens.userId);
+      }
+    }
     return const _Run(BackgroundPullResult.pulled);
   } on Object catch (e) {
     return _Run(BackgroundPullResult.error, describePullError(e));
@@ -124,6 +139,45 @@ Future<_Run> _run(
       await store?.close();
     } on Object {
       // 닫다 난 오류는 결과를 바꾸지 않는다.
+    }
+  }
+}
+
+/// 맞추기의 실패는 당겨오기의 결과를 바꾸지 않는다. 다음 주기에 다시 한다.
+Future<void> _quietly(
+  Future<void> Function(LocalStore store, String userId) replan,
+  LocalStore store,
+  String userId,
+) async {
+  try {
+    await replan(store, userId);
+  } on Object {
+    // 다음 실행이 다시 한다.
+  }
+}
+
+/// 네트워크 조건이 없는 둘째 주기 작업 (5C 계약 D-나): 저장된 사용자 ID 로 로컬 DB 만 읽어 알림을 맞춘다.
+/// 원격 호출·토큰 갱신이 없다. 세션이 없으면 DB 를 열지 않는다. 어떤 오류도 밖으로 내지 않고 로그도 남기지 않는다.
+Future<void> runPeriodicReplan({
+  required Future<String?> Function() readUserId,
+  required Future<LocalStore> Function(String userId) openStore,
+  required Future<void> Function(LocalStore store, String userId) replan,
+}) async {
+  LocalStore? store;
+  try {
+    final userId = await readUserId();
+    if (userId == null) {
+      return;
+    }
+    store = await openStore(userId);
+    await replan(store, userId);
+  } on Object {
+    // 다음 주기가 다시 한다.
+  } finally {
+    try {
+      await store?.close();
+    } on Object {
+      // 닫다 난 오류는 할 일이 없다.
     }
   }
 }
