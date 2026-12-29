@@ -236,3 +236,47 @@ Opus 검토의 지적을 고쳤다. 위 절과 다르면 이 절이 맞다.
 
 - 엔진 시작이 비동기다: `SyncSession.start()` 는 `replayDeletes()` 를 마친 뒤 `engine.start()` 를 부른다. `start()` 직후에 엔진이 돌고 있다고 가정하면 안 되고, 시험은 한 박자 기다려야 한다.
 - 알림의 「완료」를 화면이 있는 세션에서 처리할 때는 `engine.completeTask` 를 바로 부르지 말고 `session.actions`(`TaskActions.complete`)를 거친다: ↶ 대상이 맞아야 한다.
+
+## 3단계: 로그아웃·세션 끝의 삭제 확정 (D5)
+
+### 만든 것
+
+- 로그아웃 순서: `saveTypedText()` → (남는 글이 있으면 확인, 「취소」면 여기서 끝) → `confirmDeletesForLogout()`(대기 묶음 모두 대기열에 넣고 한 번 보내기) → `signOut`. 확정·보내기의 실패와 시간 초과(`logoutSendTimeoutMs` 5초, 새로 정함)는 로그아웃을 막지 않는다.
+- 세션 끝(만료·계정 바뀜): `end()` 가 동기화를 멈추고 화면의 저장을 부른 뒤 대기 묶음을 대기열에 넣는다. 보내지 않는다. DB 는 그것이 끝난 뒤에 닫는다.
+- **확정하지 못한 삭제는 버린다** (`replayDeletes`, `confirmHeldDeletes`): 기록과 대기 줄도 지운다. 할 일은 남는다. 뒤에 몰래 지우지 않는 것이 규칙이다. 2단계 뒤 고침의 「못 넣은 것의 기록은 남는다」는 이것으로 바뀌었다.
+- ⋮ 「삭제」·「계획 취소」의 저장 중에 상세가 다 닫히면, 마지막 저장을 기다린 뒤 이어서 한다. 저장이 실패했으면 하지 않고 목록의 오류 줄로 알린다.
+- 「완료」의 대기 확인을 `TaskActions.complete` 안으로 옮겼다.
+
+### 지운 할 일의 「항목 추가」 글
+
+- **삭제는 그 글(`add:` 줄, 메모리의 글, 웹 기록)을 지우지 않는다.** 로그아웃 확인 창에서 셀 때만 뺀다: 대기 중이거나, 로컬 행에 `deleted_at` 이 있거나, 이 세션에서 지워 행이 없는 할 일. ↶ 나 삭제 취소로 살아나면 다시 세고 글은 그대로다.
+- 지워지는 때는 전과 같이 스스로 로그아웃할 때다(`eraseTypedText`). 따라서 휴지통에 간 할 일의 안 더한 글은 로그아웃하면 안내 없이 없어지고, 뒤에 복원해도 돌아오지 않는다.
+- 상세를 열지 않고 지운 것도 같은 규칙이다. 하위를 연 채 부모를 지우면 상세를 닫으며 저장하므로 글은 항목이 된다.
+- 빼지 않는 것: 지운 할 일을 부모로 친 빠른 추가의 하위 글, 다른 탭·닫힌 페이지의 웹 기록, 앱을 다시 켠 뒤 남은 「서버에 없던 할 일」의 줄(행이 없어 지웠는지 알 수 없다).
+
+### 고친 파일과 함수 (`app/lib/`)
+
+5C 와 겹칠 수 있는 곳: `app/sync_session.dart`(`actions`, `saveTypedText`, `_goneTasks`, `_saveInto`, `confirmDeletesForLogout`, `end`), `data/sync/sync_engine_delete.dart`(`replayDeletes`, `confirmHeldDeletes`).
+
+그 밖: `app/task_actions.dart`(`confirmAll`, `isGone`, `complete`, `reportFailure`), `app/settings_route.dart`, `features/settings/settings_screen.dart`(`onBeforeSignOut`), `features/task_detail/task_detail_view.dart`(`_saveForLeaving`, `_closeForDelete`, `_deleteFromMenu`, `_save`, `_flushItems`, `_leaveAll`), `features/task_list/inbox_screen.dart`(`_complete`), `data/sync/typed_journal.dart`(`hasEntriesBesidesAddsOf`), 정책 `logoutSendTimeoutMs`.
+
+### 시험
+
+- 새 시험: `test/app/delete_session_end_test.dart`, `test/features/settings/logout_delete_test.dart`. `delete_while_closing_test`(다 닫힌 뒤 저장 4개), `delete_replay_test`(기대값을 「버린다」로).
+- 고치기 전 실패는 `harness/checks/artifacts/6a3-before.log`.
+- `delete_from_detail_test` 에 본문·항목 제목·한도의 저장 실패, 하위를 연 채 지우기, 전체 화면에서 지우기, 화면의 확정 실패를 더했다. 이 6개는 **구현 전에도 통과했다**(이미 있던 동작을 막는 시험).
+
+### 한계
+
+- 설정 화면을 여는 순간 가장 최근 묶음은 이미 확정된다(D4). 로그아웃 확인의 「취소」가 남기는 것은 그 앞의 묶음이다.
+- 백그라운드 격리(`SyncSession` 이 없는 곳)에서의 완료는 대기 중인 삭제를 모른다.
+- 기기·웹에서는 확인하지 않았다. 볼 것: 로그아웃 직전 삭제가 서버 휴지통에 있는가(온라인·오프라인), 세션 만료, 웹에서 탭 두 개.
+
+### 다음 단계(선택 모드)에 남기는 것
+
+- 「준비 중」 ID(`TaskActions._preparing`)는 지금 집합이다. 선택 모드에서 겹치는 삭제가 생기면 **횟수로** 세어야 한다: 하나가 끝나며 다른 것의 표시까지 푼다.
+
+### 5C 가 알아야 할 것 (더함)
+
+- 알림의 「완료」가 화면이 있는 세션을 지나면 `session.actions.complete(id)` 를 부른다. 삭제 대기 중인 할 일(과 그 하위)은 빈 목록이 돌아오고 아무것도 하지 않는다. ↶ 대상도 여기서 정해진다.
+- `TaskActions` 생성자에 `store` 가 더해졌다. `SyncSession.end()` 는 대기 중인 삭제를 대기열에 넣는다.
