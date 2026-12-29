@@ -577,7 +577,7 @@ class SyncEngine {
   ///
   /// **중복 방지 (Q33 (1))**: 이미 `deleted_at` 이 켜졌거나 보류 중인 `trash_tasks` 에 든 행은 다시 넣지 않는다.
   Future<void> deleteTask(String id) async {
-    final plan = await planDelete([id]);
+    final plan = await _planDelete([id], stored: false);
     if (plan != null) {
       await confirmDelete(plan);
     }

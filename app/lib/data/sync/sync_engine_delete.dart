@@ -127,7 +127,14 @@ class DeletePlan {
 
 extension SyncEngineDelete on SyncEngine {
   /// [ids] 와 그 자손을 지울 준비를 한다. 아무것도 저장하지 않는다. 지울 것이 없으면 null.
-  Future<DeletePlan?> planDelete(Iterable<String> ids) async {
+  Future<DeletePlan?> planDelete(Iterable<String> ids) =>
+      _planDelete(ids, stored: true);
+
+  /// [stored] 가 거짓이면 저장소의 줄을 두지 않는다: 바로 확정하는 삭제는 다른 엔진이 끼어들 대기가 없다.
+  Future<DeletePlan?> _planDelete(
+    Iterable<String> ids, {
+    required bool stored,
+  }) async {
     final plan = await _store.transaction(() async {
       final kept = await _unsavedTaskIds();
       final entries = await _store.queueEntries();
@@ -187,7 +194,9 @@ extension SyncEngineDelete on SyncEngine {
               id,
         },
       );
-      await _store.applyDrafts(put: {plan._rowKey: plan._state()});
+      if (stored) {
+        await _store.applyDrafts(put: {plan._rowKey: plan._state()});
+      }
       return plan;
     });
     if (plan != null) {
@@ -466,7 +475,9 @@ extension SyncEngineDelete on SyncEngine {
         for (final id in tree.detach)
           if (plan._rootOf.containsKey(byId[id]?['parent_id'])) id,
       ]);
-      await _store.applyDrafts(remove: [plan._rowKey]);
+      if (state != null) {
+        await _store.applyDrafts(remove: [plan._rowKey]);
+      }
       if (ids.isEmpty) {
         return;
       }
