@@ -12,9 +12,12 @@ import '../data/sync/typed_replay.dart';
 import '../platform/background_sync/background_sync_api.dart';
 import '../platform/files/file_picker_port.dart';
 import '../platform/links/link_opener_port.dart';
+import '../platform/notifications/reminder_notifier.dart';
 import 'app_pro.dart';
 import 'app_time_zones.dart';
 import 'draft_rows.dart';
+import 'reminder_permissions.dart';
+import 'reminder_scheduler.dart';
 import 'unsaved_texts.dart';
 
 /// 로그인한 사용자 한 명의 로컬 DB·동기화 엔진 묶음. 로그아웃되거나 다른 사용자로 바뀌면 닫는다 (Q32).
@@ -28,6 +31,7 @@ class SyncSession {
     this.filePicker,
     this.linkOpener,
     this.readTimeZoneName,
+    this.reminderNotifier,
     this.clock = const SystemClock(),
     this.scheduler = const SystemScheduler(),
     JournalStorage? journalStorage,
@@ -59,6 +63,40 @@ class SyncSession {
 
   /// 기기의 IANA 시간대 이름 읽기 (플랫폼, 00 §8.4). 없으면(일부 시험) 읽기 실패와 같다.
   final Future<String?> Function()? readTimeZoneName;
+
+  /// 기기 알림 (B-flutter §4.1). 웹과 대부분의 시험은 없다.
+  final ReminderNotifier? reminderNotifier;
+
+  /// 알림을 할 일에 맞춘다. 알림이 없는 곳에서는 null.
+  late final ReminderScheduler? reminders = reminderNotifier == null
+      ? null
+      : ReminderScheduler(
+          notifier: reminderNotifier!,
+          store: store,
+          userId: userId,
+          clock: clock,
+          scheduler: scheduler,
+          timeZones: timeZones,
+        );
+
+  /// 알림을 저장한 뒤의 권한 요청·안내. 알림이 없는 곳에서는 null.
+  late final ReminderPermissions? reminderPermissions = reminderNotifier == null
+      ? null
+      : ReminderPermissions(notifier: reminderNotifier!, store: store);
+
+  final _reminderSaved = StreamController<void>.broadcast();
+
+  /// 알림이 있는 일정을 저장했다. 화면이 듣고 권한을 묻는다.
+  Stream<void> get reminderSaved => _reminderSaved.stream;
+
+  void noteReminderSaved() {
+    if (!_closed) {
+      _reminderSaved.add(null);
+    }
+  }
+
+  /// 앞 묶음이 다른 계정이었다: 그 계정의 예약과 떠 있는 알림을 지운다. `AuthGate` 가 [start] 전에 정한다.
+  bool clearReminders = false;
 
   /// 화면이 「오늘」을 정할 때 쓰는 시계 (메뉴 개수). 테스트는 가짜 시계를 넣는다.
   final Clock clock;
@@ -109,8 +147,10 @@ class SyncSession {
   late final SyncLifecycleObserver _lifecycle = SyncLifecycleObserver(
     engine,
     // 백그라운드 작업이 같은 DB 파일에 쓴 행을 앞으로 올 때 다시 읽는다 (Q71 (2)). 그 사이 닫힌 다른 탭의 치던 글도 저장한다.
+    onForeground: (foreground) => reminders?.setBackground(!foreground),
     onResumed: () {
-      unawaited(timeZones.refresh()); // 기기 시간대가 바뀌었을 수 있다 (00 §8.4)
+      // 기기 시간대(00 §8.4)와 알림 권한이 바뀌었을 수 있다.
+      unawaited(timeZones.refresh().then((_) => reminders?.request()));
       unawaited(store.notifyExternalChanges());
       unawaited(_restoreTyped());
     },
@@ -138,9 +178,13 @@ class SyncSession {
       }
     }();
     trackClosing(_draftsLoaded);
+    final zoneRead = timeZones.refresh(); // 기다리지 않는다: 읽기 전의 「오늘」은 기기 시계의 달력이다
+    // 알림도 당겨오기보다 먼저 할 일을 읽는다.
+    reminders
+      ?..clearFirst = clearReminders
+      ..start(zoneReady: zoneRead);
     engine.start();
     pro.watch();
-    unawaited(timeZones.refresh()); // 기다리지 않는다: 읽기 전의 「오늘」은 기기 시계의 달력이다
     unawaited(backgroundSync?.start());
     journal?.eraseOtherUsers();
     unawaited(_restoreTyped());
@@ -314,12 +358,25 @@ class SyncSession {
     quickAddDrafts.flushOpen();
     final journal = this.journal;
     if (_loggedOut || (journal?.erasedSinceOpened ?? false)) {
+      _clearOnLogout();
       return null;
     }
     // 웹: 치던 「항목 추가」 글은 기록 장치가 갖고 있다가 다시 넣는다. 두 곳에서 되살리면 항목과 칸에 두 번 생긴다.
     return journal != null && store.isPersistent
         ? unsaved.withoutChecklistAdd()
         : unsaved;
+  }
+
+  /// 로그아웃으로 끝났다: 예약·떠 있는 알림을 지우고 주기 작업을 취소한다. `signOut` 의 성공에 기대지 않는다.
+  void _clearOnLogout() {
+    final clearing = reminders?.clear();
+    if (clearing != null) {
+      trackClosing(clearing);
+    }
+    final periodic = backgroundSync?.cancelPeriodic();
+    if (periodic != null) {
+      trackClosing(periodic);
+    }
   }
 
   Future<void> dispose() async {
@@ -334,6 +391,13 @@ class SyncSession {
       _closing.clear();
       await Future.wait(pending);
     } while (_closing.isNotEmpty);
+    // 끊긴 세션: 저장이 끝난 상태로 한 번 맞춘다. 다음 묶음이 열리기 전에 끝내 앞 계정의 것이 뒤에 걸리지 않게.
+    if (_ending) {
+      await reminders?.finish();
+    } else {
+      await reminders?.stop();
+    }
+    unawaited(_reminderSaved.close());
     if (!_written.isCompleted) {
       _written.complete();
     }

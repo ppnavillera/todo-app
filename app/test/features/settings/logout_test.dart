@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app.dart';
 import 'package:todo_app/features/auth/auth_service.dart';
-import 'package:todo_app/features/settings/logout.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/rows.dart';
@@ -86,40 +85,17 @@ void main() {
     await closeApp(tester, bed);
   });
 
-  test('00 §8.1 Q76 임시 logOut 은 signOut 다음에 주기 작업 취소를 한 번 부른다', () async {
-    final order = <String>[];
-    final auth = _OrderedAuth(order);
-    await logOut(auth: auth, backgroundSync: _OrderedSync(order));
-    expect(order, ['signOut', 'cancelPeriodic']);
+  testWidgets('00 §8.1 Q76 임시 · 5C 세션이 지워진 채 signOut 이 던져도 주기 작업은 취소한다', (tester) async {
+    final (:bed, :sync) = await openSignedIn(tester);
+    bed.auth.signOutFailureAfterClear = const AuthFailure(invalidCredentials: false, message: '서버 요청 실패');
+    await openSettings(tester);
+    await tester.tap(semantics('로그아웃'));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+
+    expect(semantics('이메일로 로그인'), findsOneWidget);
+    expect(sync.cancels, 1);
+    await closeApp(tester, bed);
   });
-
-  test('00 §8.1 Q76 임시 logOut 은 주기 동기화가 없는 플랫폼(웹)에서도 signOut 만 하고 끝난다', () async {
-    final order = <String>[];
-    await logOut(auth: _OrderedAuth(order));
-    expect(order, ['signOut']);
-  });
-}
-
-class _OrderedAuth extends FakeAuthService {
-  _OrderedAuth(this.order);
-
-  final List<String> order;
-
-  @override
-  Future<void> signOut() async {
-    order.add('signOut');
-    await super.signOut();
-  }
-}
-
-class _OrderedSync extends FakeBackgroundSync {
-  _OrderedSync(this.order);
-
-  final List<String> order;
-
-  @override
-  Future<void> cancelPeriodic() async {
-    order.add('cancelPeriodic');
-    await super.cancelPeriodic();
-  }
 }

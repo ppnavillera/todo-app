@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_services.dart';
 import '../../app/screen_strings.dart' as s;
-import '../../platform/background_sync/background_sync_api.dart';
 import '../auth/auth_service.dart';
 import 'logout.dart';
 
@@ -16,7 +15,6 @@ import 'logout.dart';
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({
     super.key,
-    this.backgroundSync,
     required this.pro,
     required this.onSetPro,
     this.onSaveTyped,
@@ -24,7 +22,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
     this.onLogoutFailed,
   });
 
-  final BackgroundSync? backgroundSync;
 
   /// Pro 사용 중인가. 스위치는 이 값을 보인다.
   final ValueListenable<bool> pro;
@@ -147,7 +144,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       }
       await logOut(
         auth: ref.read(appServicesProvider).auth,
-        backgroundSync: widget.backgroundSync,
         onUserLogout: widget.onUserLogout,
         onLogoutFailed: widget.onLogoutFailed,
       );

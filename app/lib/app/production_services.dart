@@ -14,6 +14,7 @@ import '../platform/background_sync/background_sync.dart';
 import '../platform/connectivity/connectivity.dart';
 import '../platform/files/files.dart';
 import '../platform/links/links.dart';
+import '../platform/notifications/notifications.dart';
 import '../platform/run_presence/run_presence.dart';
 import '../platform/send_lock/send_lock.dart';
 import '../platform/time_zone/time_zone.dart';
@@ -73,6 +74,7 @@ AppServices createProductionServices({
         filePicker: createFilePicker(),
         linkOpener: createLinkOpener(),
         readTimeZoneName: readDeviceTimeZoneName,
+        reminderNotifier: createReminderNotifier(), // 안드로이드 알림 (B-flutter §4.1)
         backgroundSync:
             createBackgroundSync(), // 안드로이드: 주기 당겨오기 작업 등록 + 본체 세션 응답 (Q65·Q70), 웹: 아무것도 안 함
       );

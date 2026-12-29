@@ -101,8 +101,14 @@ class _AuthGateState extends ConsumerState<AuthGate> {
     );
   }
 
+  /// 이번 실행에서 마지막으로 연 계정.
+  String? _lastUserId;
+
   void _opened(SyncSession session) {
     _session = session;
+    session.clearReminders =
+        _lastUserId != null && _lastUserId != session.userId;
+    _lastUserId = session.userId;
     final kept = _kept;
     _kept = null;
     if (kept != null && kept.userId == session.userId) {
