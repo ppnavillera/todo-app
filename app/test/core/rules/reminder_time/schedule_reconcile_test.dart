@@ -708,5 +708,28 @@ void main() {
       expect(r.schedule.single.payload.taskId, 'b5268');
       expect(r.schedule.single.id, isNot(pending.single.id));
     });
+
+    test('5C-1 고정 시간대를 「기기 시간대 따름」으로 고친 것은 놓친 것이 아니다', () {
+      final pending = booked(zoneOf(seoul), [
+        task('t1', zone: newYork),
+      ], at: '2027-06-10T07:00');
+      final r = inSeoul(
+        DateTime.utc(2027, 6, 10, 5),
+        pending,
+        sources: [task('t1', floating: true)],
+      );
+      expect(r.cancel, [pending.single.id]);
+      expect(r.show, isEmpty);
+    });
+
+    test('5C-1 모르는 시간대 이름은 기기를 따르는 것이라 놓친 것이다', () {
+      final sources = [task('t1', zone: 'Nowhere/City')];
+      final r = inSeoul(
+        DateTime.utc(2027, 6, 10, 5),
+        booked(zoneOf(newYork), sources),
+        sources: sources,
+      );
+      expect(r.show.single.kind, ImmediateReminderKind.missed);
+    });
   });
 }
