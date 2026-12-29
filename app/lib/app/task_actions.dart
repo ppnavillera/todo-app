@@ -314,7 +314,7 @@ class TaskActions extends ChangeNotifier {
     }
     // 하위부터: 부모가 먼저 닫으면 고른 하위에 자기 완료가 남지 않는다.
     completing.sort((a, b) => _depth(b, rows).compareTo(_depth(a, rows)));
-    final bulk = _engine.beginBulk();
+    final bulk = _engine.beginBulk([for (final row in targets) row['id']! as String]);
     final changes = <_Change>[];
     var failed = 0;
     for (final id in completing) {
@@ -362,21 +362,21 @@ class TaskActions extends ChangeNotifier {
     return repeating;
   }
 
-  /// 선택 모드의 「이동」 (§5.11.11, Q105). 한도에 닿으면 하나도 옮기지 않는다.
-  Future<MoveResult> move(Iterable<String> ids, String listId) async {
-    final (:targets, rows: _) = await _targets(ids);
-    if (targets.isEmpty) {
-      return MoveResult.notAllowed;
-    }
-    final bulk = _engine.beginBulk();
+  /// 선택 모드의 「이동」 (§5.11.11, Q105). 한도에 닿으면 하나도 옮기지 않는다. [gone] 은 고른 뒤 창을 연 사이 보기에서
+  /// 사라진 것의 수: 지워진 것과 함께 바꾸지 못한 수에 든다 (결A14).
+  Future<MoveResult> move(
+    Iterable<String> ids,
+    String listId, {
+    int gone = 0,
+  }) async {
+    final wanted = {...ids};
+    final (:targets, rows: _) = await _targets(wanted);
+    final moving = [for (final row in targets) row['id']! as String];
+    final bulk = _engine.beginBulk(moving);
     try {
-      return await _engine.moveTasksToList(
-        [for (final row in targets) row['id']! as String],
-        listId,
-        bulk: bulk,
-      );
+      return await _engine.moveTasksToList(moving, listId, bulk: bulk);
     } finally {
-      await _engine.endBulk(bulk);
+      await _engine.endBulk(bulk, failed: gone + wanted.length - moving.length);
     }
   }
 

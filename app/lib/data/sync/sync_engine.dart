@@ -150,9 +150,10 @@ class SyncEngine {
   int _bulkCount = 0;
 
   /// 일괄 동작을 시작한다. 그 동작의 쓰기마다 돌려준 값을 `bulk` 로 넘기고, 다 넣은 뒤 [endBulk] 를 부른다.
-  String beginBulk() {
+  /// 실패 개수는 [targets](고른 할 일) 가운데서만 센다.
+  String beginBulk(Iterable<String> targets) {
     final id = '${_newId()}|${_bulkCount++}';
-    _bulks[id] = _Bulk();
+    _bulks[id] = _Bulk({...targets});
     return id;
   }
 
@@ -196,7 +197,8 @@ class SyncEngine {
         continue;
       }
       _bulks.remove(id);
-      final count = group.missed.length + group.local;
+      final count =
+          group.missed.intersection(group.targets).length + group.local;
       if (count > 0 && !_notices.isClosed) {
         _notices.add(SyncNotice(SyncNoticeKind.bulkFailed, count: count));
       }
@@ -3668,6 +3670,11 @@ class RpcGoal {
 
 /// 일괄 동작 하나의 실패 셈 (결A14).
 class _Bulk {
+  _Bulk(this.targets);
+
+  /// 고른 할 일. 함께 바뀌는 하위는 세지 않는다.
+  final Set<String> targets;
+
   /// 아직 쓰기를 넣는 중.
   bool open = true;
 

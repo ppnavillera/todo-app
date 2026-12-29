@@ -350,6 +350,72 @@ void main() {
     await closeApp(tester, bed);
   });
 
+  /// 다른 기기에서 지운 것을 당겨온다.
+  Future<void> otherDeletes(
+    WidgetTester tester,
+    AppTestBed bed,
+    List<String> ids,
+  ) async {
+    await tester.runAsync(() async {
+      final remote = bed.harness.remote;
+      bed.harness.clock.advance(const Duration(seconds: 5));
+      for (final id in ids) {
+        final row = remote.serverTaskById(id)!;
+        row
+          ..['deleted_at'] = remote.nowText
+          ..['version'] = (row['version']! as int) + 1
+          ..['changed_at'] = remote.nowText;
+      }
+      await bed.harness.engine.pull();
+      await bed.harness.engine.idle();
+    });
+    await settle(tester, rounds: 10);
+  }
+
+  for (final gone in [1, 2]) {
+    testWidgets('§5.11.11 결A14 이동 창을 연 사이 $gone개가 사라지면 그 수를 알린다', (tester) async {
+      final bed = await open(
+        tester,
+        seed: (bed) =>
+            bed.harness.remote.addList(listRow('list-other', '장볼 곳')),
+      );
+      await longPress(tester, '장보기');
+      await press(tester, cs.a11ySelectRow('책 반납'));
+      await press(tester, cs.a11ySelectionMove);
+      await tester.pumpAndSettle();
+      await settle(tester, rounds: 10);
+      await tester.pumpAndSettle();
+      await otherDeletes(tester, bed, ['t1', if (gone == 2) 't2']);
+      await tester.tap(find.text('장볼 곳').last);
+      await tester.pumpAndSettle();
+      await settle(tester, rounds: 12);
+      expect(find.text('$gone개의 작업을 바꾸지 못했습니다.'), findsOneWidget);
+      expect(
+        server(bed, 't2', 'list_id'),
+        gone == 2 ? SyncHarness.inboxId : 'list-other',
+      );
+      await closeApp(tester, bed);
+    });
+
+    testWidgets('§5.6 결A14 날짜 창을 연 사이 $gone개가 사라지면 그 수를 알린다', (tester) async {
+      final bed = await open(tester);
+      await longPress(tester, '장보기');
+      await press(tester, cs.a11ySelectRow('책 반납'));
+      await press(tester, cs.a11ySelectionDate);
+      await tester.pumpAndSettle();
+      await otherDeletes(tester, bed, ['t1', if (gone == 2) 't2']);
+      await tester.tap(semantics('내일'));
+      await tester.pumpAndSettle();
+      await settle(tester, rounds: 12);
+      expect(find.text('$gone개의 작업을 바꾸지 못했습니다.'), findsOneWidget);
+      expect(
+        server(bed, 't2', 'start_local'),
+        gone == 2 ? isNull : isNotNull,
+      );
+      await closeApp(tester, bed);
+    });
+  }
+
   testWidgets('§5.11.7 A7 선택 모드에서 ↶ 는 아래 줄을 가리지 않는다', (tester) async {
     final bed = await open(tester, size: const Size(1400, 900));
     await swipeDelete(tester, '장보기');

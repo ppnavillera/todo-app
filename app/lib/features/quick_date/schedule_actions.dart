@@ -526,10 +526,16 @@ Future<bool> openBulkQuickDate(
     }
   }
 
-  final bulk = session.engine.beginBulk();
-  var failed = 0;
-  for (final id in stillShown([...seen.keys])) {
-    final row = seen[id]!;
+  // 창을 연 사이 보기에서 사라진 것도 바꾸지 못한 것이다 (결A14).
+  final shown = stillShown(ids);
+  final bulk = session.engine.beginBulk(shown);
+  var failed = ids.length - shown.length;
+  for (final id in shown) {
+    final row = seen[id];
+    if (row == null) {
+      failed++;
+      continue;
+    }
     try {
       if (ScheduleColumns.fromRow(row).unreadable ||
           await _rejectionOf(session, id) != null) {

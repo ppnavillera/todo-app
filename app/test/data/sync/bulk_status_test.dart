@@ -228,6 +228,22 @@ void main() {
     expect(await local('t0', 'status'), 'completed');
   });
 
+  test('§5.11.6 결A14 실패 개수는 고른 것만 센다 (함께 닫는 하위는 세지 않는다)', () async {
+    await start(
+      extra: {
+        'p': {},
+        'c': {'parent_id': 'p'},
+        'g': {'parent_id': 'c'},
+      },
+    );
+    await offline();
+    await actions.toggleStatus(['p', 't0']);
+    bed.other('tasks', 'p', {'title': '남p'});
+    await online();
+    expect(server('p', 'status'), 'open');
+    expect(bulkCounts(), [1]);
+  });
+
   group('§5.11.11 선택 이동', () {
     void otherList() => bed.h.remote.addList(
       listRow('list-other', '다른 목록'),

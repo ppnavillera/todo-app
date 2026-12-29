@@ -371,9 +371,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       return false;
     }
     await _guarded(() async {
+      final ids = [for (final t in selected) t.id];
+      final shown = _stillShown(ids);
       final result = await session.actions.move(
-        _stillShown([for (final t in selected) t.id]),
+        shown,
         picked,
+        gone: ids.length - shown.length,
       );
       if (result != MoveResult.limitReached) {
         return;
