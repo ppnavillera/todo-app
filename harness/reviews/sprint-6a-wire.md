@@ -481,3 +481,65 @@ Opus 검토의 지적을 고쳤다. 위 절과 다르면 이 절이 맞다.
 ### 기기에서 볼 것
 
 - (검토 권장 3) 단추를 열어 둔 줄을 같은 방향으로 다시 끌면 조금만 더 가도 끝까지 민 것이 된다(폭 360 에서 오른쪽은 약 70dp 를 더 끌면 완료, 왼쪽은 약 40dp 를 더 끌면 날짜 창). 실수가 잦으면 다시 끌 때의 거리를 처음부터 다시 재는 쪽을 본다.
+
+## 6단계: 선택 모드
+
+6A-1 의 마지막 단계다. 통과 판정은 평가자의 몫이다.
+
+### 만든 것
+
+- 들어가기: 할 일 줄과 완료 칸 줄을 길게 눌렀다 떼기, 오른쪽 클릭, ⋮ 「선택」(「0 선택됨」). ⋮ 순서는 「완료된 할일 숨기기」·구분선·「그룹 및 정렬」·「선택」(A92).
+- 끌어 순서를 바꾸는 보기에서는 길게 누르기 인식기를 두지 않고, 끌기 목록이 「움직이지 않고 뗐다」를 판정한다(결A10, `judgeLongPress`).
+- 일괄 「완료」·「취소 완료」, 「이동」, 「날짜」, 「삭제」, ↶. 나가기는 ←, 뒤로가기, 메뉴에서 다른 보기 고르기, 동작 뒤. 좁은 화면에서는 선택 중 서랍 끌기를 끈다.
+- 실패 개수 안내 「N개의 작업을 바꾸지 못했습니다.」(결A14, decisions-6 다): 다 보낸 뒤 한 번.
+
+### 바꾼 파일과 함수 (`app/lib/`)
+
+- `app/task_actions.dart`: `toggleStatus`, `move`, `_targets`, `_preparing` 을 횟수로, `_Change` 를 목록으로(`_undo`).
+- `data/sync/sync_engine.dart`: `beginBulk`·`endBulk`·`noticeBulkFailed`·`_missBulk`·`_settleBulks`, `completeTask`·`reopenTask` 의 `bulk`, 수정 항목의 `_bulk` 표시.
+- `data/sync/sync_engine_detail.dart`: `moveTasksToList`(한 트랜잭션, 한도는 합쳐서 한 번). `moveTaskToList` 는 이것을 부른다.
+- `data/sync/sync_engine_schedule.dart` `saveSchedule(bulk:)`, `sync_notice.dart` `bulkFailed`·`count`, `sync_notice_line.dart`, `screen_strings.dart` `bulkFailedNotice`.
+- `features/quick_date/`: `showQuickDatePopup(many:, canClear:)`, `QuickDateCellPicked`, `openBulkQuickDate`. `core/rules/quick_date` `quickCellEnabled(canClear:)`.
+- `features/task_list/inbox_screen.dart`: `_enterSelection`, `_selectionView`, `_stillShown`, `_dateSelected`, `_moveSelected`, `_toggleSelected`, `_deleteTasks`, ⋮ 를 `OverflowMenuButton` + `listOptionEntries` 로.
+- `features/task_list/list_body.dart` `onEnterSelection`, `completed_card.dart` `onEnterSelection`, `task_selection_screen.dart` `_drop`(접은 묶음은 선택에서 뺀다).
+- `features/common/swipe_row.dart` `longPressEnters`, 오른쪽 클릭 인식기는 접근성에서 뺌. `selection_widgets.dart` `selectionBarHeight`. `app/home_shell.dart`.
+- 정책: `bulkDatePickerFirstYear`·`bulkDatePickerLastYear` (새로 정함).
+
+### 시험
+
+- 새 `test/data/sync/bulk_status_test.dart`(100개 일괄 완료의 일부 실패 포함), `test/features/task_list/selection_test.dart`.
+- 화면 시험은 화면을 잇기 전 18개 중 16개 실패(`harness/checks/artifacts/6a6-ui-before.log`). 통과한 2개는 A29(끌기, 막는 시험)와 안내 줄 시험(그때 엔진·안내 줄은 이미 만든 뒤)이다. 자료 시험(`bulk_status_test`)은 구현 뒤에 처음 돌려 실패를 보지 못했다. 「겹친 삭제 준비」 하나는 `_preparing` 을 집합으로 되돌려 실패를 확인했다.
+- `two_device_delete_fuzz_test`: 「선택」 편(여러 개 삭제, 일괄 완료·취소 완료·↶, 대기는 하나)을 더했고 상태 비교를 넣었다. 1000 씨앗으로 네 편 통과.
+- 바뀐 옛 시험: `sort_sheet_test` 의 ⋮ 항목(「선택」이 더해짐).
+
+### 가정
+
+- 일괄 「날짜」의 「날짜 선택」은 날짜만 고르는 달력이다. 시각·반복·알림은 할 일마다의 것을 둔다. 「반복 건너뛰기」는 누를 수 없다. 「날짜」에는 ↶ 가 없다(계약에 없다). 이동에도 없다.
+- 접은 묶음의 줄은 선택에서 뺀다(개수·동작 대상을 보이는 것과 같게). 접힌 머리의 원을 누르면 다시 고른다.
+- ↶ 에서 남이 상태를 바꾼 것은 말없이 둔다. 상태가 그대로인데 되돌리지 못한 것(목록 한도 등)은 개수를 알린다.
+- 노트는 일괄 완료에서 말없이 건너뛴다. 반복 할 일은 두고 5A 문구를 한 번 보이며 실패 수에 넣지 않는다(decisions-6 9).
+
+### 한계
+
+- 실패 개수는 메모리에 둔다. 다 보내기 전에 앱을 다시 켜면 개수 안내는 없고 할 일마다의 안내만 남는다. 일괄 이동이 앞의 보류 수정과 합쳐진 경우 덜 셀 수 있다(시험 없음).
+- `_seeds` 를 늘려 만든 중간 변형(대기 삭제를 셋 이상 동시에 쥠)에서, 남이 제목을 고친 하위가 부모 삭제에 딸려 안내 없이 휴지통에 갔다(씨앗 406). 화면은 대기를 하나만 쥐고 대기 중인 것은 고를 수 없어 닿지 않는 순서로 판단했다. 탭 셋 이상이 같은 저장소를 쓰는 웹에서는 확인하지 않았다.
+
+### 시험하지 못한 것
+
+- 전체 시험·Chrome·빌드·기기·웹·실제 서버는 돌리지 않았다.
+- 일괄 「날짜」의 「날짜 선택」·「삭제」 갈래, 일괄 날짜의 실패 개수, 이동의 한도 안내 화면, 완료 칸 「더보기」 뒤의 줄에서 들어가기, 하위 단계 끌기 목록에서 길게 눌러 떼기.
+
+### 남은 일
+
+- **⚠1 은 6A-2 의 조건이다**: `_bumpLaterRpcs` 가 날짜 비교 없이 뒤 RPC 의 기대 version 을 올린다.
+- A96 이동 창의 폴더 접기·「+ 목록 추가」, A93~A95 줄 모양.
+- 오른쪽 클릭의 「밀기 단추 메뉴」(spec-ext §15.5)는 E6 몫이다. 지금 오른쪽 클릭은 선택으로 들어간다(ITEM-193).
+- Q215·Q220(decisions-6 바)은 6A-1 로 정했지만 이 단계에서 하지 않았다.
+- 서버 변경(`sprint-6a-sql-draft.md`)은 승인 대기.
+- 위 「사람이 정할 것」(키보드·화면 읽기에서 줄의 동작)은 그대로다.
+
+### 기기와 웹에서 볼 것
+
+- 안드로이드: 길게 눌러 떼면 선택, 누른 채 움직이면 순서 바꾸기(손 떨림이 `longPressDragSlop` 안에 드는가), 선택 중 뒤로가기 제스처, TalkBack 의 「길게 누르기」.
+- 웹: 오른쪽 클릭(브라우저 메뉴가 뜨지 않는가), 넓은 화면의 ↶ 위치, 달력 창.
+- 평가자 검사 스크립트 가운데 ⋮ 「목록 옵션」의 항목을 누르는 것은 메뉴 모양이 바뀌어 확인이 필요하다.
