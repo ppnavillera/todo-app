@@ -401,3 +401,59 @@ Opus 검토의 지적을 고쳤다. 위 절과 다르면 이 절이 맞다.
 1. §5.5·Q85 「부모를 완료하면 미완료 자손을 모두 완료한다」의 예외로, 삭제 대기 중인 하위와 그 아래는 닫지 않게 했다. ↶ 하면 완료된 부모 밑에 미완료 하위가 남고, 삭제가 충돌로 취소돼도 같다. 추천: 지금처럼 예외로 둔다. 지우려던 것을 말없이 완료로 바꾸지 않는 쪽이고, 남은 하위는 화면에서 바로 완료할 수 있다. 명세에 한 줄 더할지 정한다.
 
 고친 뒤 `flutter analyze` 문제 없음, `test/data/sync test/features/task_list test/app test/features/task_detail test/features/settings test/core/rules/list_rules test/architecture` 통과. 전체 시험·Chrome·기기·웹은 돌리지 않았다.
+
+## 5단계: 밀기
+
+선택 모드, 6A-2, 6B 는 하지 않았다. 태그 칸, 하위 할 일 창, 상세 ⋮, 엔진·동기화 코드는 바꾸지 않았다. 서버 변경 없음.
+
+### 만든 것
+
+- 목록의 할 일 줄(체크리스트 항목 줄과 완료 칸 제외)을 `SwipeRow` 로 감쌌다. 짧게 밀면 단추가 남고(오른쪽 「완료」·「상단 고정」, 왼쪽 「이동」·「삭제」·「날짜」), 오른쪽 끝 = 「완료」, 왼쪽 끝 = 「날짜」. 어떤 거리·속도에서도 삭제는 바로 실행하지 않는다.
+- 마우스를 올리면 같은 단추 다섯 개가 제목·날짜 글자 위에 겹친다(줄의 자리와 접기 표시는 그대로, 단추 32dp).
+- 「삭제」는 진동 뒤 `TaskActions.delete`(삭제 대기, 영구 삭제 확인, ↶). 「완료」는 `TaskActions.complete`(준비·대기 중 거름, `skip`, ↶)이고 줄을 420ms 숨긴다. 「상단 고정」은 `pinTask`·`unpinTask` 와 「상단 고정됨」 알림. 「이동」은 상세의 이동 창(`showMoveDialog`). 「날짜」는 5A 의 빠른 지정.
+- 반복 할 일의 「완료」(단추·끝까지)는 5A 의 안내만 하고 줄을 숨기지 않는다.
+- 노트와 열려 있지 않은 줄에는 「완료」가 없고 끝까지 밀어도 완료하지 않는다. 방금 완료해 150/420ms 남은 줄은 밀리지 않는다.
+- 삭제를 준비·대기 중인 할 일에는 어떤 밀기 동작도 하지 않는다.
+- 열어 둔 줄은 그 줄 밖을 누르면 닫힌다(5A 와 같게). 한 번에 한 줄만 열린다.
+- **1T 임시 삭제 단추(`{제목} 삭제`)와 5A 의 「날짜」 하나짜리 밀기(`row_date_action.dart`)를 없앴다** (6A 4장 3, A9).
+
+### 바꾼 파일과 함수 (`app/lib/`)
+
+- `features/common/swipe_row.dart`: `builder`(마우스 단추를 줄 안에 겹침), `canComplete`, `hidesOnComplete`, 밖 누름 닫기.
+- `features/task_list/list_body.dart`: `onSwipe`(`onDate`·`trailingOf` 를 대신함), `_rowWidget`, `SwipeRowGroup`.
+- `features/task_list/inbox_screen.dart`: `_onSwipe`, `_deleting`, `_togglePin`, `_move`, `_delete`, `_guarded`, `_complete(hold:)`, 알림 층. `_TaskRowActions` 삭제.
+- `features/task_list/task_row.dart`: `hover`(`trailing`·`onDate` 를 대신함).
+- `features/menu/menu_data.dart` `holdCompleting(ids, [hold])`, `core/rules/list_rules/menu_model.dart` `MenuTaskRow.pinned`.
+- 지움: `row_date_action.dart`, 정책 `rowSwipeOpenFraction`, 문구 `rowDateActionText`. 새 값은 없다(밀기 거리·속도는 6-pre 의 `policies.dart` 그대로).
+
+### 시험
+
+- 새 `test/features/task_list/swipe_test.dart`, `test/support/swipe_steps.dart`. 구현 전 17개 중 13개 실패(`harness/checks/artifacts/6a5-before.log`). 나머지 4개(튕김에 삭제 없음, 세로·가장자리 끌기, 길게 눌러 끌기, 빠진 줄의 다음 줄)는 밀기가 없어도 통과한다: 막는 시험이다. 「끝까지 미는 중에 줄이 빠짐」과 「한 번에 한 줄」은 구현 뒤에 더해 실패를 보지 못했다.
+- 삭제 단추를 누르던 시험들은 밀어서 「바로 삭제」로 바꿨고, `row_date_test` 는 새 밀기에 맞췄다.
+- `flutter analyze` 문제 없음. `test/features test/app test/core/rules/{list_rules,policies,swipe,undo} test/architecture` 를 돌려 7개 실패(옛 삭제 단추를 누르던 `delete_from_detail_test`·`delete_while_closing_test`), 두 파일을 고쳐 다시 돌려 통과. 그 뒤 전체 묶음은 다시 돌리지 않았다. 전체 시험·Chrome·빌드·기기·웹·실제 서버는 돌리지 않았다.
+
+### 가정
+
+- 진동은 `HapticFeedback.vibrate`(밀어 나온 「삭제」에만, 마우스 단추는 없음).
+- 이동 창은 상세와 같은 지금의 창이다. A96(폴더 접기, 「+ 목록 추가」)은 하지 않았다.
+- 노트에는 「완료」를 두지 않는다(노트에는 체크 상자도 없다).
+
+### 한계
+
+- **밀어서 부모를 완료하면 하위도 완료되고, ↶ 는 부모만 되돌린다** (체크 상자와 같음, Q85·D11). 실수로 끝까지 밀었을 때 하위는 완료 칸에서 하나씩 풀어야 한다. 삭제 대기 중인 하위는 닫지 않는다(4단계).
+- 부모를 「상단 고정」·「이동」하면 그 아래의 삭제 대기 중인 하위도 함께 바뀐다(자손까지 바꾸는 기존 동작). ↶ 로 살아난 하위는 부모와 같은 목록·고정 상태다.
+- 손가락으로 밀지 않는 사용(화면 읽기, 키보드)은 목록에서 이 단추들에 닿지 못한다. 삭제 단추가 없어져, 그 경우 삭제는 상세 ⋮ 뿐이다.
+- 마우스로 줄을 **끌어도** 밀린다(5A 의 「날짜」 밀기와 같음). 오른쪽 끝까지 끌면 완료된다.
+- 좁은 2단(폭 600 근처)에서는 마우스 단추 다섯 개가 제목 대부분을 덮어 제목을 눌러 열 자리가 좁다.
+- 끌어 순서를 바꾸는 보기에서는 위 줄이 빠지면 열어 둔 단추가 닫히고, 420ms 숨김 중인 둘째 줄이 남은 시간 동안 완료 모양으로 다시 보일 수 있다(시험 없음).
+
+### 기기와 웹에서 볼 것
+
+- 안드로이드: 왼쪽 가장자리 끌기에서 메뉴가 열리는가(A4), 뒤로가기 제스처와의 겹침, 세로 스크롤 중에 줄이 밀리지 않는가, 끝까지 거리의 느낌, 진동, TalkBack.
+- 웹: 마우스 올림 단추의 모양·위치와 잘못 누르기, 「상단 고정」 알림이 「+」·↶ 를 가리는가, 마우스 끌기 밀기.
+- 평가자 검사 스크립트 중 `{제목} 삭제` 를 누르는 것(`sprint-3.mjs`, `3C-fix`, `4B-1`, `5A-*`, `5B`, `sync-acceptance.mjs`, `3B`·`3C`·`4A-2`·`4B-1` 안드로이드 등)은 `{제목} 바로 삭제`(먼저 밀거나 마우스를 올림)로 바꿔야 한다. 생성자는 고치지 않았다. 파일 목록은 낱말 검색의 것이라 확인이 필요하다.
+
+### 물을 것
+
+1. 화면 읽기·키보드에서 줄의 동작에 닿는 길을 둘 것인가. 추천: 선택 모드 다음에, 줄에 접근성 동작(완료·삭제·이동)을 더한다.
+2. PC 웹에서 마우스 끌기 밀기를 끌 것인가(spec-ext §15.5 「PC 웹은 … 긴 스와이프 구분은 없다」). 추천: 밀기는 터치·펜만 받고 마우스는 올림 단추만. 계약 A1 은 「모바일 폭」이라 웹 모바일 손가락 밀기는 남는다.
