@@ -66,7 +66,10 @@ typedef QueuedEdit = ({
   bool typingNow,
 });
 
-/// 글 필드 [fields] 를 같은 행의 쌓인 수정 [chain](보내는 순서) 전체로 판정한다 (00 §8.3, Q178·Q179).
+/// 글이 아니면서 쌓인 수정 전체로 판정하는 할 일 필드 (6B D18, 결B14, Q211). 값이 그대로 견줘지고 「치는 글」 예외가 없다.
+const Set<String> chainValueFields = {'priority', 'tags', 'list_id'};
+
+/// 필드 [fields] 를 같은 행의 쌓인 수정 [chain](보내는 순서) 전체로 판정한다 (00 §8.3, Q178·Q179).
 ///
 /// - `kept`: 지지 않는 필드. 서버 값이 내 것 가운데 하나(첫 수정 전의 값이거나 내가 쓴 값, 응답만 잃은 수정도 여기다)라 남의
 ///   변경이 아니거나, 마지막 수정이 지금 치는 글이다.
@@ -97,8 +100,13 @@ judgeTextChain({
       edits.first.base[field],
       for (final edit in edits) edit.changes[field],
     ];
-    final ownValue = mine.any((value) => sameText(value, server[field]));
-    if (edits.last.typingNow || ownValue) {
+    final isValue = chainValueFields.contains(field);
+    final ownValue = mine.any(
+      (value) => isValue
+          ? deepEquals(value, server[field])
+          : sameText(value, server[field]),
+    );
+    if ((!isValue && edits.last.typingNow) || ownValue) {
       kept.add(field);
       if (!ownValue) {
         overwritten[field] = server[field];

@@ -24,11 +24,6 @@ enum _Field { title, content, item, priority, tags, list }
 
 const _textFields = {_Field.title, _Field.content, _Field.item};
 
-/// 글이 아니고 2번 고친 「같은 필드」 칸 6개는 고치지 않았다 (계약 Q178·Q179 절, open-questions). 표의 기대와 달리 둘째 값이 서버 값을
-/// 덮고 안내는 첫 수정의 것만 뜬다: 아래 단언은 **지금 동작**을 적어 둔 것이다.
-bool _knownGap(_Field field, int edits, bool same) =>
-    !_textFields.contains(field) && edits == 2 && same;
-
 class _World {
   _World._(this.h);
 
@@ -246,7 +241,8 @@ void main() {
               final typing =
                   (field == _Field.title || field == _Field.content) &&
                   !restart;
-              final lost = same && !typing && !_knownGap(field, edits, same);
+              // 글이 아닌 필드를 2번 고친 칸도 서버 값이 남는다 (6B D18·결B14, Q211 — 6A-1 에서 고쳤다).
+              final lost = same && !typing;
               // 치는 글이 이길 때 덮이는 남의 글은 보관하고 알린다 (사람 결정 2026-12-25, Q210).
               final theirsKept = same && typing;
               final expected = lost ? spec.theirs : mine;
@@ -264,7 +260,7 @@ void main() {
               }
               expect(
                 w.changed,
-                lost || theirsKept || _knownGap(field, edits, same) ? 1 : 0,
+                lost || theirsKept ? 1 : 0,
                 reason: '「다른 기기에서 바뀜」 수',
               );
               expect(

@@ -2180,7 +2180,10 @@ class SyncEngine {
     required Set<String> deadRuns,
     required ConflictResolution resolution,
   }) async {
-    final fields = _textFieldsOf(table);
+    final fields = {
+      ..._textFieldsOf(table),
+      if (table == 'tasks') ...chainValueFields,
+    };
     if (fields.isEmpty) {
       return (lost: <String, Object?>{}, overwritten: <String, Object?>{});
     }
@@ -2255,12 +2258,19 @@ class SyncEngine {
     }
     for (final field in verdict.lost.keys) {
       resolution.resend.remove(field);
+      if (field == 'list_id') {
+        resolution.resend.remove('parent_id');
+      }
       resolution.serverWins.add(field);
     }
     for (final MapEntry(key: other, value: judged) in compared.entries) {
       final drop = judged.intersection(verdict.lost.keys.toSet());
       if (drop.isEmpty) {
         continue;
+      }
+      // 목록 이동이 지면 함께 바꾼 부모 연결도 뺀다: 다른 목록의 부모를 가리키게 두지 않는다.
+      if (drop.contains('list_id')) {
+        drop.add('parent_id');
       }
       final changes = Map<String, Object?>.from(
         other.payload['changes']! as Map,
