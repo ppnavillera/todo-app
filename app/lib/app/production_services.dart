@@ -20,6 +20,7 @@ import '../platform/send_lock/send_lock.dart';
 import '../platform/time_zone/time_zone.dart';
 import '../platform/typed_journal/typed_journal_storage.dart';
 import 'app_services.dart';
+import 'reminder_tap.dart';
 import 'sync_session.dart';
 
 /// 실제 서비스 연결: `Supabase.initialize` 가 끝난 뒤에 부른다.
@@ -33,8 +34,13 @@ AppServices createProductionServices({
     client,
     redirectTo: resetPasswordRedirectUrl(),
   );
+  // 로그인 전의 누름도 받아야 하므로 묶음 밖에 하나 둔다. 안드로이드가 아니면 null.
+  final tapNotifier = createReminderNotifier();
   return AppServices(
     auth: auth,
+    reminderTaps: tapNotifier == null
+        ? null
+        : (ReminderTapCenter(tapNotifier)..start()),
     openSession: (userId) {
       // 웹에서 브라우저가 영속 저장을 막으면 메모리 DB 로 내려간다 — 그 사실이 mode 로 들어온다 (ITEM-110).
       final mode = LocalStorageMode();

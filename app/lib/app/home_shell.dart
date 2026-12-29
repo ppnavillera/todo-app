@@ -9,12 +9,14 @@ import '../core/rules/list_rules/list_rules.dart' show MenuTarget, SpecialList;
 import '../features/menu/menu_data.dart';
 import '../features/menu/menu_panel.dart';
 import '../features/reminder/reminder_prompts.dart';
+import '../features/reminder/reminder_strings.dart' as reminder_str;
 import '../features/task_list/complete_notice.dart';
 import '../features/task_list/inbox_screen.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
 import 'detail_host.dart';
 import 'layout.dart';
+import 'reminder_tap.dart';
 import 'settings_route.dart';
 import 'sync_session.dart';
 
@@ -36,6 +38,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   /// 패널을 「전체」 보기에서 열었는가 (열 때 정한다).
   bool _panelFromAll = false;
+  final _completed = ValueNotifier<CompletedElsewhere?>(null);
+  ReminderTapCenter? _taps;
+  bool _handlingTaps = false;
   late final MenuModel _model;
   late final SyncSession _session;
 
@@ -50,6 +55,51 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       timeZones: _session.timeZones,
     )..start();
     _reminderSaved = _session.reminderSaved.listen((_) => _askPermissions());
+    final taps = _taps = ref.read(appServicesProvider).reminderTaps;
+    if (taps != null) {
+      taps.addListener(_handleTaps);
+      // 로그인 전에 안내로 끝낸 누름은 다시 처리하지 않게 적어 둔다.
+      unawaited(
+        rememberReminderTaps(
+          _session.store,
+          taps.handledKeys,
+        ).catchError((Object _) {}),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) => _handleTaps());
+    }
+  }
+
+  /// 누른 알림을 하나씩 처리한다 (B-flutter §4.1, §5.11.6).
+  Future<void> _handleTaps() async {
+    final taps = _taps;
+    if (taps == null || _handlingTaps) {
+      return;
+    }
+    _handlingTaps = true;
+    try {
+      while (mounted && !_session.ended) {
+        final next = taps.take();
+        if (next == null) {
+          break;
+        }
+        await handleReminderTap(
+          next,
+          center: taps,
+          store: _session.store,
+          engine: _session.engine,
+          scheduler: _session.scheduler,
+          userId: _session.userId,
+          alive: () => mounted && !_session.ended,
+          openDetail: _openDetail,
+          completed: (id) => _completed.value = CompletedElsewhere(id),
+          gone: () => ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text(reminder_str.tapGoneNotice)),
+          ),
+        );
+      }
+    } finally {
+      _handlingTaps = false;
+    }
   }
 
   StreamSubscription<void>? _reminderSaved;
@@ -72,6 +122,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   void dispose() {
+    _taps?.removeListener(_handleTaps);
+    _completed.dispose();
     unawaited(_reminderSaved?.cancel());
     _reminderNotices.dispose();
     _model.dispose();
@@ -170,6 +222,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                       model: _model,
                       wide: true,
                       onOpenTask: _openDetail,
+                      completedElsewhere: _completed,
                     ),
                   ),
                 ),
@@ -220,6 +273,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
             noticeHost: _noticeHost,
             onOpenTask: _openDetail,
+            completedElsewhere: _completed,
           ),
         );
         return Stack(

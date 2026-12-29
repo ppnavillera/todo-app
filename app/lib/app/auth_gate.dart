@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/auth/login_screen.dart';
+import '../features/reminder/reminder_strings.dart' as reminder_str;
 import 'app_services.dart';
 import 'home_shell.dart';
+import 'reminder_tap.dart';
 import 'session_routes.dart';
 import 'sync_session.dart';
 import 'unsaved_texts.dart';
@@ -62,6 +64,35 @@ class _AuthGateState extends ConsumerState<AuthGate> {
       // Q72 임시: 갱신이 네트워크로 실패한 오류도 여기로 온다 — 받은편지함을 그대로 두고, 로그아웃(null) 이벤트만 로그인 화면으로 보낸다.
       onError: (Object _) {},
     );
+    _taps = ref.read(appServicesProvider).reminderTaps
+      ?..addListener(_refuseTaps);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refuseTaps());
+  }
+
+  ReminderTapCenter? _taps;
+
+  /// 로그인이 풀린 상태의 누름은 안내로 끝낸다. 로그인한 뒤에 완료하거나 상세를 열지 않는다 (§5.11.6, 5C 계약 A46 ③⑥⑦).
+  void _refuseTaps() {
+    final taps = _taps;
+    if (!mounted || taps == null || _target != null) {
+      return;
+    }
+    var refused = false;
+    while (taps.take() != null) {
+      refused = true;
+    }
+    if (!refused) {
+      return;
+    }
+    // 로그인 화면이 그려진 뒤에 띄운다.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(reminder_str.tapSignInNotice)),
+        );
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _onUser(String? id) {
@@ -119,6 +150,7 @@ class _AuthGateState extends ConsumerState<AuthGate> {
 
   @override
   void dispose() {
+    _taps?.removeListener(_refuseTaps);
     unawaited(_sub?.cancel());
     super.dispose();
   }
