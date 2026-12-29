@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/app/task_actions.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/sync_engine.dart';
@@ -14,24 +15,32 @@ import '../../support/sync_harness.dart';
 ///
 /// 할 일 `x` > `c` > `g` 와 따로 있는 `y`·`z` 를 두고 지우기 준비·↶·확정, 제목 고치기, 다른 기기의 고치기·복원, 당겨오기,
 /// 끊김·응답 유실·늦은 응답, 완료, 다른 기기의 삭제, 다시 켜기를 섞는다. 끝나면:
-/// - 대기열에 보관한 글만 남고, 모든 할 일의 제목·휴지통 여부가 로컬과 서버에서 같다.
+/// - 대기열에 보관한 글만 남고, 모든 할 일의 제목·상태·휴지통 여부가 로컬과 서버에서 같다.
 /// - 내가 확정하지 않은 할 일은 휴지통에 없다 (↶ 한 것, 다시 켜서 잃은 준비).
 /// - 내가 지운 할 일이 휴지통에 있고 남의 제목을 담았으면, 지울 때 그 제목을 보았거나 안내가 있다.
 /// - 내가 마지막에 쓴 제목은 서버에 올랐거나, 보관됐거나, 안내가 있다.
 /// - 기기가 하나면 안내가 없고, 확정한 것은 모두 휴지통에 있다.
+///
+/// 「선택」 편은 선택 모드처럼 움직인다: 여러 개(대기 중인 것은 고를 수 없다)를 한 번에 지우고, 다음 삭제가 앞의 대기를 확정하며
+/// (대기는 하나), 일괄 완료·취소 완료와 그 ↶ 를 섞는다.
 const _seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 60);
 const _steps = 16;
 const _ids = ['x', 'c', 'g', 'y', 'z'];
 const _parents = {'c': 'x', 'g': 'c'};
 
 void main() {
-  for (final alone in [true, false]) {
-    test('§8.3·§5.11.7 무작위 순서 · 삭제 ${alone ? '한 기기' : '두 기기'}', () async {
+  for (final (selection, alone) in [
+    (false, true),
+    (false, false),
+    (true, true),
+    (true, false),
+  ]) {
+    test('§8.3·§5.11.7 무작위 순서 · ${selection ? '선택 ' : ''}삭제 ${alone ? '한 기기' : '두 기기'}', () async {
       final bad = <int, String>{};
       for (var seed = 0; seed < _seeds; seed++) {
         String? result;
         try {
-          result = await _Run(seed, alone: alone).run();
+          result = await _Run(seed, alone: alone, selection: selection).run();
         } on Object catch (e, stack) {
           result = '예외: $e\n$stack';
         }
@@ -52,7 +61,23 @@ void main() {
 }
 
 class _Run {
-  _Run(this.seed, {required this.alone}) : r = Random(seed);
+  _Run(this.seed, {required this.alone, required this.selection})
+    : r = Random(seed);
+
+  final bool selection;
+  TaskActions? _actions;
+
+  /// 화면의 일괄 동작. 새로 만들면 ↶ 가 없다.
+  TaskActions get actions => _actions ??= TaskActions(
+    engine: b.h.engine,
+    store: b.h.store,
+    clock: b.h.clock,
+    scheduler: b.h.scheduler,
+    track: (_) {},
+  );
+
+  /// 「선택」 편에서 화면에 보이지 않는 것 (대기 중인 삭제).
+  bool hidden(String id) => plans.any((p) => p.rowIds.contains(id));
 
   final int seed;
   final bool alone;
@@ -114,12 +139,27 @@ class _Run {
     final id = _ids[r.nextInt(_ids.length)];
     final row = await b.h.store.getRow('tasks', id);
     final live = row != null && row['deleted_at'] == null;
-    switch (r.nextInt(15)) {
+    switch (r.nextInt(selection ? 17 : 15)) {
       case 0 || 1:
-        final ids = [id, if (r.nextBool()) _ids[r.nextInt(_ids.length)]];
+        final ids = selection
+            ? [
+                for (final each in _ids)
+                  if (r.nextBool() && !hidden(each)) each,
+              ]
+            : [id, if (r.nextBool()) _ids[r.nextInt(_ids.length)]];
         final plan = await b.h.engine.planDelete(ids);
         log.add('plan $ids -> ${plan?.rowIds}');
         if (plan != null) {
+          if (selection) {
+            // 앞의 대기를 확정하고, 삭제가 ↶ 를 가져간다 (§5.11.7).
+            _actions = null;
+            for (final old in List.of(plans)) {
+              plans.remove(old);
+              log.add('confirm ${old.rowIds}');
+              await b.h.engine.confirmDelete(old);
+              confirmed.addAll(old.rowIds);
+            }
+          }
           plans.add(plan);
           for (final rowId in plan.rowIds) {
             final shown = await b.h.store.getRow('tasks', rowId);
@@ -187,8 +227,19 @@ class _Run {
             }
           }
         }
+      case 15:
+        final ids = [
+          for (final each in _ids)
+            if (r.nextBool() && !hidden(each)) each,
+        ];
+        log.add('toggle $ids');
+        await actions.toggleStatus(ids);
+      case 16:
+        log.add('undo toggle');
+        await actions.undo();
       case 11:
         log.add('restart');
+        _actions = null;
         final old = b.h;
         old.engine.dispose();
         final round = ++engines;
@@ -252,10 +303,11 @@ class _Run {
       }
       final serverGone = server['deleted_at'] != null;
       if (local['title'] != server['title'] ||
+          local['status'] != server['status'] ||
           (local['deleted_at'] != null) != serverGone) {
         return fail(
-          '다름 $id: 로컬 ${local['title']}/${local['deleted_at']} '
-          '서버 ${server['title']}/${server['deleted_at']}',
+          '다름 $id: 로컬 ${local['title']}/${local['status']}/${local['deleted_at']} '
+          '서버 ${server['title']}/${server['status']}/${server['deleted_at']}',
         );
       }
       // 서버는 자손을 함께 지운다: 확정한 조상이 있으면 된다.
