@@ -9,6 +9,9 @@ part of 'sync_engine.dart';
 const String _rootsKey = 'roots';
 const String _trashRetriedKey = 'trash_retried';
 
+/// 지울 때 내 글 수정이 남의 글을 가리고 있던 행: R4 가 들어가면 한 번 알린다 (Q222).
+const String _unseenKey = 'unseen';
+
 /// 아직 확정하지 않은 삭제 하나.
 class DeletePlan {
   DeletePlan._({
@@ -16,9 +19,11 @@ class DeletePlan {
     required Map<String, String> rootOf,
     required Map<String, int> versions,
     required Set<String> hidden,
+    required Set<String> unseen,
   }) : _rootOf = rootOf,
        _versions = versions,
-       _hidden = hidden;
+       _hidden = hidden,
+       _unseen = unseen;
 
   /// 사람이 고른 것 (자손 제외).
   final List<String> selectedIds;
@@ -29,8 +34,11 @@ class DeletePlan {
   /// 지울 때의 version (D6). 확정할 때 로컬에서 새로 읽지 않는다.
   final Map<String, int> _versions;
 
-  /// 지울 때 화면이 남의 글을 가리고 있던 행 (Q222).
+  /// 지울 때 화면이 남의 쓰기를 가리고 있던 행: 함께 닫은 version 을 올려 주지 않는다 (`shownOnly`).
   final Set<String> _hidden;
+
+  /// 그 가운데 가린 것이 글일 수 있는 행 (Q222).
+  final Set<String> _unseen;
 
   Future<void>? _confirming;
   String? _journalKey;
@@ -45,6 +53,7 @@ class DeletePlan {
     'roots': _rootOf,
     'versions': _versions,
     'hidden': _hidden.toList(),
+    'unseen': _unseen.toList(),
   };
 
   static DeletePlan _fromJson(Map<String, Object?> json) => DeletePlan._(
@@ -55,6 +64,7 @@ class DeletePlan {
         key as String: (value as num).toInt(),
     },
     hidden: (json['hidden']! as List).cast<String>().toSet(),
+    unseen: (json['unseen']! as List).cast<String>().toSet(),
   );
 }
 
@@ -101,6 +111,11 @@ extension SyncEngineDelete on SyncEngine {
         }
         rootOf[id] = root;
       }
+      final hidden = {
+        for (final id in rowIds)
+          if (byId[id] != null && _masks(entries, id, _versionOf(byId[id]!)))
+            id,
+      };
       return DeletePlan._(
         selectedIds: selected,
         rootOf: rootOf,
@@ -108,9 +123,10 @@ extension SyncEngineDelete on SyncEngine {
           for (final id in rowIds)
             if (byId[id] != null) id: _versionOf(byId[id]!),
         },
-        hidden: {
-          for (final id in rowIds)
-            if (byId[id] != null && _masks(entries, id, _versionOf(byId[id]!)))
+        hidden: hidden,
+        unseen: {
+          for (final id in hidden)
+            if (_masks(entries.where(_writesText), id, _versionOf(byId[id]!)))
               id,
         },
       );
@@ -231,6 +247,15 @@ extension SyncEngineDelete on SyncEngine {
     }
   }
 
+  /// 제목·본문을 바꾸는 보류 수정인가.
+  static bool _writesText(QueueEntry entry) =>
+      entry.kind == queueUpdateRow &&
+      switch (entry.payload['changes']) {
+        final Map<dynamic, dynamic> changes =>
+          changes.containsKey('title') || changes.containsKey('content'),
+        _ => false,
+      };
+
   Iterable<({String id, String? parentId})> _links(List<JsonRow> rows) => [
     for (final row in rows)
       (id: row['id']! as String, parentId: row['parent_id'] as String?),
@@ -297,6 +322,10 @@ extension SyncEngineDelete on SyncEngine {
         for (final id in ids)
           if (plan._hidden.contains(id)) id,
       ];
+      final unseen = [
+        for (final id in ids)
+          if (plan._unseen.contains(id)) id,
+      ];
       await _store.enqueue(
         kind: queueTrashTasks,
         rowIds: ids,
@@ -308,6 +337,7 @@ extension SyncEngineDelete on SyncEngine {
           },
           _rootsKey: {for (final id in ids) id: plan._rootOf[id]},
           if (hidden.isNotEmpty) _hiddenKey: hidden,
+          if (unseen.isNotEmpty) _unseenKey: unseen,
           'target': {'table': 'tasks', 'id': ids.first},
           'effect': {
             'inserted': <Object?>[],
@@ -342,12 +372,12 @@ extension SyncEngineDelete on SyncEngine {
           },
         );
         // 지우면서 못 본 남의 글이 휴지통에 갔다: 한 번 알린다 (Q222).
-        final hidden = entry.payload[_hiddenKey];
-        if (hidden is List && hidden.isNotEmpty) {
+        final unseen = entry.payload[_unseenKey];
+        if (unseen is List && unseen.isNotEmpty) {
           _notice(
             SyncNoticeKind.changedElsewhere,
             table: 'tasks',
-            rowId: hidden.first as String,
+            rowId: unseen.first as String,
           );
         }
         return;
@@ -501,17 +531,19 @@ extension SyncEngineDelete on SyncEngine {
       for (final ref in (list as List?) ?? const [])
         if (ref is! Map || !drop.contains(ref['id'])) ref,
     ];
-    final hidden = payload[_hiddenKey] as List?;
+    List<Object?> others(List<Object?> list) => [
+      for (final id in list)
+        if (!drop.contains(id)) id,
+    ];
     return _withPayload(entry, {
       ...payload,
       'task_ids': rest,
       'expected_versions': only(payload['expected_versions']),
       if (payload[_rootsKey] != null) _rootsKey: only(payload[_rootsKey]),
-      if (hidden != null)
-        _hiddenKey: [
-          for (final id in hidden)
-            if (!drop.contains(id)) id,
-        ],
+      if (payload[_hiddenKey] case final List<Object?> list)
+        _hiddenKey: others(list),
+      if (payload[_unseenKey] case final List<Object?> list)
+        _unseenKey: others(list),
       'target': {'table': 'tasks', 'id': rest.first},
       'effect': {
         'inserted': refs(effect['inserted']),
