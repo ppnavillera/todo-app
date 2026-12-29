@@ -871,3 +871,80 @@ const List<String> allDayDefaultReminders = [];
 
 /// spec.md §5.10.1 할 일당 알림 수 — [확인]. 평소 값은 서버 `plan_limits` 이고, 아직 당겨오지 못했을 때만 쓴다.
 const ({int free, int pro}) reminderLimitFallback = (free: 2, pro: 5);
+
+// ════════════════════════════════════════════════════════════════════
+// 스프린트 6A·6B 선행: 삭제 대기·밀기·선택·완료 목록의 순수 규칙 (계약 sprint-6A·6B). 〔바뀔 수 있음〕
+// ════════════════════════════════════════════════════════════════════
+
+// ── 삭제 대기 (spec.md §5.11.7, 6A 결A15·D3) ──────────────────────────
+
+/// §5.11.7 「목록 화면이 안 보이게 되면」의 범위 — 원본 [미확인]. 앱·탭이 안 보일 때와 목록을 다 덮는 화면(설정, 전체 화면 상세)만
+/// (사람 결정 2026-12-25 결A15). 값은 `ListCover` 의 `name`.
+const Set<String> listLeftSurfaces = {
+  'appHidden',
+  'settingsScreen',
+  'fullScreenDetail',
+};
+
+/// §5.11.7 선택 삭제의 50개 판정은 자손을 뺀 **고른 수**로 한다 — [추정]. 6A D3.
+const bool deleteConfirmCountsSelectedOnly = true;
+
+// ── 행 밀기 (spec.md F8·§5.11.6·§5.11.8, 6A 결A4·D15, 6B D13·D19) ─────
+// 거리·속도 값은 원본에서 잴 수 없었다. 단위는 논리 픽셀.
+
+/// §5.11.6 F8 2 「끝까지」 민 것으로 보는 행 폭의 비율 — [추정]. 캡처 `61` 은 끝까지 민 뒤의 모양만 보인다.
+const double swipeFullRatio = 0.75;
+
+/// §5.11.6 F8 2 「끝까지」는 단추 묶음 폭보다 이만큼은 더 가야 한다 — [추정].
+const double swipeFullBeyondPanel = 40;
+
+/// §5.11.6 F8 2 「끝까지」 거리의 위쪽 한계(행 폭의 비율). 좁은 행에서도 닿을 수 있게 — [추정].
+const double swipeFullMaxRatio = 0.95;
+
+/// §5.11.6 짧게 밀었을 때 단추가 남는 거리(단추 묶음 폭의 비율) — [추정].
+const double swipeOpenPanelFraction = 0.5;
+
+/// §5.11.6 튕김으로 보는 가로 속도(px/s) — [추정].
+const double swipeFlingVelocity = 700;
+
+/// §5.11.6 오른쪽 끝까지 밀면 「완료」를 바로 실행한다 — [추정] (사람 결정 2026-12-25 결A4. 왼쪽 끝 = 「날짜」는 [확인]).
+const bool fullRightSwipeCompletes = true;
+
+/// §5.11.8 휴지통 밀기가 듣는 최소 거리 — [추정]. 6B D13·D19.
+const double trashSwipeMinDistance = 56;
+
+/// §5.11.6 화면 왼쪽 가장자리에서 시작한 끌기는 행 밀기가 아니다 — [추정]. 6A D15.
+const double swipeDrawerEdgeWidth = 24;
+
+// ── 선택 모드 (spec.md §4.10, 6A 결A10) ───────────────────────────────
+
+/// §4.10 길게 누른 뒤 이 거리(논리 픽셀)보다 움직이면 선택이 아니라 끌어 순서 바꾸기 — [추정] (Flutter 의 터치 여유 18 과 같게). 결A10.
+const double longPressDragSlop = 18;
+
+// ── 완료 목록 필터 (spec.md §5.11.3, 6B D12·D13) ──────────────────────
+
+/// §5.11.3 목록도 폴더도 고르지 않은 필터(빈 집합)는 「모든 목록」 — [추정]. 6B D12.
+/// 고른 폴더·목록에 남는 목록이 없으면(빈 폴더·지워진 목록) 이 값과 상관없이 빈 결과다 — 사람 확정 (2026-12-25).
+const bool completedEmptyListFilterMeansAll = true;
+
+// ── 휴지통 (spec.md §5.11.8, 6B D13) ──────────────────────────────────
+
+/// §5.11.8 휴지통 정렬은 수정 시각 내림차순 (false 면 휴지통에 들어간 시각) — [추정]. 6B D13.
+const bool trashSortedByModifiedAt = true;
+
+/// §5.11.8 4 복원 안내를 누르면 그 목록으로 간다 — [추정]. 6B D13.
+const bool restoreNoticeOpensList = true;
+
+/// §5.11.8 복원 안내와 휴지통의 편집 불가 안내가 떠 있는 시간 — [미확인]. 되돌리기 안내와 같은 3000ms.
+const Duration restoreNoticeDuration = Duration(milliseconds: 3000);
+
+/// §5.11.8 휴지통에서 0개를 골라도 더보기의 「복원」·「영원히 삭제」 글자는 진하다 [확인: 원본 화면 `6-12d`].
+/// 눌러도 아무 일이 없다는 것은 [추정] — 앱에서 확인 필요. 사람 결정 (2026-12-25, 6B 결B7 을 바꿈).
+const bool trashEmptySelectionMoreLooksEnabled = true;
+
+/// §5.11.6 마우스 올림 단추를 누른 직후, 같은 자리로 올라온 **다른** 할 일의 단추를 받지 않는 시간 — [추정].
+/// 두 번 누르기로 다음 할 일까지 지워지지 않게 한다 (§5.11.7). Windows·macOS 의 두 번 누르기 기본 간격과 같게.
+const Duration swipeHoverRepressGuard = Duration(milliseconds: 500);
+
+/// §5.11.6 [swipeHoverRepressGuard] 동안이라도 앞에 누른 자리에서 이 거리(논리 픽셀)보다 멀리 누르면 일부러 누른 것으로 본다 — [추정].
+const double swipeHoverRepressSlop = 8;
