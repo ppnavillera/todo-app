@@ -3093,6 +3093,10 @@ class SyncEngine {
         code: code,
       );
     }
+    if (entry.kind == queueTrashTasks) {
+      // 거절된 삭제: 떼어 낸 남은 하위를 돌려놓는다. 서버 행을 넣은 뒤라야 부모가 살아 있는 것이 보인다.
+      await _store.transaction(() => _reattach(payload));
+    }
     unawaited(pull());
     return true;
   }

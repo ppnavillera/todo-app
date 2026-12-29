@@ -25,6 +25,19 @@ class _DyingStore extends MemoryLocalStore {
       : super.transaction(action);
 }
 
+/// DB 가 닫혀 저장 전 글 쓰기가 실패하는 것을 흉내 낸다.
+class _ClosingStore extends MemoryLocalStore {
+  bool shut = false;
+
+  @override
+  Future<void> applyDrafts({
+    Map<String, JsonRow> put = const {},
+    Iterable<String> remove = const [],
+  }) => shut
+      ? Future<void>.error(StateError('closed'))
+      : super.applyDrafts(put: put, remove: remove);
+}
+
 const _offline = RemoteException.network();
 const _limit = RemoteException(status: 422, message: 'LIMIT_EXCEEDED');
 
@@ -445,6 +458,135 @@ void main() {
       (e) => e.kind == queueTrashTasks,
     );
     expect(trash.payload['task_ids'], ['x']);
+    await bed.dispose();
+  });
+
+  test('§8.3 Q222 못 본 글이 있는 것과 이미 휴지통인 것이 다르면 남은 것의 안내가 빠지지 않는다', () async {
+    final bed = await _bed({'a': null});
+    final plan = await _planUnseen(bed, ['x', 'a']);
+    bed.other('tasks', 'a', {'deleted_at': bed.h.remote.nowText});
+    await bed.h.engine.confirmDelete(plan);
+    await _answer(bed);
+    expect(_trashed(bed, 'x'), isTrue);
+    expect(bed.kinds, [SyncNoticeKind.changedElsewhere]);
+    expect(bed.notices.single.rowId, 'x');
+    await bed.dispose();
+  });
+
+  for (final conflict in [false, true]) {
+    test('§8.3 서버에도 삭제 기록에도 없는 ID 는 빼고 한 번 알린 뒤 나머지를 보낸다 '
+        '(${conflict ? '충돌 길' : 'NOT_FOUND 길'})', () async {
+      final bed = await _bed({'a': null, 'b': null, 'c': null});
+      bed.h.remote.tables['tasks']!.removeWhere(
+        (t) => t['id'] == 'b' || t['id'] == 'c',
+      );
+      if (conflict) {
+        bed.h.remote.trashErrors.add(
+          const RemoteException(status: 409, message: 'VERSION_CONFLICT'),
+        );
+      }
+      await _confirm(bed, await _plan(bed, ['a', 'b', 'c']));
+      await bed.h.engine.updateTask('x', {'title': '뒤의 쓰기'});
+      await bed.h.engine.idle();
+      await bed.online();
+      expect(_trashed(bed, 'a'), isTrue);
+      expect(bed.serverValue('tasks', 'x', 'title'), '뒤의 쓰기');
+      expect(await bed.h.store.queueEntries(), isEmpty);
+      expect(bed.kinds, [SyncNoticeKind.saveFailed]);
+      await bed.dispose();
+    });
+  }
+
+  test('§8.3 대기열에 넣은 뒤 당겨온 남의 하위가 있으면 보내기 직전에 그 뿌리를 뺀다', () async {
+    final bed = await _bed({'a': null});
+    bed.h.remote.trashErrors.add(_offline);
+    await _confirm(bed, await _plan(bed, ['x', 'a']));
+    _add(bed, 'new', 'x');
+    await _pull(bed);
+    await bed.online();
+    expect(_trashed(bed, 'x'), isFalse);
+    expect(_trashed(bed, 'new'), isFalse);
+    expect(_trashed(bed, 'a'), isTrue);
+    expect((await bed.h.localTask('x'))!['deleted_at'], isNull);
+    expect((await bed.h.localTask('new'))!['deleted_at'], isNull);
+    expect(await bed.h.store.queueEntries(), isEmpty);
+    expect(bed.kinds, [SyncNoticeKind.changedElsewhere]);
+    await bed.dispose();
+  });
+
+  test('§8.3 R4 가 거절되면 떼어 낸 남은 하위의 부모 연결이 돌아온다', () async {
+    final bed = await _bed();
+    bed.h.remote.insertErrors.addAll([_limit, _limit]);
+    final child = (await bed.h.engine.createTask('남은 하위', parentId: 'x'))!;
+    await bed.h.engine.idle();
+    const refused = RemoteException(status: 400, message: 'VALIDATION');
+    bed.h.remote.trashErrors.addAll([refused, refused]);
+    await _confirm(bed, await _plan(bed, ['x']));
+    await bed.online();
+    expect((await bed.h.localTask('x'))!['deleted_at'], isNull);
+    expect((await bed.h.localTask(child))!['parent_id'], 'x');
+    await bed.dispose();
+  });
+
+  for (final web in [false, true]) {
+    test('00 §8.5 시작할 때 주인 없는 대기 줄을 치운다 · ${web ? '웹' : '기록 없음'}', () async {
+      final disk = JournalDisk();
+      final first = disk.open();
+      final bed = await _bed({'a': null});
+      Future<int> rows() async => (await bed.h.store.drafts()).keys
+          .where((k) => k.startsWith('delete-plan:'))
+          .length;
+      SyncHarness next(FakeJournalStorage? storage) => SyncHarness.create(
+        store: bed.h.store,
+        remote: bed.h.remote,
+        clock: bed.h.clock,
+        deleteStorage: storage,
+      );
+      final owner = next(web ? first : null);
+      await owner.engine.planDelete(['x']);
+      owner.engine.dispose();
+      final second = next(web ? disk.open() : null);
+      await second.engine.replayDeletes();
+      if (web) {
+        expect(await rows(), 1, reason: '산 탭의 줄은 둔다');
+        disk.kill(first);
+        await second.engine.replayDeletes();
+      }
+      expect(await rows(), 0);
+      await second.engine.planDelete(['a']);
+      await second.engine.replayDeletes();
+      expect(await rows(), 1, reason: '내 대기 줄은 둔다');
+      expect(_trashed(bed, 'x'), isFalse);
+      second.engine.dispose();
+      await bed.dispose();
+    });
+  }
+
+  test('00 §8.5 DB 가 닫힌 뒤의 ↶ 는 잡히지 않는 오류를 내지 않는다', () async {
+    final store = _ClosingStore();
+    final h = SyncHarness.create(store: store);
+    await h.seedInbox();
+    h.remote.addTask(serverTask(id: 'x', changedAt: ConflictBed.at));
+    await h.engine.pull();
+    await h.engine.idle();
+    final plan = (await h.engine.planDelete(['x']))!;
+    store.shut = true;
+    expect(h.engine.discardDelete(plan), isTrue);
+    await pumpEventQueue();
+    store.shut = false;
+    await h.dispose();
+  });
+
+  test('§8.3 낡은 당겨오기가 지운 하위를 살려 보여도 서버에서 휴지통이면 남의 것으로 보지 않는다', () async {
+    final bed = await _bed({'c': 'x'});
+    await _confirm(bed, await _plan(bed, ['c']));
+    bed.h.remote.trashErrors.add(_offline);
+    await _confirm(bed, await _plan(bed, ['x']));
+    final row = (await bed.h.localTask('c'))!;
+    await bed.h.store.putRow('tasks', {...row, 'deleted_at': null});
+    await bed.online();
+    expect(_trashed(bed, 'x'), isTrue);
+    expect(bed.kinds, isEmpty);
     await bed.dispose();
   });
 }

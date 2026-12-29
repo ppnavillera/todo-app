@@ -27,6 +27,9 @@ class DeleteJournal {
   final String userId;
   int _next = 0;
 
+  /// 이 페이지.
+  String get pageId => _storage.pageId;
+
   /// 적고 그 열쇠를 돌려준다. 적지 못하면 null (확정은 그대로 한다).
   String? write(Map<String, Object?> value) {
     try {

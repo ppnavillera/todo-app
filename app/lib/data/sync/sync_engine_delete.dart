@@ -48,8 +48,8 @@ class DeletePlan {
     required Map<String, int> versions,
     required Set<String> hidden,
     required Set<String> unseen,
-    String? rowKey,
-  }) : _rowKey = rowKey ?? '$_planPrefix${Random().nextInt(1 << 32)}',
+    required String rowKey,
+  }) : _rowKey = rowKey,
        _rootOf = rootOf,
        _versions = versions,
        _hidden = hidden,
@@ -121,7 +121,7 @@ class DeletePlan {
     },
     hidden: (json['hidden']! as List).cast<String>().toSet(),
     unseen: (json['unseen']! as List).cast<String>().toSet(),
-    rowKey: json['row'] as String?,
+    rowKey: (json['row'] as String?) ?? _planPrefix,
   );
 }
 
@@ -129,6 +129,10 @@ extension SyncEngineDelete on SyncEngine {
   /// [ids] 와 그 자손을 지울 준비를 한다. 아무것도 저장하지 않는다. 지울 것이 없으면 null.
   Future<DeletePlan?> planDelete(Iterable<String> ids) =>
       _planDelete(ids, stored: true);
+
+  /// 저장소의 줄 열쇠: `delete-plan:<페이지>|<임의>`. 페이지는 시작할 때 주인 없는 줄을 가리는 데 쓴다.
+  String _newPlanKey() =>
+      '$_planPrefix${_deleteJournal?.pageId ?? ''}|${Random().nextInt(1 << 32)}';
 
   /// [stored] 가 거짓이면 저장소의 줄을 두지 않는다: 바로 확정하는 삭제는 다른 엔진이 끼어들 대기가 없다.
   Future<DeletePlan?> _planDelete(
@@ -181,6 +185,7 @@ extension SyncEngineDelete on SyncEngine {
             id,
       };
       final plan = DeletePlan._(
+        rowKey: _newPlanKey(),
         selectedIds: selected,
         rootOf: rootOf,
         versions: {
@@ -215,7 +220,12 @@ extension SyncEngineDelete on SyncEngine {
     if (key != null) {
       _deleteJournal?.remove(key);
     }
-    unawaited(_store.applyDrafts(remove: [plan._rowKey]));
+    // 그사이 DB 가 닫혔으면 줄은 다음 시작([replayDeletes])이 치운다.
+    unawaited(
+      Future<void>.sync(
+        () => _store.applyDrafts(remove: [plan._rowKey]),
+      ).catchError((Object _) {}),
+    );
     return true;
   }
 
@@ -267,12 +277,12 @@ extension SyncEngineDelete on SyncEngine {
   /// 앞 실행이 확정하다 만 삭제를 적어 둔 version 으로 다시 넣는다 (D21). 이미 지워졌거나 대기열에 있으면 건너뛴다.
   /// **첫 보내기·당겨오기([SyncEngine.start])보다 먼저 부른다**: 앞의 저장이 먼저 나가면 version 이 어긋나 삭제가 취소된다.
   Future<void> replayDeletes() async {
-    final journal = _deleteJournal;
-    if (journal == null || !_store.isPersistent) {
+    if (!_store.isPersistent) {
       return;
     }
-    for (final record in journal.leftovers()) {
-      await journal.whenGone(record.pageId, () async {
+    final journal = _deleteJournal;
+    for (final record in journal?.leftovers() ?? const <DeleteRecord>[]) {
+      await journal!.whenGone(record.pageId, () async {
         final DeletePlan plan;
         try {
           plan = DeletePlan._fromJson(record.value);
@@ -284,6 +294,25 @@ extension SyncEngineDelete on SyncEngine {
         _heldDeletes.add(plan);
         await confirmDelete(plan);
       });
+    }
+    await _removeOrphanPlanRows();
+  }
+
+  /// 주인(대기를 쥔 엔진)이 없는 대기 줄을 치운다. 살아 있는 다른 탭의 것은 둔다.
+  Future<void> _removeOrphanPlanRows() async {
+    final held = {for (final plan in _heldDeletes) plan._rowKey};
+    for (final key in (await _planRows()).keys) {
+      if (held.contains(key)) {
+        continue;
+      }
+      final owner = key.substring(_planPrefix.length).split('|').first;
+      Future<void> remove() => _store.applyDrafts(remove: [key]);
+      final journal = _deleteJournal;
+      if (journal == null || owner.isEmpty || owner == journal.pageId) {
+        await remove();
+      } else {
+        await journal.whenGone(owner, remove);
+      }
     }
   }
 
@@ -387,22 +416,41 @@ extension SyncEngineDelete on SyncEngine {
       if (key.startsWith(_planPrefix)) key: value,
   };
 
-  /// 영구 삭제됐다고 볼 수 있는가. 세션에 행이 안 보이는 것과 가른다 (00 §8.3): 확인하지 못하면 항목을 두고 다시 보낸다.
-  Future<void> _confirmPurged(Set<String> missing) async {
+  /// 행이 안 읽히는 [missing] 을 빼도 되는가. 세션에 행이 안 보이는 것과 가른다 (00 §8.3): 세션을 확인하지 못하면 항목을 두고
+  /// 다시 보낸다. 돌려주는 것은 삭제 기록도 없고 다시 읽어도 없는 것이다: 빼되 저장 못 함을 알린다.
+  Future<Set<String>> _confirmPurged(Set<String> missing) async {
     if (missing.isEmpty) {
-      return;
+      return const {};
     }
-    var confirmed = await _confirmSession();
-    for (final id in missing) {
-      confirmed = confirmed && await _remote.hasDeletion('tasks', id);
-    }
-    if (!confirmed) {
+    if (!await _confirmSession()) {
       throw const RemoteException.network('unconfirmed purge');
+    }
+    final unknown = <String>{};
+    for (final id in missing) {
+      if (await _remote.hasDeletion('tasks', id)) {
+        continue;
+      }
+      if (await _remote.fetchRow('tasks', id) != null) {
+        throw const RemoteException.network('row reappeared');
+      }
+      unknown.add(id);
+    }
+    return unknown;
+  }
+
+  void _noticeUnknown(Set<String> unknown) {
+    if (unknown.isNotEmpty) {
+      _notice(
+        SyncNoticeKind.saveFailed,
+        table: 'tasks',
+        rowId: unknown.first,
+        code: 'NOT_FOUND',
+      );
     }
   }
 
-  /// 지우면서 못 본 남의 글이 휴지통에 갔다: 한 번 알린다 (Q222). [among] 이 있으면 그 안의 것만.
-  void _noticeUnseen(JsonRow payload, [Set<String>? among]) {
+  /// 지우면서 못 본 남의 글이 휴지통에 갔다: 한 번 알린다 (Q222). [among] 이 있으면 그 안의 것만. 알렸으면 true.
+  bool _noticeUnseen(JsonRow payload, [Set<String>? among]) {
     for (final id in (payload[_unseenKey] as List?) ?? const []) {
       if (among == null || among.contains(id)) {
         _notice(
@@ -410,9 +458,10 @@ extension SyncEngineDelete on SyncEngine {
           table: 'tasks',
           rowId: id as String,
         );
-        return;
+        return true;
       }
     }
+    return false;
   }
 
   Future<void> _confirmPlan(DeletePlan plan) async {
@@ -538,6 +587,17 @@ extension SyncEngineDelete on SyncEngine {
     var entry = first;
     var since = mark;
     while (true) {
+      // 대기열에 넣은 뒤 당겨온 남의 하위는 서버의 R4 가 함께 지운다: 확정 때와 같이 그 뿌리를 뺀다.
+      final strays = await _rootsWithNewDescendants(entry);
+      if (strays.isNotEmpty) {
+        final rest = await _excludeStrays(entry, strays, since);
+        if (rest == null) {
+          return;
+        }
+        entry = rest;
+        since = await _deletionsMark();
+        continue;
+      }
       final ids = (entry.payload['task_ids']! as List).cast<String>();
       try {
         await _remote.trashTasks(
@@ -568,6 +628,81 @@ extension SyncEngineDelete on SyncEngine {
     }
   }
 
+  /// 항목에 없는 살아 있는 자손(남은 것·보낼 넣기 제외)이 있는 뿌리. 로컬은 낡은 당겨오기로 방금 지운 것이 살아 보일 수
+  /// 있어, 찾은 것은 서버에서도 살아 있을 때만 센다.
+  Future<Set<String>> _rootsWithNewDescendants(QueueEntry entry) async {
+    final candidates = await _localNewDescendants(entry);
+    final found = <String>{};
+    for (final (:id, :parentId, :root) in candidates) {
+      final server = await _remote.fetchRow('tasks', id);
+      if (server != null &&
+          server['deleted_at'] == null &&
+          server['parent_id'] == parentId) {
+        found.add(root);
+      }
+    }
+    return found;
+  }
+
+  Future<List<({String id, Object? parentId, String root})>>
+  _localNewDescendants(QueueEntry entry) => _store.transaction(() async {
+    final ids = (entry.payload['task_ids']! as List).cast<String>().toSet();
+    final roots = (entry.payload[_rootsKey] as Map?) ?? const {};
+    final skip = {...await _unsavedTaskIds(), ...await _queuedTaskIds()};
+    final rows = await _store.allRows('tasks');
+    final byId = {for (final row in rows) row['id']! as String: row};
+    final found = <({String id, Object? parentId, String root})>[];
+    for (final row in rows) {
+      final id = row['id']! as String;
+      if (ids.contains(id) || skip.contains(id) || row['deleted_at'] != null) {
+        continue;
+      }
+      final seen = <String>{};
+      for (
+        var at = row['parent_id'];
+        at is String && !skip.contains(at) && seen.add(at);
+        at = byId[at]?['parent_id']
+      ) {
+        if (ids.contains(at)) {
+          found.add((
+            id: id,
+            parentId: row['parent_id'],
+            root: (roots[at] ?? at) as String,
+          ));
+        }
+      }
+    }
+    return found;
+  });
+
+  Future<QueueEntry?> _excludeStrays(
+    QueueEntry entry,
+    Set<String> badRoots,
+    String? mark,
+  ) async {
+    final roots = (entry.payload[_rootsKey] as Map?) ?? const {};
+    final server = <String, JsonRow?>{
+      for (final id in (entry.payload['task_ids']! as List).cast<String>())
+        if (badRoots.contains(roots[id] ?? id))
+          id: await _remote.fetchRow('tasks', id),
+    };
+    final gone = {
+      for (final MapEntry(:key, :value) in server.entries)
+        if (value == null) key,
+    };
+    final unknown = await _confirmPurged(gone);
+    final next = await _excludeFromTrash(
+      entry,
+      server: server,
+      gone: gone,
+      done: const {},
+      badRoots: badRoots,
+      mark: mark,
+    );
+    _noticeUnknown(unknown);
+    return next;
+  }
+
   /// 서버에서 영구 삭제된 것을 빼고 남은 항목을 돌려준다. 뺄 것이 없으면 [error] 를 그대로 던진다.
   Future<QueueEntry?> _dropPurged(
     QueueEntry entry,
@@ -580,12 +715,13 @@ extension SyncEngineDelete on SyncEngine {
     if (gone.isEmpty) {
       throw error;
     }
-    await _confirmPurged(gone);
+    final unknown = await _confirmPurged(gone);
     final next = _withoutTrashIds(entry, gone);
     await _store.transaction(() async {
       await _writeTrashEntry(next, entry.seq);
       await _removeLocalTasks(gone);
     });
+    _noticeUnknown(unknown);
     return next;
   }
 
@@ -620,7 +756,7 @@ extension SyncEngineDelete on SyncEngine {
             server[id]!['version'] != versions[id])
           id,
     };
-    await _confirmPurged(gone);
+    final unknown = await _confirmPurged(gone);
     // 모두 목표 상태(응답만 잃음)이거나, 가릴 수 없거나, 다시 보낸 것이 또 충돌했다: 항목 전체를 판정한다.
     if (done.length == ids.length ||
         (gone.isEmpty && done.isEmpty && bad.isEmpty) ||
@@ -646,14 +782,38 @@ extension SyncEngineDelete on SyncEngine {
         }
       }
     }
+    final next = await _excludeFromTrash(
+      entry,
+      server: server,
+      gone: gone,
+      done: done,
+      badRoots: badRoots,
+      mark: mark,
+      retried: bad.isNotEmpty,
+    );
+    _noticeUnknown(unknown);
+    return next;
+  }
+
+  /// [gone]·[done] 과 [badRoots] 의 트리를 항목에서 빼고 서버 값으로 되돌린다. 남는 것이 없으면 null.
+  Future<QueueEntry?> _excludeFromTrash(
+    QueueEntry entry, {
+    required Map<String, JsonRow?> server,
+    required Set<String> gone,
+    required Set<String> done,
+    required Set<Object?> badRoots,
+    required String? mark,
+    bool retried = false,
+  }) async {
+    final roots = (entry.payload[_rootsKey] as Map?) ?? const {};
     final drop = {
       ...gone,
       ...done,
-      for (final id in ids)
+      for (final id in (entry.payload['task_ids']! as List).cast<String>())
         if (badRoots.contains(roots[id] ?? id)) id,
     };
     var next = _withoutTrashIds(entry, drop);
-    if (next != null && bad.isNotEmpty) {
+    if (next != null && retried) {
       next = _withPayload(next, {...next.payload, _trashRetriedKey: true});
     }
     // 안내는 한 번이다: 충돌을 알리면 못 본 글 안내는 하지 않는다.
@@ -691,8 +851,7 @@ extension SyncEngineDelete on SyncEngine {
         table: 'tasks',
         rowId: badRoots.first as String,
       );
-    } else {
-      _noticeUnseen(entry.payload, done);
+    } else if (_noticeUnseen(entry.payload, done)) {
       if (next != null) {
         next = _withPayload(next, {...next.payload}..remove(_unseenKey));
         await _writeTrashEntry(next, entry.seq);
