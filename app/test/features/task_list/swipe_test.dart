@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
@@ -335,6 +336,72 @@ void main() {
     expect(server(bed, 't1')['deleted_at'], isNotNull);
     await closeApp(tester, bed);
   });
+
+  for (final size in [const Size(360, 800), const Size(1300, 900)]) {
+    testWidgets('§5.11.6 폭 ${size.width.toInt()}: 줄에 좌우 스크롤 접근성 동작이 없다', (tester) async {
+      final handle = tester.ensureSemantics();
+      final bed = await open(tester, size: size);
+      expect(semantics('장보기 열기'), findsOneWidget);
+      final found = <String>[];
+      void visit(SemanticsNode node) {
+        final data = node.getSemanticsData();
+        for (final action in [
+          SemanticsAction.scrollLeft,
+          SemanticsAction.scrollRight,
+        ]) {
+          if (data.hasAction(action)) {
+            found.add('${action.name} "${data.label}"');
+          }
+        }
+        node.visitChildren((child) {
+          visit(child);
+          return true;
+        });
+      }
+
+      visit(
+        tester.binding.renderViews.first.owner!.semanticsOwner!
+            .rootSemanticsNode!,
+      );
+      expect(found, isEmpty);
+      await closeApp(tester, bed);
+      handle.dispose();
+    });
+  }
+
+  for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.trackpad]) {
+    testWidgets('§15.5 A1 ${kind.name} 로 끌면 밀리지 않는다', (tester) async {
+      final bed = await open(tester);
+      final version = server(bed, 't1')['version'];
+      for (final dx in [190.0, -190.0, 420.0, -450.0]) {
+        final from = tester.getCenter(semantics('장보기 열기'));
+        final gesture = await tester.createGesture(kind: kind);
+        if (kind == PointerDeviceKind.trackpad) {
+          await gesture.panZoomStart(from);
+          for (var i = 1; i <= 10; i++) {
+            await gesture.panZoomUpdate(from, pan: Offset(dx * i / 10, 0));
+          }
+          await gesture.panZoomEnd();
+        } else {
+          await gesture.addPointer(location: from);
+          await gesture.down(from);
+          for (var i = 0; i < 10; i++) {
+            await gesture.moveBy(Offset(dx / 10, 0));
+          }
+          await gesture.up();
+          await gesture.removePointer();
+        }
+        await settle(tester, rounds: 12);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(semantics('장보기 바로 완료'), findsNothing, reason: '$dx');
+        expect(semantics('장보기 바로 삭제'), findsNothing, reason: '$dx');
+        expect(find.byType(Dialog), findsNothing, reason: '$dx');
+      }
+      expect(server(bed, 't1')['version'], version);
+      expect(undoButton(), findsNothing);
+      await closeApp(tester, bed);
+    });
+  }
 
   testWidgets('§5.2 상세 패널에서 제목을 치던 줄을 밀어 지워도 친 글이 휴지통의 행에 있다', (tester) async {
     final bed = await open(tester, size: const Size(1300, 900));

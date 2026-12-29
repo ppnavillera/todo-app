@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/core/rules/swipe/swipe_judge.dart';
@@ -717,5 +718,33 @@ void main() {
       expect(log, ['delete:장보기', 'delete:여권']);
       await tester.pump(swipeHoverRepressGuard);
     });
+  });
+
+  testWidgets('§4.10 선택 모드에 들어가는 줄에도 좌우 스크롤 접근성 동작은 없다', (tester) async {
+    final handle = tester.ensureSemantics();
+    final fake = await _pump(tester);
+    final found = <SemanticsAction>{};
+    void visit(SemanticsNode node) {
+      final data = node.getSemanticsData();
+      for (final action in [
+        SemanticsAction.scrollLeft,
+        SemanticsAction.scrollRight,
+      ]) {
+        if (data.hasAction(action)) {
+          found.add(action);
+        }
+      }
+      node.visitChildren((child) {
+        visit(child);
+        return true;
+      });
+    }
+
+    visit(
+      tester.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!,
+    );
+    expect(found, isEmpty);
+    expect(fake.log, isEmpty);
+    handle.dispose();
   });
 }
