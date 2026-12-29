@@ -1,0 +1,263 @@
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/data/local/local_store.dart';
+import 'package:todo_app/data/remote/remote.dart';
+import 'package:todo_app/data/sync/sync_engine.dart';
+import 'package:todo_app/data/sync/sync_notice.dart';
+
+import '../../support/conflict_steps.dart';
+import '../../support/rows.dart';
+import '../../support/sync_harness.dart';
+
+/// 두 기기 무작위 순서 시험의 삭제·되돌리기 편 (00 §8.3·§8.5, spec §5.11.7). 씨앗이 고정이다.
+///
+/// 할 일 `x` > `c` > `g` 와 따로 있는 `y`·`z` 를 두고 지우기 준비·↶·확정, 제목 고치기, 다른 기기의 고치기·복원, 당겨오기,
+/// 끊김·응답 유실, 다시 켜기를 섞는다. 끝나면:
+/// - 대기열에 보관한 글만 남고, 모든 할 일의 제목·휴지통 여부가 로컬과 서버에서 같다.
+/// - 내가 확정하지 않은 할 일은 휴지통에 없다 (↶ 한 것, 다시 켜서 잃은 준비).
+/// - 내가 지운 할 일이 휴지통에 있고 남의 제목을 담았으면, 지울 때 그 제목을 보았거나 안내가 있다.
+/// - 내가 마지막에 쓴 제목은 서버에 올랐거나, 보관됐거나, 안내가 있다.
+/// - 기기가 하나면 안내가 없고, 확정한 것은 모두 휴지통에 있다.
+const _seeds = int.fromEnvironment('FUZZ_SEEDS', defaultValue: 60);
+const _steps = 16;
+const _ids = ['x', 'c', 'g', 'y', 'z'];
+const _parents = {'c': 'x', 'g': 'c'};
+
+void main() {
+  for (final alone in [true, false]) {
+    test('§8.3·§5.11.7 무작위 순서 · 삭제 ${alone ? '한 기기' : '두 기기'}', () async {
+      final bad = <int, String>{};
+      for (var seed = 0; seed < _seeds; seed++) {
+        String? result;
+        try {
+          result = await _Run(seed, alone: alone).run();
+        } on Object catch (e, stack) {
+          result = '예외: $e\n$stack';
+        }
+        if (result != null) {
+          bad[seed] = result;
+        }
+      }
+      final first = bad.entries.toList()
+        ..sort((a, b) => a.value.length.compareTo(b.value.length));
+      expect(
+        bad,
+        isEmpty,
+        reason:
+            '실패 ${bad.length}/$_seeds\n${[for (final e in first.take(int.fromEnvironment('FUZZ_SHOW', defaultValue: 3))) 'seed ${e.key}: ${e.value}'].join('\n')}',
+      );
+    }, timeout: const Timeout(Duration(minutes: 5)));
+  }
+}
+
+class _Run {
+  _Run(this.seed, {required this.alone}) : r = Random(seed);
+
+  final int seed;
+  final bool alone;
+  final Random r;
+  late final ConflictBed b;
+
+  final log = <String>[];
+  final plans = <DeletePlan>[];
+
+  /// 확정한 삭제에 든 할 일.
+  final confirmed = <String>{};
+
+  /// 할 일 → 지우기 준비 때 화면에 보인 제목들.
+  final seenAtDelete = <String, Set<String>>{};
+  final lastMine = <String, String>{};
+
+  /// 서버에 오른 적 있는 제목.
+  final onServer = <String>{};
+
+  /// 휴지통에 간 뒤에 남이 쓴 제목: 지우면서 덮은 것이 아니다.
+  final writtenInTrash = <String>{};
+  var n = 0;
+  var engines = 0;
+
+  void recordServer() {
+    for (final id in _ids) {
+      final row = b.h.remote.serverTaskById(id);
+      if (row != null) {
+        onServer.add('${row['title']}');
+      }
+    }
+  }
+
+  Future<String?> run() async {
+    b = await ConflictBed.start(kind: 'text');
+    for (final id in _ids.skip(1)) {
+      b.h.remote.addTask({
+        ...serverTask(id: id, changedAt: ConflictBed.at, title: id),
+        'parent_id': _parents[id],
+      });
+    }
+    await b.h.engine.pull();
+    await b.h.engine.idle();
+    b.h.remote.afterUpdate = (table, row) => recordServer();
+    for (var i = 0; i < _steps; i++) {
+      await step();
+      recordServer();
+      if (r.nextBool()) {
+        await pumpEventQueue(times: r.nextInt(12));
+      }
+    }
+    return finish();
+  }
+
+  Future<void> step() async {
+    final id = _ids[r.nextInt(_ids.length)];
+    final row = await b.h.store.getRow('tasks', id);
+    final live = row != null && row['deleted_at'] == null;
+    switch (r.nextInt(12)) {
+      case 0 || 1:
+        final ids = [id, if (r.nextBool()) _ids[r.nextInt(_ids.length)]];
+        final plan = await b.h.engine.planDelete(ids);
+        log.add('plan $ids -> ${plan?.rowIds}');
+        if (plan != null) {
+          plans.add(plan);
+          for (final rowId in plan.rowIds) {
+            final shown = await b.h.store.getRow('tasks', rowId);
+            (seenAtDelete[rowId] ??= {}).add('${shown?['title']}');
+          }
+        }
+      case 2 when plans.isNotEmpty:
+        final plan = plans.removeAt(r.nextInt(plans.length));
+        log.add('confirm ${plan.rowIds}');
+        await b.h.engine.confirmDelete(plan);
+        confirmed.addAll(plan.rowIds);
+      case 3 when plans.isNotEmpty:
+        final plan = plans.removeLast();
+        log.add('undo ${plan.rowIds}');
+        b.h.engine.discardDelete(plan);
+      case 4 || 5 when live && !plans.any((p) => p.rowIds.contains(id)):
+        final title = '내$id${++n}';
+        lastMine[id] = title;
+        log.add('save $title');
+        await b.h.engine.updateTask(id, {'title': title});
+      case 6 when !alone && b.h.remote.serverTaskById(id) != null:
+        final title = '남$id${++n}';
+        log.add('other $title');
+        if (b.h.remote.serverTaskById(id)!['deleted_at'] != null) {
+          writtenInTrash.add(title);
+        }
+        b.other('tasks', id, {'title': title});
+      case 7 when !alone && b.h.remote.serverTaskById(id) != null:
+        if (b.h.remote.serverTaskById(id)!['deleted_at'] != null) {
+          log.add('other restores $id');
+          b.other('tasks', id, {'deleted_at': null});
+        }
+      case 8:
+        log.add('pull');
+        await b.h.engine.pull();
+      case 9:
+        if (r.nextBool()) {
+          log.add('net error');
+          b.h.remote.updateErrors.add(const RemoteException.network());
+          b.h.remote.trashErrors.add(const RemoteException.network());
+        } else {
+          log.add('lose trash response');
+          b.h.remote.loseTrashResponse = true;
+        }
+      case 10:
+        log.add('online');
+        await b.online();
+      case 11:
+        log.add('restart');
+        final old = b.h;
+        old.engine.dispose();
+        final round = ++engines;
+        var made = 0;
+        b.h = SyncHarness.create(
+          store: old.store,
+          remote: old.remote,
+          clock: old.clock,
+          newId: () => 'r$round-${++made}',
+        );
+        b.h.engine.notices.listen(b.notices.add);
+        plans.clear(); // 메모리의 준비는 사라진다
+        await pumpEventQueue();
+    }
+  }
+
+  Future<String?> finish() async {
+    for (final plan in plans) {
+      confirmed.addAll(plan.rowIds);
+    }
+    await b.h.engine.confirmHeldDeletes();
+    b.h.remote.updateErrors.clear();
+    b.h.remote.trashErrors.clear();
+    b.h.remote.loseTrashResponse = false;
+    for (var i = 0; i < 4; i++) {
+      await b.online();
+      recordServer();
+    }
+    String fail(String what) => '$what\n${log.join('\n')}';
+
+    final entries = await b.h.store.queueEntries();
+    if (entries.any((e) => e.status != queueHeld)) {
+      return fail(
+        '대기열 남음: ${[for (final e in entries) '${e.kind} ${e.status}']}',
+      );
+    }
+    final noticed = {
+      for (final notice in b.notices)
+        if (notice.kind == SyncNoticeKind.changedElsewhere) notice.rowId,
+    };
+    final held = {
+      for (final e in entries)
+        if (e.status == queueHeld) (e.payload['held']! as Map)['title'],
+    };
+    for (final id in _ids) {
+      final server = b.h.remote.serverTaskById(id)!;
+      final local = await b.h.store.getRow('tasks', id);
+      if (local == null) {
+        return fail('로컬에 없음: $id');
+      }
+      final serverGone = server['deleted_at'] != null;
+      if (local['title'] != server['title'] ||
+          (local['deleted_at'] != null) != serverGone) {
+        return fail(
+          '다름 $id: 로컬 ${local['title']}/${local['deleted_at']} '
+          '서버 ${server['title']}/${server['deleted_at']}',
+        );
+      }
+      // 서버는 자손을 함께 지운다: 확정한 조상이 있으면 된다.
+      final told = chain(id).any(noticed.contains);
+      if (serverGone && !chain(id).any(confirmed.contains)) {
+        return fail('지우지 않은 것이 휴지통: $id');
+      }
+      final title = '${server['title']}';
+      if (serverGone &&
+          title.startsWith('남') &&
+          !writtenInTrash.contains(title) &&
+          seenAtDelete[id] != null &&
+          !seenAtDelete[id]!.contains(title) &&
+          !told) {
+        return fail('못 본 남의 글이 안내 없이 휴지통: $id $title');
+      }
+      final mine = lastMine[id];
+      if (mine != null &&
+          !onServer.contains(mine) &&
+          !held.contains(mine) &&
+          !told) {
+        return fail('내 글이 없어짐: $id $mine');
+      }
+      if (alone && confirmed.contains(id) && !serverGone) {
+        return fail('한 기기인데 지워지지 않음: $id');
+      }
+    }
+    if (alone && noticed.isNotEmpty) {
+      return fail('한 기기인데 안내: $noticed');
+    }
+    return null;
+  }
+
+  Iterable<String> chain(String id) sync* {
+    for (String? at = id; at != null; at = _parents[at]) {
+      yield at;
+    }
+  }
+}
