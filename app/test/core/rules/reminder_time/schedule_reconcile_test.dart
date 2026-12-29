@@ -6,6 +6,7 @@ import 'package:todo_app/core/rules/reminder_time/schedule_plan.dart';
 import 'package:todo_app/core/rules/reminder_time/schedule_reconcile.dart';
 import 'package:todo_app/core/rules/time/wall_clock.dart';
 
+import '../../../support/fake_notifier.dart';
 import '../../../support/zones.dart';
 
 ReminderSource task(
@@ -554,6 +555,106 @@ void main() {
       expect(r.schedule.single.payload.taskId, 'b5268');
       expect(r.schedule.single.id, isNot(first.id));
       expect(r.cancel, isEmpty);
+    });
+  });
+
+  group('5C-1 결정(2026-12-29): 시간대를 옮겨 이미 지난 벽시계', () {
+    setUpAll(initZones);
+
+    final floating = [task('t1', floating: true)];
+    // 뉴욕에서 건 09:00 = 13:00Z. 서울의 09:00 = 00:00Z.
+    List<PendingReminder> inNewYork() => booked(zoneOf(newYork), floating);
+
+    ReminderReconciliation inSeoul(
+      DateTime now,
+      List<PendingReminder> pending, {
+      List<ReminderSource>? sources,
+      bool freshStart = false,
+    }) => reconcileReminders(
+      sources: sources ?? floating,
+      pending: pending,
+      now: now,
+      deviceZone: zoneOf(seoul),
+      userId: 'user-a',
+      exact: true,
+      freshStart: freshStart,
+    );
+
+    test('5C-1 옛 알람이 아직 앞이어도 새 시간대로 지났으면 놓친 할일로 한 번 띄운다', () {
+      final pending = inNewYork();
+      for (final fresh in [false, true]) {
+        // 서울 09:01 과 14:00. 허용 시간 안이어도 놓친 것이다.
+        for (final now in [
+          DateTime.utc(2027, 6, 10, 0, 1),
+          DateTime.utc(2027, 6, 10, 5),
+        ]) {
+          final r = inSeoul(now, pending, freshStart: fresh);
+          expect(r.show.single.kind, ImmediateReminderKind.missed);
+          expect(r.show.single.id, pending.single.id);
+          expect(r.cancel, [pending.single.id]);
+          expect(r.schedule, isEmpty);
+        }
+      }
+    });
+
+    test('5C-1 띄운 뒤에는 옛 알람도 다음 맞추기도 다시 울리지 않는다', () async {
+      var now = DateTime.utc(2027, 6, 10, 5);
+      final device = FakeNotifier(now: () => DateTime.utc(2027, 6, 9, 22));
+      final old = inNewYork().single;
+      await device.schedule(
+        id: old.id,
+        title: old.title,
+        at: ReminderPayload.tryParse(old.payload)!.at,
+        payload: old.payload,
+      );
+      device.now = () => now;
+
+      Future<ReminderReconciliation> reconcile() async {
+        final r = inSeoul(now, [
+          for (final e in await device.pending())
+            PendingReminder(id: e.id, title: e.title, payload: e.payload),
+        ]);
+        for (final id in r.cancel) {
+          await device.cancel(id);
+        }
+        for (final s in r.schedule) {
+          await device.schedule(
+            id: s.id,
+            title: s.title,
+            at: s.payload.at,
+            payload: s.payload.encode(),
+          );
+        }
+        for (final s in r.show) {
+          await device.show(id: s.id, title: s.title);
+        }
+        return r;
+      }
+
+      await reconcile();
+      expectNothing(await reconcile());
+      now = DateTime.utc(2027, 6, 10, 13); // 옛 알람의 시각.
+      device.fire(old.id);
+      expectNothing(await reconcile());
+      expect(device.alerts, [old.id]);
+    });
+
+    test('5C-1 완료한 할 일은 띄우지 않고 지우기만 한다', () {
+      final pending = inNewYork();
+      final r = inSeoul(
+        DateTime.utc(2027, 6, 10, 5),
+        pending,
+        sources: [task('t1', floating: true, status: 2)],
+      );
+      expect(r.cancel, [pending.single.id]);
+      expect(r.show, isEmpty);
+    });
+
+    test('5C-1 새 시간대로도 아직 앞이면 띄우지 않고 새 시점에 다시 건다', () {
+      final pending = inNewYork();
+      final r = inSeoul(DateTime.utc(2027, 6, 9, 23), pending);
+      expect(r.show, isEmpty);
+      expect(r.schedule.single.payload.at, DateTime.utc(2027, 6, 10));
     });
   });
 }
