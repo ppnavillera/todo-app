@@ -9,6 +9,7 @@ import 'package:todo_app/data/sync/sync_engine.dart';
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart' show advanceApp;
 import '../../support/rows.dart';
+import '../../support/swipe_steps.dart';
 import '../../support/sync_harness.dart';
 
 /// 서버에 저장된 적 없는 할 일을 지울 때의 「영구 삭제」 확인 창 (00 §8.3, spec §5.11.8, 문구 Q7. 3C K16·K17).
@@ -71,14 +72,14 @@ void main() {
       final id = await _kept(tester, bed, '남은 글');
       expect(semanticsStarting('동기화 오류'), findsOneWidget);
 
-      await _press(tester, '남은 글 삭제');
+      await swipeDelete(tester, '남은 글');
       expect(find.text(_title), findsOneWidget);
       expect(find.text(_taskBody), findsOneWidget);
       await _press(tester, '취소');
       expect(await _row(tester, bed, id), isNotNull);
       expect(find.text('남은 글'), findsOneWidget);
 
-      await _press(tester, '남은 글 삭제');
+      await swipeDelete(tester, '남은 글');
       await _press(tester, '확인');
       await advanceApp(tester, bed, undoNoticeDuration);
       expect(await _row(tester, bed, id), isNull);
@@ -96,7 +97,7 @@ void main() {
     final note = await _kept(tester, bed, '남은 노트');
     unawaited(bed.harness.engine.updateTask(note, {'kind': 'note'}));
     await settle(tester, rounds: 12);
-    await _press(tester, '남은 노트 삭제');
+    await swipeDelete(tester, '남은 노트');
     expect(find.text(_noteBody), findsOneWidget);
     await _press(tester, '취소');
 
@@ -105,7 +106,7 @@ void main() {
     await settle(tester, rounds: 12);
     unawaited(bed.harness.engine.createTask('하위2', parentId: parent));
     await settle(tester, rounds: 12);
-    await _press(tester, '부모 삭제');
+    await swipeDelete(tester, '부모');
     expect(find.text('3개의 작업을 삭제하시겠습니까?'), findsOneWidget);
     await _press(tester, '확인');
     await advanceApp(tester, bed, undoNoticeDuration);
@@ -118,7 +119,7 @@ void main() {
     tester,
   ) async {
     final bed = await _open(tester);
-    await _press(tester, '서버 글 삭제');
+    await swipeDelete(tester, '서버 글');
     expect(find.text(_title), findsNothing);
     await advanceApp(tester, bed, undoNoticeDuration);
     expect(find.text('서버 글'), findsNothing);
@@ -129,7 +130,7 @@ void main() {
       id = (await bed.harness.engine.createTask('보내기 전'))!;
     });
     await settle(tester, rounds: 12);
-    await _press(tester, '보내기 전 삭제');
+    await swipeDelete(tester, '보내기 전');
     expect(find.text(_title), findsNothing);
     await advanceApp(tester, bed, undoNoticeDuration);
     expect(find.text('보내기 전'), findsNothing);

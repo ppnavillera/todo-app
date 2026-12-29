@@ -9,6 +9,7 @@ import 'package:todo_app/data/local/local_store.dart';
 import '../../support/app_harness.dart';
 import '../../support/quick_add_steps.dart';
 import '../../support/rows.dart';
+import '../../support/swipe_steps.dart';
 import '../../support/sync_harness.dart';
 
 /// 로컬 저장소 가짜: 켜 두면 쓰기 트랜잭션이 던지고, 지정한 읽기 스트림이 오류를 낸다 (스프린트 3 단계 1, 1T 권장 수정 1).
@@ -74,7 +75,7 @@ void main() {
     expect(find.text('지울 글'), findsOneWidget);
     store.failWrites = true;
 
-    await tester.tap(find.byIcon(Icons.delete_outline));
+    await swipeDelete(tester, '지울 글');
     await settle(tester);
 
     expect(tester.takeException(), isNull);

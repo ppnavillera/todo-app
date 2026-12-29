@@ -11,6 +11,7 @@ import 'package:todo_app/data/remote/remote.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
+import '../../support/swipe_steps.dart';
 
 /// 닫히는 중·삭제를 준비하는 중의 조작 (6A D20, §5.11.7).
 
@@ -89,7 +90,8 @@ void main() {
       final bed = await _open(tester, size);
       await openRow(tester, '장보기');
       await _startClosing(tester);
-      await tester.tap(semantics('장보기 삭제'), warnIfMissed: false);
+      await swipeRow(tester, '장보기', -190);
+      await tester.tap(semantics('장보기 바로 삭제'), warnIfMissed: false);
       await _later(tester);
       _expectHome();
       expect(semantics('되돌리기'), findsOneWidget);
@@ -262,7 +264,8 @@ void main() {
     final store = _SlowStore();
     final bed = await _open(tester, const Size(500, 900), store: store);
     store.gate = Completer<void>();
-    await tester.tap(semantics('장보기 삭제'));
+    await swipeRow(tester, '장보기', -190);
+    await tester.tap(semantics('장보기 바로 삭제'));
     await tester.pump();
     await openRow(tester, '장보기');
     expect(detailRoot, findsNothing);

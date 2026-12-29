@@ -91,7 +91,7 @@ void main() {
     (tester) async {
       final (bed, spy) = await open(tester);
       expect(semantics('장보기 열기'), findsOneWidget);
-      expect(semantics('장보기 삭제'), findsOneWidget);
+      expect(semantics('장보기 열기'), findsOneWidget);
       bed.harness.remote.updateErrors.add(
         const RemoteException.network(),
       ); // 오프라인: 서버는 받지 못해도 로컬에 먼저

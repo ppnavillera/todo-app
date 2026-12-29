@@ -10,6 +10,7 @@ import 'package:todo_app/data/remote/remote.dart';
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
 import '../../support/menu_steps.dart';
+import '../../support/swipe_steps.dart';
 import '../../support/sync_harness.dart';
 
 /// 상세 ⋮ 「삭제」·「계획 취소」 (6A D20, A8·A9·A103~A105, §5.11.6·§5.11.7, 00 §8.3).
@@ -217,7 +218,7 @@ void main() {
     await tester.ensureVisible(semantics('하위 자식 열기'));
     await _press(tester, '하위 자식 열기');
     await _type(tester, detailTitleField, '치던 자식');
-    await _press(tester, '장보기 삭제');
+    await swipeDelete(tester, '장보기');
     expect(detailRoot, findsNothing);
     await advanceApp(tester, bed, undoNoticeDuration);
     expect(_server(bed, 'k')['title'], '치던 자식');
@@ -246,7 +247,7 @@ void main() {
   testWidgets('§5.11.7 확정하지 못하면 오류 줄을 보이고 할 일은 남는다', (tester) async {
     final store = _FailingStore();
     final bed = await _openWith(tester, store);
-    await _press(tester, '장보기 삭제');
+    await swipeDelete(tester, '장보기');
     store.dead = true;
     await advanceApp(tester, bed, undoNoticeDuration);
     store.dead = false;
@@ -334,7 +335,7 @@ void main() {
     final bed = await openChecklistApp(tester, size: const Size(1400, 900));
     await openRow(tester, '장보기');
     await _type(tester, detailTitleField, '치던 제목');
-    await _press(tester, '장보기 삭제');
+    await swipeDelete(tester, '장보기');
     expect(detailRoot, findsNothing);
     expect(semantics('되돌리기'), findsOneWidget);
     await advanceApp(tester, bed, undoNoticeDuration);
@@ -356,7 +357,7 @@ void main() {
       await settle(tester, rounds: 12);
       await openRow(tester, ' ');
       await _type(tester, detailBodyField, '저장 전 본문');
-      await _press(tester, '  삭제');
+      await swipeDelete(tester, ' ');
       expect(find.text('영구 삭제'), findsOneWidget);
       await _press(tester, '취소');
       await advanceApp(tester, bed, undoNoticeDuration * 2);

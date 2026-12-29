@@ -15,6 +15,7 @@ import 'package:todo_app/data/local/local_store.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
+import '../../support/swipe_steps.dart';
 import '../../support/sync_harness.dart';
 
 /// 설정 화면의 로그아웃과 삭제 대기 (6A D5, 결A12).
@@ -52,8 +53,8 @@ Future<(AppTestBed, SyncSession)> _deleteTwoThenSettings(
   final session = ProviderScope.containerOf(
     tester.element(find.byType(HomeShell)),
   ).read(syncSessionProvider);
-  await _press(tester, semantics('장보기 삭제'));
-  await _press(tester, semantics('책 반납 삭제'));
+  await swipeDelete(tester, '장보기');
+  await swipeDelete(tester, '책 반납');
   await _press(tester, semantics('설정'));
   expect(_deletedAt(bed, 't2'), isNotNull);
   expect(_deletedAt(bed, 't1'), isNull);

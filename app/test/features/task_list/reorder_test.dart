@@ -188,7 +188,7 @@ void main() {
 
       expect(titles(tester), ['A', 'B', 'C']);
       expect(find.bySemanticsLabel('B 열기'), findsOneWidget);
-      expect(find.bySemanticsLabel('B 삭제'), findsOneWidget);
+      expect(find.bySemanticsLabel('B 열기'), findsOneWidget);
       await closeApp(tester, bed);
     });
 

@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/features/quick_date/date_sheet.dart';
 import 'package:todo_app/features/task_list/list_body.dart';
-import 'package:todo_app/features/task_list/row_date_action.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/menu_steps.dart';
@@ -135,7 +134,7 @@ void main() {
   testWidgets('§2 S9 조금 밀면 돌아오고, 남은 단추는 오른쪽으로 밀거나 밖을 누르면 닫힌다', (tester) async {
     final handle = tester.ensureSemantics();
     final bed = await openApp(tester);
-    await swipe(tester, dx: -(rowDateActionWidth * 0.3 + kTouchSlop));
+    await swipe(tester, dx: -(60 + kTouchSlop));
     await tester.pump(const Duration(seconds: 1));
     expect(semantics('장보기 날짜'), findsNothing);
     await swipe(tester);
@@ -150,17 +149,16 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('§2 S9 마우스를 올리면 같은 단추가 보이고, 삭제 단추는 그 자리에 남는다', (tester) async {
+  testWidgets('§2 S9 마우스를 올리면 같은 단추가 보이고, 줄의 자리는 그대로다', (tester) async {
     final handle = tester.ensureSemantics();
     final bed = await openApp(tester, size: const Size(1000, 900));
-    final delete = tester.getCenter(semantics('장보기 삭제'));
+    final row = tester.getRect(semantics('장보기 열기'));
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
     await mouse.moveTo(tester.getCenter(find.text('장보기')));
     await settle(tester);
     expect(semantics('장보기 날짜'), findsOneWidget);
-    expect(tester.getCenter(semantics('장보기 삭제')), delete);
-    expect(semantics('장보기 삭제').hitTestable(), findsOneWidget);
+    expect(tester.getRect(semantics('장보기 열기')), row);
     await mouse.moveTo(const Offset(600, 700));
     await settle(tester);
     expect(semantics('장보기 날짜'), findsNothing);

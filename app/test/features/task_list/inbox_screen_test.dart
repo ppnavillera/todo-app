@@ -13,6 +13,7 @@ import '../../support/detail_steps.dart' show advanceApp;
 import '../../support/fake_probe_auth.dart';
 import '../../support/quick_add_steps.dart';
 import '../../support/rows.dart';
+import '../../support/swipe_steps.dart';
 import '../../support/sync_harness.dart';
 
 Future<AppTestBed> openInbox(
@@ -197,7 +198,7 @@ void main() {
       bed.harness.remote.trashGate = gate;
       expect(find.text('지울 할 일'), findsOneWidget);
 
-      await tester.tap(find.byIcon(Icons.delete_outline));
+      await swipeDelete(tester, '지울 할 일');
       await settle(tester);
 
       expect(find.byType(AlertDialog), findsNothing);
@@ -333,7 +334,7 @@ void main() {
       findsNothing,
       reason: '빠른 추가를 열기 전에는 입력 칸이 없다',
     );
-    expect(semantics('장보기 삭제'), findsOneWidget);
+    expect(semantics('장보기 열기'), findsOneWidget);
     // 행 본문의 이름은 제목뿐이고 삭제 버튼은 별도 노드다.
     expect(semantics('장보기'), findsOneWidget);
     expect(find.text('장보기'), findsOneWidget);

@@ -10,6 +10,7 @@ import 'package:todo_app/features/task_list/inbox_screen.dart';
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
 import '../../support/menu_steps.dart';
+import '../../support/swipe_steps.dart';
 import '../../support/sync_harness.dart';
 
 /// 삭제 대기 중인 하위의 부모를 완료해도 그 하위(와 그 아래)는 닫지 않는다. §5.11.7 「되돌리면 저장소에 남는 흔적이 없다」,
@@ -69,7 +70,7 @@ void main() {
   testWidgets('§5.11.7 상세에서 부모를 완료하고 ↶ 해도 대기하던 하위와 손자는 미완료다', (tester) async {
     final bed = await _open(tester);
     await openRow(tester, '장보기');
-    await _press(tester, '자식 삭제');
+    await swipeDelete(tester, '자식');
     await _press(tester, str.a11yDetailComplete);
     await _expectStatus(tester, bed, ['t1', 'k3'], 'completed');
     await _expectStatus(tester, bed, ['k1', 'g1'], 'open');
@@ -82,7 +83,7 @@ void main() {
 
   testWidgets('§5.11.7 목록에서 부모를 완료해도 대기하던 하위는 미완료인 채 휴지통에 간다', (tester) async {
     final bed = await _open(tester);
-    await _press(tester, '자식 삭제');
+    await swipeDelete(tester, '자식');
     await _press(tester, '장보기 완료');
     await advanceApp(tester, bed, undoNoticeDuration);
     await _expectStatus(tester, bed, ['t1', 'k3'], 'completed');
@@ -94,7 +95,7 @@ void main() {
 
   testWidgets('§5.11.7 목록 완료를 ↶ 해도 대기하던 하위는 미완료인 채 휴지통에 간다', (tester) async {
     final bed = await _open(tester);
-    await _press(tester, '자식 삭제');
+    await swipeDelete(tester, '자식');
     await _press(tester, '장보기 완료');
     await _press(tester, '되돌리기');
     await advanceApp(tester, bed, undoNoticeDuration);
@@ -105,7 +106,7 @@ void main() {
 
   testWidgets('00 §8.3 부모 완료 뒤 삭제가 충돌로 취소되면 하위는 미완료로 다시 보인다', (tester) async {
     final bed = await _open(tester);
-    await _press(tester, '자식 삭제');
+    await swipeDelete(tester, '자식');
     await _press(tester, '장보기 완료');
     await tester.runAsync(() async {
       _server(bed, 'k1')
@@ -123,8 +124,8 @@ void main() {
 
   testWidgets('§5.11.7 두 대기가 겹쳐 있어도 둘 다 닫지 않고 나머지는 닫는다', (tester) async {
     final bed = await _open(tester);
-    await _press(tester, '손자 삭제');
-    await _press(tester, '둘째 삭제');
+    await swipeDelete(tester, '손자');
+    await swipeDelete(tester, '둘째');
     await _press(tester, '장보기 완료');
     await advanceApp(tester, bed, undoNoticeDuration);
     await _expectStatus(tester, bed, ['t1', 'k1'], 'completed');
@@ -134,7 +135,7 @@ void main() {
 
   testWidgets('§5.11.7 대기 중에 다른 트리로 옮겨진 것도 그 새 부모의 완료가 닫지 않는다', (tester) async {
     final bed = await _open(tester);
-    await _press(tester, '자식 삭제');
+    await swipeDelete(tester, '자식');
     await _pull(tester, bed, () {
       _server(bed, 'k1')
         ..['parent_id'] = 't2'
@@ -149,7 +150,7 @@ void main() {
 
   testWidgets('§5.11.7 휴지통에 간 부모 밑에 새로 온 하위는 위 부모의 완료가 닫지 않는다', (tester) async {
     final bed = await _open(tester);
-    await _press(tester, '자식 삭제');
+    await swipeDelete(tester, '자식');
     await advanceApp(tester, bed, undoNoticeDuration);
     await _pull(tester, bed, () {
       bed.harness.remote.addTask(
@@ -172,7 +173,7 @@ void main() {
       final gate = Completer<bool>();
       Future<bool> closer(Set<String> ids) => gate.future;
       _actions(tester).addDeleteCloser(closer);
-      await _press(tester, '자식 삭제');
+      await swipeDelete(tester, '자식');
       await _press(tester, label);
       await _expectStatus(tester, bed, ['t1', 'k3'], 'completed');
       await _expectStatus(tester, bed, ['k1', 'g1'], 'open');
