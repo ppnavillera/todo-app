@@ -851,6 +851,18 @@ const Duration reminderLateExact = Duration(minutes: 15);
 /// §5.10.3 (plan-5c 4.1, 새로 정함 〔바뀔 수 있음〕) 위와 같고 부정확 알람일 때.
 const Duration reminderLateInexact = Duration(minutes: 60);
 
+/// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 잇달아 오는 저장·당겨오기를 모아 알림을 한 번만 맞추는 시간.
+const Duration reminderReconcileDelay = Duration(milliseconds: 500);
+
+/// §5.10.3 (00 §8.4, 새로 정함 〔바뀔 수 있음〕) 첫 맞추기 전에 기기 시간대 이름 읽기를 기다리는 상한.
+const Duration reminderZoneWait = Duration(seconds: 2);
+
+/// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 세션이 끝날 때 알림 쪽을 기다리는 상한. 넘으면 로그인 화면으로 넘어간다.
+const Duration reminderCloseWait = Duration(seconds: 5);
+
+/// §5.10.3 [추정] 알림이 화면 위에 뜨는 높은 중요도. 원본 알림의 우선순위 표시에서 짐작했다 (캡처 없음).
+const bool reminderHighImportance = true;
+
 /// §5.10.3 (새로 정함) 줄·상세의 ⏰ 를 정할 때 「앞으로 울릴 알림」을 찾는 구간. 가까운 구간에서 먼저 보고 없을 때만 넓힌다
 /// (반복 계산이 길어지지 않게). 〔바뀔 수 있음〕
 const List<Duration> reminderMarkSearchWindows = [

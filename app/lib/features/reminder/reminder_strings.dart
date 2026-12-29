@@ -122,3 +122,20 @@ String? _offsetWords(ReminderTrigger trigger) {
 }
 
 String _two(int value) => value.toString().padLeft(2, '0');
+
+/// 못 울린 알림의 본문 (§5.10.5 뒤, 원본 기기 알림 기록. 5C 계약 D-다). 보통 알림은 본문이 없다.
+const String missedReminderBody = '놓친 할일';
+
+/// 알림 권한·채널이 꺼진 채 알림을 저장했다 (5C 계약 3장, 새로 정함).
+const String notificationsOffNotice = '알림이 꺼져 있습니다. 기기 설정에서 켜 주세요.';
+
+/// 정확한 알람 권한을 묻기 전 (5C 계약 3장, 새로 정함).
+const String exactAlarmAsk = '정확한 시각에 알림을 받으려면 「알람 및 리마인더」 권한이 필요합니다.';
+const String exactAlarmOpenSettings = '설정 열기';
+const String exactAlarmLater = '나중에';
+
+/// 정확한 알람이 거부됨 (5C 계약 3장, 새로 정함). 계정마다 한 번.
+const String exactAlarmLateNotice = '정확한 알람이 꺼져 있어 알림이 늦게 울릴 수 있습니다.';
+
+/// 기기 설정에 보이는 알림 채널 이름 (새로 정함).
+const String reminderChannelName = '할 일 알림';
