@@ -24,6 +24,7 @@ class ReminderPayload {
     required this.at,
     required this.exact,
     required this.actions,
+    this.followsDevice = true,
   });
 
   /// 판 번호. 올릴 때 앞 판을 계속 읽어야 업데이트 직전에 지난 알림을 놓치지 않는다.
@@ -47,6 +48,9 @@ class ReminderPayload {
   /// 「완료」 단추를 달았는가.
   final bool actions;
 
+  /// 걸 때 [wall] 을 기기 시간대로 읽었는가.
+  final bool followsDevice;
+
   ReminderPayload copyWith({DateTime? at, bool? exact, bool? actions}) =>
       ReminderPayload(
         userId: userId,
@@ -56,6 +60,7 @@ class ReminderPayload {
         at: at ?? this.at,
         exact: exact ?? this.exact,
         actions: actions ?? this.actions,
+        followsDevice: followsDevice,
       );
 
   String encode() => jsonEncode({
@@ -67,6 +72,7 @@ class ReminderPayload {
     'at': at.millisecondsSinceEpoch,
     'x': exact,
     'a': actions,
+    'f': followsDevice,
   });
 
   /// 읽지 못하면 null. 판 번호와 방식·단추가 없는 앞 판은 부정확·단추 없음으로 읽는다.
@@ -87,6 +93,7 @@ class ReminderPayload {
         at: DateTime.fromMillisecondsSinceEpoch(map['at'] as int, isUtc: true),
         exact: map['x'] as bool? ?? false,
         actions: map['a'] as bool? ?? false,
+        followsDevice: map['f'] as bool? ?? true,
       );
     } on Object {
       // 남이 쓴 값이거나 깨진 값이다. 취소 대상이 된다.
@@ -183,7 +190,7 @@ ReminderReconciliation reconcileReminders({
     }
   }
   // 옛 알람은 아직 앞인데 지금 시간대로는 벽시계가 지난 것 (기기를 동쪽으로 옮김). 그 지금 시간대의 시점을 적는다.
-  // 시간대를 고정한 할 일은 넣지 않는다: 그 시간대를 고친 것은 일정을 바꾼 것이다.
+  // 걸 때나 지금 시간대를 고정한 할 일은 넣지 않는다: 시간대를 고친 것(고정 ↔ 기기 따름 포함)은 일정을 바꾼 것이다.
   final passedHere = <int, DateTime>{};
   for (final MapEntry(key: id, value: p) in payloads.entries) {
     final source = byTask[p.taskId];
@@ -191,6 +198,7 @@ ReminderReconciliation reconcileReminders({
     if (source == null ||
         wall == null ||
         !p.at.isAfter(now) ||
+        !p.followsDevice ||
         !_followsDevice(source)) {
       continue;
     }
@@ -290,6 +298,7 @@ ReminderReconciliation reconcileReminders({
       at: p.at,
       exact: exact,
       actions: _hasDoneAction(p),
+      followsDevice: _followsDevice(byTask[p.taskId]!),
     );
     final entry = booked[p.id];
     final same =
