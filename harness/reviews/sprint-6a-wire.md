@@ -312,3 +312,72 @@ Opus 검토의 지적을 고쳤다. 위 절과 다르면 이 절이 맞다.
 바꾼 것: `features/auth/reset_link.dart`(`ResetLinkFailure`), `auth_link_events.dart`, `reset_password_screen.dart`, `app/auth_link_state.dart`, `app/app.dart` 어댑터, `app/screen_strings.dart`(`resetLinkExpiredGuide`), `lib/dev/auth_probe_auth.dart`·`supabase_probe_auth.dart`.
 
 시험: 실제 SDK 를 지나는 `test/dev/probe_auth_link_test.dart` 와 화면 `test/features/auth/reset_password_test.dart`. 고치기 전 실패는 `harness/checks/artifacts/l8-before.log`. 웹 브라우저와 기기에서는 확인하지 않았다.
+
+## 4단계: 삭제 대기 중인 할 일 숨기기
+
+밀기, 선택 모드, 6A-2, 6B 는 하지 않았다. 태그 칸과 하위 할 일 창의 동작, 반복 완료·포기의 막음은 그대로다. 위 2단계의 「대기 중인 줄이 목록·메뉴 개수에 그대로 보인다」는 이 단계로 바뀌었다.
+
+### 보이거나 세어지는 자리
+
+| 자리 | 지금 | 어디서 |
+|---|---|---|
+| 기본함·일반 목록·폴더·태그·전체·오늘·내일·다음 7일의 줄, 구간 개수 | 뺀다 | `MenuModel.inputs` |
+| 메뉴의 개수(특수 목록, 기본함, 태그, 폴더, 목록, 고정), 「자동」 스마트 목록의 빔 판정 | 뺀다 | 〃 |
+| 줄의 하위 개수, 접힌 구간 개수 | 뺀다 | 〃 |
+| 오늘 목록의 체크리스트 항목 줄(부모가 대기 중) | 뺀다 (코드상 할 일 입력에서 나옴, 화면 시험 없음) | 〃 |
+| 목록 아래 완료 칸 | 뺀다 | 〃 |
+| 상세의 하위 할 일 칸 | 뺀다. 새 하위의 순서값은 숨긴 것까지 보고 정한다 | `_shownChildren` |
+| 부모 연결 후보(검색 포함) | 뺀다 | `ParentLinkScreen` |
+| 상세 열기 | 대기·준비 중이면 열지 않는다 (전과 같음) | `HomeShell._openDetail` |
+| 상세의 진행률 | 체크 항목의 것이라 해당 없음 | |
+| 이동 창, 태그 후보, 빠른 추가 | 할 일을 나열하거나 세지 않음 | |
+| 선택 모드, 휴지통, 닫은 목록 화면 | **부르는 곳이 없다.** 이을 때 `hiddenIds` 를 넘기거나 거른 입력을 준다 | 생성자에 `hiddenIds` 있음 |
+| 일정 목록 화면 | 이 브랜치에 없다. 만들거나 합칠 때 `hiddenAmong` 을 넘긴다 (`plan-6-check.md` 1장 6) | |
+| 할 일 개수 한도 | **바꾸지 않음.** 확정 전에는 서버에도 살아 있다 | 엔진 |
+| 기기 알림 | **바꾸지 않음.** 대기 중(몇 초)에 시각이 되면 울린다 | |
+
+### 만든 것
+
+- 숨길 행은 저장해 두지 않고 그릴 때마다 센다: 대기·확정 중인 ID(`TaskActions.hiddenIds`)와 그 자손. 대기가 없어지면(↶, 확정, 확정 실패) 따로 풀 것이 없다.
+- 대기 중에 당겨온 새 하위도 화면에서만 숨긴다. 지우는 대상은 그대로다. 확정 때 엔진이 새 자손을 보고 그 뿌리를 지우지 않으면 모두 다시 보인다.
+- 확정한 뒤 할 일을 한 번 읽고 나서 대기를 푼다. 바로 풀면 화면의 읽기 스트림이 지운 표시를 받기 전에 줄이 다시 보일 수 있었다(시험에서 실패를 봤다).
+- 준비 중(누른 뒤 대기에 들기 전, 영구 삭제 확인 창 포함)에는 숨기지 않는다.
+
+### 바꾼 파일과 함수 (`app/lib/`)
+
+- `app/task_actions.dart`: `hiddenAmong`(새), `_under`(새), `_rereadTasks`(새), 생성자의 `confirm`, `isPendingDelete`.
+- `features/menu/menu_data.dart`: `MenuModel.deletes`, `parentIds`, `inputs`, `start`, `dispose`.
+- `app/home_shell.dart`: `initState`, `_openDetail`.
+- `features/task_detail/task_detail_view.dart`: `_allTasks`, `_onPendingDeletes`, `_shownChildren`, `_onTasks`, `_childrenCard`.
+- `features/task_detail/parent_link_screen.dart`: `build`, `_content`.
+
+### 함께 고친 것
+
+- 제목 저장에 실패한 뒤 원래 글로 되돌리면 실패 표시가 남아, 「삭제」를 누르고 저장이 끝나기 전에 뒤로가면 남은 글이 없는데 거절됐다. `_save` 가 지금 글이 저장된 값과 같고 저장 중이 아닌 칸의 `failed` 를 지운다.
+- `test/dev/probe_auth_link_test.dart` 의 시험 이름에 L8 을 더했다.
+
+### 시험
+
+- 새 `test/features/task_list/delete_hidden_test.dart`. 구현 전 8개 중 5개 실패(`6a4-before.log`). 나머지 셋(확정하는 동안 안 보임, 새 하위 뒤 ↶, R4 충돌 뒤 다시 보임)은 숨기기 전에도 통과한다: 숨긴 것이 남는 것을 막는 시험이다. 첫째는 숨기기만 넣고 다시 읽기를 넣기 전에 실패했다.
+- `delete_while_closing_test` 에 되돌린 제목 1개(구현 전 실패 `6a4-title-before.log`).
+- `delete_undo_test` 의 「대기 중인 줄을 다시 누름」은 줄이 없어졌음을 보게 바꿨다.
+- `flutter analyze` 문제 없음. 4단계 커밋 전 `test/features test/app test/data/sync test/core/rules/undo test/core/rules/list_rules test/architecture` 통과, 제목 고침 뒤 `test/features/task_detail`·`test/dev/probe_auth_link_test.dart` 통과. 전체 시험·Chrome 시험은 돌리지 않았다.
+
+### 가정과 한계
+
+- 대기 중인 하위의 부모를 **완료**하면 숨긴 하위도 함께 완료된 뒤 삭제된다(2단계부터의 동작. 코드 읽기, 시험 없음). ↶ 는 완료를 가리키므로 그 삭제는 되돌릴 수 없게 된다. 아래 「사람이 정할 것」 3.
+- 끌어 순서를 바꿀 때 숨긴 형제는 셈에서 빠진다. ↶ 뒤 순서값이 겹치거나 자리가 조금 다를 수 있다(시험 없음).
+- 상세를 연 할 일이 다른 기기에서 대기 중인 할 일 밑으로 옮겨지면 상세는 그대로 열려 있다.
+
+### 시험하지 못한 것, 기기와 웹에서 볼 것
+
+- 기기·웹, 실제 서버, 웹 drift(작업자)에서 확정 때 지운 줄이 깜빡이지 않는가.
+- 삭제를 누른 순간 줄이 빠지고 ↶ 로 같은 자리에 돌아오는가(스크롤 위치, 접힌 상태, 오늘 목록의 체크리스트 줄).
+- 넓은 화면에서 상세 패널을 연 채 목록에서 하위를 지우기·↶.
+- TalkBack·화면 읽기에서 줄이 빠진 뒤의 초점.
+
+### 사람이 정할 것
+
+1. 로그인한 채 만료된 재설정 링크를 열면 만료 문구가 아니라 `resetNeedMailGuide`(「메일의 링크로만 바꿀 수 있습니다…」)가 나온다(전부터). 추천: 링크 실패가 있으면 로그인 중에도 만료·잘못 문구를 보인다. 비밀번호 칸은 그대로 숨기고 단추는 「목록으로」. 다만 「비밀번호 찾기」는 로그아웃해야 열리므로 로그인 중의 문구에는 「로그아웃한 뒤」를 더할지 함께 정한다.
+2. 정상 링크인데 네트워크·5xx 로 교환에 실패하면 「없거나 올바르지 않습니다」가 나와 연결 문제인지 알 수 없다. 추천: 다시 할 수 있는 실패를 갈래 하나로 나눠 「연결하지 못했습니다. 네트워크를 확인하고 메일의 링크를 다시 열어 주세요.」를 보인다. SDK 가 그 실패를 어떤 오류로 알리는지와 같은 링크를 다시 쓸 수 있는지는 확인하지 않았다(고치기 전에 확인).
+3. 대기 중인 하위가 있는 부모를 완료할 때. 추천: 대기 중인 하위(와 그 아래)는 함께 완료하지 않는다. 그대로 삭제되고, ↶ 로 삭제를 되돌릴 수 없는 것은 「가장 최근 하나」 규칙대로다.
