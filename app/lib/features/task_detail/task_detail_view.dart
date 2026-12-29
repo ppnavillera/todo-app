@@ -1516,7 +1516,7 @@ class TaskDetailViewState extends State<TaskDetailView>
                                         store: widget.session.store,
                                         controller: _tagText,
                                         attached: _tagNames,
-                                        onAttach: _attachTagFromInput,
+                                        onAttach: _attachTagFromCandidate,
                                       ),
                                     ),
                                   ),
@@ -1745,6 +1745,17 @@ class TaskDetailViewState extends State<TaskDetailView>
       }
       _giveBackTag(id, typed, slot);
     }();
+  }
+
+  /// 후보를 눌러 붙인다. 웹(접근성 켠 모드)은 누른 후보가 브라우저 포커스를 가져가므로 `returnFocusToTextField` 로 돌려준다.
+  void _attachTagFromCandidate(String name) {
+    _attachTagFromInput(name);
+    _tagFocusTimer?.cancel();
+    _tagFocusTimer = returnFocusToTextField(
+      focusNode: _tagFocus,
+      controller: _tagText,
+      cursor: -1, // 끝
+    );
   }
 
   /// 붙이지 못한 글 [typed] 를 그 뒤에 친 글 앞에 돌려놓는다. 칸이 닫혔거나 다른 할 일을 보고 있으면 맡겨 두었다가 다시 열 때 보인다.
