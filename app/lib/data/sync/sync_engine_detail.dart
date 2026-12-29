@@ -228,6 +228,68 @@ extension SyncEngineDetail on SyncEngine {
     return done;
   }
 
+  /// 당겨와 처음 본 항목([_newItems]) 가운데 글 모드·노트인 할 일에 남아 화면에 안 보이는 것의 글을 보관하고 알린다
+  /// (사람 결정 2026-12-26, Q220). 다른 기기가 모드를 바꾸는 사이에 더한 항목이다. 본문에는 붙이지 않고 항목도 지우지
+  /// 않는다. 글이 본문의 한 줄에 있으면 안 보이는 것이 아니다. 보관은 같은 행·같은 글이면 한 번뿐이라 다시 알리지 않는다.
+  Future<void> _holdHiddenItems() async {
+    for (final itemId in _newItems.toList()) {
+      final item = await _store.getRow('checklist_items', itemId);
+      final taskId = item?['task_id'];
+      final task = taskId is String
+          ? await _store.getRow('tasks', taskId)
+          : null;
+      final title = '${item?['title'] ?? ''}';
+      if (item == null ||
+          item['deleted_at'] != null ||
+          task == null ||
+          task['deleted_at'] != null ||
+          task['kind'] == 'checklist' ||
+          splitContentToItems(
+            '${task['content'] ?? ''}',
+          ).any((line) => sameText(line, title))) {
+        _newItems.remove(itemId);
+        continue;
+      }
+      // 표를 읽는 사이 남이 체크리스트로 바꿨을 수 있다: 서버의 모드를 확인한다. 내가 바꾼 모드를 아직 보내지 않았으면
+      // 로컬이 맞다.
+      final mine = (await _store.queueEntries()).any(
+        (e) =>
+            e.isPending &&
+            e.kind == queueUpdateRow &&
+            e.payload['table'] == 'tasks' &&
+            e.payload['id'] == taskId &&
+            (e.payload['changes']! as Map).containsKey('kind'),
+      );
+      if (!mine) {
+        final JsonRow? server;
+        try {
+          server = await _remote.fetchRow('tasks', taskId! as String);
+        } on RemoteException {
+          continue; // 다음 당겨오기에서 다시 본다.
+        }
+        if (server == null || server['kind'] == 'checklist') {
+          _newItems.remove(itemId);
+          continue;
+        }
+      }
+      var notify = false;
+      await _store.transaction(() async {
+        final text = _textOf('checklist_items', itemId, {'title': title});
+        notify =
+            text != null &&
+            await _holdText('checklist_items', itemId, text, fromOther: true);
+      });
+      _newItems.remove(itemId);
+      if (notify) {
+        _notice(
+          SyncNoticeKind.changedElsewhere,
+          table: 'checklist_items',
+          rowId: itemId,
+        );
+      }
+    }
+  }
+
   // ── 체크리스트 항목 (ITEM-147·149) ──────────────────────────────────
 
   /// 항목 하나 더하기 (로컬 먼저). 한도(무료 19·Pro 199, 읽은 `plan_limits`)에 닿았으면 넣지 않는다.

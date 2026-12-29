@@ -134,6 +134,9 @@ class SyncEngine {
   /// 이 실행에서 내가 지운 할 일 ([_deletedByMe]). 삭제 충돌·거절로 살아 있는 서버 행이 들어오면 뺀다.
   final Set<String> _deletedHere = {};
 
+  /// 당겨와 처음 본 체크 항목 가운데 아직 [SyncEngineDetail._holdHiddenItems] 가 보지 않은 것 (Q220).
+  final Set<String> _newItems = {};
+
   final StreamController<SyncNotice> _notices =
       StreamController<SyncNotice>.broadcast();
   final StreamController<bool> _permissionChanges =
@@ -3375,6 +3378,13 @@ class SyncEngine {
             await _applyDeletions(rows);
           } else {
             for (final row in rows) {
+              // 이 기기가 처음 보는 살아 있는 항목 (Q220). 첫 당겨오기는 모두 처음이라 「남이 더함」을 가릴 수 없다.
+              if (table == 'checklist_items' &&
+                  !firstPull &&
+                  row['deleted_at'] == null &&
+                  await _store.getRow(table, row['id']! as String) == null) {
+                _newItems.add(row['id']! as String);
+              }
               await _applyRow(table, row, pending);
             }
           }
@@ -3392,6 +3402,8 @@ class SyncEngine {
         return true;
       });
       if (applied) {
+        // 모든 표를 반영한 뒤에 본다: 할 일의 모드와 항목이 서로 다른 표다.
+        await _holdHiddenItems();
         return;
       }
       firstPull = false; // 보통 당겨오기로 다시 읽는다
