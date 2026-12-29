@@ -31,10 +31,15 @@ const double _pillHeight = 36;
 const double _pillWidth = 67;
 const double _pinPillWidth = 90;
 const double _unpinPillWidth = 112;
+const double _hoverButtonSize = 32;
 
 /// 한 번에 한 줄만 열려 있게 같은 목록의 [SwipeRow] 들이 나눠 갖는다.
 class SwipeRowGroup extends ValueNotifier<Object?> {
   SwipeRowGroup() : super(null);
+}
+
+extension on SwipeSide {
+  double get sign => this == SwipeSide.right ? 1 : -1;
 }
 
 /// 방금 누른 마우스 올림 단추. 누른 줄이 빠지면 아래 줄의 같은 단추가 그 자리로 올라오므로, 그 단추가 두 번째 누름을
@@ -74,14 +79,17 @@ class SwipeRow extends StatefulWidget {
     super.key,
     required this.taskId,
     required this.title,
-    required this.child,
+    this.child,
+    this.builder,
     required this.onAction,
+    this.canComplete = true,
+    this.hidesOnComplete = true,
     this.pinned = false,
     this.enabled = true,
     this.group,
     this.onVibrate,
     this.onEnterSelection,
-  });
+  }) : assert((child == null) != (builder == null));
 
   /// 이 줄의 할 일. 바뀌면 열린 단추·숨김·날짜 알약을 모두 닫고, 누르고 있던 몸짓도 버린다 (key 없이 써서 다른 줄의
   /// 상태를 물려받지 않게).
@@ -89,7 +97,16 @@ class SwipeRow extends StatefulWidget {
 
   /// 접근성 이름에 넣는 제목 (비면 「제목 없음」).
   final String title;
-  final Widget child;
+  final Widget? child;
+
+  /// [child] 대신: 마우스 올림 단추를 받아 줄 안에 **겹쳐** 놓는다 (줄의 자리를 바꾸지 않는다). 올리지 않았으면 null.
+  final Widget Function(BuildContext context, Widget? hover)? builder;
+
+  /// false 면 「완료」 단추가 없고 끝까지 밀어도 완료하지 않는다 (노트, 열려 있지 않은 할 일).
+  final bool canComplete;
+
+  /// false 면 「완료」를 눌러도 줄을 숨기지 않는다 (완료하지 않고 안내만 하는 반복 할 일).
+  final bool hidesOnComplete;
 
   /// 단추를 눌렀거나 끝까지 밀었다. 「날짜」는 돌려준 Future 가 끝날 때까지 (끝까지 민 때) 알약이 줄을 덮은 채로 있다.
   /// 「완료」는 부른 뒤 줄을 420ms 숨긴다. 받는 쪽도 목록을 그동안 다시 그리지 않아야 한다.
@@ -193,8 +210,11 @@ class _SwipeRowState extends State<SwipeRow> {
     _dragging = false;
   });
 
-  List<SwipeButton> _buttons(SwipeSide side) =>
-      side == SwipeSide.right ? rightSwipeButtons : leftSwipeButtons;
+  List<SwipeButton> _buttons(SwipeSide side) => [
+    for (final button
+        in side == SwipeSide.right ? rightSwipeButtons : leftSwipeButtons)
+      if (widget.canComplete || button != SwipeButton.complete) button,
+  ];
 
   double _widthOf(SwipeButton button) => switch (button) {
     SwipeButton.pin => widget.pinned ? _unpinPillWidth : _pinPillWidth,
@@ -219,7 +239,9 @@ class _SwipeRowState extends State<SwipeRow> {
       rowWidth: _width,
       panelWidth: _panelWidth(side),
     );
-    return outcome is SwipeRuns ? outcome.button : null;
+    return outcome is SwipeRuns && _buttons(side).contains(outcome.button)
+        ? outcome.button
+        : null;
   }
 
   void _cancel() {
@@ -262,12 +284,14 @@ class _SwipeRowState extends State<SwipeRow> {
         _close();
       case SwipeStaysOpen(side: final open):
         setState(
-          () => _offset = open == SwipeSide.right
-              ? _panelWidth(open)
-              : -_panelWidth(open),
+          () => _offset = open.sign * _panelWidth(open),
         );
       case SwipeRuns(:final button):
-        _run(button, full: true);
+        if (_buttons(side).contains(button)) {
+          _run(button, full: true);
+        } else {
+          setState(() => _offset = side.sign * _panelWidth(side));
+        }
     }
   }
 
@@ -306,11 +330,12 @@ class _SwipeRowState extends State<SwipeRow> {
       }
       return;
     }
+    final hides = button == SwipeButton.complete && widget.hidesOnComplete;
     setState(() {
       _offset = 0;
-      _hidden = button == SwipeButton.complete;
+      _hidden = hides;
     });
-    if (button == SwipeButton.complete) {
+    if (hides) {
       _redraw = Timer(swipeRedrawDelay, () {
         if (mounted) {
           setState(() => _hidden = false);
@@ -493,6 +518,14 @@ class _SwipeRowState extends State<SwipeRow> {
         },
         child: IconButton(
           visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(
+            width: _hoverButtonSize,
+            height: _hoverButtonSize,
+          ),
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
           icon: Icon(look.icon, size: 20, color: look.color),
           onPressed: press,
         ),
@@ -500,14 +533,29 @@ class _SwipeRowState extends State<SwipeRow> {
     );
   }
 
-  Widget _content() {
+  Widget _content(BuildContext context) {
     final hover = _hovered && widget.enabled && _offset == 0;
+    final buttons = [
+      if (hover)
+        for (final side in SwipeSide.values)
+          for (final button in _buttons(side)) _hoverButton(button),
+    ];
+    final builder = widget.builder;
+    if (builder != null) {
+      return builder(
+        context,
+        buttons.isEmpty
+            ? null
+            : ColoredBox(
+                color: Colors.white,
+                child: Row(mainAxisSize: MainAxisSize.min, children: buttons),
+              ),
+      );
+    }
     return Row(
       children: [
-        Expanded(child: widget.child),
-        if (hover)
-          for (final button in [...rightSwipeButtons, ...leftSwipeButtons])
-            _hoverButton(button),
+        Expanded(child: widget.child!),
+        ...buttons,
       ],
     );
   }
@@ -560,7 +608,7 @@ class _SwipeRowState extends State<SwipeRow> {
               offset: Offset(offset, 0),
               child: Stack(
                 children: [
-                  _content(),
+                  _content(context),
                   // 열려 있는 줄을 누르면 닫기만 한다.
                   if (offset != 0 && !_dragging)
                     Positioned.fill(
@@ -580,7 +628,14 @@ class _SwipeRowState extends State<SwipeRow> {
       // 할 일이 바뀌면 몸짓 인식기까지 새로 만든다. 누른 채 바뀐 뒤 떼어도 새 할 일에 닿지 않는다 (§5.11.7).
       return KeyedSubtree(
         key: ValueKey(widget.taskId),
-        child: Visibility(
+        child: TapRegion(
+          // 열어 둔 줄은 밖을 누르면 닫는다.
+          onTapOutside: (_) {
+            if (_offset != 0 && !_dragging) {
+              _close();
+            }
+          },
+          child: Visibility(
           visible: !_hidden,
           maintainSize: true,
           maintainAnimation: true,
@@ -600,6 +655,7 @@ class _SwipeRowState extends State<SwipeRow> {
               child: ClipRect(child: _selectable(body)),
             ),
           ),
+        ),
         ),
       );
     },

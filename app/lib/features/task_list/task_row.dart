@@ -5,7 +5,6 @@ import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../quick_date/line_icons.dart';
-import 'row_date_action.dart';
 
 /// `lists.color` 의 hex 글자(`#FF6161`)를 색으로. 읽지 못하면 null (색 띠를 그리지 않는다).
 Color? parseListColor(String? hex) {
@@ -27,27 +26,23 @@ const double rowIndentStep = 24;
 
 /// 행 하나의 모양 (`03-inbox`·`04-today`·`05-next7`): 체크 상자(우선순위 색)·제목·오른쪽 날짜 글자·본문 아이콘·접기 표시.
 /// 체크 상자(ITEM-185)를 누르면 [onComplete] 를 부른다. 열린 반복 할 일(6단계 전)의 상자는 흐리고 누르면 [onBlockedComplete] 를 부른다.
-/// 체크리스트 항목 행(4B)의 체크 상자는 눌리지 않는다. 행의 임시 삭제 단추(원본에는 없음, 3B·1T 검사가 쓴다)는 호출하는 쪽이 [trailing] 으로 넣는다.
+/// 체크리스트 항목 행(4B)의 체크 상자는 눌리지 않는다. 밀기는 바깥의 `SwipeRow` 가 맡고, 마우스 올림 단추만 [hover] 로 받는다.
 class TaskRowTile extends StatelessWidget {
   const TaskRowTile({
     super.key,
     required this.row,
     required this.showListStrip,
-    required this.trailing,
     required this.onToggleFold,
     this.onComplete,
     this.onBlockedComplete,
     this.onOpen,
-    this.onDate,
+    this.hover,
   });
 
   final ViewRow row;
 
   /// 소속 목록 색 띠를 그리는가 (특수·태그·폴더 보기).
   final bool showListStrip;
-
-  /// 오른쪽 끝에 더하는 임시 단추들.
-  final Widget trailing;
 
   /// 접기 표시를 눌렀다 (하위 할 일이 있는 행만).
   final VoidCallback onToggleFold;
@@ -61,8 +56,8 @@ class TaskRowTile extends StatelessWidget {
   /// 제목 영역을 눌러 상세를 연다 (접근성 이름 `{제목} 열기`). 할 일 행에만 있고 체크리스트 항목 행은 눌러도 열지 않는다 (4B-1 Q113). null 이면 열지 않는다.
   final VoidCallback? onOpen;
 
-  /// 「날짜」 단추(`{제목} 날짜`)를 눌렀다: 왼쪽으로 밀거나 마우스를 올리면 보인다 (할 일 행만).
-  final VoidCallback? onDate;
+  /// 제목·날짜 글자 위에 겹치는 마우스 올림 단추들. 오른쪽 끝의 접기 표시는 가리거나 밀지 않는다.
+  final Widget? hover;
 
   Widget _titleNode(TextTheme textTheme, String title, bool done) {
     final blank = title.isEmpty;
@@ -110,20 +105,6 @@ class TaskRowTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final date = onDate;
-    final task = row.task;
-    if (date == null || task == null) {
-      return _content(context, null);
-    }
-    return RowDateAction(
-      label: str.a11yTaskDate(task.title),
-      onDate: date,
-      builder: _content,
-    );
-  }
-
-  /// 줄의 내용. [hover] 는 제목·날짜 글자 위에 겹치는 단추다 (오른쪽 끝의 접기·[trailing] 은 가리거나 밀지 않는다).
-  Widget _content(BuildContext context, Widget? hover) {
     final task = row.task;
     final item = row.checklist;
     final title = task?.title ?? item?.title ?? '';
@@ -238,7 +219,6 @@ class TaskRowTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                trailing,
               ],
             ),
           ),

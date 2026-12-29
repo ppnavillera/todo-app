@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/list_rules.dart';
+import '../../core/rules/swipe/swipe_judge.dart';
+import '../common/swipe_row.dart';
 import '../quick_date/date_strings.dart' show timeText;
 import 'task_row.dart';
 
@@ -29,13 +34,12 @@ class TaskListBody extends StatefulWidget {
     required this.view,
     required this.today,
     required this.showListStrip,
-    required this.trailingOf,
     required this.onToggleFold,
     this.onReorder,
     this.onComplete,
     this.onBlockedComplete,
     this.onOpen,
-    this.onDate,
+    this.onSwipe,
     this.footer,
   });
 
@@ -46,8 +50,6 @@ class TaskListBody extends StatefulWidget {
 
   final bool showListStrip;
 
-  /// 행 오른쪽 끝의 임시 단추들. 체크리스트 항목 줄에는 단추가 없다.
-  final Widget Function(ViewRow row) trailingOf;
   final void Function(ViewRow row) onToggleFold;
 
   /// 체크 상자를 눌렀다 (열린 할 일 줄).
@@ -59,8 +61,9 @@ class TaskListBody extends StatefulWidget {
   /// 행의 제목 영역을 눌러 상세를 연다 (할 일 행만, 체크리스트 항목 행은 열지 않는다).
   final void Function(ViewRow row)? onOpen;
 
-  /// 행의 「날짜」 단추를 눌렀다 (할 일 행만).
-  final void Function(ViewRow row)? onDate;
+  /// 행을 밀어 나온 단추·마우스 올림 단추를 눌렀거나 끝까지 밀었다 (할 일 행만). 「날짜」는 창이 닫힐 때 끝나는 Future 를 돌려준다.
+  /// 반복 할 일의 「완료」도 여기로 온다: 받는 쪽이 막는다.
+  final FutureOr<void> Function(ViewRow row, SwipeButton button)? onSwipe;
 
   /// 목록 맨 아래에 붙는 것 (완료 칸). 같은 스크롤 안에 있다.
   final Widget? footer;
@@ -100,8 +103,17 @@ class _TaskListBodyState extends State<TaskListBody> {
   /// 접은 구간의 머리글 열쇠.
   final Set<String> _collapsed = {};
 
+  /// 한 번에 한 줄만 단추가 열려 있게.
+  final SwipeRowGroup _swipeGroup = SwipeRowGroup();
+
   /// 끌어 놓은 직후 로컬 데이터가 돌아오기 전까지 보이는 순서 (단계 열쇠 → 줄 열쇠 순서). 화면 데이터가 바뀌면 지운다.
   final Map<String, List<String>> _dropped = {};
+
+  @override
+  void dispose() {
+    _swipeGroup.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(TaskListBody oldWidget) {
@@ -154,21 +166,39 @@ class _TaskListBodyState extends State<TaskListBody> {
       widget.view.sections.first.header == null;
 
   /// 줄 한 개 (카드 안 내용): 제목 노드와 단추 노드가 하나로 합쳐지지 않게 행을 경계로 둔다.
-  Widget _rowWidget(ViewRow row) => Semantics(
-    container: true,
-    explicitChildNodes: true,
-    child: TaskRowTile(
+  Widget _rowWidget(ViewRow row) {
+    final task = row.task;
+    Widget tile(Widget? hover) => TaskRowTile(
       key: ValueKey(row.key),
       row: row,
       showListStrip: widget.showListStrip,
-      trailing: widget.trailingOf(row),
+      hover: hover,
       onToggleFold: () => widget.onToggleFold(row),
       onComplete: widget.onComplete == null ? null : () => widget.onComplete!(row),
       onBlockedComplete: widget.onBlockedComplete,
-      onOpen: widget.onOpen == null || row.task == null ? null : () => widget.onOpen!(row),
-      onDate: widget.onDate == null || row.task == null ? null : () => widget.onDate!(row),
-    ),
-  );
+      onOpen: widget.onOpen == null || task == null ? null : () => widget.onOpen!(row),
+    );
+    final swipe = widget.onSwipe;
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: swipe == null || task == null
+          ? tile(null)
+          : SwipeRow(
+              taskId: task.id,
+              title: task.title,
+              pinned: task.pinned,
+              // 방금 완료해 잠깐 남은 줄은 다시 밀지 못한다.
+              enabled: !task.completing,
+              canComplete: !task.isNote && task.status == 0,
+              hidesOnComplete: !task.hasRepeat,
+              group: _swipeGroup,
+              onVibrate: () => unawaited(HapticFeedback.vibrate()),
+              onAction: (button) => swipe(row, button),
+              builder: (_, hover) => tile(hover),
+            ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

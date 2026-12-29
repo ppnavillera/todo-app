@@ -139,6 +139,7 @@ class MenuTaskRow {
     this.repeatMark = false,
     this.hasReminder = false,
     this.completedAtWall,
+    this.pinned = false,
     this.completing = false,
   });
 
@@ -186,6 +187,9 @@ class MenuTaskRow {
   /// 닫은(완료·포기) 시각(`tasks.completed_at`)을 앱 시간대의 벽시계 값으로 바꾼 것. 완료 칸의 정렬과 「오늘 닫힌 것」 판정에 쓴다. 없으면 null.
   final DateTime? completedAtWall;
 
+  /// 상단 고정했는가 (`tasks.pinned_at`, 밀기 단추의 글을 정한다).
+  final bool pinned;
+
   /// 방금 체크해 완료됐지만 150ms 동안은 목록에 그대로 두는 줄 (§5.11.6): 완료 모양으로 그린다. [heldCompleting] 이 만든다.
   final bool completing;
 
@@ -214,6 +218,7 @@ class MenuTaskRow {
     repeatMark: repeatMark,
     hasReminder: hasReminder,
     completedAtWall: completedAtWall,
+    pinned: pinned,
     completing: true,
   );
 }

@@ -124,12 +124,12 @@ class MenuModel extends ChangeNotifier {
   final Set<String> _held = {};
   final Map<String, Timer> _holdTimers = {};
 
-  /// [ids] 를 150ms 동안 붙잡는다. 이미 붙잡힌 것은 시간을 새로 센다.
-  void holdCompleting(Iterable<String> ids) {
+  /// [ids] 를 [hold] (없으면 150ms, 밀어서 완료하면 420ms) 동안 붙잡는다. 이미 붙잡힌 것은 시간을 새로 센다.
+  void holdCompleting(Iterable<String> ids, [Duration? hold]) {
     for (final id in ids) {
       _held.add(id);
       _holdTimers[id]?.cancel();
-      _holdTimers[id] = Timer(completeRefreshDelay, () {
+      _holdTimers[id] = Timer(hold ?? completeRefreshDelay, () {
         _holdTimers.remove(id);
         if (_held.remove(id)) {
           _changed();
@@ -349,6 +349,7 @@ class MenuModel extends ChangeNotifier {
       repeatMark: showsRepeatMark(_text(row['repeat_rule'])),
       hasReminder: rings(row),
       completedAtWall: _instantWall(row['completed_at']),
+      pinned: row['pinned_at'] != null,
     );
   }
 

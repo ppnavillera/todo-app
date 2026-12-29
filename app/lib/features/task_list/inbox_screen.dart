@@ -8,19 +8,23 @@ import '../../app/app_services.dart';
 import '../../app/layout.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../app/sync_session.dart';
+import '../../core/errors/error_messages.dart';
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
 import '../../core/rules/quick_add/initial_values.dart';
 import '../../core/rules/schedule/schedule_draft.dart';
+import '../../core/rules/swipe/swipe_judge.dart';
 import '../../data/local/local_store.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
 import '../common/permanent_delete_dialog.dart';
+import '../common/screen_notices.dart';
 import '../common/undo_button.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
 import '../quick_add/quick_add_create.dart';
 import '../quick_date/schedule_actions.dart';
+import '../task_detail/move_dialog.dart';
 import 'completed_card.dart';
 import 'list_body.dart';
 import 'rejection_text.dart';
@@ -31,7 +35,8 @@ import 'sync_notice_line.dart';
 /// **평평하게** 보여 주는 바탕이다 (4A-1 계약 Q-b (가): 체크 상자·우선순위 색·정렬·묶음·접기·완료 칸은 4A-2). 파일 이름은 1T 때 그대로 둔다.
 ///
 /// 화면 데이터 = 로컬 DB (B-flutter §4.3). 제목 입력은 빠른 추가(아래 시트·가운데 대화상자)에서 받고 서버 응답을 기다리지 않고 바로 목록에 보인다.
-/// 삭제 버튼은 **1T 임시**다(밀기가 들어오면 없앤다). 누르면 삭제 대기에 넣고 ↶ 를 띄운다 (spec §5.11.7, 00 §8.5).
+/// 줄을 밀거나 마우스를 올리면 「완료」·「상단 고정」·「이동」·「삭제」·「날짜」 단추가 나온다 (spec F8 2·§5.11.6·§5.11.7, 6A A1~A5).
+/// 삭제는 삭제 대기에 넣고 ↶ 를 띄운다 (§5.11.7, 00 §8.5).
 class InboxScreen extends ConsumerStatefulWidget {
   const InboxScreen({
     super.key,
@@ -108,8 +113,11 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     });
   }
 
-  /// 체크 상자: 행을 바로 완료 모양으로 붙잡고(150ms) R1 을 로컬 먼저 보낸다. 같이 닫히는 하위 할 일도 같이 붙잡는다.
-  Future<void> _complete(String id) async {
+  /// 밀기의 「상단 고정」·이동 한도 안내.
+  final _toasts = ScreenNotices();
+
+  /// 체크 상자·밀기: 행을 바로 완료 모양으로 붙잡고([hold], 없으면 150ms) R1 을 로컬 먼저 보낸다. 같이 닫히는 하위 할 일도 같이 붙잡는다.
+  Future<void> _complete(String id, {Duration? hold}) async {
     final model = widget.model;
     final actions = _session.actions;
     final ids = [
@@ -125,7 +133,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
           ),
       ]),
     ];
-    model.holdCompleting(ids);
+    model.holdCompleting(ids, hold);
     try {
       final closed = await actions.complete(id);
       if (closed.isEmpty) {
@@ -146,6 +154,100 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     } on Object {
       _actionFailed.value = true;
     }
+  }
+
+  /// 대기 중이거나 대기에 들려는 삭제의 할 일에는 밀기 동작을 하지 않는다.
+  bool _deleting(String id) {
+    final parents = widget.model.parentIds;
+    return _session.actions.isPendingDelete(id, (at) => parents[at]);
+  }
+
+  FutureOr<void> _onSwipe(ViewRow row, SwipeButton button) {
+    final task = row.task!;
+    if (_deleting(task.id)) {
+      return null;
+    }
+    switch (button) {
+      case SwipeButton.complete:
+        if (task.hasRepeat) {
+          _showRepeatBlocked(); // 반복 할 일의 완료는 밀기로도 하지 않는다 (6A V5)
+          return null;
+        }
+        return _complete(task.id, hold: swipeRedrawDelay);
+      case SwipeButton.pin:
+        return _guarded(() => _togglePin(task.id));
+      case SwipeButton.move:
+        return _guarded(() => _move(task.id));
+      case SwipeButton.delete:
+        return _guarded(() => _delete(task.id));
+      case SwipeButton.date:
+        return _guarded(() => _openRowDate(task.id));
+    }
+  }
+
+  /// 호출이 던진 오류는 오류 줄로 보인다 (Q61).
+  Future<void> _guarded(Future<void> Function() work) async {
+    try {
+      await work();
+    } on Object {
+      if (mounted) {
+        _actionFailed.value = true;
+      }
+    }
+  }
+
+  /// 누른 때의 저장된 값으로 고정·해제를 정한다 (ITEM-153).
+  Future<void> _togglePin(String id) async {
+    final engine = _session.engine;
+    final task = await _session.store.getRow('tasks', id);
+    if (task == null) {
+      return;
+    }
+    final pin = task['pinned_at'] == null;
+    final done = pin ? await engine.pinTask(id) : await engine.unpinTask(id);
+    if (mounted && done.isNotEmpty) {
+      _toasts.showToast(pin ? str.pinnedToast : str.unpinnedToast);
+    }
+  }
+
+  /// 상세의 이동 창과 같은 창. 창을 연 채 폭이 바뀌어도 고른 값이 저장되게 Navigator 의 context 로 연다.
+  Future<void> _move(String id) async {
+    final session = _session;
+    final navigator = Navigator.of(context);
+    final task = await session.store.getRow('tasks', id);
+    if (task == null || !navigator.mounted) {
+      return;
+    }
+    final picked = await showMoveDialog(
+      navigator.context,
+      store: session.store,
+      currentListId: task['list_id'] as String?,
+    );
+    if (picked == null) {
+      return;
+    }
+    final result = await session.engine.moveTaskToList(id, picked);
+    if (result != MoveResult.limitReached) {
+      return;
+    }
+    final limit = await proTaskLimitOf(session.store);
+    if (mounted) {
+      _toasts.showToast(
+        limit == null ? str.saveFailedNotice : taskLimitRejectionText(limit),
+      );
+    }
+  }
+
+  Future<void> _delete(String id) async {
+    // 상세를 저장하고 닫는 사이 화면이 다시 만들어질 수 있어 창은 Navigator 의 context 로 연다.
+    final navigator = Navigator.of(context);
+    await _session.actions.delete(
+      [id],
+      // 서버에 저장된 적 없는 할 일은 휴지통이 없어 먼저 묻는다 (00 §8.3). 확정할 때 저장돼 있으면 휴지통으로 간다 (6A D7).
+      confirmPermanent: (target) async =>
+          navigator.mounted &&
+          await confirmPermanentDelete(navigator.context, target),
+    );
   }
 
   /// 행의 「날짜」 (5A 계약 A3~A9). 창을 연 채 폭이 바뀌면 이 화면은 사라지므로 Navigator 의 context 로 연다 (A11).
@@ -173,6 +275,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     _repeatBlocked.dispose();
     unawaited(_noticeSubscription?.cancel());
     _notice.dispose();
+    _toasts.dispose();
     super.dispose();
   }
 
@@ -422,7 +525,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                     onBlockedComplete: _showRepeatBlocked,
                                     onReopen: (id) => unawaited(_reopen(id)),
                                     onOpen: widget.onOpenTask,
-                                    onDate: (id) => unawaited(_openRowDate(id)),
+                                    onSwipe: _onSwipe,
                                   ),
                                 ),
                               ],
@@ -430,6 +533,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                           ),
                         ),
                       ),
+                      NoticeLayer(notices: _toasts),
                       // ↶ 단추: 아래 왼쪽. 좁은 화면은 위쪽 틀이 서랍 위에 그린다 (Q100).
                       if (!widget.undoOutside)
                         SessionUndoLayer(session: session, model: model),
@@ -792,7 +896,7 @@ class _TaskList extends ConsumerWidget {
     required this.onBlockedComplete,
     required this.onReopen,
     this.onOpen,
-    this.onDate,
+    this.onSwipe,
   });
 
   final LocalList? inbox;
@@ -813,8 +917,8 @@ class _TaskList extends ConsumerWidget {
   /// 행의 제목 영역을 눌렀다 (할 일 ID).
   final void Function(String id)? onOpen;
 
-  /// 행의 「날짜」를 눌렀다 (할 일 ID).
-  final void Function(String id)? onDate;
+  /// 밀기 단추·마우스 올림 단추·끝까지 밀기.
+  final FutureOr<void> Function(ViewRow row, SwipeButton button)? onSwipe;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -851,12 +955,6 @@ class _TaskList extends ConsumerWidget {
             view: view,
             today: input.today,
             showListStrip: !(target == MenuTarget.inbox || target.isList),
-            trailingOf: (row) => row.task == null
-                ? const SizedBox.shrink()
-                : _TaskRowActions(
-                    task: row.task!,
-                    onActionError: onActionError,
-                  ),
             onToggleFold: (row) => unawaited(_toggleFold(engine, row)),
             onComplete: (row) {
               final task = row.task;
@@ -865,7 +963,7 @@ class _TaskList extends ConsumerWidget {
               }
             },
             onBlockedComplete: onBlockedComplete,
-            onDate: onDate == null ? null : (row) => onDate!(row.task!.id),
+            onSwipe: onSwipe,
             onOpen: onOpen == null
                 ? null
                 : (row) {
@@ -960,56 +1058,6 @@ class _TaskList extends ConsumerWidget {
     } on Object {
       onActionError();
     }
-  }
-}
-
-/// 행 오른쪽 끝의 임시 삭제 단추 (원본에는 없다 — 4A-2 계약 단계 2 「임시 조작 유지」, 상세는 4B, 휴지통은 6).
-class _TaskRowActions extends ConsumerWidget {
-  const _TaskRowActions({required this.task, required this.onActionError});
-
-  final MenuTaskRow task;
-  final VoidCallback onActionError;
-
-  /// 삭제 호출이 던진 오류는 오류 줄로 보인다 (Q61).
-  Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    // 상세를 저장하고 닫는 사이 이 줄이 다시 그려질 수 있어 창은 Navigator 의 context 로 연다.
-    final navigator = Navigator.of(context);
-    try {
-      await ref
-          .read(syncSessionProvider)
-          .actions
-          .delete(
-            [task.id],
-            // 서버에 저장된 적 없는 할 일은 휴지통이 없어 먼저 묻는다 (00 §8.3). 확정할 때 저장돼 있으면 휴지통으로 간다 (6A D7).
-            confirmPermanent: (target) async =>
-                navigator.mounted &&
-                await confirmPermanentDelete(navigator.context, target),
-          );
-    } on Object {
-      onActionError();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // 제목 노드와 삭제 버튼 노드가 하나로 합쳐지지 않게 각각 따로 둔다.
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Semantics(
-          container: true,
-          label: '${task.title} 삭제',
-          button: true,
-          onTap: () => unawaited(_delete(context, ref)),
-          excludeSemantics: true,
-          child: IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.delete_outline, size: 20),
-            onPressed: () => unawaited(_delete(context, ref)),
-          ),
-        ),
-      ],
-    );
   }
 }
 

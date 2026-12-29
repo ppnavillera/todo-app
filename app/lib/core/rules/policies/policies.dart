@@ -858,10 +858,6 @@ const bool detailReminderMarkNeedsUpcoming = true;
 /// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 웹이 예약하는 구간: 다음 24시간.
 const Duration reminderWebWindow = Duration(hours: 24);
 
-/// §2 S9 목록 행의 왼쪽 밀기 — [추정] 원본에서 거리를 재지 않았다. 「날짜」 단추 폭의 이 비율 이상 밀고 놓으면 단추가 남는다
-/// (빠르게 튕겨도 남는다). 끝까지 밀어 바로 실행하는 것은 스프린트 6. 사용처: `task_list/row_date_action.dart`.
-const double rowSwipeOpenFraction = 0.5;
-
 /// spec-ext.md §13.4 (D-78) 화면에서 시각이 생길 때 붙는 알림 — [확인: 원본 화면] (날짜 화면의 시간 줄). 다른 길은 [추정].
 /// 시각이 없어져 종일이 되면 [allDayDefaultReminders] 로 바뀐다(직접 고른 것 포함, 결12). 〔바뀔 수 있음: 설정(13.4)〕
 const List<String> timedDefaultReminders = ['TRIGGER:PT0S'];
