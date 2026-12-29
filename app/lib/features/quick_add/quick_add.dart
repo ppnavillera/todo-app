@@ -883,10 +883,11 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
                         liveRegion: true,
                         child: Padding(
                           padding: const EdgeInsets.only(top: 4),
+                          // 창을 가린 상세의 안내를 대신하는 줄이라 읽을 수 있는 본문 글자색이다 (Q251). 힌트 색이 아니다.
                           child: Text(
                             text,
                             style: const TextStyle(
-                              color: Color(quickAddHintColor),
+                              color: popupTextColor,
                               fontSize: 13,
                             ),
                           ),
