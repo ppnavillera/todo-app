@@ -98,7 +98,7 @@ void main() {
     h.engine.dispose();
   });
 
-  test('00 §8.5 남은 삭제 하나를 다시 넣지 못해도 나머지는 넣는다', () async {
+  test('00 §8.5 남은 삭제 하나를 다시 넣지 못하면 그것은 버리고 나머지는 넣는다', () async {
     final disk = JournalDisk();
     final store = _FlakyStore();
     final before = await _diedConfirming(disk, store, ['x', 'y']);
@@ -117,7 +117,18 @@ void main() {
         if (before.remote.serverTaskById(id)!['deleted_at'] != null) id,
     ];
     expect(trashed, hasLength(1));
-    expect(_records(disk), hasLength(1), reason: '실패한 것은 다음 시작에 다시');
+    // 뒤에 몰래 지우지 않는다: 그 사이 계속 쓰던 할 일이 안내 없이 휴지통으로 가면 안 된다.
+    expect(_records(disk), isEmpty);
+    expect(
+      (await store.drafts()).keys.where((k) => k.startsWith('delete-plan:')),
+      isEmpty,
+    );
+    await next.engine.confirmHeldDeletes();
+    await next.engine.idle();
+    expect([
+      for (final id in ['x', 'y'])
+        if (before.remote.serverTaskById(id)!['deleted_at'] != null) id,
+    ], trashed);
     next.engine.dispose();
   });
 

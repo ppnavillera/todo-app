@@ -257,7 +257,8 @@ extension SyncEngineDelete on SyncEngine {
     );
   }
 
-  /// 로그아웃·계정 전환·세션 끝 (결A12, D5): 대기 중인 삭제를 모두 확정한다. 하나가 실패해도 나머지는 한다.
+  /// 로그아웃·계정 전환·세션 끝 (결A12, D5): 대기 중인 삭제를 모두 확정한다. 하나가 실패해도 나머지는 하고, 실패한 것은
+  /// 버린다 ([replayDeletes] 와 같은 까닭).
   Future<void> confirmHeldDeletes() async {
     Object? failure;
     StackTrace? trace;
@@ -265,6 +266,7 @@ extension SyncEngineDelete on SyncEngine {
       try {
         await confirmDelete(plan);
       } catch (error, stack) {
+        discardDelete(plan);
         failure ??= error;
         trace ??= stack;
       }
@@ -276,7 +278,8 @@ extension SyncEngineDelete on SyncEngine {
 
   /// 앞 실행이 확정하다 만 삭제를 적어 둔 version 으로 다시 넣는다 (D21). 이미 지워졌거나 대기열에 있으면 건너뛴다.
   /// **첫 보내기·당겨오기([SyncEngine.start])보다 먼저 부른다**: 앞의 저장이 먼저 나가면 version 이 어긋나 삭제가 취소된다.
-  /// 도는 동안 화면이 부르는 당겨오기·보내기는 지나친다. 하나를 넣지 못해도 나머지는 넣는다: 못 넣은 것의 기록은 남는다.
+  /// 도는 동안 화면이 부르는 당겨오기·보내기는 지나친다. 하나를 넣지 못해도 나머지는 넣고, 못 넣은 것은
+  /// 버린다: 할 일을 계속 쓰던 뒤에 안내 없이 휴지통으로 보내지 않는다.
   Future<void> replayDeletes() async {
     final journal = _deleteJournal;
     var replayed = false;
@@ -288,6 +291,7 @@ extension SyncEngineDelete on SyncEngine {
         return;
       }
       for (final record in journal?.leftovers() ?? const <DeleteRecord>[]) {
+        DeletePlan? failed;
         try {
           await journal!.whenGone(record.pageId, () async {
             final DeletePlan plan;
@@ -300,10 +304,14 @@ extension SyncEngineDelete on SyncEngine {
             plan._journalKey = record.key;
             _heldDeletes.add(plan);
             replayed = true;
+            failed = plan;
             await confirmDelete(plan);
+            failed = null;
           });
         } on Object {
-          // 저장소 오류: 기록이 남아 다음 시작이나 [confirmHeldDeletes] 가 다시 한다.
+          if (failed case final plan?) {
+            discardDelete(plan); // 기록과 대기 줄도 지운다
+          }
         }
       }
       await _removeOrphanPlanRows();
