@@ -1982,7 +1982,7 @@ class TaskDetailViewState extends State<TaskDetailView>
       date: date,
       origin: (parentId: parentId, title: (_task?['title'] as String?) ?? ''),
       notice: _toast,
-      onSubmit: (text, schedule) async {
+      onSubmit: (text, schedule, taskId) async {
         final here = mounted && _boundId == parentId;
         if (here && guardEdit()) {
           return null; // 창을 연 뒤 편집이 막혔다. 글은 칸에 남는다
@@ -2002,6 +2002,7 @@ class TaskDetailViewState extends State<TaskDetailView>
             parentId: parentId,
             sortOrder: childOrder,
             schedule: schedule,
+            taskId: taskId,
           );
         } on Object {
           if (mounted) {

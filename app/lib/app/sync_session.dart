@@ -167,7 +167,9 @@ class SyncSession {
     _lifecycle.attach();
     _recovery = networkRecovery?.listen((_) => engine.networkRecovered());
     // 당겨오기보다 먼저 읽는다: 큰 당겨오기의 트랜잭션 뒤에 서지 않게.
-    quickAddDrafts.save = draftRows.quick;
+    quickAddDrafts
+      ..save = draftRows.quick
+      ..newId = engine.newTaskId;
     _draftsLoaded = () async {
       try {
         restoredFull.addAll(

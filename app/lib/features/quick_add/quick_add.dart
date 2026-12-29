@@ -31,8 +31,13 @@ typedef QuickAddFocusReturner =
 typedef QuickAddInputAction = TextInputAction Function();
 
 /// 칸의 글 [text] 와 그때 고른 일정 [schedule] 을 저장하고 만든 할 일의 ID 를 돌려준다. 거절·실패면 null.
+/// [taskId] 가 있으면 그 ID 로 만든다 (보낸 글의 줄에 이미 적었다, D-차).
 typedef QuickAddSubmit =
-    Future<String?> Function(String text, ScheduleDraft? schedule);
+    Future<String?> Function(
+      String text,
+      ScheduleDraft? schedule,
+      String? taskId,
+    );
 
 /// 날짜 단추의 상태. 고른 일정을 들고 있다가 저장할 때 [onSubmit] 쪽이 읽고, 저장하면 비운다. 저장하지 않고 닫으면 글과 함께 [QuickAddDrafts] 가 보관한다.
 class QuickAddDate {
@@ -639,6 +644,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
         widget.draftKey,
         _controller.text,
         origin: _keptOrigin,
+        schedule: widget.date?.chosen,
       );
     }
   }
@@ -676,7 +682,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
   }
 
   /// 저장하지 못한 글을 칸에 돌려놓는다. 저장을 기다리는 사이 친 글은 그 뒤에 둔다. 적는 것은 돌려받은 쪽이 한다.
-  ({String text, QuickAddOrigin? origin}) _takeBack(
+  ({String text, QuickAddOrigin? origin, ScheduleDraft? schedule}) _takeBack(
     String failed,
     ScheduleDraft? schedule,
     QuickAddOrigin? origin,
@@ -700,7 +706,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     if (mounted) {
       setState(() {}); // 날짜 단추의 색
     }
-    return (text: text, origin: _keptOrigin);
+    return (text: text, origin: _keptOrigin, schedule: date?.chosen);
   }
 
   @override
@@ -731,10 +737,13 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     // 보내는 순간 글과 날짜를 함께 뗀다: 저장을 기다리는 사이 친 글·고른 날짜와 섞이지 않는다.
     final schedule = widget.date?.chosen;
     widget.date?.chosen = null;
+    final taskId = widget.drafts.newId?.call();
     final ticket = widget.drafts.detached(
       widget.draftKey,
       sent,
       origin: widget.origin,
+      schedule: schedule,
+      taskId: taskId,
     );
     _controller.clear();
     setState(() {}); // 날짜 단추의 색
@@ -742,7 +751,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     _closingSend = closes;
     String? id;
     try {
-      id = await widget.onSubmit(sent, schedule);
+      id = await widget.onSubmit(sent, schedule, taskId);
     } finally {
       _sending--;
       if (id == null) {
@@ -806,6 +815,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
     }
     if (picked != null) {
       setState(() => date.chosen = picked);
+      _saveField(); // 고른 것만으로도 적는다: 글을 친 뒤에 고르고 앱이 죽을 수 있다
     }
     final closing = _closeAfterSheet;
     if (closing != null) {
@@ -901,10 +911,7 @@ class _QuickAddPanelState extends State<_QuickAddPanel>
                   str.quickAddFromOtherParent(_from!.title),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: popupTextColor,
-                    fontSize: 13,
-                  ),
+                  style: const TextStyle(color: popupTextColor, fontSize: 13),
                 ),
               ),
             Semantics(
