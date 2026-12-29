@@ -21,9 +21,18 @@ class _FailingStore extends DriftLocalStore {
 
   String? broken;
 
+  /// 참이면 트랜잭션이 모두 실패한다.
+  bool dead = false;
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) => dead
+      ? Future<T>.error(StateError('disk'))
+      : super.transaction(action);
+
   @override
   Future<void> putRow(String table, JsonRow row) {
-    if (broken != null && row['title'] == broken) {
+    if (broken != null &&
+        (row['title'] == broken || row['content'] == broken)) {
       return Future<void>.error(StateError('disk'));
     }
     return super.putRow(table, row);
@@ -32,6 +41,12 @@ class _FailingStore extends DriftLocalStore {
 
 Future<void> _press(WidgetTester tester, String label) async {
   await tester.tap(semantics(label));
+  await settle(tester, rounds: 10);
+  await tester.pump(const Duration(milliseconds: 500));
+  await settle(tester, rounds: 10);
+}
+
+Future<void> _later(WidgetTester tester) async {
   await settle(tester, rounds: 10);
   await tester.pump(const Duration(milliseconds: 500));
   await settle(tester, rounds: 10);
@@ -132,6 +147,114 @@ void main() {
     await advanceApp(tester, bed, undoNoticeDuration * 2);
     expect(_server(bed, 'c1')['deleted_at'], isNull);
     store.broken = null;
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.11.7 본문을 저장하지 못하면 닫지도 지우지도 않는다', (tester) async {
+    final store = _FailingStore();
+    final bed = await _openWith(tester, store);
+    await openRow(tester, '장보기');
+    store.broken = '못 쓰는 본문';
+    await _type(tester, detailBodyField, '못 쓰는 본문');
+    await _menu(tester, '삭제');
+    expect(detailRoot, findsOneWidget);
+    expect(semantics('되돌리기'), findsNothing);
+    expect(
+      tester.widget<TextField>(detailBodyField).controller!.text,
+      '못 쓰는 본문',
+    );
+    await advanceApp(tester, bed, undoNoticeDuration * 2);
+    expect(_server(bed, 't1')['deleted_at'], isNull);
+    store.broken = null;
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.11.7 고친 항목 제목을 저장하지 못하면 닫지도 지우지도 않는다', (tester) async {
+    final store = _FailingStore();
+    final bed = await _openWith(tester, store);
+    await openRow(tester, '준비물');
+    store.broken = '못 고치는 제목';
+    await _type(tester, itemFields.first, '못 고치는 제목');
+    await _menu(tester, '삭제');
+    expect(detailRoot, findsOneWidget);
+    expect(semantics('되돌리기'), findsNothing);
+    expect(itemTitles(tester), ['못 고치는 제목']);
+    await advanceApp(tester, bed, undoNoticeDuration * 2);
+    expect(_server(bed, 'c1')['deleted_at'], isNull);
+    store.broken = null;
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.11.7 「항목 추가」 글이 한도에 걸리면 닫지도 지우지도 않는다', (tester) async {
+    final bed = await openChecklistApp(
+      tester,
+      freeItems: 1,
+      seed: (bed) => seedChecklistTask(bed, 'c1', '준비물', ['여권']),
+    );
+    await openRow(tester, '준비물');
+    await _type(tester, itemFields.last, '넘치는 항목');
+    await _menu(tester, '삭제');
+    expect(detailRoot, findsOneWidget);
+    expect(semantics('되돌리기'), findsNothing);
+    expect(
+      tester.widget<TextField>(itemFields.last).controller!.text,
+      '넘치는 항목',
+    );
+    await advanceApp(tester, bed, undoNoticeDuration * 2);
+    expect(_server(bed, 'c1')['deleted_at'], isNull);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.11.7 하위를 연 채 부모를 지우면 하위의 글을 저장하고 패널을 닫는다', (tester) async {
+    final bed = await openChecklistApp(
+      tester,
+      size: const Size(1400, 900),
+      seed: (bed) => bed.harness.remote.addTask(
+        taskIn('k', SyncHarness.inboxId, title: '자식', parentId: 't1'),
+      ),
+    );
+    await openRow(tester, '장보기');
+    await tester.ensureVisible(semantics('하위 자식 열기'));
+    await _press(tester, '하위 자식 열기');
+    await _type(tester, detailTitleField, '치던 자식');
+    await _press(tester, '장보기 삭제');
+    expect(detailRoot, findsNothing);
+    await advanceApp(tester, bed, undoNoticeDuration);
+    expect(_server(bed, 'k')['title'], '치던 자식');
+    expect(_server(bed, 'k')['deleted_at'], isNotNull);
+    expect(_server(bed, 't1')['deleted_at'], isNotNull);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.11.7 전체 화면에서 지우면 닫은 뒤에 ↶ 가 뜨고 바로 확정되지 않는다', (tester) async {
+    final bed = await open(tester);
+    await openRow(tester, '장보기');
+    await tester.drag(
+      find.byKey(const Key('detail-drag-strip')),
+      const Offset(0, -200),
+    );
+    await _later(tester);
+    await _menu(tester, '삭제');
+    expect(detailRoot, findsNothing);
+    expect(semantics('되돌리기'), findsOneWidget);
+    expect(_server(bed, 't1')['deleted_at'], isNull);
+    await advanceApp(tester, bed, undoNoticeDuration);
+    expect(_server(bed, 't1')['deleted_at'], isNotNull);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.11.7 확정하지 못하면 오류 줄을 보이고 할 일은 남는다', (tester) async {
+    final store = _FailingStore();
+    final bed = await _openWith(tester, store);
+    await _press(tester, '장보기 삭제');
+    store.dead = true;
+    await advanceApp(tester, bed, undoNoticeDuration);
+    store.dead = false;
+    expect(find.text(str.saveFailedNotice), findsOneWidget);
+    expect(semantics('되돌리기'), findsNothing);
+    expect(semantics('장보기 열기'), findsOneWidget);
+    await advanceApp(tester, bed, undoNoticeDuration);
+    expect(_server(bed, 't1')['deleted_at'], isNull);
     await closeApp(tester, bed);
   });
 

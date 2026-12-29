@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:todo_app/app/screen_strings.dart' as str;
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/data/local/app_database.dart';
 import 'package:todo_app/data/local/drift_local_store.dart';
+import 'package:todo_app/data/remote/remote.dart';
 
 import '../../support/app_harness.dart';
 import '../../support/detail_steps.dart';
@@ -17,6 +19,15 @@ class _SlowStore extends DriftLocalStore {
   _SlowStore() : super(AppDatabase(NativeDatabase.memory()));
 
   Completer<void>? gate;
+
+  /// 이 제목의 행은 쓰지 못한다.
+  String? broken;
+
+  @override
+  Future<void> putRow(String table, JsonRow row) =>
+      broken != null && row['title'] == broken
+      ? Future<void>.error(StateError('disk'))
+      : super.putRow(table, row);
 
   @override
   Future<T> transaction<T>(Future<T> Function() action) async {
@@ -111,6 +122,51 @@ void main() {
         }
         await closeApp(tester, bed);
       });
+    }
+  }
+
+  for (final menu in ['삭제', '계획 취소']) {
+    for (final fails in [false, true]) {
+      testWidgets(
+        '§5.11.7 ⋮ 「$menu」: 상세가 다 닫힌 뒤에 저장이 끝난다 (${fails ? '실패하면 하지 않고 알린다' : '성공하면 한다'})',
+        (tester) async {
+          final store = _SlowStore();
+          final bed = await _open(tester, const Size(500, 900), store: store);
+          await openRow(tester, '장보기');
+          await tester.tap(detailTitleField);
+          await tester.pump();
+          await tester.enterText(detailTitleField, '치던 제목');
+          await tester.pump();
+          await tester.tap(semantics('상세 더보기'));
+          await _later(tester);
+          store.gate = Completer<void>();
+          await tester.tap(semantics(menu));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(detailRoot, findsNothing);
+          store.broken = fails ? '치던 제목' : null;
+          store.gate!.complete();
+          store.gate = null;
+          await _later(tester);
+          await advanceApp(tester, bed, undoNoticeDuration);
+          final row = bed.harness.remote.serverTaskById('t1')!;
+          if (fails) {
+            expect(row['deleted_at'], isNull);
+            expect(row['status'], 'open');
+            expect(find.text(str.saveFailedNotice), findsOneWidget);
+          } else if (menu == '삭제') {
+            expect(row['deleted_at'], isNotNull);
+            expect(row['title'], '치던 제목');
+          } else {
+            expect(row['status'], 'abandoned');
+          }
+          store.broken = null;
+          await closeApp(tester, bed);
+        },
+      );
     }
   }
 
