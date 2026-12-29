@@ -142,6 +142,9 @@ class _TextSlot {
   String? sent;
   int saving = 0;
 
+  /// 이 칸의 마지막 저장이 실패했다.
+  bool failed = false;
+
   /// 포커스를 가진 채 친 적이 있다: 저장이 끝난 사이에도 치는 중이다.
   bool typed = false;
 
@@ -305,8 +308,7 @@ class TaskDetailViewState extends State<TaskDetailView>
   /// 상세에서 다 빠질 때의 마지막 저장.
   Future<void>? _closingSaves;
 
-  /// 마지막 제목·본문 저장이 실패했다 / 「항목 추가」 글을 더하지 못했다.
-  bool _textSaveFailed = false;
+  /// 「항목 추가」 글을 더하지 못했다. 제목·본문의 실패는 칸마다 남는다 ([_TextSlot.failed]).
   bool _addSaveFailed = false;
 
   /// 지우거나 포기하기 전에: 치던 제목·본문·항목을 저장하고 더하지 않은 「항목 추가」 글은 항목으로 더한다 (6A D20). 하나라도
@@ -315,7 +317,7 @@ class TaskDetailViewState extends State<TaskDetailView>
   Future<bool> _saveForLeaving() async {
     final id = _boundId;
     final session = widget.session;
-    _textSaveFailed = false;
+    final texts = _texts;
     _addSaveFailed = false;
     await session.draftsLoaded;
     if (mounted && _boundId != id) {
@@ -324,7 +326,7 @@ class TaskDetailViewState extends State<TaskDetailView>
     final left = mounted ? await _saveBeforeLogout() : const <TypedPlace>{};
     if (!mounted) {
       await _closingSaves;
-      if (_textSaveFailed || _addSaveFailed) {
+      if (texts.title.failed || texts.content.failed || _addSaveFailed) {
         session.actions.reportFailure();
         return false;
       }
@@ -1404,9 +1406,10 @@ class TaskDetailViewState extends State<TaskDetailView>
           _showToast(str.saveFailedNotice);
         }
       }
-      _textSaveFailed = !saved;
       for (final MapEntry(key: field, :value) in changes.entries) {
         final slot = slotOf(field);
+        // 그 칸을 다시 저장할 때까지 남는다: 뒤에 끝난 다른 칸의 성공이 지우지 않는다.
+        slot.failed = !saved;
         if (saved) {
           journal?.saved(field == 'title' ? titleSlot : contentSlot, value);
           slot.base = value;

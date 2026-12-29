@@ -258,7 +258,8 @@ extension SyncEngineDelete on SyncEngine {
   }
 
   /// 로그아웃·계정 전환·세션 끝 (결A12, D5): 대기 중인 삭제를 모두 확정한다. 하나가 실패해도 나머지는 하고, 실패한 것은
-  /// 버린다 ([replayDeletes] 와 같은 까닭).
+  /// 버린다 ([replayDeletes] 와 같은 까닭). **앱은 부르지 않는다**: 세션은 ↶ 대기열(`TaskActions.confirmAll`)로 확정한다. 엔진만
+  /// 쓰는 시험(기기 둘)이 쓴다.
   Future<void> confirmHeldDeletes() async {
     Object? failure;
     StackTrace? trace;

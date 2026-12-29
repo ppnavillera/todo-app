@@ -29,7 +29,6 @@ class TaskActions extends ChangeNotifier {
       clock: clock,
       scheduler: scheduler,
       confirm: (batch) {
-        _deleted.addAll(batch.rowIds);
         // 첫 await 전에 동기 기록을 적어야 한다 (D21): 사이에 아무것도 기다리지 않는다.
         final work = _engine.confirmDelete(batch.payload! as DeletePlan);
         _track(work);
@@ -81,9 +80,6 @@ class TaskActions extends ChangeNotifier {
 
   /// 대기에 들기 전인 삭제의 ID.
   final _preparing = <String>{};
-
-  /// 이 세션에서 확정한 삭제의 행. 서버에 없던 할 일은 행도 남지 않는다.
-  final _deleted = <String>{};
 
   void addDeleteCloser(DeleteCloser closer) => _closers.add(closer);
 
@@ -164,11 +160,6 @@ class TaskActions extends ChangeNotifier {
       // [onConfirmError] 가 이미 버리고 알렸다.
     }
   }
-
-  /// 지웠거나 지우려는 할 일인가. [row] 는 로컬의 행 (없으면 null). ↶ 하거나 삭제가 취소되면 다시 거짓이다.
-  bool isGone(String id, Map<String, Object?>? row) =>
-      hiddenIds.contains(id) ||
-      (row == null ? _deleted.contains(id) : row['deleted_at'] != null);
 
   /// 체크 상자·알림의 완료. 닫은 ID 들 (완료하지 않았으면 빈 목록). 지우려는 할 일은 완료하지 않는다.
   Future<List<String>> complete(String id) async {

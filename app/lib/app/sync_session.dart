@@ -269,11 +269,8 @@ class SyncSession {
     if (quickAddDrafts.unsent(QuickAddDraftKey.subtask)) {
       left.add(TypedPlace.subtask);
     }
-    // 지웠거나 지우려는 할 일의 「항목 추가」 글은 세지 않는다. 글은 두므로 삭제를 되돌리면 그대로 있다.
-    final gone = await _goneTasks();
-    if (checklistAddDrafts.entries.any(
-      (e) => e.value.trim().isNotEmpty && !gone(e.key),
-    )) {
+    // 지우려는 할 일의 글도 센다: 삭제가 충돌·실패로 취소되면 살아 남는데 로그아웃이 글을 지운다.
+    if (checklistAddDrafts.values.any((text) => text.trim().isNotEmpty)) {
       left.add(TypedPlace.add);
     }
     if (unsaved.windows.isNotEmpty) {
@@ -284,27 +281,14 @@ class SyncSession {
       left.add(TypedPlace.otherPage);
     }
     // 이 탭이 적었는데 화면에서 걸리지 않고 남은 것 (닫은 상세의 저장 실패).
-    if (left.isEmpty && (journal?.hasEntriesBesidesAddsOf(gone) ?? false)) {
+    if (left.isEmpty && (journal?.hasEntries ?? false)) {
       left.add(TypedPlace.pending);
     }
     return left;
   }
 
-  Future<bool Function(String taskId)> _goneTasks() async {
-    try {
-      final rows = {
-        for (final row in await store.allRows('tasks'))
-          row['id']! as String: row,
-      };
-      return (String id) => actions.isGone(id, rows[id]);
-    } on Object {
-      return (String _) => false; // 못 읽으면 모두 센다
-    }
-  }
-
   Future<void> _saveInto(Set<TypedPlace> left) async {
     await _draftsLoaded;
-    final gone = await _goneTasks();
     for (final hook in [..._saveHooks]) {
       left.addAll(await hook());
     }
@@ -316,9 +300,7 @@ class SyncSession {
       // 읽지 못해 화면에 되살리지 못한 지난 글이 남아 있을 수 있다.
       for (final key in (await store.drafts()).keys) {
         if (key.startsWith('add:')) {
-          if (!gone(key.split(':')[1])) {
-            left.add(TypedPlace.add);
-          }
+          left.add(TypedPlace.add);
         } else if (key.startsWith('quick:${QuickAddDraftKey.general.name}')) {
           left.add(TypedPlace.quickAdd);
         } else if (key.startsWith('quick:${QuickAddDraftKey.subtask.name}')) {
