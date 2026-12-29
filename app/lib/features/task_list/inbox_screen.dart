@@ -17,8 +17,10 @@ import '../../core/rules/swipe/swipe_judge.dart';
 import '../../data/local/local_store.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_notice.dart';
+import '../common/overflow_menu.dart';
 import '../common/permanent_delete_dialog.dart';
 import '../common/screen_notices.dart';
+import '../common/selection_widgets.dart';
 import '../common/undo_button.dart';
 import '../menu/menu_data.dart';
 import '../quick_add/quick_add.dart';
@@ -27,9 +29,11 @@ import '../quick_date/schedule_actions.dart';
 import '../task_detail/move_dialog.dart';
 import 'completed_card.dart';
 import 'list_body.dart';
+import 'list_option_entries.dart';
 import 'rejection_text.dart';
 import 'sort_sheet.dart';
 import 'sync_notice_line.dart';
+import 'task_selection_screen.dart';
 
 /// 목록 화면 (1T 받은편지함 최소 화면에서 일반화, 문구는 Q30·Q84 임시). 메뉴에서 고른 줄의 제목과 그 줄의 미완료 할 일을
 /// **평평하게** 보여 주는 바탕이다 (4A-1 계약 Q-b (가): 체크 상자·우선순위 색·정렬·묶음·접기·완료 칸은 4A-2). 파일 이름은 1T 때 그대로 둔다.
@@ -45,7 +49,11 @@ class InboxScreen extends ConsumerStatefulWidget {
     this.onOpenMenu,
     this.undoOutside = false,
     this.onOpenTask,
+    this.onSelectingChanged,
   });
+
+  /// 선택 모드에 들어가거나 나왔다 (위쪽 틀이 서랍 끌기를 끈다).
+  final void Function(bool selecting)? onSelectingChanged;
 
   /// 행의 제목 영역(`{제목} 열기`)을 눌렀다 (할 일 ID). 상세를 어떻게 보일지(시트·팝업·패널)는 위쪽 반응형 틀이 정한다.
   final void Function(String taskId)? onOpenTask;
@@ -238,11 +246,13 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     }
   }
 
-  Future<void> _delete(String id) async {
+  Future<void> _delete(String id) => _deleteTasks([id]);
+
+  Future<void> _deleteTasks(List<String> ids) async {
     // 상세를 저장하고 닫는 사이 화면이 다시 만들어질 수 있어 창은 Navigator 의 context 로 연다.
     final navigator = Navigator.of(context);
     await _session.actions.delete(
-      [id],
+      ids,
       // 서버에 저장된 적 없는 할 일은 휴지통이 없어 먼저 묻는다 (00 §8.3). 확정할 때 저장돼 있으면 휴지통으로 간다 (6A D7).
       confirmPermanent: (target) async =>
           navigator.mounted &&
@@ -266,6 +276,167 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       }
     },
   );
+
+  // ── 선택 모드 (§5.11.6·§5.11.7, ITEM-193·194) ─────────────────────
+
+  /// 선택 모드면 들어올 때의 보기와 첫 줄. ⋮ 「선택」으로 들어오면 첫 줄이 없다.
+  ({String target, String? first})? _selecting;
+
+  /// 선택 화면의 「완료」 칸에 보이는 줄 수.
+  int _selectLimit = completedLoadMoreCount;
+
+  MenuTarget get _shownTarget =>
+      effectiveTarget(widget.model.selected, widget.model.inputs);
+
+  void _enterSelection(String? id) {
+    final target = _shownTarget;
+    final completed = _completedOf(target);
+    final at = completed.indexWhere((t) => t.id == id);
+    setState(() {
+      _selecting = (target: target.key, first: id);
+      _selectLimit = at < completedLoadMoreCount
+          ? completedLoadMoreCount
+          : (at ~/ completedLoadMoreCount + 1) * completedLoadMoreCount;
+    });
+    widget.onSelectingChanged?.call(true);
+  }
+
+  void _exitSelection() {
+    if (mounted && _selecting != null) {
+      setState(() => _selecting = null);
+      widget.onSelectingChanged?.call(false);
+    }
+  }
+
+  List<MenuTaskRow> _completedOf(MenuTarget target) {
+    final input = widget.model.inputs;
+    return input.showCompleted && hasCompletedSection(target)
+        ? completedTasksOf(target, input)
+        : const [];
+  }
+
+  ListViewModel _viewOf(MenuTarget target) => buildListView(
+    input: widget.model.inputs,
+    target: target,
+    dateTexts: rowDateTexts,
+    inboxName: str.inboxTitle,
+  );
+
+  /// [ids] 가운데 지금 보기에 아직 있는 것. 창을 여는 사이 지워지거나 옮겨진 것은 동작에서 뺀다.
+  List<String> _stillShown(List<String> ids) {
+    final target = _shownTarget;
+    final shown = {
+      for (final section in _viewOf(target).sections)
+        for (final row in section.rows)
+          if (row.task != null) row.task!.id,
+      for (final task in _completedOf(target)) task.id,
+    };
+    return [
+      for (final id in ids)
+        if (shown.contains(id)) id,
+    ];
+  }
+
+  Future<bool> _dateSelected(List<MenuTaskRow> selected) async {
+    try {
+      return await openBulkQuickDate(
+        Navigator.of(context).context,
+        _session,
+        [for (final t in selected) t.id],
+        stillShown: _stillShown,
+        onFailed: () {
+          if (mounted) {
+            _actionFailed.value = true;
+          }
+        },
+      );
+    } on Object {
+      if (mounted) {
+        _actionFailed.value = true;
+      }
+      return false;
+    }
+  }
+
+  Future<bool> _moveSelected(List<MenuTaskRow> selected) async {
+    final session = _session;
+    final navigator = Navigator.of(context);
+    final lists = {for (final t in selected) t.listId};
+    final picked = await showMoveDialog(
+      navigator.context,
+      store: session.store,
+      currentListId: lists.length == 1 ? lists.single : null,
+    );
+    if (picked == null) {
+      return false;
+    }
+    await _guarded(() async {
+      final result = await session.actions.move(
+        _stillShown([for (final t in selected) t.id]),
+        picked,
+      );
+      if (result != MoveResult.limitReached) {
+        return;
+      }
+      final limit = await proTaskLimitOf(session.store);
+      if (mounted) {
+        _toasts.showToast(
+          limit == null ? str.saveFailedNotice : taskLimitRejectionText(limit),
+        );
+      }
+    });
+    return true;
+  }
+
+  Future<void> _toggleSelected(List<String> ids) async {
+    widget.model.releaseHeld(ids);
+    await _guarded(() async {
+      final repeating = await _session.actions.toggleStatus(ids);
+      if (repeating > 0 && mounted) {
+        _showRepeatBlocked();
+      }
+    });
+  }
+
+  Widget _selectionView(MenuTarget target) {
+    final input = widget.model.inputs;
+    final completed = _completedOf(target);
+    return Stack(
+      children: [
+        TaskSelectionScreen(
+          // 보기가 바뀌면 고른 것을 버린다.
+          key: ValueKey('selection:${target.key}'),
+          sections: _viewOf(target).sections,
+          completed: [
+            for (final task in completed.take(_selectLimit))
+              ViewRow(key: 'done:${task.id}', task: task),
+          ],
+          completedCount: completed.length,
+          onLoadMore: completed.length > _selectLimit
+              ? () => setState(() => _selectLimit += completedLoadMoreCount)
+              : null,
+          today: input.today,
+          hiddenIds: _session.actions.hiddenIds,
+          initialId: _selecting!.first,
+          onExit: _exitSelection,
+          onDate: _dateSelected,
+          onMove: _moveSelected,
+          onDelete: (rows) => unawaited(
+            _guarded(() => _deleteTasks([for (final t in rows) t.id])),
+          ),
+          onToggleStatus: (rows) =>
+              unawaited(_toggleSelected([for (final t in rows) t.id])),
+        ),
+        // 아래 줄의 「모두 선택」을 가리지 않게 그 높이만큼 올린다.
+        if (!widget.undoOutside)
+          SessionUndoLayer(
+            session: _session,
+            model: widget.model,
+            bottomLift: selectionBarHeight,
+          ),
+      ],
+    );
+  }
 
   @override
   void dispose() {
@@ -389,6 +560,19 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
             builder: (context, _) {
               final model = widget.model;
               final input = model.inputs;
+              final selecting = _selecting;
+              if (selecting != null) {
+                final target = effectiveTarget(model.selected, input);
+                if (selecting.target == target.key) {
+                  return _selectionView(target);
+                }
+                _selecting = null; // 메뉴에서 다른 보기를 골랐다
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) {
+                    widget.onSelectingChanged?.call(false);
+                  }
+                });
+              }
               // 화면 제목은 고른 줄의 이름이다. 기본함은 서버 행 이름과 상관없이 「기본함」 (D-12). 행이 아직 없어도(Q79) 틀은 그대로다.
               final title = model.nameOf(model.selected, input);
               return Focus(
@@ -480,6 +664,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                         wide: widget.wide,
                                         onActionError: () =>
                                             _actionFailed.value = true,
+                                        onSelect: () => _enterSelection(null),
                                       ),
                                     ],
                                   ),
@@ -526,6 +711,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
                                     onReopen: (id) => unawaited(_reopen(id)),
                                     onOpen: widget.onOpenTask,
                                     onSwipe: _onSwipe,
+                                    onEnterSelection: _enterSelection,
                                   ),
                                 ),
                               ],
@@ -549,14 +735,15 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   }
 }
 
-/// 목록 화면 오른쪽 위 ⋮ (접근성 이름 「목록 옵션」): 「그룹 및 정렬」과 「완료된 할일 숨기기」(켜져 있으면 「완료된 할일 보이기」) 둘만 둔다
-/// (spec §5.11.9, 4A-2 계약 단계 3, 캡처 `09-sort-menu` 의 나머지 항목은 만들지 않는다).
-class _ListOptionsButton extends ConsumerStatefulWidget {
+/// 목록 화면 오른쪽 위 ⋮ (접근성 이름 「목록 옵션」): 「완료된 할일 숨기기」(켜져 있으면 「완료된 할일 보이기」), 구분선,
+/// 「그룹 및 정렬」, 「선택」 (spec §5.11.9, `09-sort-menu`, 6A A92). 원본의 나머지 항목은 뒤 단계라 만들지 않는다.
+class _ListOptionsButton extends ConsumerWidget {
   const _ListOptionsButton({
     required this.model,
     required this.target,
     required this.wide,
     required this.onActionError,
+    required this.onSelect,
   });
 
   final MenuModel model;
@@ -565,43 +752,19 @@ class _ListOptionsButton extends ConsumerStatefulWidget {
   final MenuTarget target;
   final bool wide;
   final VoidCallback onActionError;
+  final VoidCallback onSelect;
 
-  @override
-  ConsumerState<_ListOptionsButton> createState() => _ListOptionsButtonState();
-}
-
-enum _ListOption { groupAndSort, toggleCompleted }
-
-class _ListOptionsButtonState extends ConsumerState<_ListOptionsButton> {
-  final _menuKey = GlobalKey<PopupMenuButtonState<_ListOption>>();
-
-  void _open() => _menuKey.currentState?.showButtonMenu();
-
-  Future<void> _selected(_ListOption option) async {
-    final engine = ref.read(syncSessionProvider).engine;
-    switch (option) {
-      case _ListOption.groupAndSort:
-        await showSortPanel(
-          context,
-          model: widget.model,
-          target: widget.target,
-          wide: widget.wide,
-          onChange: (next) => _saveSettings(engine, next),
-        );
-      case _ListOption.toggleCompleted:
-        try {
-          await engine.setShowCompleted(
-            show: !widget.model.inputs.showCompleted,
-          );
-        } on Object {
-          widget.onActionError();
-        }
+  Future<void> _toggleCompleted(SyncEngine engine) async {
+    try {
+      await engine.setShowCompleted(show: !model.inputs.showCompleted);
+    } on Object {
+      onActionError();
     }
   }
 
   /// 칩을 눌렀을 때: 일반 목록은 `lists` 의 `group_by`·`sort_by`·`sort_dir`, 그 밖의 보기는 `user_settings` 에 저장한다 (K1).
   Future<void> _saveSettings(SyncEngine engine, ListViewSettings next) async {
-    final write = viewSettingsWriteOf(widget.target, widget.model.inputs, next);
+    final write = viewSettingsWriteOf(target, model.inputs, next);
     if (write == null) {
       return;
     }
@@ -623,57 +786,33 @@ class _ListOptionsButtonState extends ConsumerState<_ListOptionsButton> {
         );
       }
     } on Object {
-      widget.onActionError();
+      onActionError();
       rethrow;
     }
   }
 
-  /// 메뉴 항목 한 줄: 앞 그림 + 글자 (캡처 `09-sort-menu` 의 모양, 그림은 기본 아이콘).
-  PopupMenuItem<_ListOption> _optionItem(
-    _ListOption value,
-    IconData icon,
-    String text,
-  ) => PopupMenuItem<_ListOption>(
-    value: value,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ExcludeSemantics(
-          child: Icon(icon, size: 22, color: const Color(0xFF222222)),
-        ),
-        const SizedBox(width: 14),
-        Text(text),
-      ],
-    ),
-  );
-
   @override
-  Widget build(BuildContext context) {
-    return Semantics(
+  Widget build(BuildContext context, WidgetRef ref) {
+    return OverflowMenuButton(
       label: str.a11yListOptions,
-      button: true,
-      onTap: _open,
-      excludeSemantics: true,
-      child: PopupMenuButton<_ListOption>(
-        key: _menuKey,
-        icon: const Icon(Icons.more_vert),
-        color: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        onSelected: (option) => unawaited(_selected(option)),
-        itemBuilder: (_) => [
-          _optionItem(
-            _ListOption.groupAndSort,
-            Icons.swap_vert,
-            str.a11yGroupAndSort,
-          ),
-          _optionItem(
-            _ListOption.toggleCompleted,
-            Icons.check_box_outlined,
-            widget.model.inputs.showCompleted
-                ? str.menuHideCompleted
-                : str.menuShowCompleted,
-          ),
-        ],
+      entries: listOptionEntries(
+        showCompleted: model.inputs.showCompleted,
+        onToggleCompleted: () => unawaited(
+          _toggleCompleted(ref.read(syncSessionProvider).engine),
+        ),
+        onGroupAndSort: () {
+          final engine = ref.read(syncSessionProvider).engine;
+          unawaited(
+            showSortPanel(
+              context,
+              model: model,
+              target: target,
+              wide: wide,
+              onChange: (next) => _saveSettings(engine, next),
+            ),
+          );
+        },
+        onSelect: onSelect,
       ),
     );
   }
@@ -897,7 +1036,11 @@ class _TaskList extends ConsumerWidget {
     required this.onReopen,
     this.onOpen,
     this.onSwipe,
+    required this.onEnterSelection,
   });
+
+  /// 줄을 길게 눌렀다 떼거나 오른쪽 클릭했다 (할 일 ID).
+  final void Function(String id) onEnterSelection;
 
   final LocalList? inbox;
   final MenuModel model;
@@ -964,6 +1107,12 @@ class _TaskList extends ConsumerWidget {
             },
             onBlockedComplete: onBlockedComplete,
             onSwipe: onSwipe,
+            onEnterSelection: (row) {
+              final task = row.task;
+              if (task != null) {
+                onEnterSelection(task.id);
+              }
+            },
             onOpen: onOpen == null
                 ? null
                 : (row) {
@@ -974,7 +1123,11 @@ class _TaskList extends ConsumerWidget {
                   },
             footer: completed.isEmpty
                 ? null
-                : CompletedCard(tasks: completed, onReopen: onReopen),
+                : CompletedCard(
+                    tasks: completed,
+                    onReopen: onReopen,
+                    onEnterSelection: onEnterSelection,
+                  ),
             onReorder: reorderListId == null
                 ? null
                 : (movedId, ids) => unawaited(

@@ -175,6 +175,12 @@ const bool completeChildrenWithParent = true;
 
 // ── 3~6. 날짜 빠른 지정 (spec.md §5.6) ───────────────────────────────
 
+/// §5.6 선택 「날짜」의 「날짜 선택」이 고를 수 있는 연도 범위 (새로 정함).
+const int bulkDatePickerFirstYear = 1970;
+
+/// §5.6 [bulkDatePickerFirstYear] 의 끝 해 (새로 정함).
+const int bulkDatePickerLastYear = 2100;
+
 /// §5.6 빠른 지정 고급 모드 칸의 계산이 기본 모드 규칙과 같은지 — [미확인]. 00 §10: 같게 계산. 사용처: 2단계 `quick_date`.
 const bool quickDateAdvancedSameAsBasic = true;
 

@@ -9,11 +9,19 @@ import 'task_row.dart';
 /// 나온다. 처음에는 [completedLoadMoreCount] 개까지만 보이고, 더 있으면(한도 + 1 판정) 맨 아래에 「더 불러오기」가 있어 누를 때마다 그만큼 더 보인다.
 /// 줄의 체크 상자는 접근성 이름 `{제목} 완료 해제` 이고 누르면 미완료로 돌린다 ([onReopen]). 접힘은 이 화면의 상태일 뿐 저장하지 않는다.
 class CompletedCard extends StatefulWidget {
-  const CompletedCard({super.key, required this.tasks, required this.onReopen});
+  const CompletedCard({
+    super.key,
+    required this.tasks,
+    required this.onReopen,
+    this.onEnterSelection,
+  });
 
   /// 완료 칸 줄들 전체 (`completedTasksOf`, 닫은 시각이 늦은 것부터).
   final List<MenuTaskRow> tasks;
   final void Function(String id) onReopen;
+
+  /// 줄을 길게 누르거나 오른쪽 클릭했다 (선택 모드, ITEM-193).
+  final void Function(String id)? onEnterSelection;
 
   @override
   State<CompletedCard> createState() => _CompletedCardState();
@@ -52,6 +60,7 @@ class _CompletedCardState extends State<CompletedCard> {
                     key: ValueKey('done:${task.id}'),
                     task: task,
                     onReopen: widget.onReopen,
+                    onEnterSelection: widget.onEnterSelection,
                   ),
                 if (page.hasMore)
                   Semantics(
@@ -77,14 +86,21 @@ class _CompletedCardState extends State<CompletedCard> {
 }
 
 class _CompletedRow extends StatelessWidget {
-  const _CompletedRow({super.key, required this.task, required this.onReopen});
+  const _CompletedRow({
+    super.key,
+    required this.task,
+    required this.onReopen,
+    this.onEnterSelection,
+  });
 
   final MenuTaskRow task;
   final void Function(String id) onReopen;
+  final void Function(String id)? onEnterSelection;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
+    final enter = onEnterSelection;
+    final row = Semantics(
       container: true,
       explicitChildNodes: true,
       child: Padding(
@@ -122,6 +138,16 @@ class _CompletedRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (enter == null) {
+      return row;
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      onLongPress: () => enter(task.id),
+      onSecondaryTap: () => enter(task.id),
+      child: row,
     );
   }
 }

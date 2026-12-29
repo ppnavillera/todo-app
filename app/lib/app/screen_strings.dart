@@ -566,6 +566,9 @@ const String attachOpenFailedNotice = '파일을 열 수 없습니다.';
 String attachTooLargeNotice(int megabytes) =>
     '파일이 너무 큽니다. 최대 ${megabytes}MB 까지 첨부할 수 있습니다.';
 
+/// 선택 모드의 일괄 동작에서 일부를 바꾸지 못했을 때 (6A 결A14, 2026-12-26 사람 결정의 문구).
+String bulkFailedNotice(int count) => '$count개의 작업을 바꾸지 못했습니다.';
+
 /// 반복 할 일의 체크 상자를 눌렀을 때 (5A 계약 3.2, 새로 정함). 반복 완료가 생기면(스프린트 6) 없어진다.
 const String repeatCompleteBlockedNotice = '반복 할 일은 아직 완료할 수 없습니다.';
 

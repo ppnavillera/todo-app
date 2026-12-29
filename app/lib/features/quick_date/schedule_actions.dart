@@ -404,7 +404,10 @@ Future<void> openQuickDate(
     final next = switch (choice) {
       QuickDateApply(:final date) => draft.withDate(date),
       QuickDateClear() => ScheduleDraft(),
-      QuickDateOpenCalendar() || QuickDateSkipRepeat() || null => null,
+      QuickDateOpenCalendar() ||
+      QuickDateSkipRepeat() ||
+      QuickDateCellPicked() ||
+      null => null,
     };
     if (choice is QuickDateOpenCalendar && context.mounted) {
       await editScheduleWithSheet(
@@ -437,4 +440,122 @@ Future<void> openQuickDate(
   } finally {
     unawaited(subscription.cancel());
   }
+}
+
+/// 선택 모드의 「날짜」 (§5.6, 6A 결A7·A36): 빠른 지정에서 누른 것을 고른 할 일마다 그 할 일의 일정에 적용한다. 반복 할 일도
+/// 범위를 묻지 않고 모든 회차다. 「날짜 선택」은 날짜 하나만 고른다 (시각·반복·알림은 할 일마다의 것을 둔다). 「반복
+/// 건너뛰기」는 누를 수 없다.
+///
+/// 적용했으면 true, 고르지 않고 닫았으면 false. [stillShown] 은 저장 직전에 아직 목록에 보이는 것만 남긴다.
+Future<bool> openBulkQuickDate(
+  BuildContext context,
+  SyncSession session,
+  List<String> ids, {
+  required List<String> Function(List<String> ids) stillShown,
+  required VoidCallback onFailed,
+}) async {
+  final seen = <String, JsonRow>{};
+  for (final id in ids) {
+    final row = await session.store.getRow('tasks', id);
+    if (row != null) {
+      seen[id] = row;
+    }
+  }
+  if (seen.isEmpty) {
+    return false;
+  }
+  final settings = await _dateSettings(session);
+  if (!context.mounted) {
+    return false;
+  }
+  final choice = await showQuickDatePopup(
+    context,
+    current: const DateSpec(),
+    many: true,
+    canClear: seen.values.any(
+      (row) => scheduleDraftFromRow(row).date.start != null,
+    ),
+    mode: settings.mode,
+    canSkip: false,
+    clock: session.clock,
+    zones: session.timeZones.zones,
+    onModeChanged: (mode) => unawaited(
+      session.engine.setQuickDateMode(mode.name).catchError((Object _) {
+        onFailed();
+      }),
+    ),
+    smartTimes: settings.smartTimes,
+  );
+  DateTime? day;
+  if (choice is QuickDateOpenCalendar) {
+    if (!context.mounted) {
+      return false;
+    }
+    final today = session.timeZones.today;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime(today.year, today.month, today.day),
+      firstDate: DateTime(bulkDatePickerFirstYear),
+      lastDate: DateTime(bulkDatePickerLastYear, 12, 31),
+    );
+    if (picked == null) {
+      return false;
+    }
+    day = DateTime.utc(picked.year, picked.month, picked.day);
+  }
+  if (choice == null) {
+    return false;
+  }
+  ScheduleDraft? next(ScheduleDraft draft) {
+    switch (choice) {
+      case QuickDateClear():
+        return draft.date.start == null ? null : ScheduleDraft();
+      case QuickDateOpenCalendar():
+        return draft.pickDay(day!);
+      case QuickDateCellPicked(:final cell):
+        final date = quickCellDate(
+          cell,
+          current: draft.date,
+          now: session.clock.now(),
+          zones: session.timeZones.zones,
+          smartTimes: settings.smartTimes,
+        );
+        return date == null || date == draft.date ? null : draft.withDate(date);
+      case QuickDateApply() || QuickDateSkipRepeat():
+        return null;
+    }
+  }
+
+  final bulk = session.engine.beginBulk();
+  var failed = 0;
+  for (final id in stillShown([...seen.keys])) {
+    final row = seen[id]!;
+    try {
+      if (ScheduleColumns.fromRow(row).unreadable ||
+          await _rejectionOf(session, id) != null) {
+        failed++;
+        continue;
+      }
+      final draft = next(scheduleDraftFromRow(row));
+      if (draft == null) {
+        continue;
+      }
+      final saved = await session.engine.saveSchedule(
+        id,
+        seen: row,
+        draft: draft,
+        appZoneName: await session.timeZones.timeZoneForNewSchedule(),
+        deviceZone: session.timeZones.zones.deviceZone,
+        bulk: bulk,
+      );
+      if (saved == ScheduleSaveResult.conflict ||
+          saved == ScheduleSaveResult.unavailable) {
+        failed++;
+      }
+    } on Object {
+      failed++;
+    }
+  }
+  await session.engine.endBulk(bulk, failed: failed);
+  return true;
 }

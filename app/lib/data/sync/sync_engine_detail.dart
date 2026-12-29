@@ -558,25 +558,41 @@ extension SyncEngineDetail on SyncEngine {
   /// 다른 목록으로 옮긴다. 자기와 자손(정책 `movedTaskTakesDescendants`)의 `list_id` 를 일반 수정 N 건으로 바꾼다.
   /// 대상 목록의 미완료 수가 한도에 닿으면 아무것도 옮기지 않는다 (`moveWithinLimit`, 받은편지함은 무료여도 Pro 한도). 한도 값을 아직 못 읽었으면 서버가 판정한다.
   /// 일부만 성공할 수 있다: 서버가 N 건 중 일부를 거절하면(T5 한도 등) 그 행만 로컬이 서버 상태로 돌아오고 안내가 난다.
-  Future<MoveResult> moveTaskToList(String taskId, String listId) async {
+  Future<MoveResult> moveTaskToList(String taskId, String listId) =>
+      moveTasksToList([taskId], listId);
+
+  /// [moveTaskToList] 를 여러 할 일에 한 번에 한다 (선택 「이동」, 6A D10). 한도는 모두를 더해 한 번 본다: 넘으면 하나도
+  /// 옮기지 않는다. 지워졌거나 이미 그 목록에 있는 것은 건너뛴다.
+  Future<MoveResult> moveTasksToList(
+    List<String> taskIds,
+    String listId, {
+    String? bulk,
+  }) async {
     var result = MoveResult.notAllowed;
+    final moved = <String>[];
     await _store.transaction(() async {
-      final task = await _store.getRow('tasks', taskId);
       final target = await _store.getRow('lists', listId);
-      if (task == null ||
-          target == null ||
-          task['deleted_at'] != null ||
-          target['is_closed'] == true) {
-        return;
-      }
-      if (!canMoveTo(
-        currentListId: task['list_id'] as String?,
-        targetId: listId,
-      )) {
+      if (target == null || target['is_closed'] == true) {
         return;
       }
       final nodes = await _childNodes();
-      final ids = moveTargets(taskId, nodes);
+      final ids = <String>{};
+      for (final taskId in taskIds) {
+        final task = await _store.getRow('tasks', taskId);
+        if (task == null ||
+            task['deleted_at'] != null ||
+            !canMoveTo(
+              currentListId: task['list_id'] as String?,
+              targetId: listId,
+            )) {
+          continue;
+        }
+        moved.add(taskId);
+        ids.addAll(moveTargets(taskId, nodes));
+      }
+      if (moved.isEmpty) {
+        return;
+      }
       final limits = await _limitOf('max_tasks_per_list');
       final free = limits.free;
       final pro = limits.pro;
@@ -593,7 +609,7 @@ extension SyncEngineDetail on SyncEngine {
         }
         if (!moveWithinLimit(
           targetOpenCount: openCount,
-          moving: openCountToMove(ids, nodes),
+          moving: openCountToMove([...ids], nodes),
           isPro: limits.isPro,
           targetIsInbox: target['is_inbox'] == true,
           freeLimit: free,
@@ -604,13 +620,15 @@ extension SyncEngineDetail on SyncEngine {
         }
       }
       for (final id in ids) {
-        await _updateRowInTransaction('tasks', id, {'list_id': listId});
+        await _updateRowInTransaction('tasks', id, {
+          'list_id': listId,
+        }, bulk: bulk);
       }
       result = MoveResult.moved;
     });
     if (result == MoveResult.moved) {
       _afterWrite();
-      await resendKept([taskId]); // 남은 것은 목록을 옮긴 때 한 번 다시 보낸다 (C2)
+      await resendKept(moved); // 남은 것은 목록을 옮긴 때 한 번 다시 보낸다 (C2)
     }
     return result;
   }

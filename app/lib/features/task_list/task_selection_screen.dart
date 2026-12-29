@@ -117,6 +117,15 @@ class _TaskSelectionScreenState extends State<TaskSelectionScreen> {
     ];
   }
 
+  /// 접어서 안 보이게 된 줄은 선택에서 뺀다: 개수와 동작 대상이 보이는 것과 같게. 접은 뒤 머리의 원으로 다시 고를 수 있다.
+  void _drop(List<String> ids) {
+    for (final id in ids) {
+      if (_selection.contains(id)) {
+        _selection = _selection.toggle(id);
+      }
+    }
+  }
+
   void _toggle(String id) => setState(() => _selection = _selection.toggle(id));
 
   Future<void> _action(SelectionAction action) async {
@@ -246,6 +255,7 @@ class _TaskSelectionScreenState extends State<TaskSelectionScreen> {
             onFold: () => setState(() {
               if (!_collapsed.remove(header.key)) {
                 _collapsed.add(header.key);
+                _drop(_idsOf(rows));
               }
             }),
           ),
@@ -266,8 +276,12 @@ class _TaskSelectionScreenState extends State<TaskSelectionScreen> {
           ids: _idsOf(completed),
           collapsed: _completedCollapsed,
           pale: true,
-          onFold: () =>
-              setState(() => _completedCollapsed = !_completedCollapsed),
+          onFold: () => setState(() {
+            _completedCollapsed = !_completedCollapsed;
+            if (_completedCollapsed) {
+              _drop(_idsOf(completed));
+            }
+          }),
         ),
         if (!_completedCollapsed) ...[
           for (final row in completed) _row(row),

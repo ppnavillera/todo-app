@@ -37,6 +37,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
   late final MenuModel _model;
   late final SyncSession _session;
 
+  /// 목록이 선택 모드인 동안은 서랍을 끌어 열지 않는다 (뒤로가기가 선택 모드를 끝낸다).
+  bool _selecting = false;
+
   @override
   void initState() {
     super.initState();
@@ -216,9 +219,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
             shape: const RoundedRectangleBorder(),
             child: _panel(wide: false),
           ),
+          drawerEnableOpenDragGesture: !_selecting,
           body: InboxScreen(
             model: _model,
             wide: false,
+            onSelectingChanged: (selecting) =>
+                setState(() => _selecting = selecting),
             onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
             undoOutside: true,
             onOpenTask: _openDetail,

@@ -142,6 +142,67 @@ class SyncEngine {
   /// 화면에 알릴 안내 (「다른 기기에서 바뀜」·「저장 못 함」).
   Stream<SyncNotice> get notices => _notices.stream;
 
+  /// 일괄 동작 하나의 묶음 표시를 담는 `payload` 키 (결A14).
+  static const _bulkKey = '_bulk';
+
+  /// 실패 개수를 아직 알리지 않은 일괄 묶음. 메모리에만 둔다: 다 보내기 전에 앱을 끄면 개수 안내는 없고 할 일마다의 안내만 남는다.
+  final Map<String, _Bulk> _bulks = {};
+  int _bulkCount = 0;
+
+  /// 일괄 동작을 시작한다. 그 동작의 쓰기마다 돌려준 값을 `bulk` 로 넘기고, 다 넣은 뒤 [endBulk] 를 부른다.
+  String beginBulk() {
+    final id = '${_newId()}|${_bulkCount++}';
+    _bulks[id] = _Bulk();
+    return id;
+  }
+
+  /// 다 넣었다. [failed] 는 넣지 못한 것의 수.
+  Future<void> endBulk(String bulk, {int failed = 0}) async {
+    final group = _bulks[bulk];
+    if (group == null) {
+      return;
+    }
+    group.open = false;
+    group.local = failed;
+    await _settleBulks();
+  }
+
+  /// 일괄 되돌리기에서 되돌리지 못한 수를 알린다.
+  void noticeBulkFailed(int count) {
+    if (!_notices.isClosed) {
+      _notices.add(SyncNotice(SyncNoticeKind.bulkFailed, count: count));
+    }
+  }
+
+  void _missBulk(QueueEntry entry) {
+    final group = _bulks[entry.payload[_bulkKey]];
+    if (group != null) {
+      group.missed.addAll(entry.rowIds);
+    }
+  }
+
+  /// 다 보낸 묶음에 실패가 있으면 개수를 한 번 알린다. 할 일마다의 안내를 덮도록 뒤에 낸다.
+  Future<void> _settleBulks() async {
+    if (_disposed || !_bulks.values.any((group) => !group.open)) {
+      return;
+    }
+    final waiting = {
+      for (final entry in await _store.queueEntries())
+        if (entry.isPending) entry.payload[_bulkKey],
+    };
+    for (final id in [..._bulks.keys]) {
+      final group = _bulks[id];
+      if (group == null || group.open || waiting.contains(id)) {
+        continue;
+      }
+      _bulks.remove(id);
+      final count = group.missed.length + group.local;
+      if (count > 0 && !_notices.isClosed) {
+        _notices.add(SyncNotice(SyncNoticeKind.bulkFailed, count: count));
+      }
+    }
+  }
+
   /// 이 엔진이 대기열을 서버로 보낼 권한을 가졌는가 (Q33). 조율하지 않는 잠금이면 늘 true.
   bool get hasSendPermission => _permission;
 
@@ -714,6 +775,7 @@ class SyncEngine {
   Future<List<String>> completeTask(
     String id, {
     Set<String> Function(List<JsonRow> tasks)? skip,
+    String? bulk,
   }) async {
     var closed = <String>[];
     await _store.transaction(() async {
@@ -773,6 +835,7 @@ class SyncEngine {
         effect: LocalEffect(updates: updates),
         extra: {
           _seenStatusKey: row['status'],
+          _bulkKey: ?bulk,
           if (childIds.isNotEmpty)
             _closedVersionsKey: {
               for (final child in childIds)
@@ -790,7 +853,7 @@ class SyncEngine {
   /// 「되돌리기」·완료 칸의 체크 해제: **그 할 일만** 미완료로 돌린다 (R1 `open`, Q85 (1), 같이 닫힌 하위 할 일은 완료로 남는다).
   /// 되돌려도 목록 한도를 넘지 않는지 로컬 값으로 먼저 본다 (§5.11.5, A51): 넘으면 아무것도 하지 않고 false 를 돌려준다
   /// (화면은 목록만 다시 그린다). 서버가 그래도 거절하면(A52) 보내기 단계가 로컬을 서버 값으로 되돌리고 안내한다.
-  Future<bool> reopenTask(String id) async {
+  Future<bool> reopenTask(String id, {String? bulk}) async {
     var done = false;
     await _store.transaction(() async {
       final row = await _store.getRow('tasks', id);
@@ -811,7 +874,7 @@ class SyncEngine {
         ),
         targetTable: 'tasks',
         targetId: id,
-        extra: {_seenStatusKey: row['status']},
+        extra: {_seenStatusKey: row['status'], _bulkKey: ?bulk},
         goal: const RpcGoal.statusEquals('open'),
         effect: LocalEffect(
           updates: [
@@ -1059,6 +1122,7 @@ class SyncEngine {
     String id,
     Map<String, Object?> changes, {
     bool autosave = false,
+    String? bulk,
   }) async {
     final row = await _store.getRow(table, id);
     if (row == null) {
@@ -1082,6 +1146,7 @@ class SyncEngine {
         'expected_version': (row['version'] as num).toInt(),
         'changes': actual,
         'base': base,
+        _bulkKey: ?bulk,
         // 일정 열을 바꾼 수정은 묶음 전체를 견준다 (00 §8.3). 알림을 바꾸거나 시각이 생기고 없어지면 알림도 함께 (D-76).
         if (table == 'tasks' && actual.keys.any(scheduleBundleColumns.contains))
           _scheduleBaseKey: {
@@ -1710,6 +1775,7 @@ class SyncEngine {
       });
       if (next == null) {
         _scheduleSkipRetry(needed: skipped.isNotEmpty);
+        await _settleBulks();
         return true;
       }
       void skip(QueueEntry entry) {
@@ -1720,6 +1786,7 @@ class SyncEngine {
       try {
         await _send(next, await _deletionsMark());
         await _store.removeQueueEntry(next.seq);
+        await _settleBulks();
         refreshed = false;
         unawaited(pull()); // 내 쓰기가 성공했다 (00 §8.1 당겨오는 때 「내 쓰기 뒤」)
       } on RemoteException catch (e) {
@@ -1755,6 +1822,8 @@ class SyncEngine {
           )) {
             return _retryLater();
           }
+          _missBulk(next);
+          await _settleBulks();
           continue;
         }
         if (failure == WriteFailure.resend) {
@@ -1784,6 +1853,13 @@ class SyncEngine {
         switch (await _handleRejected(next, e)) {
           case _Handled.done:
             confirmed = null;
+            // 거절로 끝났다. 고쳐서 다시 보낼 것은 아직 실패가 아니다.
+            if (!(await _store.queueEntries()).any(
+              (q) => q.seq == next.seq && q.isPending,
+            )) {
+              _missBulk(next);
+            }
+            await _settleBulks();
           case _Handled.resend:
             return _retryLater();
           case _Handled.skip:
@@ -2097,6 +2173,11 @@ class SyncEngine {
         );
         if (!stored) {
           throw const RemoteException.network('stale server row');
+        }
+        // 일괄로 바꾼 칸을 서버 값이 이겼으면 그 할 일은 바꾸지 못한 것이다.
+        final asked = entry.payload['changes']! as Map;
+        if (resolution.serverWins.any(asked.containsKey)) {
+          _missBulk(entry);
         }
         final told =
             payload[_reportedKey] == true &&
@@ -2976,6 +3057,9 @@ class SyncEngine {
     // 앞 충돌이 이미 알린 전환은 취소만 한다 (Q227).
     final told =
         payload['name'] == _modeSwitchRpcName && payload[_toldKey] == true;
+    if (!reachedGoal) {
+      _missBulk(entry);
+    }
     if (!reachedGoal && !told) {
       _notice(
         SyncNoticeKind.changedElsewhere,
@@ -3580,4 +3664,16 @@ class RpcGoal {
       json['value'],
     );
   }
+}
+
+/// 일괄 동작 하나의 실패 셈 (결A14).
+class _Bulk {
+  /// 아직 쓰기를 넣는 중.
+  bool open = true;
+
+  /// 넣지 못한 것의 수.
+  int local = 0;
+
+  /// 보낸 뒤 바꾸지 못한 행.
+  final Set<String> missed = {};
 }

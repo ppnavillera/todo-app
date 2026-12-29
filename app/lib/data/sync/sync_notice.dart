@@ -14,11 +14,17 @@ enum SyncNoticeKind {
 
   /// 「목록이 없어져 받은편지함에 저장했습니다」 — 담을 목록이 없어진 할 일을 받은편지함에 저장했다 (00 §8.3, 3C).
   movedToInbox,
+
+  /// 「%d개의 작업을 바꾸지 못했습니다.」 — 선택 모드의 일괄 동작에서 일부가 실패했다 (6A 결A14, 2026-12-26 사람 결정).
+  bulkFailed,
 }
 
 /// 안내 하나.
 class SyncNotice {
-  const SyncNotice(this.kind, {this.table, this.rowId, this.code});
+  const SyncNotice(this.kind, {this.table, this.rowId, this.code, this.count});
+
+  /// [SyncNoticeKind.bulkFailed] 의 개수.
+  final int? count;
 
   final SyncNoticeKind kind;
 
@@ -31,5 +37,6 @@ class SyncNotice {
   final String? code;
 
   @override
-  String toString() => 'SyncNotice($kind, $table, $rowId, $code)';
+  String toString() =>
+      'SyncNotice($kind, $table, $rowId, $code, $count)';
 }

@@ -39,9 +39,10 @@ bool quickCellEnabled(
   QuickCell cell, {
   required DateSpec current,
   required bool canSkip,
+  bool? canClear,
 }) => switch ((cell.kind, cell.value)) {
   (QuickCellKind.date, 'clear') =>
-    !quickDateClearNeedsDate || current.start != null,
+    !quickDateClearNeedsDate || (canClear ?? current.start != null),
   (QuickCellKind.repeat, 'skip') => canSkip,
   (QuickCellKind.relative, _) => current.start != null && !current.isAllDay,
   _ => true,

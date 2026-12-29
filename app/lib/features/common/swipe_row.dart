@@ -96,6 +96,7 @@ class SwipeRow extends StatefulWidget {
     this.group,
     this.onVibrate,
     this.onEnterSelection,
+    this.longPressEnters = true,
   }) : assert((child == null) != (builder == null));
 
   /// 이 줄의 할 일. 바뀌면 열린 단추·숨김·날짜 알약을 모두 닫고, 누르고 있던 몸짓도 버린다 (key 없이 써서 다른 줄의
@@ -130,6 +131,9 @@ class SwipeRow extends StatefulWidget {
 
   /// 길게 눌렀다 떼기·PC 오른쪽 클릭 (ITEM-193). null 이면 듣지 않는다.
   final VoidCallback? onEnterSelection;
+
+  /// false 면 [onEnterSelection] 을 오른쪽 클릭으로만 부른다: 길게 눌러 끄는 목록은 끌기 쪽이 뗀 것을 판정한다 (결A10).
+  final bool longPressEnters;
 
   @override
   State<SwipeRow> createState() => _SwipeRowState();
@@ -572,6 +576,15 @@ class _SwipeRowState extends State<SwipeRow> {
     if (enter == null) {
       return child;
     }
+    final secondary = GestureDetector(
+      // 오른쪽 클릭은 접근성 동작을 만들지 않는다.
+      excludeFromSemantics: true,
+      onSecondaryTap: enter,
+      child: child,
+    );
+    if (!widget.longPressEnters) {
+      return secondary;
+    }
     return RawGestureDetector(
       behavior: HitTestBehavior.opaque,
       gestures: {
@@ -595,7 +608,7 @@ class _SwipeRowState extends State<SwipeRow> {
                 },
             ),
       },
-      child: GestureDetector(onSecondaryTap: enter, child: child),
+      child: secondary,
     );
   }
 

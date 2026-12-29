@@ -39,6 +39,13 @@ class QuickDateSkipRepeat extends QuickDateChoice {
   const QuickDateSkipRepeat();
 }
 
+/// 여러 할 일을 고른 팝업([showQuickDatePopup] 의 `many`)에서 누른 날짜·시각 칸. 값은 할 일마다 따로 계산한다.
+class QuickDateCellPicked extends QuickDateChoice {
+  const QuickDateCellPicked(this.cell);
+
+  final QuickCell cell;
+}
+
 /// 「삭제」: 날짜를 지운다.
 class QuickDateClear extends QuickDateChoice {
   const QuickDateClear();
@@ -56,6 +63,8 @@ Future<QuickDateChoice?> showQuickDatePopup(
   WeekStartDay weekStart = defaultWeekStartDay,
   SmartTimeSettings smartTimes = const SmartTimeSettings(),
   Widget? banner,
+  bool many = false,
+  bool? canClear,
 }) => showDialog<QuickDateChoice>(
   context: context,
   barrierColor: popupScrimColor,
@@ -69,6 +78,8 @@ Future<QuickDateChoice?> showQuickDatePopup(
     weekStart: weekStart,
     smartTimes: smartTimes,
     banner: banner,
+    many: many,
+    canClear: canClear,
   ),
 );
 
@@ -83,8 +94,12 @@ class _QuickDatePopup extends StatefulWidget {
     required this.weekStart,
     required this.smartTimes,
     this.banner,
+    this.many = false,
+    this.canClear,
   });
 
+  final bool many;
+  final bool? canClear;
   final DateSpec current;
   final QuickDateMode mode;
   final bool canSkip;
@@ -150,6 +165,7 @@ class _QuickDatePopupState extends State<_QuickDatePopup> {
       'pick' => const QuickDateOpenCalendar(),
       'skip' => const QuickDateSkipRepeat(),
       'clear' => const QuickDateClear(),
+      _ when widget.many => QuickDateCellPicked(cell),
       _ => _apply(cell),
     };
     Navigator.of(context).pop<QuickDateChoice>(choice);
@@ -181,6 +197,7 @@ class _QuickDatePopupState extends State<_QuickDatePopup> {
       cell,
       current: widget.current,
       canSkip: widget.canSkip,
+      canClear: widget.canClear,
     );
     final text = _text(cell);
     final tap = enabled ? () => _press(cell) : null;

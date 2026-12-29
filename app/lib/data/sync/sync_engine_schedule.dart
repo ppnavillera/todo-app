@@ -182,6 +182,7 @@ extension SyncEngineSchedule on SyncEngine {
     required ScheduleDraft draft,
     required String? appZoneName,
     required tz.Location deviceZone,
+    String? bulk,
   }) async {
     var result = ScheduleSaveResult.unavailable;
     await _store.transaction(() async {
@@ -225,7 +226,8 @@ extension SyncEngineSchedule on SyncEngine {
           (row['reminders'] as List?)?.isNotEmpty == true) {
         changes['reminders'] = <String>[];
       }
-      result = await _updateRowInTransaction('tasks', taskId, changes)
+      result =
+          await _updateRowInTransaction('tasks', taskId, changes, bulk: bulk)
           ? ScheduleSaveResult.saved
           : ScheduleSaveResult.unchanged;
     });

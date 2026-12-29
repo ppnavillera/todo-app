@@ -9,7 +9,7 @@ import '../data/local/local_store.dart';
 import '../data/remote/remote.dart';
 import '../data/sync/sync_engine.dart';
 
-/// ↶ 가 되돌릴 상태 바꾸기 하나: [now] 로 만든 것을 [was] 로.
+/// ↶ 가 되돌릴 상태 바꾸기 하나: [now] 로 만든 것을 [was] 로. ↶ 하나가 여럿을 가질 수 있다 (일괄).
 typedef _Change = ({String id, String now, String was, String? completedAt});
 
 /// 지울 것이 열려 있는 화면에 「치던 글을 저장하고 닫으라」고 한다. 저장하지 못했으면 false: 그러면 지우지 않는다 (6A D20).
@@ -110,7 +110,7 @@ class TaskActions extends ChangeNotifier {
   /// 부모를 완료해도 함께 닫지 않을 행: 대기·확정 중이거나 대기에 들려는 삭제와 그 자손 (§5.11.7: 되돌리면 흔적이 없고, 확정은
   /// 완료 상태를 바꾸지 않는다). 완료를 부르는 모든 곳이 `SyncEngine.completeTask` 에 넘긴다.
   Set<String> keptFromClosing(Iterable<JsonRow> tasks) {
-    final doomed = {...hiddenIds, ..._preparing};
+    final doomed = {...hiddenIds, ..._preparing.keys};
     if (doomed.isEmpty) {
       return const {};
     }
@@ -126,12 +126,12 @@ class TaskActions extends ChangeNotifier {
 
   /// [id] 나 그 조상이 대기 중이거나 대기에 들려는 삭제에 들었는가. 조상까지 보므로 대기 중에 생긴 새 하위도 든다.
   bool isPendingDelete(String id, String? Function(String id) parentOf) {
-    final hidden = {...hiddenIds, ..._preparing};
+    final hidden = {...hiddenIds, ..._preparing.keys};
     return hidden.isNotEmpty && _under(hidden, id, parentOf);
   }
 
-  /// 대기에 들기 전인 삭제의 ID.
-  final _preparing = <String>{};
+  /// 대기에 들기 전인 삭제의 ID → 그 ID 를 준비하는 삭제의 수.
+  final _preparing = <String, int>{};
 
   void addDeleteCloser(DeleteCloser closer) => _closers.add(closer);
 
@@ -146,16 +146,26 @@ class TaskActions extends ChangeNotifier {
     final wanted = {...ids};
     if (_disposed ||
         wanted.every(
-          (id) => hiddenIds.contains(id) || _preparing.contains(id),
+          (id) => hiddenIds.contains(id) || _preparing.containsKey(id),
         )) {
       return false;
     }
     // 첫 await 전에 적는다: 닫기·확인·준비를 기다리는 동안에도 다시 열지 못한다. 취소·실패면 풀린다.
-    _preparing.addAll(wanted);
+    // 겹친 삭제(목록의 선택과 열린 상세)가 서로의 표시를 풀지 않게 횟수로 센다.
+    for (final id in wanted) {
+      _preparing.update(id, (n) => n + 1, ifAbsent: () => 1);
+    }
     try {
       return await _delete(wanted, confirmPermanent);
     } finally {
-      _preparing.removeAll(wanted);
+      for (final id in wanted) {
+        final left = _preparing[id]! - 1;
+        if (left == 0) {
+          _preparing.remove(id);
+        } else {
+          _preparing[id] = left;
+        }
+      }
     }
   }
 
@@ -226,12 +236,9 @@ class TaskActions extends ChangeNotifier {
     }
     final closed = await _engine.completeTask(id, skip: keptFromClosing);
     if (closed.isNotEmpty) {
-      _applied(AppliedKind.complete, closed, (
-        id: id,
-        now: 'completed',
-        was: 'open',
-        completedAt: null,
-      ));
+      _applied(AppliedKind.complete, closed, [
+        (id: id, now: 'completed', was: 'open', completedAt: null),
+      ]);
     }
     return closed;
   }
@@ -243,17 +250,133 @@ class TaskActions extends ChangeNotifier {
       _applied(
         AppliedKind.abandon,
         [id],
-        (id: id, now: 'abandoned', was: 'open', completedAt: null),
+        [(id: id, now: 'abandoned', was: 'open', completedAt: null)],
       );
     }
     return done;
   }
 
-  void _applied(AppliedKind kind, List<String> rowIds, _Change change) {
+  void _applied(AppliedKind kind, List<String> rowIds, List<_Change> changes) {
     if (!_disposed) {
       _queue.applied(
-        AppliedChange(kind: kind, rowIds: rowIds, payload: change),
+        AppliedChange(kind: kind, rowIds: rowIds, payload: changes),
       );
+    }
+  }
+
+  /// 일괄 동작의 대상: [ids] 가운데 지금 있고 삭제를 기다리지 않는 것 (고른 순서), 그리고 모든 할 일 행.
+  Future<({List<JsonRow> targets, Map<String, JsonRow> rows})> _targets(
+    Iterable<String> ids,
+  ) async {
+    final rows = {
+      for (final row in await _store.allRows('tasks'))
+        row['id']! as String: row,
+    };
+    final targets = [
+      for (final id in {...ids})
+        if (rows[id] != null &&
+            rows[id]!['deleted_at'] == null &&
+            !isPendingDelete(id, (at) => rows[at]?['parent_id'] as String?))
+          rows[id]!,
+    ];
+    return (targets: targets, rows: rows);
+  }
+
+  static int _depth(String id, Map<String, JsonRow> rows) {
+    final seen = <String>{};
+    for (
+      var at = rows[id]?['parent_id'];
+      at is String && seen.add(at);
+      at = rows[at]?['parent_id']
+    ) {}
+    return seen.length;
+  }
+
+  /// 선택 모드의 「완료」·「취소 완료」 (§5.11.6, 6A D9~D11): 각각의 상태를 뒤집고 ↶ 하나로 묶는다. 할 일마다 따로 보낸다.
+  /// 반복 할 일은 완료하지 않고 (6A V5) 그 수를 돌려준다. 노트는 상태가 없어 건너뛴다. 바꾸지 못한 것은 다 보낸 뒤
+  /// 개수를 알린다 (결A14).
+  Future<int> toggleStatus(Iterable<String> ids) async {
+    final (:targets, :rows) = await _targets(ids);
+    var repeating = 0;
+    final completing = <String>[];
+    final reopening = <JsonRow>[];
+    for (final row in targets) {
+      if (row['kind'] == 'note') {
+        continue;
+      }
+      if (row['status'] != 'open') {
+        reopening.add(row);
+      } else if ('${row['repeat_rule'] ?? ''}'.isNotEmpty) {
+        repeating++;
+      } else {
+        completing.add(row['id']! as String);
+      }
+    }
+    // 하위부터: 부모가 먼저 닫으면 고른 하위에 자기 완료가 남지 않는다.
+    completing.sort((a, b) => _depth(b, rows).compareTo(_depth(a, rows)));
+    final bulk = _engine.beginBulk();
+    final changes = <_Change>[];
+    var failed = 0;
+    for (final id in completing) {
+      try {
+        final closed = await _engine.completeTask(
+          id,
+          skip: keptFromClosing,
+          bulk: bulk,
+        );
+        if (closed.isNotEmpty) {
+          changes.add((
+            id: id,
+            now: 'completed',
+            was: 'open',
+            completedAt: null,
+          ));
+        } else if ((await _store.getRow('tasks', id))?['status'] == 'open') {
+          failed++;
+        }
+      } on Object {
+        failed++;
+      }
+    }
+    for (final row in reopening) {
+      final id = row['id']! as String;
+      try {
+        if (await _engine.reopenTask(id, bulk: bulk)) {
+          changes.add((
+            id: id,
+            now: 'open',
+            was: row['status']! as String,
+            completedAt: row['completed_at'] as String?,
+          ));
+        } else if ((await _store.getRow('tasks', id))?['status'] != 'open') {
+          failed++; // 목록 한도
+        }
+      } on Object {
+        failed++;
+      }
+    }
+    await _engine.endBulk(bulk, failed: failed);
+    if (changes.isNotEmpty) {
+      _applied(AppliedKind.toggle, [for (final c in changes) c.id], changes);
+    }
+    return repeating;
+  }
+
+  /// 선택 모드의 「이동」 (§5.11.11, Q105). 한도에 닿으면 하나도 옮기지 않는다.
+  Future<MoveResult> move(Iterable<String> ids, String listId) async {
+    final (:targets, rows: _) = await _targets(ids);
+    if (targets.isEmpty) {
+      return MoveResult.notAllowed;
+    }
+    final bulk = _engine.beginBulk();
+    try {
+      return await _engine.moveTasksToList(
+        [for (final row in targets) row['id']! as String],
+        listId,
+        bulk: bulk,
+      );
+    } finally {
+      await _engine.endBulk(bulk);
     }
   }
 
@@ -274,14 +397,30 @@ class TaskActions extends ChangeNotifier {
       case PendingDelete(:final payload):
         return _engine.discardDelete(payload! as DeletePlan);
       case AppliedChange(:final payload):
-        final change = payload! as _Change;
-        onRestore?.call(change.id);
-        return _engine.changeStatus(
-          change.id,
-          from: change.now,
-          to: change.was,
-          completedAt: change.completedAt,
-        );
+        final changes = payload! as List<_Change>;
+        var restored = false;
+        var failed = 0;
+        // 완료한 순서의 거꾸로 (부모부터).
+        for (final change in changes.reversed) {
+          onRestore?.call(change.id);
+          if (await _engine.changeStatus(
+            change.id,
+            from: change.now,
+            to: change.was,
+            completedAt: change.completedAt,
+          )) {
+            restored = true;
+          } else if (changes.length > 1 &&
+              (await _store.getRow('tasks', change.id))?['status'] ==
+                  change.now) {
+            // 상태가 그대로인데 되돌리지 못했다 (목록 한도, 닫힌 반복 할 일). 남이 바꾼 것은 그 값을 둔다.
+            failed++;
+          }
+        }
+        if (failed > 0) {
+          _engine.noticeBulkFailed(failed);
+        }
+        return restored;
       case null:
         return false;
     }

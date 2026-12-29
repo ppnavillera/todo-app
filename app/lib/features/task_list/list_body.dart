@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/list_rules.dart';
+import '../../core/rules/selection/selection.dart';
 import '../../core/rules/swipe/swipe_judge.dart';
 import '../common/swipe_row.dart';
 import '../quick_date/date_strings.dart' show timeText;
@@ -40,6 +41,7 @@ class TaskListBody extends StatefulWidget {
     this.onBlockedComplete,
     this.onOpen,
     this.onSwipe,
+    this.onEnterSelection,
     this.footer,
   });
 
@@ -64,6 +66,9 @@ class TaskListBody extends StatefulWidget {
   /// 행을 밀어 나온 단추·마우스 올림 단추를 눌렀거나 끝까지 밀었다 (할 일 행만). 「날짜」는 창이 닫힐 때 끝나는 Future 를 돌려준다.
   /// 반복 할 일의 「완료」도 여기로 온다: 받는 쪽이 막는다.
   final FutureOr<void> Function(ViewRow row, SwipeButton button)? onSwipe;
+
+  /// 할 일 줄을 길게 눌렀다 떼거나 오른쪽 클릭했다 (§4.10, ITEM-193). 누른 채 움직이면 부르지 않는다 (결A10).
+  final void Function(ViewRow row)? onEnterSelection;
 
   /// 목록 맨 아래에 붙는 것 (완료 칸). 같은 스크롤 안에 있다.
   final Widget? footer;
@@ -108,6 +113,11 @@ class _TaskListBodyState extends State<TaskListBody> {
 
   /// 끌어 놓은 직후 로컬 데이터가 돌아오기 전까지 보이는 순서 (단계 열쇠 → 줄 열쇠 순서). 화면 데이터가 바뀌면 지운다.
   final Map<String, List<String>> _dropped = {};
+
+  /// 끌기 목록에서 누른 자리와 거기서 가장 멀리 움직인 거리.
+  Offset _pressAt = Offset.zero;
+  double _travel = 0;
+  int? _draggedFrom;
 
   @override
   void dispose() {
@@ -179,6 +189,7 @@ class _TaskListBodyState extends State<TaskListBody> {
       onOpen: widget.onOpen == null || task == null ? null : () => widget.onOpen!(row),
     );
     final swipe = widget.onSwipe;
+    final enter = widget.onEnterSelection;
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -195,6 +206,8 @@ class _TaskListBodyState extends State<TaskListBody> {
               group: _swipeGroup,
               onVibrate: () => unawaited(HapticFeedback.vibrate()),
               onAction: (button) => swipe(row, button),
+              onEnterSelection: enter == null ? null : () => enter(row),
+              longPressEnters: !_reorderMode,
               builder: (_, hover) => tile(hover),
             ),
     );
@@ -272,11 +285,24 @@ class _TaskListBodyState extends State<TaskListBody> {
 
   Widget _buildReorder(BuildContext context) {
     final blocks = viewBlocksOf(widget.view.sections.first.rows);
-    return _level(
+    final list = _level(
       level: 'root',
       blocks: blocks,
       root: true,
       footer: widget.footer == null ? null : Padding(padding: const EdgeInsets.only(top: 12), child: widget.footer),
+    );
+    return Listener(
+      onPointerDown: (event) {
+        _pressAt = event.position;
+        _travel = 0;
+      },
+      onPointerMove: (event) {
+        final distance = (event.position - _pressAt).distance;
+        if (distance > _travel) {
+          _travel = distance;
+        }
+      },
+      child: list,
     );
   }
 
@@ -297,6 +323,17 @@ class _TaskListBodyState extends State<TaskListBody> {
       footer: footer,
       itemCount: shown.length,
       onReorderItem: (oldIndex, newIndex) => _drop(level, shown, oldIndex, newIndex),
+      // 길게 눌렀다가 움직이지 않고 떼면 끌기가 아니라 선택이다 (결A10).
+      onReorderEnd: (index) {
+        final enter = widget.onEnterSelection;
+        if (enter != null && judgeLongPress(_travel) == LongPressRelease.select) {
+          final from = _draggedFrom;
+          if (from != null && from < shown.length && shown[from].row.task != null) {
+            enter(shown[from].row);
+          }
+        }
+      },
+      onReorderStart: (index) => _draggedFrom = index,
       proxyDecorator: (child, index, animation) =>
           Material(color: Colors.white, elevation: 4, borderRadius: BorderRadius.circular(12), child: child),
       itemBuilder: (context, index) {

@@ -10,6 +10,9 @@ import '../closed_lists/closed_strings.dart' as cs;
 
 const Color _ringColor = Color(0xFFABADAD);
 
+/// 아래 줄의 높이.
+const double selectionBarHeight = 56;
+
 /// 머리글 「← N 선택됨」.
 class SelectionTopBar extends StatelessWidget implements PreferredSizeWidget {
   const SelectionTopBar({super.key, required this.count, required this.onEnd});
@@ -131,7 +134,7 @@ class SelectionBottomBar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: SizedBox(
-        height: 56,
+        height: selectionBarHeight,
         child: Row(
           children: [
             const SizedBox(width: 8),

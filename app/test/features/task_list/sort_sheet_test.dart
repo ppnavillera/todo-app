@@ -83,7 +83,7 @@ void main() {
 
   group('§5.11.9 ⋮ 「목록 옵션」 (캡처 09-sort-menu)', () {
     testWidgets(
-      '§5.11.9 항목은 「그룹 및 정렬」·「완료된 할일 숨기기」 둘뿐이다 (뷰·배경·자세히 보기 등은 만들지 않는다)',
+      '§5.11.9 A92 항목은 「완료된 할일 숨기기」·「그룹 및 정렬」·「선택」뿐이다 (뷰·배경·자세히 보기 등은 만들지 않는다)',
       (tester) async {
         final bed = await openApp(tester);
         await openOptions(tester);
@@ -91,13 +91,13 @@ void main() {
         expect(find.byType(PopupMenuItem<Object?>), findsNothing);
         expect(find.text('그룹 및 정렬'), findsOneWidget);
         expect(find.text('완료된 할일 숨기기'), findsOneWidget);
+        expect(find.text('선택'), findsOneWidget);
         for (final other in [
           '뷰',
           '배경',
           '자세히 보기',
           '옵션 보기',
           '열 관리',
-          '선택',
           '공유',
         ]) {
           expect(find.text(other), findsNothing, reason: other);
