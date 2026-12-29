@@ -54,7 +54,7 @@ void main() {
     }
     expect(await store.allRows('tags'), isEmpty);
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.read<int>('user_version'), 2);
+    expect(version.read<int>('user_version'), 3);
     // tags 의 자연 키 인덱스도 이어받기에서 만들어진다.
     final tagIndexes = await db.customSelect("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'tags_lower_name'").get();
     expect(tagIndexes, hasLength(1));
@@ -62,11 +62,44 @@ void main() {
     await store.putRow('pins', {'id': 'p1', 'user_id': 'u', 'created_at': 't', 'updated_at': 't', 'changed_at': 't', 'version': 1, 'position': 0, 'type': 'list', 'ref_id': 'l1'});
     expect((await store.allRows('pins')).length, 1);
   });
+
+  test('D-카 · B-flutter §9.1 스키마 2 → 3: 할 일·보낼 것·적어 둔 글이 그대로 있고 기기 전용 표가 생긴다', () async {
+    final dir = Directory.systemTemp.createTempSync('schema_v2_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/todo.sqlite');
+
+    // 버전 2 파일: 지금 스키마에서 버전 3 이 더한 표만 뺀다.
+    final before = DriftLocalStore(AppDatabase(NativeDatabase(file)));
+    await before.putRow('tasks', {'id': 't1', 'user_id': 'u', 'created_at': 'c', 'updated_at': 'c', 'changed_at': 'c', 'version': 2, 'list_id': 'l1', 'title': '옛 할 일', 'reminders': ['TRIGGER:PT0S']});
+    await before.applyDrafts(put: {'quick:general': {'text': '치던 글'}});
+    await before.close();
+    final raw = NativeDatabase(file);
+    await raw.ensureOpen(_NoUser(3));
+    await raw.runCustom('DROP TABLE device_values');
+    await raw.runCustom('PRAGMA user_version = 2');
+    await raw.close();
+
+    final db = AppDatabase(NativeDatabase(file));
+    final store = DriftLocalStore(db);
+    addTearDown(db.close);
+
+    final task = (await store.getRow('tasks', 't1'))!;
+    expect([task['title'], task['version'], task['reminders']], ['옛 할 일', 2, ['TRIGGER:PT0S']]);
+    expect((await store.drafts())['quick:general'], {'text': '치던 글'});
+    expect(await store.deviceValue('k'), isNull);
+    await store.setDeviceValue('k', 'a');
+    await store.setDeviceValue('k', 'b');
+    expect(await store.deviceValue('k'), 'b');
+    final version = await db.customSelect('PRAGMA user_version').getSingle();
+    expect(version.read<int>('user_version'), 3);
+  });
 }
 
 class _NoUser implements QueryExecutorUser {
+  _NoUser([this.schemaVersion = 1]);
+
   @override
-  int get schemaVersion => 1;
+  final int schemaVersion;
 
   @override
   Future<void> beforeOpen(QueryExecutor executor, OpeningDetails details) async {}

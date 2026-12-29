@@ -10465,6 +10465,214 @@ class PlanLimitsCompanion extends UpdateCompanion<PlanLimit> {
   }
 }
 
+class $DeviceValuesTable extends DeviceValues
+    with TableInfo<$DeviceValuesTable, DeviceValue> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DeviceValuesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, value];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'device_values';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DeviceValue> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_valueMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  DeviceValue map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DeviceValue(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      )!,
+    );
+  }
+
+  @override
+  $DeviceValuesTable createAlias(String alias) {
+    return $DeviceValuesTable(attachedDatabase, alias);
+  }
+}
+
+class DeviceValue extends DataClass implements Insertable<DeviceValue> {
+  final String key;
+  final String value;
+  const DeviceValue({required this.key, required this.value});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['value'] = Variable<String>(value);
+    return map;
+  }
+
+  DeviceValuesCompanion toCompanion(bool nullToAbsent) {
+    return DeviceValuesCompanion(key: Value(key), value: Value(value));
+  }
+
+  factory DeviceValue.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DeviceValue(
+      key: serializer.fromJson<String>(json['key']),
+      value: serializer.fromJson<String>(json['value']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'value': serializer.toJson<String>(value),
+    };
+  }
+
+  DeviceValue copyWith({String? key, String? value}) =>
+      DeviceValue(key: key ?? this.key, value: value ?? this.value);
+  DeviceValue copyWithCompanion(DeviceValuesCompanion data) {
+    return DeviceValue(
+      key: data.key.present ? data.key.value : this.key,
+      value: data.value.present ? data.value.value : this.value,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DeviceValue(')
+          ..write('key: $key, ')
+          ..write('value: $value')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, value);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DeviceValue &&
+          other.key == this.key &&
+          other.value == this.value);
+}
+
+class DeviceValuesCompanion extends UpdateCompanion<DeviceValue> {
+  final Value<String> key;
+  final Value<String> value;
+  final Value<int> rowid;
+  const DeviceValuesCompanion({
+    this.key = const Value.absent(),
+    this.value = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DeviceValuesCompanion.insert({
+    required String key,
+    required String value,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       value = Value(value);
+  static Insertable<DeviceValue> custom({
+    Expression<String>? key,
+    Expression<String>? value,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (value != null) 'value': value,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DeviceValuesCompanion copyWith({
+    Value<String>? key,
+    Value<String>? value,
+    Value<int>? rowid,
+  }) {
+    return DeviceValuesCompanion(
+      key: key ?? this.key,
+      value: value ?? this.value,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DeviceValuesCompanion(')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -10483,6 +10691,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $UserSettingsTable userSettings = $UserSettingsTable(this);
   late final $EntitlementsTable entitlements = $EntitlementsTable(this);
   late final $PlanLimitsTable planLimits = $PlanLimitsTable(this);
+  late final $DeviceValuesTable deviceValues = $DeviceValuesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -10503,6 +10712,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     userSettings,
     entitlements,
     planLimits,
+    deviceValues,
   ];
 }
 
@@ -15597,6 +15807,154 @@ typedef $$PlanLimitsTableProcessedTableManager =
       PlanLimit,
       PrefetchHooks Function()
     >;
+typedef $$DeviceValuesTableCreateCompanionBuilder =
+    DeviceValuesCompanion Function({
+      required String key,
+      required String value,
+      Value<int> rowid,
+    });
+typedef $$DeviceValuesTableUpdateCompanionBuilder =
+    DeviceValuesCompanion Function({
+      Value<String> key,
+      Value<String> value,
+      Value<int> rowid,
+    });
+
+class $$DeviceValuesTableFilterComposer
+    extends Composer<_$AppDatabase, $DeviceValuesTable> {
+  $$DeviceValuesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$DeviceValuesTableOrderingComposer
+    extends Composer<_$AppDatabase, $DeviceValuesTable> {
+  $$DeviceValuesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$DeviceValuesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $DeviceValuesTable> {
+  $$DeviceValuesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+}
+
+class $$DeviceValuesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $DeviceValuesTable,
+          DeviceValue,
+          $$DeviceValuesTableFilterComposer,
+          $$DeviceValuesTableOrderingComposer,
+          $$DeviceValuesTableAnnotationComposer,
+          $$DeviceValuesTableCreateCompanionBuilder,
+          $$DeviceValuesTableUpdateCompanionBuilder,
+          (
+            DeviceValue,
+            BaseReferences<_$AppDatabase, $DeviceValuesTable, DeviceValue>,
+          ),
+          DeviceValue,
+          PrefetchHooks Function()
+        > {
+  $$DeviceValuesTableTableManager(_$AppDatabase db, $DeviceValuesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DeviceValuesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DeviceValuesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DeviceValuesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> value = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DeviceValuesCompanion(key: key, value: value, rowid: rowid),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String value,
+                Value<int> rowid = const Value.absent(),
+              }) => DeviceValuesCompanion.insert(
+                key: key,
+                value: value,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DeviceValuesTable, DeviceValue>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $DeviceValuesTable,
+                    DeviceValue
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$DeviceValuesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $DeviceValuesTable,
+      DeviceValue,
+      $$DeviceValuesTableFilterComposer,
+      $$DeviceValuesTableOrderingComposer,
+      $$DeviceValuesTableAnnotationComposer,
+      $$DeviceValuesTableCreateCompanionBuilder,
+      $$DeviceValuesTableUpdateCompanionBuilder,
+      (
+        DeviceValue,
+        BaseReferences<_$AppDatabase, $DeviceValuesTable, DeviceValue>,
+      ),
+      DeviceValue,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -15629,4 +15987,6 @@ class $AppDatabaseManager {
       $$EntitlementsTableTableManager(_db, _db.entitlements);
   $$PlanLimitsTableTableManager get planLimits =>
       $$PlanLimitsTableTableManager(_db, _db.planLimits);
+  $$DeviceValuesTableTableManager get deviceValues =>
+      $$DeviceValuesTableTableManager(_db, _db.deviceValues);
 }

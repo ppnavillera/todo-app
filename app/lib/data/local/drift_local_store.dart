@@ -505,6 +505,23 @@ class DriftLocalStore implements LocalStore {
   }
 
   @override
+  Future<String?> deviceValue(String key) async {
+    final row = await (_db.select(
+      _db.deviceValues,
+    )..where((t) => t.key.equals(key))).getSingleOrNull();
+    return row?.value;
+  }
+
+  @override
+  Future<void> setDeviceValue(String key, String value) async {
+    await _db
+        .into(_db.deviceValues)
+        .insertOnConflictUpdate(
+          DeviceValuesCompanion.insert(key: key, value: value),
+        );
+  }
+
+  @override
   Future<void> notifyExternalChanges() async {
     _db.markTablesUpdated(_db.allTables);
   }

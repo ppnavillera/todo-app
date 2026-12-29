@@ -323,3 +323,13 @@ class SyncCursors extends Table {
   @override
   Set<Column> get primaryKey => {syncTable};
 }
+
+/// 기기에만 두는 값 (키, 값) — B-flutter §9.1 이 허용하는 기기 전용 표 (5C 계약 D-카). 서버에 없고 당겨오거나 보내지 않는다.
+/// DB 는 사용자마다 따로라 값도 계정마다다.
+class DeviceValues extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
