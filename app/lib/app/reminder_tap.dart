@@ -1,0 +1,184 @@
+/// 알림과 「완료」 단추를 눌렀을 때 (B-flutter §4.1 「누르면 상세」, spec §5.11.6, 5C 계약 결13·결14).
+///
+/// 누름을 받는 곳([ReminderTapCenter])은 앱에 하나이고 로그인 전에도 산다. 처리([handleReminderTap])는 로그인한 묶음에서 한다.
+/// 앱을 켠 누름은 화면이 다시 만들어지면 플러그인이 같은 것을 또 주므로, 처리한 것을 기기에도 적어 다시 처리하지 않는다.
+/// 앱이 켜져 있을 때의 누름은 늘 사람이 새로 누른 것이라 그대로 처리한다(안내만 하고 남겨 둔 「완료」를 다시 누를 수 있다).
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../core/clock/scheduler.dart';
+import '../core/rules/policies/policies.dart';
+import '../core/rules/reminder_time/schedule_reconcile.dart';
+import '../data/local/local_store.dart';
+import '../data/sync/session_link.dart';
+import '../data/sync/sync_engine.dart';
+import '../platform/notifications/reminder_notifier.dart';
+
+/// 기기 전용 값의 열쇠: 처리한 누름의 목록(JSON).
+const String deviceValueHandledTaps = 'handledTaps';
+
+/// 누름 하나를 가리는 값: 알림 ID, 단추인지, 그 알림의 시점.
+String reminderTapKey(ReminderTap tap) =>
+    '${tap.id}|${tap.done}|${ReminderPayload.tryParse(tap.payload)?.at.millisecondsSinceEpoch}';
+
+/// 받아 둔 누름. [replayable] 이면 앱을 켠 누름이라 전에 처리한 것일 수 있다.
+typedef QueuedTap = ({ReminderTap tap, bool replayable});
+
+class ReminderTapCenter extends ChangeNotifier {
+  ReminderTapCenter(this.notifier);
+
+  final ReminderNotifier notifier;
+
+  final List<QueuedTap> _queue = [];
+  final Set<String> _handled = {};
+  StreamSubscription<ReminderTap>? _sub;
+
+  void start() {
+    if (_sub != null) {
+      return;
+    }
+    _sub = notifier.taps.listen(
+      (tap) => _add(tap, replayable: false),
+      onError: (Object _) {},
+    );
+    unawaited(
+      notifier.launchTap().then((tap) {
+        if (tap != null) {
+          _add(tap, replayable: true);
+        }
+      }, onError: (Object _) {}),
+    );
+  }
+
+  void _add(ReminderTap tap, {required bool replayable}) {
+    final key = reminderTapKey(tap);
+    if ((replayable && _handled.contains(key)) ||
+        _queue.any((other) => reminderTapKey(other.tap) == key)) {
+      return;
+    }
+    _queue.add((tap: tap, replayable: replayable));
+    notifyListeners();
+  }
+
+  bool get hasTaps => _queue.isNotEmpty;
+
+  /// 다음 누름. 없으면 null.
+  QueuedTap? take() {
+    if (_queue.isEmpty) {
+      return null;
+    }
+    final next = _queue.removeAt(0);
+    _handled.add(reminderTapKey(next.tap));
+    return next;
+  }
+
+  /// 처리하지 못했다(저장 실패, 처리 중 세션이 끝남): 처리한 것으로 남기지 않는다.
+  void forget(ReminderTap tap) => _handled.remove(reminderTapKey(tap));
+
+  /// 이번 실행에서 꺼낸 것들. 로그인 전에 안내로 끝낸 것을 다음 묶음의 기기 기록에 옮긴다.
+  Set<String> get handledKeys => Set.unmodifiable(_handled);
+
+  @override
+  void dispose() {
+    unawaited(_sub?.cancel());
+    super.dispose();
+  }
+}
+
+/// 기기에 적어 둔 처리 목록에 [keys] 를 더한다.
+Future<void> rememberReminderTaps(
+  LocalStore store,
+  Iterable<String> keys,
+) async {
+  if (keys.isEmpty) {
+    return;
+  }
+  final saved = await _handledIn(store);
+  final merged = [...saved.where((k) => !keys.contains(k)), ...keys];
+  final start = merged.length > reminderTapMemory
+      ? merged.length - reminderTapMemory
+      : 0;
+  await store.setDeviceValue(
+    deviceValueHandledTaps,
+    jsonEncode(merged.sublist(start)),
+  );
+}
+
+Future<List<String>> _handledIn(LocalStore store) async {
+  final text = await store.deviceValue(deviceValueHandledTaps);
+  if (text == null) {
+    return const [];
+  }
+  try {
+    return [for (final key in jsonDecode(text) as List) '$key'];
+  } on Object {
+    return const [];
+  }
+}
+
+/// 로그인한 묶음에서 누름 하나를 처리한다. [alive] 가 false 가 되면(세션이 끝남) 아무것도 더 하지 않는다.
+///
+/// 「완료」는 **저장한 뒤에** 알림을 지운다. 본문을 누르면 [openDetail]. 다른 계정의 것·지워진 것은 [gone].
+Future<void> handleReminderTap(
+  QueuedTap queued, {
+  required ReminderTapCenter center,
+  required LocalStore store,
+  required SyncEngine engine,
+  required Scheduler scheduler,
+  required String userId,
+  required bool Function() alive,
+  required void Function(String taskId) openDetail,
+  required void Function(String taskId) completed,
+  required void Function() gone,
+}) async {
+  final tap = queued.tap;
+  final key = reminderTapKey(tap);
+  try {
+    if (queued.replayable && (await _handledIn(store)).contains(key)) {
+      return;
+    }
+    // 다른 기기에서 지운 것을 알려면 당겨온 뒤에 본다. 끊겨 있으면 곧 끝난다.
+    try {
+      await boundedWait(
+        engine.firstPulled,
+        scheduler: scheduler,
+        timeout: reminderTapPullWait,
+      );
+    } on WaitTimeout {
+      // 로컬 값대로 처리한다. 알림은 저장한 뒤에야 지우므로 그 전에 앱이 닫혀도 남는다.
+    }
+    if (!alive()) {
+      center.forget(tap);
+      return;
+    }
+    final payload = ReminderPayload.tryParse(tap.payload);
+    final row = payload == null || payload.userId != userId
+        ? null
+        : await store.getRow('tasks', payload.taskId);
+    if (!alive()) {
+      center.forget(tap);
+      return;
+    }
+    if (row == null || row['deleted_at'] != null) {
+      gone();
+    } else if (tap.done) {
+      final closed = await engine.completeTask(payload!.taskId);
+      if (closed.isNotEmpty && alive()) {
+        completed(payload.taskId);
+      }
+    } else {
+      openDetail(payload!.taskId);
+    }
+    await rememberReminderTaps(store, [key]);
+    // 「완료」를 누른 알림은 저절로 지워지지 않는다.
+    if (tap.done) {
+      await center.notifier.cancel(tap.id);
+    }
+  } on Object {
+    center.forget(tap); // 알림은 남아 있다: 다시 누를 수 있다.
+  }
+}

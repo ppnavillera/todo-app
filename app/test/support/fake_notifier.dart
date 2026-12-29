@@ -34,9 +34,6 @@ class FakeNotification {
   final bool actions;
 }
 
-/// 누름: 알림 ID, payload, 단추인지.
-typedef FakeTap = ({int id, String? payload, bool action});
-
 class FakeNotifier implements ReminderNotifier {
   FakeNotifier({required this.now});
 
@@ -98,6 +95,21 @@ class FakeNotifier implements ReminderNotifier {
     await _enter('pending');
     return snapshot;
   }
+
+  final StreamController<ReminderTap> _taps =
+      StreamController<ReminderTap>.broadcast();
+
+  /// 앱을 켠 누름. 실제처럼 물을 때마다 같은 값을 준다.
+  ReminderTap? launch;
+
+  @override
+  Stream<ReminderTap> get taps => _taps.stream;
+
+  @override
+  Future<ReminderTap?> launchTap() async => launch;
+
+  /// 앱이 켜져 있을 때의 누름.
+  void press(ReminderTap tap) => _taps.add(tap);
 
   @override
   Future<bool> canScheduleExact() async => reportExact ?? exactAllowed;
@@ -204,12 +216,14 @@ class FakeNotifier implements ReminderNotifier {
   }
 
   /// 떠 있는 알림의 「완료」 단추를 누른다.
-  FakeTap tapAction(int id) {
+  ReminderTap tapAction(int id) {
     final entry = shown[(id, null)]!;
     if (actionCancelsNotification) {
       shown.remove((id, null));
     }
-    return (id: id, payload: entry.payload, action: true);
+    final tap = ReminderTap(id: id, payload: entry.payload, done: true);
+    press(tap);
+    return tap;
   }
 
   void _put(FakeNotification n, {bool onlyAlertOnce = false}) {

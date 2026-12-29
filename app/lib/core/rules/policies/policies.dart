@@ -860,6 +860,13 @@ const Duration reminderZoneWait = Duration(seconds: 2);
 /// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 세션이 끝날 때 알림 쪽을 기다리는 상한. 넘으면 로그인 화면으로 넘어간다.
 const Duration reminderCloseWait = Duration(seconds: 5);
 
+/// §5.11.6 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 알림을 눌렀을 때 처음 당겨오기를 기다리는 상한. 다른 기기에서 지운
+/// 할 일을 지워진 것으로 알려 주려는 기다림이다. 넘으면 로컬 값대로 처리한다.
+const Duration reminderTapPullWait = Duration(seconds: 3);
+
+/// §5.11.6 (새로 정함 〔바뀔 수 있음〕) 같은 알림 누름을 다시 처리하지 않으려고 기기에 적어 두는 최대 수.
+const int reminderTapMemory = 50;
+
 /// §5.10.3 [추정] 알림이 화면 위에 뜨는 높은 중요도. 원본 알림의 우선순위 표시에서 짐작했다 (캡처 없음).
 const bool reminderHighImportance = true;
 

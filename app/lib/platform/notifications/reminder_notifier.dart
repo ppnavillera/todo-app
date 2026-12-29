@@ -8,7 +8,22 @@ import '../../core/rules/reminder_time/schedule_reconcile.dart';
 /// 정확한 알람 권한이 없는데 정확으로 걸었다.
 class ExactAlarmDenied implements Exception {}
 
+/// 알림을 눌렀다. [done] 이면 「완료」 단추, 아니면 본문.
+class ReminderTap {
+  const ReminderTap({required this.id, this.payload, this.done = false});
+
+  final int id;
+  final String? payload;
+  final bool done;
+}
+
 abstract interface class ReminderNotifier {
+  /// 앱이 켜져 있는 동안 누른 것. 앱을 켠 누름은 [launchTap] 이 준다.
+  Stream<ReminderTap> get taps;
+
+  /// 이 앱(화면)을 켠 누름. 알림으로 켠 것이 아니면 null. 화면이 다시 만들어지면 같은 값을 또 준다.
+  Future<ReminderTap?> launchTap();
+
   /// 예약해 둔 목록. 시스템 알람이 아니라 플러그인이 적어 둔 것이다.
   Future<List<PendingReminder>> pending();
 

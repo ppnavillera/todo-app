@@ -3,6 +3,7 @@
 /// 본체와 주기 작업의 별도 엔진이 저마다 만든다. 플러그인 초기화와 알림 채널 만들기는 처음 쓸 때 한 번 한다.
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -17,6 +18,32 @@ import '../reminder_notifier.dart';
 /// 상태 표시줄 그림 (`res/drawable/ic_stat_reminder.xml`, `res/raw/keep.xml`).
 const String _icon = 'ic_stat_reminder';
 const String _channelId = 'task_reminder';
+
+/// 「완료」 단추의 식별자.
+const String _doneAction = 'done';
+
+/// 누름은 앱 전체에 하나다: 플러그인은 마지막 초기화의 콜백만 갖는다.
+final StreamController<ReminderTap> _taps =
+    StreamController<ReminderTap>.broadcast();
+
+ReminderTap? _tapOf(NotificationResponse? response) {
+  final id = response?.id;
+  if (response == null || id == null) {
+    return null;
+  }
+  return ReminderTap(
+    id: id,
+    payload: response.payload,
+    done: response.actionId == _doneAction,
+  );
+}
+
+void _onResponse(NotificationResponse response) {
+  final tap = _tapOf(response);
+  if (tap != null) {
+    _taps.add(tap);
+  }
+}
 
 /// 정확한 알람 권한이 없을 때 플러그인이 주는 오류 코드.
 const String _exactDenied = 'exact_alarms_not_permitted';
@@ -42,6 +69,7 @@ class AndroidReminderNotifier implements ReminderNotifier {
         settings: const InitializationSettings(
           android: AndroidInitializationSettings(_icon),
         ),
+        onDidReceiveNotificationResponse: _onResponse,
       );
       // 첫 알림이 뜨기 전에도 기기 설정에 채널이 보이고, 꺼짐을 알 수 있게 먼저 만든다.
       await _android.createNotificationChannel(
@@ -59,7 +87,22 @@ class AndroidReminderNotifier implements ReminderNotifier {
     }
   }();
 
-  NotificationDetails _details({bool onlyAlertOnce = false}) =>
+  @override
+  Stream<ReminderTap> get taps => _taps.stream;
+
+  @override
+  Future<ReminderTap?> launchTap() async {
+    await _init();
+    final details = await _plugin.getNotificationAppLaunchDetails();
+    return details?.didNotificationLaunchApp == true
+        ? _tapOf(details!.notificationResponse)
+        : null;
+  }
+
+  NotificationDetails _details({
+    bool onlyAlertOnce = false,
+    bool actions = false,
+  }) =>
       NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
@@ -72,6 +115,17 @@ class AndroidReminderNotifier implements ReminderNotifier {
               : Priority.defaultPriority,
           category: AndroidNotificationCategory.reminder,
           onlyAlertOnce: onlyAlertOnce,
+          actions: actions
+              ? const [
+                  AndroidNotificationAction(
+                    _doneAction,
+                    str.done,
+                    showsUserInterface: true,
+                    // 완료가 저장된 뒤에 앱이 지운다: 저장 전에 앱이 닫혀도 알림이 남게.
+                    cancelNotification: false,
+                  ),
+                ]
+              : null,
         ),
       );
 
@@ -104,7 +158,7 @@ class AndroidReminderNotifier implements ReminderNotifier {
         title: title,
         // 시점을 UTC 로 넘긴다: 기기가 모르는 시간대 이름이 생기지 않는다.
         scheduledDate: tz.TZDateTime.from(at, tz.UTC),
-        notificationDetails: _details(),
+        notificationDetails: _details(actions: actions),
         androidScheduleMode: exact
             ? AndroidScheduleMode.exactAllowWhileIdle
             : AndroidScheduleMode.inexactAllowWhileIdle,
@@ -132,7 +186,10 @@ class AndroidReminderNotifier implements ReminderNotifier {
       id: id,
       title: title,
       body: body,
-      notificationDetails: _details(onlyAlertOnce: onlyAlertOnce),
+      notificationDetails: _details(
+        onlyAlertOnce: onlyAlertOnce,
+        actions: actions,
+      ),
       payload: payload,
     );
   }

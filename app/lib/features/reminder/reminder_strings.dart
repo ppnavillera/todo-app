@@ -137,5 +137,11 @@ const String exactAlarmLater = '나중에';
 /// 정확한 알람이 거부됨 (5C 계약 3장, 새로 정함). 계정마다 한 번.
 const String exactAlarmLateNotice = '정확한 알람이 꺼져 있어 알림이 늦게 울릴 수 있습니다.';
 
+/// 로그인이 풀린 채 알림이나 「완료」를 눌렀다 (5C 계약 3장, 새로 정함).
+const String tapSignInNotice = '로그인한 뒤 다시 시도해 주세요.';
+
+/// 누른 알림의 할 일이 지워졌거나 없다 (5C 계약 3장, 새로 정함).
+const String tapGoneNotice = '지워진 할 일입니다.';
+
 /// 기기 설정에 보이는 알림 채널 이름 (새로 정함).
 const String reminderChannelName = '할 일 알림';
