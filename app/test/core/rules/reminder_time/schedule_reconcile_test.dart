@@ -20,6 +20,7 @@ ReminderSource task(
   bool deleted = false,
   bool note = false,
   bool floating = false,
+  String? zone,
 }) => ReminderSource(
   taskId: id,
   title: title ?? id,
@@ -33,6 +34,7 @@ ReminderSource task(
   deleted: deleted,
   isNote: note,
   isFloating: floating,
+  timeZone: zone,
 );
 
 /// 계산이 실패하는 할 일.
@@ -655,6 +657,56 @@ void main() {
       final r = inSeoul(DateTime.utc(2027, 6, 9, 23), pending);
       expect(r.show, isEmpty);
       expect(r.schedule.single.payload.at, DateTime.utc(2027, 6, 10));
+    });
+
+    test('5C-1 놓친 것은 지금 시간대의 지난 시각 순서이고 그 시점을 싣는다', () {
+      final sources = [
+        task('a', floating: true),
+        task('b', start: '2027-06-10T12:00', zone: seoul),
+      ];
+      final pending = booked(zoneOf(newYork), sources, at: '2027-06-09T07:00');
+      final r = inSeoul(
+        DateTime.utc(2027, 6, 10, 5),
+        pending,
+        sources: sources,
+      );
+      expect([for (final s in r.show) s.payload.taskId], ['a', 'b']);
+      expect(r.show.first.payload.at, DateTime.utc(2027, 6, 10));
+    });
+
+    test('5C-1 시간대를 고정한 할 일의 시간대를 고친 것은 놓친 것이 아니다', () {
+      final pending = booked(zoneOf(seoul), [
+        task('t1', zone: newYork),
+      ], at: '2027-06-10T07:00');
+      final r = inSeoul(
+        DateTime.utc(2027, 6, 10, 5),
+        pending,
+        sources: [task('t1', zone: seoul)],
+      );
+      expect(r.cancel, [pending.single.id]);
+      expect(r.show, isEmpty);
+    });
+
+    test('5C-1 새 시간대의 울릴 시각 정각이면 놓친 것이다', () {
+      final r = inSeoul(DateTime.utc(2027, 6, 10), inNewYork());
+      expect(r.show.single.kind, ImmediateReminderKind.missed);
+    });
+
+    test('5C-1 띄우는 알림의 ID 는 새 알림이 덮지 않는다', () {
+      // a104036 과 b5268 은 ID 31비트가 같다.
+      final first = task('a104036', floating: true);
+      final pending = booked(zoneOf(newYork), [first]);
+      final r = inSeoul(
+        DateTime.utc(2027, 6, 10, 0, 5),
+        pending,
+        sources: [
+          first,
+          task('b5268', start: '2027-06-10T10:00', floating: true),
+        ],
+      );
+      expect(r.show.single.payload.taskId, 'a104036');
+      expect(r.schedule.single.payload.taskId, 'b5268');
+      expect(r.schedule.single.id, isNot(pending.single.id));
     });
   });
 }
