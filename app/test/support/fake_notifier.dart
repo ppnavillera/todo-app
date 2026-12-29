@@ -1,0 +1,168 @@
+/// 알림 플러그인의 가짜 — plan-5c-check 3.1. 아직 플러그인을 감싼 인터페이스가 없다. 만들 때 이 클래스가 그것을 구현하게 한다.
+///
+/// 대기 목록([listed])과 시스템 알람([alarms])을 따로 둔다: 강제 종료·권한 회수는 알람만 없앤다.
+library;
+
+import 'dart:async';
+
+/// 건 알림 또는 떠 있는 알림.
+class FakeNotification {
+  const FakeNotification({
+    required this.id,
+    required this.title,
+    this.body,
+    this.payload,
+    this.tag,
+    this.at,
+    this.exact = false,
+    this.actions = false,
+  });
+
+  final int id;
+  final String title;
+  final String? body;
+  final String? payload;
+  final String? tag;
+  final DateTime? at;
+  final bool exact;
+  final bool actions;
+}
+
+/// 정확한 알람 권한이 없는데 정확으로 걸었다.
+class ExactAlarmDenied implements Exception {}
+
+/// 누름: 알림 ID, payload, 단추인지.
+typedef FakeTap = ({int id, String? payload, bool action});
+
+class FakeNotifier {
+  FakeNotifier({required this.now});
+
+  DateTime Function() now;
+  bool exactAllowed = true;
+
+  /// 「완료」 단추를 누르면 알림이 저절로 지워지는가 (플러그인 기본값).
+  bool actionCancelsNotification = true;
+
+  final Map<int, FakeNotification> listed = {};
+  final Set<int> alarms = {};
+
+  /// 떠 있는 알림. 열쇠는 (ID, 태그).
+  final Map<(int, String?), FakeNotification> shown = {};
+
+  /// 부른 순서.
+  final List<String> calls = [];
+
+  /// 소리가 난 띄우기의 ID.
+  final List<int> alerts = [];
+
+  final Set<int> _failing = {};
+
+  /// 있으면 모든 호출이 이것이 끝날 때까지 선다.
+  Completer<void>? gate;
+
+  void failOn(int id) => _failing.add(id);
+
+  Future<void> _enter(String call) async {
+    calls.add(call);
+    await gate?.future;
+  }
+
+  Future<List<FakeNotification>> pending() async {
+    await _enter('pending');
+    return [...listed.values];
+  }
+
+  Future<void> schedule({
+    required int id,
+    required String title,
+    required DateTime at,
+    String? payload,
+    bool exact = true,
+    bool actions = false,
+  }) async {
+    await _enter('schedule $id');
+    if (_failing.contains(id)) {
+      throw StateError('schedule $id');
+    }
+    if (!at.isAfter(now())) {
+      throw ArgumentError.value(at, 'at', '지난 시각');
+    }
+    if (exact && !exactAllowed) {
+      throw ExactAlarmDenied();
+    }
+    listed[id] = FakeNotification(
+      id: id,
+      title: title,
+      payload: payload,
+      at: at,
+      exact: exact,
+      actions: actions,
+    );
+    alarms.add(id);
+  }
+
+  Future<void> show({
+    required int id,
+    required String title,
+    String? body,
+    String? payload,
+    bool actions = false,
+    bool onlyAlertOnce = false,
+  }) async {
+    await _enter('show $id');
+    _put(
+      FakeNotification(
+        id: id,
+        title: title,
+        body: body,
+        payload: payload,
+        actions: actions,
+      ),
+      onlyAlertOnce: onlyAlertOnce,
+    );
+  }
+
+  /// 태그가 없으면 목록·알람·떠 있는 것을 모두 지운다. 태그를 주면 플러그인처럼 그 태그의 떠 있는 것만 지우고(태그 없는
+  /// 것은 남는다) 알람과 목록은 지운다.
+  Future<void> cancel(int id, {String? tag}) async {
+    await _enter(tag == null ? 'cancel $id' : 'cancel $id $tag');
+    listed.remove(id);
+    alarms.remove(id);
+    shown.remove((id, tag));
+  }
+
+  Future<void> cancelAll() async {
+    await _enter('cancelAll');
+    listed.clear();
+    alarms.clear();
+    shown.clear();
+  }
+
+  /// 강제 종료·권한 회수: 알람만 없어지고 목록은 남는다.
+  void dropAlarms() => alarms.clear();
+
+  /// 시스템 알람이 울림: 떠 있는 것에 넣고 목록에서 지운다. 알람이 없으면 아무 일도 없다.
+  void fire(int id) {
+    if (!alarms.remove(id)) {
+      return;
+    }
+    _put(listed.remove(id)!);
+  }
+
+  /// 떠 있는 알림의 「완료」 단추를 누른다.
+  FakeTap tapAction(int id) {
+    final entry = shown[(id, null)]!;
+    if (actionCancelsNotification) {
+      shown.remove((id, null));
+    }
+    return (id: id, payload: entry.payload, action: true);
+  }
+
+  void _put(FakeNotification n, {bool onlyAlertOnce = false}) {
+    final key = (n.id, n.tag);
+    if (!(onlyAlertOnce && shown.containsKey(key))) {
+      alerts.add(n.id);
+    }
+    shown[key] = n;
+  }
+}
