@@ -42,7 +42,7 @@
 | `6a-repeat-before.log` | 밀린 `COUNT` 3건, 마지막 회차 하위 2건, 하위 사본의 규칙 1건 |
 | `6a-delete-before.log` | 태그·중요도·목록 6건 |
 | `6a-delete-before2.log` | 자손 R4, Q221, 서버에 없는 손자 |
-| `content_clear_test.dart` (로그 없음) | A120 의 답 잃은 비우기 뒤 삭제가 취소됨. main 에 있던 것 |
+| `content_clear_test.dart` (로그 없음) | A120 의 답 잃은 비우기 뒤 삭제가 취소됨. main 에서도 그런지는 확인하지 않음 |
 
 새 저장 경로의 「뺀 실행」(V1): 그 부분만 뺀 뒤 해당 시험이 실패하는 것을 봤다. `6a-mut-<이름>.log`.
 
