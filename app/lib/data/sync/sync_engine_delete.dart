@@ -276,26 +276,37 @@ extension SyncEngineDelete on SyncEngine {
 
   /// 앞 실행이 확정하다 만 삭제를 적어 둔 version 으로 다시 넣는다 (D21). 이미 지워졌거나 대기열에 있으면 건너뛴다.
   /// **첫 보내기·당겨오기([SyncEngine.start])보다 먼저 부른다**: 앞의 저장이 먼저 나가면 version 이 어긋나 삭제가 취소된다.
+  /// 도는 동안 화면이 부르는 당겨오기·보내기는 지나친다.
   Future<void> replayDeletes() async {
     if (!_store.isPersistent) {
       return;
     }
     final journal = _deleteJournal;
-    for (final record in journal?.leftovers() ?? const <DeleteRecord>[]) {
-      await journal!.whenGone(record.pageId, () async {
-        final DeletePlan plan;
-        try {
-          plan = DeletePlan._fromJson(record.value);
-        } on Object {
-          journal.remove(record.key);
-          return;
-        }
-        plan._journalKey = record.key;
-        _heldDeletes.add(plan);
-        await confirmDelete(plan);
-      });
+    var replayed = false;
+    _replaying = true;
+    try {
+      for (final record in journal?.leftovers() ?? const <DeleteRecord>[]) {
+        await journal!.whenGone(record.pageId, () async {
+          final DeletePlan plan;
+          try {
+            plan = DeletePlan._fromJson(record.value);
+          } on Object {
+            journal.remove(record.key);
+            return;
+          }
+          plan._journalKey = record.key;
+          _heldDeletes.add(plan);
+          replayed = true;
+          await confirmDelete(plan);
+        });
+      }
+      await _removeOrphanPlanRows();
+    } finally {
+      _replaying = false;
+      if (replayed) {
+        _afterWrite();
+      }
     }
-    await _removeOrphanPlanRows();
   }
 
   /// 주인(대기를 쥔 엔진)이 없는 대기 줄을 치운다. 살아 있는 다른 탭의 것은 둔다.

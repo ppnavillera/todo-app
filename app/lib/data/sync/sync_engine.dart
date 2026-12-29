@@ -221,6 +221,9 @@ class SyncEngine {
   Future<void>? _pulling;
   bool _pullAgain = false;
 
+  /// 앞 실행의 삭제를 다시 넣는 중([SyncEngineDelete.replayDeletes]): 그 삭제보다 먼저 보내거나 당겨오지 않는다.
+  bool _replaying = false;
+
   final Completer<bool> _firstPull = Completer<bool>();
 
   /// 이 엔진의 당겨오기가 처음 성공했을 때 true, 성공하기 전에 닫히면 false. 당겨오기를 새로 시작하지 않는다.
@@ -805,6 +808,55 @@ class SyncEngine {
             ),
           ],
         ),
+      );
+      done = true;
+    });
+    if (done) {
+      _afterWrite();
+    }
+    return done;
+  }
+
+  /// 그 할 일만 [from] 에서 [to] 로 바꾼다 (R1, 하위는 그대로): 「계획 취소」와 ↶ 가 쓴다 (§5.11.6, 6A D11). 지금 상태가
+  /// [from] 이 아니면(남이 바꿨다) 아무것도 하지 않고 false. 닫힌 상태로 되돌릴 때 [completedAt] 은 원래 완료 시각이고, 없으면
+  /// 지금이다. 반복 할 일은 닫지 않는다 (6A-2 까지).
+  Future<bool> changeStatus(
+    String id, {
+    required String from,
+    required String to,
+    String? completedAt,
+  }) async {
+    if (to == 'open') {
+      final row = await _store.getRow('tasks', id);
+      return row?['status'] == from && await reopenTask(id);
+    }
+    var done = false;
+    await _store.transaction(() async {
+      final row = await _store.getRow('tasks', id);
+      if (row == null ||
+          row['deleted_at'] != null ||
+          row['status'] != from ||
+          row['kind'] == 'note' ||
+          '${row['repeat_rule'] ?? ''}'.isNotEmpty) {
+        return;
+      }
+      final at = completedAt ?? _nowText();
+      await _applyRpcInTransaction(
+        Rpc.setTaskStatus(
+          taskId: id,
+          expectedVersion: (row['version'] as num).toInt(),
+          newStatus: to,
+          completedAt: at,
+        ),
+        targetTable: 'tasks',
+        targetId: id,
+        goal: RpcGoal.statusEquals(to),
+        effect: LocalEffect(
+          updates: [
+            (table: 'tasks', row: {...row, 'status': to, 'completed_at': at}),
+          ],
+        ),
+        extra: {_seenStatusKey: row['status']},
       );
       done = true;
     });
@@ -1563,7 +1615,7 @@ class SyncEngine {
   /// 일시 오류로 멈춰 재시도 시간이 예약돼 있으면 새 쓰기가 불러도 그 시간 전에는 다시 보내지 않는다.
   /// [force] 는 재시도 시간·앱 시작·앞으로 옴·네트워크 복구에서 쓴다 (예약을 취소하고 바로 보낸다).
   Future<void> flush({bool force = false}) {
-    if (!_permission || _stopped) {
+    if (!_permission || _stopped || _replaying) {
       return Future<void>.value();
     }
     if (force) {
@@ -3105,7 +3157,7 @@ class SyncEngine {
 
   /// 변경분을 당겨온다. 이미 돌고 있으면 끝난 뒤 한 번 더 한다. 실패하면 로컬도 커서도 바꾸지 않고 재시도를 예약한다.
   Future<void> pull() {
-    if (_stopped) {
+    if (_stopped || _replaying) {
       return Future<void>.value();
     }
     final running = _pulling;
