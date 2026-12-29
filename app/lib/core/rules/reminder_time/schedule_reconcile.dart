@@ -182,21 +182,26 @@ ReminderReconciliation reconcileReminders({
       }
     }
   }
-  // 옛 알람은 아직 앞인데 지금 시간대로는 벽시계가 지난 것 (기기를 동쪽으로 옮김).
-  final passedHere = <int>{
-    for (final MapEntry(key: id, value: p) in payloads.entries)
-      if (p.at.isAfter(now))
-        if ((byTask[p.taskId], p.wall)
-            case (final ReminderSource source, final DateTime wall)
-            when !instantOf(
-              wall,
-              reminderZoneOf(source, deviceZone),
-            ).isAfter(now))
-          id,
-  };
+  // 옛 알람은 아직 앞인데 지금 시간대로는 벽시계가 지난 것 (기기를 동쪽으로 옮김). 그 지금 시간대의 시점을 적는다.
+  // 시간대를 고정한 할 일은 넣지 않는다: 그 시간대를 고친 것은 일정을 바꾼 것이다.
+  final passedHere = <int, DateTime>{};
+  for (final MapEntry(key: id, value: p) in payloads.entries) {
+    final source = byTask[p.taskId];
+    final wall = p.wall;
+    if (source == null ||
+        wall == null ||
+        !p.at.isAfter(now) ||
+        !_followsDevice(source)) {
+      continue;
+    }
+    final here = instantOf(wall, deviceZone).toUtc();
+    if (!here.isAfter(now)) {
+      passedHere[id] = here;
+    }
+  }
   final late = {
     for (final MapEntry(key: id, value: p) in payloads.entries)
-      if (!p.at.isAfter(now) || passedHere.contains(id)) id,
+      if (!p.at.isAfter(now) || passedHere.containsKey(id)) id,
   };
   List<PlannedReminder> plan(Set<int> reserved) => planReminders(
     sources: byTask.values,
@@ -252,7 +257,8 @@ ReminderReconciliation reconcileReminders({
     }
     final allowed = payload.exact ? reminderLateExact : reminderLateInexact;
     final ImmediateReminderKind kind;
-    if (passedHere.contains(entry.id) || lateBy > allowed) {
+    final here = passedHere[entry.id];
+    if (here != null || lateBy > allowed) {
       kind = ImmediateReminderKind.missed;
     } else if (freshStart) {
       kind = ImmediateReminderKind.normal;
@@ -264,7 +270,7 @@ ReminderReconciliation reconcileReminders({
       ImmediateReminder(
         entry.id,
         current.title,
-        payload.copyWith(actions: _hasDoneAction(current)),
+        payload.copyWith(at: here, actions: _hasDoneAction(current)),
         kind,
       ),
     );
@@ -296,6 +302,11 @@ ReminderReconciliation reconcileReminders({
   }
   return ReminderReconciliation(cancel: cancel, schedule: schedule, show: show);
 }
+
+/// 울릴 벽시계를 기기 시간대로 읽는 할 일인가 ([reminderZoneOf] 와 같은 갈래).
+bool _followsDevice(ReminderSource source) =>
+    source.isFloating ||
+    !tz.timeZoneDatabase.locations.containsKey(source.timeZone);
 
 /// 「완료」 단추는 반복이 아닌 할 일에만 (§5.11.6, 계약 결13).
 bool _hasDoneAction(PlannedReminder p) => !p.isNote && !p.repeating;
