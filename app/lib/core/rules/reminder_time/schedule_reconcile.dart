@@ -366,8 +366,7 @@ ReminderReconciliation reconcileReminders({
 /// 띄우지 않는다: 예약(대기 목록)에 남겨 다음 맞추기가 다시 본다.
 ///
 /// [items] 는 지난 시각 순서. [active] 는 지금 떠 있는 알림의 ID 전부. 따로 띄우는 것·묶음·떠 있는 것·자동 묶음 머리(1)를
-/// 합쳐 [limit] 을 넘지 않는다. 놓친 것이 [separateMax] 를 넘으면 늦은 것만 따로 띄우고 나머지를 묶는다. 다른 알림이
-/// 이미 [separateMax] 건 떠 있고 묶음이 없으면(켠 직후 부팅 수신기가 띄운 뒤) 놓친 것을 모두 묶는다. 자리는 묶음, 보통 알림,
+/// 합쳐 [limit] 을 넘지 않는다. 놓친 것이 [separateMax] 를 넘으면 늦은 것만 따로 띄우고 나머지를 묶는다. 자리는 묶음, 보통 알림,
 /// 늦은 놓친 것 순서로 준다. 이미 떠 있는 ID 를 다시 띄우는 것은 자리를 쓰지 않는다.
 ({List<ImmediateReminder> show, List<ImmediateReminder> bundle}) splitImmediate(
   List<ImmediateReminder> items, {
@@ -379,17 +378,10 @@ ReminderReconciliation reconcileReminders({
     for (final i in items)
       if (i.kind == ImmediateReminderKind.missed) i,
   ];
-  final ids = {for (final i in items) i.id};
-  final others = active
-      .where((id) => id != reminderMissedBundleId && !ids.contains(id))
-      .length;
-  final bundleUp = active.contains(reminderMissedBundleId);
-  // 묶음이 이미 떠 있으면 아니다: 자리가 없어 남긴 것을 다음 맞추기가 묶음으로 옮기지 않는다.
-  final separate = !bundleUp && others >= separateMax ? 0 : separateMax;
-  final over = missed.length > separate ? missed.length - separate : 0;
+  final over = missed.length > separateMax ? missed.length - separateMax : 0;
   var room = limit - 1 - active.length;
   var bundle = missed.sublist(0, over);
-  if (bundle.isNotEmpty && !bundleUp) {
+  if (bundle.isNotEmpty && !active.contains(reminderMissedBundleId)) {
     if (room < 1) {
       bundle = const [];
     } else {

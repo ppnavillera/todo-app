@@ -870,7 +870,7 @@ const Duration reminderZoneWait = Duration(seconds: 2);
 const Duration reminderCloseWait = Duration(seconds: 5);
 
 /// §5.10.3 [추정] 한 번에 띄울 「놓친 할일」이 이보다 많으면 알림 시각이 늦은 이만큼만 따로 띄우고 나머지는 하나로 묶는다
-/// (2026-12-30 사람). `ReminderBootReceiver.kt` 의 `MISSED_SEPARATE_MAX` 도 같은 값이다.
+/// (2026-12-30 사람).
 const int reminderMissedSeparateMax = 40;
 
 /// §5.10.3 [추정] 묶은 알림의 글. `{n}` 은 묶은 수 (2026-12-30 사람).
