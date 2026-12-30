@@ -117,4 +117,22 @@ void main() {
     expect(failed, isTrue);
     expect(notifier.listed, hasLength(60));
   });
+
+  test('B §4.1 커밋 뒤 예약을 지우다가 멈추면(로그아웃) 남은 것은 지우지 않는다', () async {
+    final (result, notifier) = _missed(60);
+    var stopped = false;
+    notifier.after = (call) async {
+      if (call == 'cancel') {
+        stopped = true;
+      }
+    };
+    await applyReminders(
+      result,
+      notifier: notifier,
+      store: MemoryLocalStore(),
+      missedBody: '놓친 할일',
+      stopped: () => stopped,
+    );
+    expect(notifier.listed, hasLength(59));
+  });
 }
