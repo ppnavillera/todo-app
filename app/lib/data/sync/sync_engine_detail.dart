@@ -182,6 +182,7 @@ extension SyncEngineDetail on SyncEngine {
           },
         },
       );
+      await _endHiddenEpisode(taskId);
       result = ModeSwitchResult.switched;
     });
     if (result == ModeSwitchResult.switched) {
@@ -271,13 +272,12 @@ extension SyncEngineDetail on SyncEngine {
     }
   }
 
-  /// 내 체크리스트 전환([entry])이 거절·충돌로 버려져 글 모드로 돌아간다: 그 뒤에 더해 아직 보내지 않은 항목은 안 보이게
+  /// 내 체크리스트 전환([entry])이 거절·충돌로 버려져 글 모드로 돌아간다: 살아 있는 항목(그 뒤에 더한 것)이 안 보이게
   /// 된다. 남이 바꾼 것이 아니므로 「다른 기기에서 바뀜」 없이 글만 보관한다(전환의 안내는 따로 난다). 서버 행을 넣는
   /// 트랜잭션 안에서 부른다.
   Future<void> _holdUnderFailedSwitch(
     QueueEntry entry,
     List<_ServerRow> rows,
-    List<QueueEntry> later,
   ) async {
     if (entry.kind != queueRpc ||
         entry.payload['name'] != 'switch_task_to_checklist') {
@@ -291,21 +291,13 @@ extension SyncEngineDetail on SyncEngine {
     if (server == null || server['kind'] == 'checklist') {
       return; // 남이 체크리스트로 바꿨으면 항목은 보인다.
     }
-    for (final other in later) {
-      if (other.kind != queueInsertRow ||
-          other.payload['table'] != 'checklist_items' ||
-          (other.payload['row']! as Map)['task_id'] != taskId) {
-        continue;
-      }
-      final added = other.payload['row']! as Map;
-      final id = added['id']! as String;
-      final item = await _store.getRow('checklist_items', id);
-      if (item == null || item['deleted_at'] != null) {
-        continue;
-      }
-      final text = _textOf('checklist_items', id, item);
-      if (text != null) {
-        await _holdText('checklist_items', id, text, hiddenItem: true);
+    final lines = splitContentToItems('${server['content'] ?? ''}');
+    final kept = await _keptItemIds();
+    for (final item in await _itemsOf(taskId! as String)) {
+      final id = item['id']! as String;
+      final title = '${item['title'] ?? ''}';
+      if (!kept.contains(id) && !lines.any((line) => sameText(line, title))) {
+        await _keepHidden(id, title, quiet: true);
       }
     }
   }
@@ -313,7 +305,7 @@ extension SyncEngineDetail on SyncEngine {
   /// 당겨와 처음 본 항목([_newItems])과, 남 때문에 글 모드·노트가 된 할 일([_switchedAway])의 살아 있는 항목 가운데
   /// 이 기기가 더한 것([_addedItems]·보내지 않은 넣기) 중, 화면에 안 보이는 것의 글을 보관하고 알린다 (사람 결정 2026-12-26·12-30, Q220). 모드를 바꾼 기기가 보지 못한 항목이다:
   /// 그 기기가 더했거나 이 기기가 끊긴 채 더했다. 본문에는 붙이지 않고 항목도 지우지 않는다. 글이 본문의 한 줄에 있으면
-  /// 안 보이는 것이 아니다. 항목 하나는 한 번만 알린다(보관한 줄의 [_hiddenItemKey] 로, 다시 켜도 남는다).
+  /// 안 보이는 것이 아니다. 항목 하나는 한 번만 알린다(보관한 줄의 [_hiddenToldKey] 로, 다시 켜도 남는다).
   Future<void> _holdHiddenItems() async {
     for (final itemId in _newItems.toList()) {
       final item = await _store.getRow('checklist_items', itemId);
@@ -352,23 +344,7 @@ extension SyncEngineDetail on SyncEngine {
       }
       var notify = false;
       await _store.transaction(() async {
-        final told = (await _store.queueEntries()).any(
-          (e) =>
-              e.status == queueHeld &&
-              e.payload[_hiddenItemKey] == true &&
-              e.payload['id'] == itemId,
-        );
-        final text = _textOf('checklist_items', itemId, {'title': title});
-        notify =
-            !told &&
-            text != null &&
-            await _holdText(
-              'checklist_items',
-              itemId,
-              text,
-              fromOther: true,
-              hiddenItem: true,
-            );
+        notify = await _keepHidden(itemId, title);
       });
       _newItems.remove(itemId);
       if (notify) {

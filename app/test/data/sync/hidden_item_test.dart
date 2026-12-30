@@ -456,5 +456,143 @@ void main() {
       expect(await bed.held('title'), ['계란']);
       await bed.dispose();
     });
+
+    /// 한 번 알린 뒤의 상태.
+    Future<(ConflictBed, String)> told() async {
+      final bed = await ConflictBed.start();
+      final id = await addOffline(bed);
+      otherSwitches(bed);
+      await back(bed);
+      await pull(bed);
+      expect(hiddenNotices(bed), [id]);
+      return (bed, id);
+    }
+
+    /// 체크리스트로 되돌려 항목이 다시 보인다.
+    Future<void> shownAgain(ConflictBed bed) async {
+      bed.other('tasks', 'x', {'kind': 'checklist', 'content': ''});
+      await pull(bed);
+    }
+
+    Future<void> hiddenAgain(
+      ConflictBed bed,
+      String id, {
+      required bool delete,
+    }) async {
+      bed.other('tasks', 'x', {'kind': 'text', 'content': '우유'});
+      if (delete) {
+        bed.other('checklist_items', id, {'deleted_at': bed.h.remote.nowText});
+      }
+      await pull(bed);
+    }
+
+    for (final delete in [true, false]) {
+      final how = delete ? '지우며' : '두고';
+      test('다시 보인 뒤 남이 항목을 $how 바꿀 때 치던 글은 보관·안내하고 앞 글은 둔다', () async {
+        final (bed, id) = await told();
+        await shownAgain(bed);
+        await hiddenAgain(bed, id, delete: delete);
+        expect(hiddenNotices(bed), [id], reason: '전환만으로는 다시 알리지 않는다');
+        await bed.h.engine.keepTypedItem('x', '계란 열 개', itemId: id);
+        await pumpEventQueue();
+        expect(hiddenNotices(bed), [id, id]);
+        expect(await bed.held('title'), ['계란', '계란 열 개']);
+        await bed.dispose();
+      });
+    }
+
+    test('가려진 채 지워진 항목에 치던 글도 보관·안내하고 앞 글은 둔다', () async {
+      final (bed, id) = await told();
+      bed.other('checklist_items', id, {'deleted_at': bed.h.remote.nowText});
+      await pull(bed);
+      await bed.h.engine.keepTypedItem('x', '계란 열 개', itemId: id);
+      await pumpEventQueue();
+      expect(hiddenNotices(bed), [id, id]);
+      expect(await bed.held('title'), ['계란', '계란 열 개']);
+      await bed.dispose();
+    });
+
+    test('다시 보인 뒤 지워진 항목의 이름 저장도 보관·안내하고 앞 글은 둔다', () async {
+      final (bed, id) = await told();
+      await shownAgain(bed);
+      await hiddenAgain(bed, id, delete: true);
+      await bed.h.engine.renameChecklistItem(
+        id,
+        '계란 열 개',
+        seen: '계란',
+        autosave: true,
+      );
+      await bed.h.engine.idle();
+      await pumpEventQueue();
+      expect(hiddenNotices(bed), [id, id]);
+      expect(await bed.held('title'), ['계란', '계란 열 개']);
+      await bed.dispose();
+    });
+
+    test('되돌림과 전환을 되풀이해도 다시 알리지 않는다 (다시 켜도)', () async {
+      final (bed, id) = await told();
+      for (var i = 0; i < 3; i++) {
+        await shownAgain(bed);
+        await hiddenAgain(bed, id, delete: false);
+      }
+      expect(hiddenNotices(bed), [id]);
+      bed.restart();
+      await shownAgain(bed);
+      await hiddenAgain(bed, id, delete: false);
+      expect(hiddenNotices(bed), isEmpty);
+      expect(await bed.held('title'), ['계란']);
+      await bed.dispose();
+    });
+
+    /// 내 전환이 거절돼 더한 항목이 안 보이게 된 상태.
+    Future<(ConflictBed, String)> rejected() async {
+      final bed = await ConflictBed.start(kind: 'text', content: '우유');
+      bed.h.remote.rpcErrors.add(const RemoteException.network());
+      await bed.h.engine.switchToChecklist('x');
+      await bed.h.engine.idle();
+      final id = await addOffline(bed);
+      bed.h.remote.rpcErrors.add(
+        const RemoteException(status: 400, message: 'LIMIT_EXCEEDED'),
+      );
+      await back(bed);
+      await back(bed);
+      expect(bed.kinds, [SyncNoticeKind.saveFailed]);
+      return (bed, id);
+    }
+
+    test('내 전환이 거절된 뒤 다시 바꿔 성공하고 남이 글 모드로 바꾸면 한 번 알린다', () async {
+      final (bed, id) = await rejected();
+      bed.h.remote.rpcErrors.clear();
+      await bed.h.engine.switchToChecklist('x');
+      await bed.h.engine.idle();
+      await back(bed);
+      expect(bed.serverValue('tasks', 'x', 'kind'), 'checklist');
+      expect(hiddenNotices(bed), isEmpty);
+      await hiddenAgain(bed, id, delete: false);
+      await pull(bed);
+      expect(hiddenNotices(bed), [id]);
+      expect(
+        (await bed.held('title')).where((t) => t == '계란'),
+        hasLength(1),
+      );
+      await shownAgain(bed);
+      await hiddenAgain(bed, id, delete: false);
+      expect(hiddenNotices(bed), [id]);
+      await bed.dispose();
+    });
+
+    test('내 전환이 거듭 거절돼도 「다른 기기에서 바뀜」은 없다', () async {
+      final (bed, _) = await rejected();
+      bed.h.remote.rpcErrors
+        ..clear()
+        ..add(const RemoteException(status: 400, message: 'VALIDATION'));
+      await bed.h.engine.switchToChecklist('x');
+      await bed.h.engine.idle();
+      await back(bed);
+      await back(bed);
+      expect(bed.serverValue('tasks', 'x', 'kind'), 'text');
+      expect(hiddenNotices(bed), isEmpty);
+      await bed.dispose();
+    });
   });
 }

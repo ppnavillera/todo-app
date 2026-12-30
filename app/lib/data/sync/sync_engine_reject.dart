@@ -26,8 +26,19 @@ typedef PermanentDelete = ({bool note, int count});
 const String _heldKey = 'held';
 const String _fromOtherKey = 'from_other';
 
-/// 가려진 체크 항목이라 보관하고 알린 줄의 표시 (Q220). 같은 항목을 두 번 알리지 않는다.
+// 가려진 체크 항목(Q220)의 보관 줄 표시. 뜻은 `harness/reviews/sprint-6a-wire.md` 의 표와 같다.
+
+/// 이번 가려짐의 보관 글이다: 그 뒤에 친 글로 바꿀 수 있다. 할 일이 체크리스트가 되면 뗀다.
 const String _hiddenItemKey = 'hidden_item';
+
+/// 이 항목이 가려졌다고 알렸다. 떼지 않는다: 같은 항목은 다시 알리지 않는다.
+const String _hiddenToldKey = 'hidden_told';
+
+/// 내 전환이 버려져 가려진 것이라 알리지 않는다. 할 일이 체크리스트가 되면 뗀다.
+const String _hiddenQuietKey = 'hidden_quiet';
+
+/// 안내 없이 보관한 줄이다. 떼지 않는다: 같은 글이 이미 있어 줄을 더하지 않아도 뒤의 안내를 막지 않는다.
+const String _heldQuietlyKey = 'held_quietly';
 const String _fromTitleKey = 'from_title';
 
 /// 자동 저장 항목에 적는 실행 ID (`run_presence.dart`).
@@ -537,7 +548,7 @@ extension SyncEngineReject on SyncEngine {
     String id,
     Map<String, Object?> text, {
     bool fromOther = false,
-    bool hiddenItem = false,
+    Set<String> marks = const {},
   }) async {
     final held = await _notYetHeld({'table': table, 'id': id, ...text});
     if (held == null) {
@@ -551,41 +562,120 @@ extension SyncEngineReject on SyncEngine {
         'id': id,
         _heldKey: held,
         if (fromOther) _fromOtherKey: true,
-        if (hiddenItem) _hiddenItemKey: true,
+        for (final mark in marks) mark: true,
       },
     );
     await _store.markQueueEntry(seq, queueHeld);
     return true;
   }
 
-  /// 가려져 알린 항목의 보관 글을 마지막에 친 [title] 로 바꾼다 (트랜잭션 안에서 부른다). 그런 줄이 있고 할 일이 아직
-  /// 체크리스트가 아니면 true. 안내는 다시 하지 않는다.
+  /// 항목 [itemId] 의 보관 줄.
+  Future<List<QueueEntry>> _heldItemEntries(String itemId) async => [
+    for (final entry in await _store.queueEntries())
+      if (entry.status == queueHeld &&
+          entry.payload['table'] == 'checklist_items' &&
+          entry.payload['id'] == itemId)
+        entry,
+  ];
+
+  Future<void> _replaceHeld(
+    QueueEntry entry, {
+    String? title,
+    Set<String> add = const {},
+    Set<String> drop = const {},
+  }) => _store.replaceQueueEntry(
+    entry.seq,
+    payload: {
+      for (final field in entry.payload.entries)
+        if (!drop.contains(field.key)) field.key: field.value,
+      for (final mark in add) mark: true,
+      if (title != null)
+        _heldKey: {...entry.payload[_heldKey]! as Map, 'title': title},
+    },
+  );
+
+  /// 화면에 안 보이게 된 항목의 글을 보관한다 (트랜잭션 안에서 부른다). [quiet] 는 내 전환이 버려져 안 보이는 것이다.
+  /// 「다른 기기에서 바뀜」을 알려야 하면 true.
+  Future<bool> _keepHidden(
+    String itemId,
+    String title, {
+    bool quiet = false,
+  }) async {
+    final entries = await _heldItemEntries(itemId);
+    bool has(QueueEntry entry, String mark) => entry.payload[mark] == true;
+    if (!quiet &&
+        entries.any(
+          (e) => has(e, _hiddenToldKey) || has(e, _hiddenQuietKey),
+        )) {
+      return false;
+    }
+    final text = _textOf('checklist_items', itemId, {'title': title});
+    if (text == null) {
+      return false;
+    }
+    final marks = {
+      _hiddenItemKey,
+      if (quiet) _hiddenQuietKey else _hiddenToldKey,
+    };
+    final added = await _holdText(
+      'checklist_items',
+      itemId,
+      text,
+      marks: {...marks, if (quiet) _heldQuietlyKey},
+    );
+    if (added) {
+      return !quiet;
+    }
+    // 같은 글이 이미 있다. 안내 없이 보관한 것이거나 내 전환 때문이면 표시를 더한다.
+    final same = entries
+        .where((e) => sameText((e.payload[_heldKey]! as Map)['title'], title))
+        .firstOrNull;
+    if (same == null) {
+      return false;
+    }
+    await _replaceHeld(same, add: marks);
+    return !quiet && has(same, _heldQuietlyKey);
+  }
+
+  /// 이번 가려짐의 보관 글을 마지막에 친 [title] 로 바꾼다 (트랜잭션 안에서 부른다). 바꿨으면 true: 안내는 다시 하지
+  /// 않는다. 항목이 지워졌거나 할 일이 다시 체크리스트면 false 다. 그 글은 저장할 수 없는 글의 길(S18)로 간다.
   Future<bool> _refreshHiddenText(String itemId, String title) async {
     final item = await _store.getRow('checklist_items', itemId);
-    if (item == null) {
+    if (item == null || item['deleted_at'] != null) {
       return false;
     }
     final task = await _store.getRow('tasks', '${item['task_id']}');
-    if (task == null || task['kind'] == 'checklist') {
+    if (task == null ||
+        task['deleted_at'] != null ||
+        task['kind'] == 'checklist') {
       return false;
     }
+    final entry = (await _heldItemEntries(
+      itemId,
+    )).where((e) => e.payload[_hiddenItemKey] == true).firstOrNull;
+    if (entry == null) {
+      return false;
+    }
+    await _replaceHeld(entry, title: title);
+    return true;
+  }
+
+  /// 할 일 [taskId] 가 체크리스트가 됐다 (트랜잭션 안에서 부른다): 항목이 다시 보이므로 이번 가려짐이 끝났다.
+  Future<void> _endHiddenEpisode(String taskId) async {
     for (final entry in await _store.queueEntries()) {
-      final held = entry.payload[_heldKey];
-      if (entry.status == queueHeld &&
-          entry.payload[_hiddenItemKey] == true &&
-          entry.payload['id'] == itemId &&
-          held is Map) {
-        await _store.replaceQueueEntry(
-          entry.seq,
-          payload: {
-            ...entry.payload,
-            _heldKey: {...held, 'title': title},
-          },
-        );
-        return true;
+      if (entry.status != queueHeld ||
+          (entry.payload[_hiddenItemKey] != true &&
+              entry.payload[_hiddenQuietKey] != true)) {
+        continue;
+      }
+      final item = await _store.getRow(
+        'checklist_items',
+        '${entry.payload['id']}',
+      );
+      if (item?['task_id'] == taskId) {
+        await _replaceHeld(entry, drop: {_hiddenItemKey, _hiddenQuietKey});
       }
     }
-    return false;
   }
 
   /// 함께 지워지는 체크 항목의 글을 보관한다 (트랜잭션 안에서 부른다).

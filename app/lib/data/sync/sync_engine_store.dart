@@ -108,26 +108,32 @@ extension SyncEngineStore on SyncEngine {
       _deletedHere.remove(id);
     }
     final next = _overlayPending(table, server, later, local: local);
-    _noteSwitchedAway(table, local, next, later);
+    await _noteSwitchedAway(table, local, next, later);
     await _store.putRow(table, next);
   }
 
   /// 서버 행을 넣는 곳이 부른다: 이 기기가 체크리스트로 보던 할 일([local])이 [next] 에서 글 모드·노트가 된다. 내가 바꾼
   /// 모드를 아직 보내지 않았으면 내 것이라 적지 않는다(내가 바꾼 뒤에는 [local] 이 이미 새 모드다). 여기서 적어 두는 까닭은
   /// 내가 끊긴 채 더한 항목은 당겨와 「처음 본 것」이 아니어서다 (Q220, 사람 결정 2026-12-30).
-  void _noteSwitchedAway(
+  Future<void> _noteSwitchedAway(
     String table,
     JsonRow? local,
     JsonRow next,
     List<QueueEntry> pending,
-  ) {
-    if (table != 'tasks' ||
-        local?['kind'] != 'checklist' ||
-        next['kind'] == null ||
-        next['kind'] == 'checklist') {
+  ) async {
+    if (table != 'tasks' || local == null || next['kind'] == null) {
       return;
     }
     final id = next['id']! as String;
+    if (next['kind'] == 'checklist') {
+      if (local['kind'] != 'checklist') {
+        await _endHiddenEpisode(id);
+      }
+      return;
+    }
+    if (local['kind'] != 'checklist') {
+      return;
+    }
     if (!pending.any((entry) => _changesModeOf(entry, id))) {
       _switchedAway.add(id);
     }

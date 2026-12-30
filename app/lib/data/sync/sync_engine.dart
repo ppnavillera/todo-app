@@ -2916,7 +2916,7 @@ class SyncEngine {
         }
         final local = await _store.getRow(table, id);
         if (local != null && row != null && _versionOf(local) > version) {
-          _noteSwitchedAway(table, local, row, await _pendingAfter(seq));
+          await _noteSwitchedAway(table, local, row, await _pendingAfter(seq));
           await _store.putRow(table, row); // 뒤의 보류 변경은 바로 이어서 다시 입힌다
           await _rewindCursor(table, row['changed_at']);
         }
@@ -3063,7 +3063,7 @@ class SyncEngine {
           await _compareEditsAfterSwitch(entry, targetRow);
         }
         if (!reachedGoal) {
-          await _holdUnderFailedSwitch(entry, rows, later);
+          await _holdUnderFailedSwitch(entry, rows);
         }
         // 행 저장과 항목 지우기가 한 트랜잭션이다: 사이에 당겨오기가 끼면 끝난 삭제를 다시 입힌다.
         await _store.removeQueueEntry(entry.seq);
@@ -3249,7 +3249,7 @@ class SyncEngine {
           }
         }
         await _holdOrRemove(entry, held, code);
-        await _holdUnderFailedSwitch(entry, rows, later);
+        await _holdUnderFailedSwitch(entry, rows);
       },
     );
     if (!stored) {
@@ -3526,7 +3526,7 @@ class SyncEngine {
     final hasPending = pending.any((entry) => entry.rowIds.contains(key));
     if (serverVersion > localVersion) {
       final next = _overlayPending(table, server, pending, local: local);
-      _noteSwitchedAway(table, local, next, pending);
+      await _noteSwitchedAway(table, local, next, pending);
       await _store.putRow(table, next);
     } else if (serverVersion == localVersion && !hasPending) {
       await _store.putRow(table, server);
