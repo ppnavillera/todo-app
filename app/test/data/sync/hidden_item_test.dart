@@ -200,4 +200,161 @@ void main() {
     await expectHidden(bed);
     await bed.dispose();
   });
+
+  // ── 반대 방향: 이 기기가 끊긴 채 더한 항목이 남의 글 모드 전환에 가려진다 (사람 결정 2026-12-30) ──
+
+  group('§5.4 Q220 끊긴 채 더한 항목', () {
+    void cut(ConflictBed bed) => bed.h.remote.insertRowErrors.addAll(
+      List.filled(20, const RemoteException.network()),
+    );
+
+    Future<String> addOffline(ConflictBed bed, [String title = '계란']) async {
+      cut(bed);
+      final (_, id) = await bed.h.engine.addChecklistItem('x', title);
+      await bed.h.engine.idle();
+      return id!;
+    }
+
+    /// 다른 기기가 자기가 아는 항목만 본문에 붙이고 글 모드로 바꾼다.
+    void otherSwitches(ConflictBed bed) {
+      bed.other('tasks', 'x', {'kind': 'text', 'content': '우유\n항목 i0\n항목 i1'});
+      for (final id in const ['i0', 'i1']) {
+        bed.other('checklist_items', id, {'deleted_at': bed.h.remote.nowText});
+      }
+    }
+
+    Future<void> back(ConflictBed bed) async {
+      bed.h.remote.insertRowErrors.clear();
+      await bed.online();
+      await pumpEventQueue();
+    }
+
+    Future<void> expectTold(ConflictBed bed, String id) async {
+      expect(hiddenNotices(bed), [id]);
+      expect(await bed.held('title'), ['계란']);
+      expect('${body(bed)}', isNot(contains('계란')));
+      expect(bed.serverValue('checklist_items', id, 'deleted_at'), isNull);
+    }
+
+    test('보낸 뒤에 당겨와도 안내·보관, 다시 당겨와도 한 번', () async {
+      final bed = await ConflictBed.start();
+      final id = await addOffline(bed);
+      otherSwitches(bed);
+      await back(bed);
+      await pull(bed);
+      await pull(bed);
+      await expectTold(bed, id);
+      await bed.dispose();
+    });
+
+    test('보내기 전에 당겨와도 안내·보관, 보낸 뒤에도 한 번', () async {
+      final bed = await ConflictBed.start();
+      final id = await addOffline(bed);
+      otherSwitches(bed);
+      await pull(bed);
+      expect(hiddenNotices(bed), [id]);
+      await back(bed);
+      await pull(bed);
+      await expectTold(bed, id);
+      await bed.dispose();
+    });
+
+    test('끊긴 채 앱을 다시 켜도 안내·보관, 또 켜도 다시 알리지 않는다', () async {
+      final bed = await ConflictBed.start();
+      final id = await addOffline(bed);
+      otherSwitches(bed);
+      bed.restart();
+      await back(bed);
+      await expectTold(bed, id);
+      bed.restart();
+      await pull(bed);
+      await pull(bed);
+      expect(hiddenNotices(bed), isEmpty);
+      expect(await bed.held('title'), ['계란']);
+      await bed.dispose();
+    });
+
+    test('다른 기기가 더해 이 기기가 알던 항목은 더한 기기의 몫이라 알리지 않는다', () async {
+      final bed = await ConflictBed.start();
+      otherAdds(bed, 'i9', '두부');
+      await pull(bed);
+      otherSwitches(bed);
+      await pull(bed);
+      expect(hiddenNotices(bed), isEmpty);
+      expect(await bed.held('title'), isEmpty);
+      await bed.dispose();
+    });
+
+    test('남이 모드를 여러 번 바꿔도 한 번', () async {
+      final bed = await ConflictBed.start();
+      final id = await addOffline(bed);
+      otherSwitches(bed);
+      await back(bed);
+      for (var i = 0; i < 2; i++) {
+        bed.other('tasks', 'x', {'kind': 'checklist'});
+        // 같은 항목은 글이 달라져도 다시 알리지 않는다.
+        bed.other('checklist_items', id, {'title': '계란 $i'});
+        await pull(bed);
+        bed.other('tasks', 'x', {'kind': 'text'});
+        await pull(bed);
+      }
+      expect(hiddenNotices(bed), [id]);
+      expect(await bed.held('title'), ['계란']);
+      await bed.dispose();
+    });
+
+    test('내 제목 수정이 충돌해 서버 행을 받는 길로 알게 돼도 안내·보관', () async {
+      final bed = await ConflictBed.start();
+      final id = await addOffline(bed);
+      bed.h.remote.rejectUpdateFor['x'] = const RemoteException.network();
+      await bed.h.engine.updateRow('tasks', 'x', {'title': '장 보기'});
+      await bed.h.engine.idle();
+      otherSwitches(bed);
+      bed.h.remote.rejectUpdateFor.clear();
+      await back(bed);
+      await pull(bed);
+      expect(hiddenNotices(bed), [id]);
+      await bed.dispose();
+    });
+
+    test('내가 글 모드로 바꾸면 안내하지 않는다', () async {
+      final bed = await ConflictBed.start();
+      await addOffline(bed);
+      await bed.h.engine.switchToText('x');
+      await bed.h.engine.idle();
+      await back(bed);
+      await pull(bed);
+      expect(hiddenNotices(bed), isEmpty);
+      expect(await bed.held('title'), isEmpty);
+      await bed.dispose();
+    });
+
+    test('내가 지운 항목은 남이 글 모드로 바꿔도 안내하지 않는다', () async {
+      final bed = await ConflictBed.start();
+      final id = await addOffline(bed);
+      await bed.h.engine.deleteChecklistItem(id);
+      await bed.h.engine.idle();
+      otherSwitches(bed);
+      await back(bed);
+      await pull(bed);
+      expect(hiddenNotices(bed), isEmpty);
+      expect(await bed.held('title'), isEmpty);
+      await bed.dispose();
+    });
+
+    test('내가 체크리스트로 바꾸는 것을 보내기 전에 온 옛 글 모드 행은 남의 전환이 아니다', () async {
+      final bed = await ConflictBed.start(kind: 'text', content: '우유\n계란');
+      bed.h.remote.rpcErrors.addAll(
+        List.filled(20, const RemoteException.network()),
+      );
+      await bed.h.engine.switchToChecklist('x');
+      await bed.h.engine.idle();
+      await addOffline(bed, '두부');
+      bed.other('tasks', 'x', {'title': '장 보기'});
+      await pull(bed);
+      expect(hiddenNotices(bed), isEmpty);
+      expect(await bed.held('title'), isEmpty);
+      await bed.dispose();
+    });
+  });
 }

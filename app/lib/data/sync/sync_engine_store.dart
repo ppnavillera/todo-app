@@ -107,11 +107,43 @@ extension SyncEngineStore on SyncEngine {
         _pendingDelete(later, table, id) == _PendingDelete.none) {
       _deletedHere.remove(id);
     }
-    await _store.putRow(
-      table,
-      _overlayPending(table, server, later, local: local),
-    );
+    final next = _overlayPending(table, server, later, local: local);
+    _noteSwitchedAway(table, local, next, later);
+    await _store.putRow(table, next);
   }
+
+  /// 서버 행을 넣는 곳이 부른다: 이 기기가 체크리스트로 보던 할 일([local])이 [next] 에서 글 모드·노트가 된다. 내가 바꾼
+  /// 모드를 아직 보내지 않았으면 내 것이라 적지 않는다(내가 바꾼 뒤에는 [local] 이 이미 새 모드다). 여기서 적어 두는 까닭은
+  /// 내가 끊긴 채 더한 항목은 당겨와 「처음 본 것」이 아니어서다 (Q220, 사람 결정 2026-12-30).
+  void _noteSwitchedAway(
+    String table,
+    JsonRow? local,
+    JsonRow next,
+    List<QueueEntry> pending,
+  ) {
+    if (table != 'tasks' ||
+        local?['kind'] != 'checklist' ||
+        next['kind'] == null ||
+        next['kind'] == 'checklist') {
+      return;
+    }
+    final id = next['id']! as String;
+    if (!pending.any((entry) => _changesModeOf(entry, id))) {
+      _switchedAway.add(id);
+    }
+  }
+
+  /// [entry] 가 [taskId] 의 모드를 바꾸는 내 쓰기인가.
+  bool _changesModeOf(QueueEntry entry, String taskId) => switch (entry.kind) {
+    queueUpdateRow =>
+      entry.payload['table'] == 'tasks' &&
+          entry.payload['id'] == taskId &&
+          (entry.payload['changes']! as Map).containsKey('kind'),
+    queueRpc =>
+      entry.payload['name'] == 'switch_task_to_checklist' &&
+          (entry.payload['target'] as Map?)?['id'] == taskId,
+    _ => false,
+  };
 
   /// [read] 로 읽은 행들을 낡지 않았을 때 한 트랜잭션으로 넣는다. [seq] 항목이 함께 할 일([also])도 같은 트랜잭션이다.
   /// [mark] 는 첫 읽기(오류 details 로 온 행 포함)를 요청하기 전의 삭제 기록 커서다. 다시 읽을 때는 그때 새로 잡는다.

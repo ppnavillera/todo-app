@@ -229,10 +229,30 @@ extension SyncEngineDetail on SyncEngine {
     return done;
   }
 
-  /// 당겨와 처음 본 항목([_newItems]) 가운데 글 모드·노트인 할 일에 남아 화면에 안 보이는 것의 글을 보관하고 알린다
-  /// (사람 결정 2026-12-26, Q220). 다른 기기가 모드를 바꾸는 사이에 더한 항목이다. 본문에는 붙이지 않고 항목도 지우지
-  /// 않는다. 글이 본문의 한 줄에 있으면 안 보이는 것이 아니다. 보관은 같은 행·같은 글이면 한 번뿐이라 다시 알리지 않는다.
+  /// 당겨와 처음 본 항목([_newItems])과, 남 때문에 글 모드·노트가 된 할 일([_switchedAway])의 살아 있는 항목 가운데
+  /// 이 기기가 더한 것([_addedItems]·보내지 않은 넣기) 중, 화면에 안 보이는 것의 글을 보관하고 알린다 (사람 결정 2026-12-26·12-30, Q220). 모드를 바꾼 기기가 보지 못한 항목이다:
+  /// 그 기기가 더했거나 이 기기가 끊긴 채 더했다. 본문에는 붙이지 않고 항목도 지우지 않는다. 글이 본문의 한 줄에 있으면
+  /// 안 보이는 것이 아니다. 항목 하나는 한 번만 알린다(보관한 줄의 [_hiddenItemKey] 로, 다시 켜도 남는다).
   Future<void> _holdHiddenItems() async {
+    if (_switchedAway.isNotEmpty) {
+      final kept = await _keptItemIds(); // 서버에 없는 항목은 「동기화 오류」로 이미 보인다.
+      final mine = {
+        ..._addedItems,
+        for (final entry in await _store.queueEntries())
+          if (entry.isPending &&
+              entry.kind == queueInsertRow &&
+              entry.payload['table'] == 'checklist_items')
+            (entry.payload['row']! as Map)['id'],
+      };
+      for (final taskId in _switchedAway.toList()) {
+        for (final item in await _itemsOf(taskId)) {
+          if (mine.contains(item['id']) && !kept.contains(item['id'])) {
+            _newItems.add(item['id']! as String);
+          }
+        }
+        _switchedAway.remove(taskId);
+      }
+    }
     for (final itemId in _newItems.toList()) {
       final item = await _store.getRow('checklist_items', itemId);
       final taskId = item?['task_id'];
@@ -254,12 +274,7 @@ extension SyncEngineDetail on SyncEngine {
       // 표를 읽는 사이 남이 체크리스트로 바꿨을 수 있다: 서버의 모드를 확인한다. 내가 바꾼 모드를 아직 보내지 않았으면
       // 로컬이 맞다.
       final mine = (await _store.queueEntries()).any(
-        (e) =>
-            e.isPending &&
-            e.kind == queueUpdateRow &&
-            e.payload['table'] == 'tasks' &&
-            e.payload['id'] == taskId &&
-            (e.payload['changes']! as Map).containsKey('kind'),
+        (e) => e.isPending && _changesModeOf(e, taskId! as String),
       );
       if (!mine) {
         final JsonRow? server;
@@ -275,10 +290,23 @@ extension SyncEngineDetail on SyncEngine {
       }
       var notify = false;
       await _store.transaction(() async {
+        final told = (await _store.queueEntries()).any(
+          (e) =>
+              e.status == queueHeld &&
+              e.payload[_hiddenItemKey] == true &&
+              e.payload['id'] == itemId,
+        );
         final text = _textOf('checklist_items', itemId, {'title': title});
         notify =
+            !told &&
             text != null &&
-            await _holdText('checklist_items', itemId, text, fromOther: true);
+            await _holdText(
+              'checklist_items',
+              itemId,
+              text,
+              fromOther: true,
+              hiddenItem: true,
+            );
       });
       _newItems.remove(itemId);
       if (notify) {
@@ -366,6 +394,7 @@ extension SyncEngineDetail on SyncEngine {
         }
       }
       newId = id ?? _newId();
+      _addedItems.add(newId!);
       final now = _nowText();
       final row = _itemRow(newId!, taskId, text, highest + 1, now);
       await _store.putRow('checklist_items', row);

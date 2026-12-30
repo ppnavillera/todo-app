@@ -137,6 +137,14 @@ class SyncEngine {
   /// 당겨와 처음 본 체크 항목 가운데 아직 [SyncEngineDetail._holdHiddenItems] 가 보지 않은 것 (Q220).
   final Set<String> _newItems = {};
 
+  /// 이 기기가 체크리스트로 보던 할 일 가운데 남 때문에 글 모드·노트가 된 것 ([SyncEngineStore._noteSwitchedAway]).
+  /// [SyncEngineDetail._holdHiddenItems] 가 그 살아 있는 항목을 [_newItems] 에 옮긴다.
+  final Set<String> _switchedAway = {};
+
+  /// 이 실행에서 내가 더했거나 넣기를 보낸 체크 항목. [_switchedAway] 의 항목 가운데 이것과 아직 보내지 않은 넣기만 알린다:
+  /// 남이 모드를 바꾸기 전부터 여러 기기가 알던 항목은 「더한 기기」만 알면 된다. 다시 켜도 끊긴 채 더한 것은 보내기가 적는다.
+  final Set<String> _addedItems = {};
+
   final StreamController<SyncNotice> _notices =
       StreamController<SyncNotice>.broadcast();
   final StreamController<bool> _permissionChanges =
@@ -1913,6 +1921,9 @@ class SyncEngine {
               field.key: field.value,
         });
       case queueInsertRow:
+        if (entry.payload['table'] == 'checklist_items') {
+          _addedItems.add((entry.payload['row']! as Map)['id']! as String);
+        }
         return _remote.insertRow(
           entry.payload['table']! as String,
           Map<String, Object?>.from(entry.payload['row']! as Map),
@@ -2904,6 +2915,7 @@ class SyncEngine {
         }
         final local = await _store.getRow(table, id);
         if (local != null && row != null && _versionOf(local) > version) {
+          _noteSwitchedAway(table, local, row, await _pendingAfter(seq));
           await _store.putRow(table, row); // 뒤의 보류 변경은 바로 이어서 다시 입힌다
           await _rewindCursor(table, row['changed_at']);
         }
@@ -3507,10 +3519,9 @@ class SyncEngine {
     final localVersion = (local['version']! as num).toInt();
     final hasPending = pending.any((entry) => entry.rowIds.contains(key));
     if (serverVersion > localVersion) {
-      await _store.putRow(
-        table,
-        _overlayPending(table, server, pending, local: local),
-      );
+      final next = _overlayPending(table, server, pending, local: local);
+      _noteSwitchedAway(table, local, next, pending);
+      await _store.putRow(table, next);
     } else if (serverVersion == localVersion && !hasPending) {
       await _store.putRow(table, server);
     }

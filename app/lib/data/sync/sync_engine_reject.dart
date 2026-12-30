@@ -25,6 +25,9 @@ typedef PermanentDelete = ({bool note, int count});
 
 const String _heldKey = 'held';
 const String _fromOtherKey = 'from_other';
+
+/// 가려진 체크 항목이라 보관하고 알린 줄의 표시 (Q220). 같은 항목을 두 번 알리지 않는다.
+const String _hiddenItemKey = 'hidden_item';
 const String _fromTitleKey = 'from_title';
 
 /// 자동 저장 항목에 적는 실행 ID (`run_presence.dart`).
@@ -534,6 +537,7 @@ extension SyncEngineReject on SyncEngine {
     String id,
     Map<String, Object?> text, {
     bool fromOther = false,
+    bool hiddenItem = false,
   }) async {
     final held = await _notYetHeld({'table': table, 'id': id, ...text});
     if (held == null) {
@@ -547,6 +551,7 @@ extension SyncEngineReject on SyncEngine {
         'id': id,
         _heldKey: held,
         if (fromOther) _fromOtherKey: true,
+        if (hiddenItem) _hiddenItemKey: true,
       },
     );
     await _store.markQueueEntry(seq, queueHeld);
