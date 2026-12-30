@@ -3,6 +3,8 @@
 새 세션은 이 파일부터 읽습니다. 최신 항목이 위에 옵니다.
 
 ## 현재 상태
+- **2026-12-30 5C 정식 판정 2회차: 통과** (평가 `harness/evaluations/sprint-5C.md`, `1861760`). ITEM-180~184·524 `passes: true`. `run-all.sh` 종료 0(OK 26·FAIL 0·SKIP 41). push·main 합치기 안 함.
+  - **사람 결정**: A57(놓친 알림 60개 중 11개는 안 뜨고 예약에서도 빠짐 — 묶음 알림 여부), H4(에이전트가 다시 띄운 에뮬레이터 상태 인정 여부). **측정**: B17 다시 재야 함(안 잼).
 - **2026-12-30 5C 검수 1회차 실패와 수정 (generator, 재판정 전):**
   - **판정**: 실패. 필수 수정 2건(이름·주석뿐, 앱 동작 결함은 찾지 못함). ITEM-180·181·182·183·184·524 는 passes true (`harness/evaluations/sprint-5C.md`)
   - **고친 것**: ① § 없는 시험 이름 11개 (`schedule_reconcile_test.dart` 의 `5C-1 결정` group 에 `§5.10.3 · 00 §8.4`, `reminder_scheduler_test.dart` 의 `E2` 시험에 `§5.10.3`) ② `reminderWebCheckInterval` 주석에 `(새로 정함)`. 값·본문 그대로
