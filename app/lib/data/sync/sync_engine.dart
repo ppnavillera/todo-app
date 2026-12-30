@@ -3411,6 +3411,7 @@ class SyncEngine {
             await _store.setCursor(table, next);
           }
         }
+        await _collectSwitchedAway(pending);
         return true;
       });
       if (applied) {

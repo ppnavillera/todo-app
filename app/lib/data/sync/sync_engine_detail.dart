@@ -229,30 +229,37 @@ extension SyncEngineDetail on SyncEngine {
     return done;
   }
 
-  /// 당겨와 처음 본 항목([_newItems])과, 남 때문에 글 모드·노트가 된 할 일([_switchedAway])의 살아 있는 항목 가운데
-  /// 이 기기가 더한 것([_addedItems]·보내지 않은 넣기) 중, 화면에 안 보이는 것의 글을 보관하고 알린다 (사람 결정 2026-12-26·12-30, Q220). 모드를 바꾼 기기가 보지 못한 항목이다:
-  /// 그 기기가 더했거나 이 기기가 끊긴 채 더했다. 본문에는 붙이지 않고 항목도 지우지 않는다. 글이 본문의 한 줄에 있으면
-  /// 안 보이는 것이 아니다. 항목 하나는 한 번만 알린다(보관한 줄의 [_hiddenItemKey] 로, 다시 켜도 남는다).
-  Future<void> _holdHiddenItems() async {
-    if (_switchedAway.isNotEmpty) {
+  /// 남 때문에 글 모드·노트가 된 할 일([_switchedAway])의 살아 있는 항목 가운데 이 기기가 더한 것([_addedItems]·보내지 않은
+  /// 넣기 [pending])을 [_newItems] 에 옮긴다. 당겨오기가 모든 표를 반영한 트랜잭션 안에서 부른다(지워진 항목이 먼저 빠진다).
+  Future<void> _collectSwitchedAway(List<QueueEntry> pending) async {
+    if (_switchedAway.isEmpty) {
+      return;
+    }
+    final mine = {
+      ..._addedItems,
+      for (final entry in pending)
+        if (entry.kind == queueInsertRow &&
+            entry.payload['table'] == 'checklist_items')
+          (entry.payload['row']! as Map)['id'],
+    };
+    if (mine.isNotEmpty) {
       final kept = await _keptItemIds(); // 서버에 없는 항목은 「동기화 오류」로 이미 보인다.
-      final mine = {
-        ..._addedItems,
-        for (final entry in await _store.queueEntries())
-          if (entry.isPending &&
-              entry.kind == queueInsertRow &&
-              entry.payload['table'] == 'checklist_items')
-            (entry.payload['row']! as Map)['id'],
-      };
-      for (final taskId in _switchedAway.toList()) {
+      for (final taskId in _switchedAway) {
         for (final item in await _itemsOf(taskId)) {
           if (mine.contains(item['id']) && !kept.contains(item['id'])) {
             _newItems.add(item['id']! as String);
           }
         }
-        _switchedAway.remove(taskId);
       }
     }
+    _switchedAway.clear();
+  }
+
+  /// 당겨와 처음 본 항목([_newItems])과, 남 때문에 글 모드·노트가 된 할 일([_switchedAway])의 살아 있는 항목 가운데
+  /// 이 기기가 더한 것([_addedItems]·보내지 않은 넣기) 중, 화면에 안 보이는 것의 글을 보관하고 알린다 (사람 결정 2026-12-26·12-30, Q220). 모드를 바꾼 기기가 보지 못한 항목이다:
+  /// 그 기기가 더했거나 이 기기가 끊긴 채 더했다. 본문에는 붙이지 않고 항목도 지우지 않는다. 글이 본문의 한 줄에 있으면
+  /// 안 보이는 것이 아니다. 항목 하나는 한 번만 알린다(보관한 줄의 [_hiddenItemKey] 로, 다시 켜도 남는다).
+  Future<void> _holdHiddenItems() async {
     for (final itemId in _newItems.toList()) {
       final item = await _store.getRow('checklist_items', itemId);
       final taskId = item?['task_id'];
