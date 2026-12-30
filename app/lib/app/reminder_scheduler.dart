@@ -244,6 +244,7 @@ class ReminderScheduler {
     final failed = await applyReminders(
       result,
       notifier: notifier,
+      store: store,
       missedBody: str.missedReminderBody,
       stopped: () => _stopped,
     );

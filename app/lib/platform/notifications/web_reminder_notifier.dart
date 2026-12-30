@@ -148,6 +148,10 @@ class WebReminderNotifier implements ReminderNotifier {
     );
   }
 
+  /// 브라우저에는 앱이 지켜야 할 상한이 없다: 놓친 알림을 묶지 않는다.
+  @override
+  Future<List<int>?> active() async => null;
+
   @override
   Future<void> cancel(int id, {String? tag}) async {
     _pending.remove(id);

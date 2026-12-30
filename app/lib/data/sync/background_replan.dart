@@ -93,8 +93,14 @@ Future<void> replanReminders({
     mine.addAll([
       for (final item in result.schedule) item.id,
       for (final item in result.show) item.id,
+      if (result.show.isNotEmpty) reminderMissedBundleId,
     ]);
-    await applyReminders(result, notifier: notifier, missedBody: missedBody);
+    await applyReminders(
+      result,
+      notifier: notifier,
+      store: store,
+      missedBody: missedBody,
+    );
     return current();
   }
 

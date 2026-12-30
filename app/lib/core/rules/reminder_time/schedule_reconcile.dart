@@ -102,6 +102,42 @@ class ReminderPayload {
   }
 }
 
+/// 묶음 알림의 ID. 계획의 ID 는 0 이상이라 겹치지 않는다.
+const int reminderMissedBundleId = -1;
+
+/// 묶음 알림의 payload. [ReminderPayload] 로는 읽히지 않는다. [at] 은 띄운 시점: 누름을 서로 가린다.
+class MissedBundlePayload {
+  const MissedBundlePayload({required this.userId, required this.at});
+
+  final String userId;
+  final DateTime at;
+
+  String encode() => jsonEncode({
+    'v': ReminderPayload.version,
+    'u': userId,
+    'm': true,
+    'at': at.millisecondsSinceEpoch,
+  });
+
+  static MissedBundlePayload? tryParse(String? text) {
+    if (text == null) {
+      return null;
+    }
+    try {
+      final map = jsonDecode(text) as Map<String, dynamic>;
+      if (map['m'] != true || (map['v'] as int) > ReminderPayload.version) {
+        return null;
+      }
+      return MissedBundlePayload(
+        userId: map['u'] as String,
+        at: DateTime.fromMillisecondsSinceEpoch(map['at'] as int, isUtc: true),
+      );
+    } on Object {
+      return null;
+    }
+  }
+}
+
 /// 대기 목록의 한 줄.
 class PendingReminder {
   const PendingReminder({required this.id, required this.title, this.payload});
@@ -137,7 +173,13 @@ class ReminderReconciliation {
     this.cancel = const [],
     this.schedule = const [],
     this.show = const [],
+    this.userId = '',
+    this.now,
   });
+
+  /// 맞춘 사용자와 시점 (묶음 알림의 payload·기록).
+  final String userId;
+  final DateTime? now;
 
   /// 지울 ID. [show] 의 것도 들어 있다(지난 예약을 지우고 띄운다).
   final List<int> cancel;
@@ -311,7 +353,69 @@ ReminderReconciliation reconcileReminders({
       schedule.add(ScheduledReminder(p.id, p.title, wanted));
     }
   }
-  return ReminderReconciliation(cancel: cancel, schedule: schedule, show: show);
+  return ReminderReconciliation(
+    cancel: cancel,
+    schedule: schedule,
+    show: show,
+    userId: userId,
+    now: now,
+  );
+}
+
+/// 바로 띄울 것을 따로 띄울 [show] 와 하나로 묶을 [bundle] 로 나눈다. 둘 다 지난 시각 순서다. 어느 쪽에도 없는 것은 이번에
+/// 띄우지 않는다: 예약(대기 목록)에 남겨 다음 맞추기가 다시 본다.
+///
+/// [items] 는 지난 시각 순서. [active] 는 지금 떠 있는 알림의 ID 전부. 따로 띄우는 것·묶음·떠 있는 것·자동 묶음 머리(1)를
+/// 합쳐 [limit] 을 넘지 않는다. 놓친 것이 [separateMax] 를 넘으면 늦은 것만 따로 띄우고 나머지를 묶는다. 다른 알림이
+/// 이미 [separateMax] 건 떠 있고 묶음이 없으면(켠 직후 부팅 수신기가 띄운 뒤) 놓친 것을 모두 묶는다. 자리는 묶음, 보통 알림,
+/// 늦은 놓친 것 순서로 준다. 이미 떠 있는 ID 를 다시 띄우는 것은 자리를 쓰지 않는다.
+({List<ImmediateReminder> show, List<ImmediateReminder> bundle}) splitImmediate(
+  List<ImmediateReminder> items, {
+  required List<int> active,
+  int limit = reminderActiveMax,
+  int separateMax = reminderMissedSeparateMax,
+}) {
+  final missed = [
+    for (final i in items)
+      if (i.kind == ImmediateReminderKind.missed) i,
+  ];
+  final ids = {for (final i in items) i.id};
+  final others = active
+      .where((id) => id != reminderMissedBundleId && !ids.contains(id))
+      .length;
+  final bundleUp = active.contains(reminderMissedBundleId);
+  // 묶음이 이미 떠 있으면 아니다: 자리가 없어 남긴 것을 다음 맞추기가 묶음으로 옮기지 않는다.
+  final separate = !bundleUp && others >= separateMax ? 0 : separateMax;
+  final over = missed.length > separate ? missed.length - separate : 0;
+  var room = limit - 1 - active.length;
+  var bundle = missed.sublist(0, over);
+  if (bundle.isNotEmpty && !bundleUp) {
+    if (room < 1) {
+      bundle = const [];
+    } else {
+      room--;
+    }
+  }
+  final chosen = <ImmediateReminder>{};
+  // 늦은 것부터 자리를 준다.
+  for (final item in [
+    ...items.reversed.where((i) => i.kind == ImmediateReminderKind.normal),
+    ...missed.sublist(over).reversed,
+  ]) {
+    if (active.contains(item.id)) {
+      chosen.add(item);
+    } else if (room > 0) {
+      room--;
+      chosen.add(item);
+    }
+  }
+  return (
+    show: [
+      for (final i in items)
+        if (chosen.contains(i)) i,
+    ],
+    bundle: bundle,
+  );
 }
 
 /// 울릴 벽시계를 기기 시간대로 읽는 할 일인가 ([reminderZoneOf] 와 같은 갈래).

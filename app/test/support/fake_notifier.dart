@@ -76,6 +76,24 @@ class FakeNotifier implements ReminderNotifier {
   /// 떠 있는 알림. 열쇠는 (ID, 태그).
   final Map<(int, String?), FakeNotification> shown = {};
 
+  /// 안드로이드의 앱당 상한. 자동 묶음 머리가 한 자리를 쓴다. 넘는 새 알림은 오류 없이 버려진다 (5C A57).
+  static const int osLimit = 50;
+
+  /// false 면 웹처럼 상한이 없다.
+  bool limited = true;
+
+  /// 상한 때문에 버려진 ID.
+  final List<int> dropped = [];
+
+  @override
+  Future<List<int>?> active() async {
+    await _enter('active');
+    if (failActive) {
+      throw StateError('active');
+    }
+    return limited ? [for (final key in shown.keys) key.$1] : null;
+  }
+
   /// 부른 순서.
   final List<String> calls = [];
 
@@ -83,6 +101,11 @@ class FakeNotifier implements ReminderNotifier {
   final List<int> alerts = [];
 
   final Set<int> _failing = {};
+
+  /// 띄우기가 실패할 ID, 예약만 지우기(태그를 준 취소)·떠 있는 것 읽기의 실패.
+  final Set<int> failOnShow = {};
+  bool failPendingCancel = false;
+  bool failActive = false;
 
   /// 있으면 모든 호출이 이것이 끝날 때까지 선다.
   Completer<void>? gate;
@@ -186,6 +209,9 @@ class FakeNotifier implements ReminderNotifier {
     bool onlyAlertOnce = false,
   }) async {
     await _enter('show $id');
+    if (failOnShow.contains(id)) {
+      throw StateError('show $id');
+    }
     _put(
       FakeNotification(
         id: id,
@@ -203,6 +229,9 @@ class FakeNotifier implements ReminderNotifier {
   @override
   Future<void> cancel(int id, {String? tag}) async {
     await _enter(tag == null ? 'cancel $id' : 'cancel $id $tag');
+    if (tag != null && failPendingCancel) {
+      throw StateError('cancel $id');
+    }
     listed.remove(id);
     alarms.remove(id);
     shown.remove((id, tag));
@@ -240,6 +269,10 @@ class FakeNotifier implements ReminderNotifier {
 
   void _put(FakeNotification n, {bool onlyAlertOnce = false}) {
     final key = (n.id, n.tag);
+    if (limited && !shown.containsKey(key) && shown.length >= osLimit - 1) {
+      dropped.add(n.id);
+      return;
+    }
     if (!(onlyAlertOnce && shown.containsKey(key))) {
       alerts.add(n.id);
     }

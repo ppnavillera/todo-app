@@ -869,6 +869,17 @@ const Duration reminderZoneWait = Duration(seconds: 2);
 /// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 세션이 끝날 때 알림 쪽을 기다리는 상한. 넘으면 로그인 화면으로 넘어간다.
 const Duration reminderCloseWait = Duration(seconds: 5);
 
+/// §5.10.3 [추정] 한 번에 띄울 「놓친 할일」이 이보다 많으면 알림 시각이 늦은 이만큼만 따로 띄우고 나머지는 하나로 묶는다
+/// (2026-12-30 사람). `ReminderBootReceiver.kt` 의 `MISSED_SEPARATE_MAX` 도 같은 값이다.
+const int reminderMissedSeparateMax = 40;
+
+/// §5.10.3 [추정] 묶은 알림의 글. `{n}` 은 묶은 수 (2026-12-30 사람).
+const String reminderMissedMoreText = '놓친 할일 {n}개 더 있음';
+
+/// §5.10.3 (새로 정함) 안드로이드가 앱당 띄우는 알림의 상한. 넘는 것은 오류 없이 버려진다 (5C 기기 기록 A57). 자동 묶음
+/// 머리도 여기에 든다.
+const int reminderActiveMax = 50;
+
 /// §5.11.6 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 알림을 눌렀을 때 처음 당겨오기를 기다리는 상한. 다른 기기에서 지운
 /// 할 일을 지워진 것으로 알려 주려는 기다림이다. 넘으면 로컬 값대로 처리한다.
 const Duration reminderTapPullWait = Duration(seconds: 3);

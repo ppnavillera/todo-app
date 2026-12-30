@@ -203,6 +203,15 @@ class AndroidReminderNotifier implements ReminderNotifier {
   }
 
   @override
+  Future<List<int>?> active() async {
+    await _init();
+    return [
+      // 플러그인 밖에서 띄운 것은 ID 가 없을 수 있다: 수에는 든다.
+      for (final n in await _plugin.getActiveNotifications()) n.id ?? 0,
+    ];
+  }
+
+  @override
   Future<void> cancel(int id, {String? tag}) async {
     await _init();
     await _plugin.cancel(id: id, tag: tag);

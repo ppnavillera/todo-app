@@ -96,6 +96,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
           userId: _session.userId,
           alive: () => mounted && !_session.ended,
           openDetail: _openDetail,
+          openToday: _openToday,
           gone: () => ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text(reminder_str.tapGoneNotice)),
           ),
@@ -104,6 +105,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
     } finally {
       _handlingTaps = false;
     }
+  }
+
+  /// 「놓친 할일 n개 더 있음」을 눌렀다: 오늘 목록을 고르고 서랍을 닫는다. 위에 띄운 창은 닫지 않는다(고치던 것이 있다).
+  void _openToday() {
+    _model.select(MenuTarget.smart(SpecialList.today));
+    _scaffoldKey.currentState?.closeDrawer();
   }
 
   StreamSubscription<void>? _reminderSaved;

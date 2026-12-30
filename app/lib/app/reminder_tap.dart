@@ -22,9 +22,13 @@ import 'task_actions.dart';
 /// 기기 전용 값의 열쇠: 처리한 누름의 목록(JSON).
 const String deviceValueHandledTaps = 'handledTaps';
 
-/// 누름 하나를 가리는 값: 알림 ID, 단추인지, 그 알림의 시점.
-String reminderTapKey(ReminderTap tap) =>
-    '${tap.id}|${tap.done}|${ReminderPayload.tryParse(tap.payload)?.at.millisecondsSinceEpoch}';
+/// 누름 하나를 가리는 값: 알림 ID, 단추인지, 그 알림의 시점(묶음 알림은 띄운 시점).
+String reminderTapKey(ReminderTap tap) {
+  final at =
+      ReminderPayload.tryParse(tap.payload)?.at ??
+      MissedBundlePayload.tryParse(tap.payload)?.at;
+  return '${tap.id}|${tap.done}|${at?.millisecondsSinceEpoch}';
+}
 
 /// 받아 둔 누름. [replayable] 이면 앱을 켠 누름이라 전에 처리한 것일 수 있다.
 typedef QueuedTap = ({ReminderTap tap, bool replayable});
@@ -124,6 +128,7 @@ Future<List<String>> _handledIn(LocalStore store) async {
 /// 로그인한 묶음에서 누름 하나를 처리한다. [alive] 가 false 가 되면(세션이 끝남) 아무것도 더 하지 않는다.
 ///
 /// 「완료」는 **저장한 뒤에** 알림을 지운다. 본문을 누르면 [openDetail]. 다른 계정의 것·지워진 것은 [gone].
+/// 놓친 알림을 묶은 것을 누르면 [openToday] (다른 계정의 것이면 아무것도 하지 않는다).
 Future<void> handleReminderTap(
   QueuedTap queued, {
   required ReminderTapCenter center,
@@ -135,12 +140,25 @@ Future<void> handleReminderTap(
   required String userId,
   required bool Function() alive,
   required void Function(String taskId) openDetail,
+  required void Function() openToday,
   required void Function() gone,
 }) async {
   final tap = queued.tap;
   final key = reminderTapKey(tap);
   try {
     if (queued.replayable && (await _handledIn(store)).contains(key)) {
+      return;
+    }
+    // 묶음 알림은 할 일 하나를 가리키지 않는다: 삭제 확정·당겨오기를 기다리지 않는다.
+    if (MissedBundlePayload.tryParse(tap.payload) case final bundle?) {
+      if (!alive()) {
+        center.forget(tap);
+        return;
+      }
+      if (bundle.userId == userId) {
+        openToday();
+      }
+      await rememberReminderTaps(store, [key]);
       return;
     }
     await restored; // 앞 실행이 확정하다 만 삭제가 로컬에 반영된 뒤에 본다

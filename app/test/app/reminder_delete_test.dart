@@ -160,6 +160,7 @@ Future<void> _handle(
   userId: 'user-a',
   alive: () => true,
   openDetail: (_) {},
+  openToday: () {},
   gone: () {},
 );
 

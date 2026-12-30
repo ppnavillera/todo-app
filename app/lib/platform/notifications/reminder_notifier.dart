@@ -53,6 +53,9 @@ abstract interface class ReminderNotifier {
     bool onlyAlertOnce,
   });
 
+  /// 지금 떠 있는 이 앱의 알림 ID (태그만 다른 것도 하나씩, 집중 타이머의 것도 든다). 떠 있는 수의 상한이 없는 곳(웹)은 null.
+  Future<List<int>?> active();
+
   /// 예약·알람·떠 있는 알림을 지운다. [tag] 를 주면 떠 있는 것은 그 태그의 것만 지운다(태그 없는 알림은 남고, 예약과 알람은 지운다).
   Future<void> cancel(int id, {String? tag});
 
