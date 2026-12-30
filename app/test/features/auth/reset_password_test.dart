@@ -81,7 +81,34 @@ void main() {
     expect(find.text('링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요.'), findsOneWidget);
     expect(find.textContaining('evil'), findsNothing);
     expect(find.text(str.resetNoSessionGuide), findsNothing);
+    expect(find.textContaining('로그아웃한 뒤'), findsNothing);
     expect(semantics('로그인으로'), findsOneWidget);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('00 §6 로그인한 채 연 만료 링크는 만료 문구와 로그아웃 안내를 함께 보인다', (tester) async {
+    final bed = AppTestBed(signedInUserId: 'user-a');
+    final link = FakeLinkAuth(replay: [const ProbeCodeExchangeFailed('evil', expired: true)]);
+    await openReset(tester, bed, link: link, linkResult: true);
+
+    expect(find.text('링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요.'), findsOneWidget);
+    expect(find.text('로그아웃한 뒤 비밀번호 찾기를 다시 해 주세요.'), findsOneWidget);
+    expect(find.textContaining('evil'), findsNothing);
+    expect(find.text(str.resetNeedMailGuide), findsNothing);
+    expect(semantics('새 비밀번호'), findsNothing);
+    expect(semantics('목록으로'), findsOneWidget);
+    expect(semantics('로그인으로'), findsNothing);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('00 §6 로그인한 채 연 그 밖의 잘못된 링크는 메일 안내 그대로다', (tester) async {
+    final bed = AppTestBed(signedInUserId: 'user-a');
+    final link = FakeLinkAuth(replay: [const ProbeCodeExchangeFailed('evil')]);
+    await openReset(tester, bed, link: link, linkResult: true);
+
+    expect(find.text(str.resetNeedMailGuide), findsOneWidget);
+    expect(find.textContaining('로그아웃한 뒤'), findsNothing);
+    expect(find.textContaining('evil'), findsNothing);
     await closeApp(tester, bed);
   });
 

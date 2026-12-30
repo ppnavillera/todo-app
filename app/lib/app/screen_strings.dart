@@ -95,6 +95,9 @@ const String resetNoSessionGuide =
 /// 사람 결정 2026-12-30 (보안 검토 L8): 링크의 `error_description` 대신 보인다.
 const String resetLinkExpiredGuide =
     '링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요.';
+/// [새로 정함: 사람 결정 2026-12-30] 로그인한 채 연 만료 링크는 [resetLinkExpiredGuide] 에 이 줄을 더한다
+/// (「비밀번호 찾기」는 로그아웃해야 열린다).
+const String resetLinkLogoutGuide = '로그아웃한 뒤 비밀번호 찾기를 다시 해 주세요.';
 const String resetNeedMailGuide =
     '비밀번호는 재설정 메일의 링크로만 바꿀 수 있습니다. 로그인 화면의 비밀번호 찾기에서 메일을 받으세요.';
 const String resetToLoginButton = '로그인으로';
