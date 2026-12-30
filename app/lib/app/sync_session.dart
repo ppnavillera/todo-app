@@ -206,9 +206,8 @@ class SyncSession {
   /// 앞 실행의 삭제를 다시 넣었다. 그 전에는 지워질 할 일이 로컬에서 살아 있어 보인다.
   Future<void> get restored => _restored.future;
 
-  void _startReminders() => reminders
-    ?..clearFirst = clearReminders
-    ..start(zoneReady: _zoneRead);
+  void _startReminders() =>
+      reminders?.start(zoneReady: _zoneRead, clearFirst: clearReminders);
 
   /// 앞 실행이 확정하다 만 삭제를 먼저 다시 넣고 알림 맞추기와 동기화를 시작한다 (6A D21). 다시 넣기가 실패해도 시작한다: 기록은
   /// 남는다. 알림은 당겨오기보다 먼저 할 일을 읽는다(큰 당겨오기의 트랜잭션 뒤에 서지 않게).

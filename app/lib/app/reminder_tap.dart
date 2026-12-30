@@ -169,8 +169,10 @@ Future<void> handleReminderTap(
     if (row == null || row['deleted_at'] != null) {
       gone();
     } else if (await actions.isPendingDeleteNow(payload!.taskId)) {
-      // 지우려는 할 일: 아무것도 하지 않는다. 「완료」 알림은 남긴다(↶ 뒤에 다시 누를 수 있다).
-      center.forget(tap);
+      // 지우려는 할 일: 아무것도 하지 않는다. 「완료」 알림은 남긴다(↶ 뒤에 다시 누를 수 있다). 처리한 것으로는 적는다:
+      // 안드로이드 플러그인은 새 누름의 intent 도 앱을 켠 누름으로 다시 주므로, 안 적으면 ↶ 뒤에 저절로 완료된다. 새로 누른
+      // 것은 이 목록을 보지 않는다.
+      await rememberReminderTaps(store, [key]);
       return;
     } else if (tap.done) {
       await actions.complete(payload.taskId); // ↶ 대상이 되고, 삭제 대기 하위는 닫지 않는다

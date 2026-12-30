@@ -47,8 +47,8 @@ class ReminderScheduler {
   /// [hidden] 이 달라질 수 있을 때 알린다: 저장소가 바뀌지 않아도 다시 맞춘다 (삭제 대기, ↶).
   final Listenable? hiddenChanges;
 
-  /// 앞 묶음이 다른 계정이었다: 처음 맞추기 전에 예약과 떠 있는 알림을 모두 지운다. [start] 전에 정한다.
-  bool clearFirst = false;
+  /// 앞 묶음이 다른 계정이었다: 처음 맞추기 전에 예약과 떠 있는 알림을 모두 지운다. 시작한 [start] 만 정한다.
+  bool _clearFirst = false;
 
   bool _started = false;
   bool _stopped = false;
@@ -58,7 +58,7 @@ class ReminderScheduler {
   bool _fresh = true;
   bool _wanted = false;
   Future<void>? _loop;
-  Future<List<JsonRow>>? _preloaded;
+  Future<({List<JsonRow> rows, Set<String> hidden})>? _preloaded;
   Future<void> _zoneReady = Future<void>.value();
   ScheduledTask? _later;
   StreamSubscription<List<JsonRow>>? _rows;
@@ -66,12 +66,13 @@ class ReminderScheduler {
   String? _savedZone;
 
   /// 세션 시작. 할 일 읽기는 여기서 바로 건다(큰 당겨오기의 트랜잭션 뒤에 서지 않게). 계산은 [zoneReady] 뒤에 한다.
-  void start({Future<void>? zoneReady}) {
+  void start({Future<void>? zoneReady, bool clearFirst = false}) {
     if (_started || _stopped) {
       return; // 멈춘 뒤의 시작은 로그아웃 표시를 지우지 않는다
     }
     _started = true;
-    _preloaded = store.allRows('tasks')..ignore();
+    _clearFirst = clearFirst;
+    _preloaded = _read()..ignore();
     // 로그아웃 표시를 지운다. 기다리지 않는다(큰 당겨오기 뒤에 서지 않게).
     unawaited(
       store.setDeviceValue(deviceValueLoggedOut, '').catchError((Object _) {}),
@@ -194,17 +195,24 @@ class ReminderScheduler {
     }
   }
 
+  /// 할 일 행과, 그 행을 읽은 때에 숨기던 것.
+  Future<({List<JsonRow> rows, Set<String> hidden})> _read() async {
+    final rows = await store.allRows('tasks');
+    return (rows: rows, hidden: hidden?.call(rows) ?? const <String>{});
+  }
+
   Future<void> _reconcile() async {
     final preloaded = _preloaded;
     _preloaded = null;
-    final rows = await (preloaded ?? store.allRows('tasks'));
+    final read = await (preloaded ?? _read());
+    final rows = read.rows;
     if (_stopped) {
       return;
     }
     _rememberZone();
-    if (clearFirst) {
+    if (_clearFirst) {
       await notifier.cancelAll();
-      clearFirst = false;
+      _clearFirst = false;
     }
     var pending = await notifier.pending();
     final othersLeft = pending.any((entry) {
@@ -215,7 +223,8 @@ class ReminderScheduler {
       await notifier.cancelAll(); // 떠 있는 앞 사람의 알림까지 지운다
       pending = const [];
     }
-    final skipped = hidden?.call(rows) ?? const <String>{};
+    // 읽은 때와 지금을 합친다: 기다리는 사이 확정이 끝나 숨김이 풀려도 이 행들에서는 아직 살아 있다.
+    final skipped = {...read.hidden, ...?hidden?.call(rows)};
     final input = reminderSourcesOf([
       for (final row in rows)
         if (!skipped.contains(row['id'])) row,
