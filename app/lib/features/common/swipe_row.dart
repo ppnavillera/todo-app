@@ -9,6 +9,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
@@ -108,7 +109,13 @@ class SwipeRow extends StatefulWidget {
   final Widget? child;
 
   /// [child] 대신: 마우스 올림 단추를 받아 줄 안에 **겹쳐** 놓는다 (줄의 자리를 바꾸지 않는다). 올리지 않았으면 null.
-  final Widget Function(BuildContext context, Widget? hover)? builder;
+  /// `actions` 는 화면 읽기의 동작 「완료」·「삭제」·「이동」이다 (단추를 누른 것과 같은 길). 줄의 접근성 노드에 단다.
+  final Widget Function(
+    BuildContext context,
+    Widget? hover,
+    Map<CustomSemanticsAction, VoidCallback> actions,
+  )?
+  builder;
 
   /// false 면 「완료」 단추가 없고 끝까지 밀어도 완료하지 않는다 (노트, 열려 있지 않은 할 일).
   final bool canComplete;
@@ -366,6 +373,17 @@ class _SwipeRowState extends State<SwipeRow> {
     _run(button);
   }
 
+  Map<CustomSemanticsAction, VoidCallback> _semanticsActions() => {
+    if (widget.enabled)
+      for (final (button, label) in [
+        (SwipeButton.complete, ts.swipeComplete),
+        (SwipeButton.delete, ts.swipeDelete),
+        (SwipeButton.move, ts.swipeMove),
+      ])
+        if (button != SwipeButton.complete || widget.canComplete)
+          CustomSemanticsAction(label: label): () => _run(button),
+  };
+
   ({String text, String label, IconData icon, Color color}) _look(
     SwipeButton button,
   ) => switch (button) {
@@ -561,6 +579,7 @@ class _SwipeRowState extends State<SwipeRow> {
                 color: Colors.white,
                 child: Row(mainAxisSize: MainAxisSize.min, children: buttons),
               ),
+        _semanticsActions(),
       );
     }
     return Row(

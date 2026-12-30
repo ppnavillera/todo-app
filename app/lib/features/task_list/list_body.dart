@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/screen_strings.dart' as str;
@@ -178,11 +179,15 @@ class _TaskListBodyState extends State<TaskListBody> {
   /// 줄 한 개 (카드 안 내용): 제목 노드와 단추 노드가 하나로 합쳐지지 않게 행을 경계로 둔다.
   Widget _rowWidget(ViewRow row) {
     final task = row.task;
-    Widget tile(Widget? hover) => TaskRowTile(
+    Widget tile(
+      Widget? hover, [
+      Map<CustomSemanticsAction, VoidCallback>? actions,
+    ]) => TaskRowTile(
       key: ValueKey(row.key),
       row: row,
       showListStrip: widget.showListStrip,
       hover: hover,
+      semanticsActions: actions,
       onToggleFold: () => widget.onToggleFold(row),
       onComplete: widget.onComplete == null ? null : () => widget.onComplete!(row),
       onBlockedComplete: widget.onBlockedComplete,
@@ -208,7 +213,7 @@ class _TaskListBodyState extends State<TaskListBody> {
               onAction: (button) => swipe(row, button),
               onEnterSelection: enter == null ? null : () => enter(row),
               longPressEnters: !_reorderMode,
-              builder: (_, hover) => tile(hover),
+              builder: (_, hover, actions) => tile(hover, actions),
             ),
     );
   }

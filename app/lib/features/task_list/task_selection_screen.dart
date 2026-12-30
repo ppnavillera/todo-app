@@ -13,9 +13,15 @@ import '../../core/rules/selection/selection.dart';
 import '../../core/rules/undo/undo_queue.dart' show needsDeleteConfirm;
 import '../closed_lists/closed_strings.dart' as cs;
 import '../common/confirm_dialogs.dart';
+import '../common/row_focus.dart';
 import '../common/selection_widgets.dart';
 import 'list_body.dart' show headerTexts;
-import 'task_row.dart' show priorityColorOf, rowIndentStep, ChecklistProgressRing, showsProgressRing;
+import 'task_row.dart'
+    show
+        priorityColorOf,
+        rowIndentStep,
+        ChecklistProgressRing,
+        showsProgressRing;
 
 const Color _paleColor = Color(0xFF9A9CA6);
 const Color _textColor = Color(0xFF222222);
@@ -384,88 +390,92 @@ class _TaskSelectionScreenState extends State<TaskSelectionScreen> {
       key: ValueKey('select-row:${row.key}'),
       container: true,
       explicitChildNodes: true,
-      child: InkWell(
-        excludeFromSemantics: true,
-        onTap: task == null ? null : () => _toggle(task.id),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            16 + row.depth * rowIndentStep,
-            0,
-            16,
-            0,
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Row(
-              children: [
-                if (task == null)
-                  const SizedBox(width: 30)
-                else
-                  SelectionCircle(
-                    label: cs.a11ySelectRow(shown),
-                    selected: _selection.contains(task.id),
-                    ringColor: done ? null : priorityColorOf(task.priority),
-                    onTap: () => _toggle(task.id),
-                  ),
-                Expanded(
-                  child: Semantics(
-                    container: true,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Text(
-                        shown,
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: done || title.isEmpty
-                              ? _paleColor
-                              : _textColor,
+      child: RowFocus(
+        onActivate: task == null ? null : () => _toggle(task.id),
+        child: InkWell(
+          excludeFromSemantics: true,
+          canRequestFocus: false,
+          onTap: task == null ? null : () => _toggle(task.id),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              16 + row.depth * rowIndentStep,
+              0,
+              16,
+              0,
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                children: [
+                  if (task == null)
+                    const SizedBox(width: 30)
+                  else
+                    SelectionCircle(
+                      label: cs.a11ySelectRow(shown),
+                      selected: _selection.contains(task.id),
+                      ringColor: done ? null : priorityColorOf(task.priority),
+                      onTap: () => _toggle(task.id),
+                    ),
+                  Expanded(
+                    child: Semantics(
+                      container: true,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Text(
+                          shown,
+                          style: TextStyle(
+                            fontSize: 16,
+                            color: done || title.isEmpty
+                                ? _paleColor
+                                : _textColor,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                if (row.dateLabel != null || icons.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        if (row.dateLabel != null)
-                          Text(
-                            row.dateLabel!,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: done
-                                  ? _paleColor
-                                  : row.dateIsPast
-                                  ? const Color(rowDateOverdueColor)
-                                  : appPrimaryColor,
+                  if (row.dateLabel != null || icons.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          if (row.dateLabel != null)
+                            Text(
+                              row.dateLabel!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: done
+                                    ? _paleColor
+                                    : row.dateIsPast
+                                    ? const Color(rowDateOverdueColor)
+                                    : appPrimaryColor,
+                              ),
                             ),
-                          ),
-                        if (icons.isNotEmpty)
-                          ExcludeSemantics(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                for (final icon in icons)
-                                  Padding(
-                                    padding: const EdgeInsets.only(left: 2),
-                                    child: Icon(
-                                      icon,
-                                      size: 14,
-                                      color: _paleColor,
+                          if (icons.isNotEmpty)
+                            ExcludeSemantics(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final icon in icons)
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 2),
+                                      child: Icon(
+                                        icon,
+                                        size: 14,
+                                        color: _paleColor,
+                                      ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                if (task != null && showsProgressRing(task))
-                  ChecklistProgressRing(task: task),
-              ],
+                  if (task != null && showsProgressRing(task))
+                    ChecklistProgressRing(task: task),
+                ],
+              ),
             ),
           ),
         ),

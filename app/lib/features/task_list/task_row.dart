@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import '../../app/app_theme.dart';
 import '../../app/screen_strings.dart' as str;
 import '../../core/rules/list_rules/list_rules.dart';
 import '../../core/rules/policies/policies.dart';
+import '../common/row_focus.dart';
 import '../quick_date/line_icons.dart';
 
 /// `lists.color` 의 hex 글자(`#FF6161`)를 색으로. 읽지 못하면 null (색 띠를 그리지 않는다).
@@ -40,6 +42,7 @@ class TaskRowTile extends StatelessWidget {
     this.onBlockedComplete,
     this.onOpen,
     this.hover,
+    this.semanticsActions,
   });
 
   final ViewRow row;
@@ -61,6 +64,9 @@ class TaskRowTile extends StatelessWidget {
 
   /// 제목·날짜 글자 위에 겹치는 마우스 올림 단추들. 오른쪽 끝의 접기 표시는 가리거나 밀지 않는다.
   final Widget? hover;
+
+  /// 화면 읽기의 동작 「완료」·「삭제」·「이동」 (밀기 단추와 같은 일). `{제목} 열기` 노드에 단다.
+  final Map<CustomSemanticsAction, VoidCallback>? semanticsActions;
 
   Widget _titleNode(TextTheme textTheme, String title, bool done) {
     final blank = title.isEmpty;
@@ -95,6 +101,7 @@ class TaskRowTile extends StatelessWidget {
       button: true,
       label: str.a11yTaskOpen(task.title),
       onTap: open,
+      customSemanticsActions: semanticsActions,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: open,
@@ -116,7 +123,7 @@ class TaskRowTile extends StatelessWidget {
     // 방금 완료한 줄(150ms 동안 목록에 남는다)은 바로 완료 모양이다 (§5.11.6).
     final done = task != null && (task.status != 0 || task.completing);
     final blocked = task != null && task.hasRepeat && !done;
-    return Stack(
+    final body = Stack(
       children: [
         if (strip != null)
           Positioned(
@@ -228,6 +235,7 @@ class TaskRowTile extends StatelessWidget {
         ),
       ],
     );
+    return RowFocus(onActivate: task == null ? null : onOpen, child: body);
   }
 }
 
