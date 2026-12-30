@@ -70,6 +70,13 @@ drift 스키마: 6A 는 바꾸지 않았고 5C 만 2 → 3 이다(`device_values
 - 검토 지적을 고친 뒤: `flutter analyze` 0, `flutter test -j 2 test/app test/features/reminder test/core/rules/reminder_time test/platform test/architecture` 538 통과 (서울).
 - 돌리지 않음: 전체 시험, `America/New_York`, Chrome `test/core`, 빌드, 기기·웹, 실제 서버.
 
+### 전체 시험 (2026-12-30, `7d2260b`)
+
+- `flutter analyze` 0.
+- `nice -n 19 flutter test -j 1` 서울: 5334 통과, 1 건너뜀.
+- 같은 명령 `TZ=America/New_York`: 5334 통과, 1 건너뜀.
+- `flutter test --platform chrome test/core`: 1828 통과.
+
 ## 새로 정한 것
 
 - **삭제 대기 중인 할 일의 알림 「완료」는 아무것도 하지 않는다.** 안내 없이 두고 알림을 남긴다. 앱이 켜져 있을 때는 ↶ 뒤에 다시 누르면 완료한다. 5C 계약 문서는 고치지 않았다.
