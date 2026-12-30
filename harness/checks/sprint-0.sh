@@ -61,7 +61,15 @@ print('b', ok_b)
 def names(root, tag): return sorted(x.get(A + 'name') for x in root.find('application').findall(tag))
 def meta(root): return sorted((m.get(A + 'name'), m.get(A + 'value')) for m in root.find('application').findall('meta-data'))
 c_perm = len(perms_old) == 6 and all(p in perms_cur for p in perms_old)
-c_recv = len(names(old, 'receiver')) == 2 and names(old, 'receiver') == names(cur, 'receiver')
+# 5C 에서 옮김: 계약 5C 결정 D-가((나) 갈래, 2026-12-26 사람 허락)가 부팅 수신기를 플러그인 것을 상속한 .ReminderBootReceiver 로 바꾼다.
+# 허용하는 차이는 그 이름 하나뿐이다. 다른 속성·받는 동작 목록·다른 수신기는 그대로여야 하고, Kotlin 은 플러그인 수신기를 상속해야 한다.
+BOOT, OURS = 'com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver', '.ReminderBootReceiver'
+def recv(r):
+    return sorted((BOOT if x.get(A + 'name') == OURS else x.get(A + 'name'), sorted((k, v) for k, v in x.attrib.items() if k != A + 'name'),
+                   sorted((c.tag, c.get(A + 'name')) for c in x.iter() if c is not x)) for x in r.find('application').findall('receiver'))
+kt = open(f'{root}/app/android/app/src/main/kotlin/io/github/ppnavillera/halilapp/ReminderBootReceiver.kt', encoding='utf-8').read() if OURS in names(cur, 'receiver') else ''
+c_recv = len(names(old, 'receiver')) == 2 and names(old, 'receiver').count(BOOT) == 1 and recv(old) == recv(cur) and \
+    (OURS not in names(cur, 'receiver') or ': ScheduledNotificationBootReceiver()' in kt)
 c_serv = any('ForegroundService' in (n or '') for n in names(old, 'service')) and names(old, 'service') == names(cur, 'service')
 c_emb = ('flutterEmbedding', '2') in meta(old) and ('flutterEmbedding', '2') in meta(cur)
 print('c', c_perm, c_recv, c_serv, c_emb, f'perm_old={len(perms_old)} receivers={len(names(cur, "receiver"))} services={names(cur, "service")}')

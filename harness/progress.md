@@ -3,6 +3,17 @@
 새 세션은 이 파일부터 읽습니다. 최신 항목이 위에 옵니다.
 
 ## 현재 상태
+- **2026-12-30 5C 통과 확인과 main 합치기 (사람 결정):** `before-merge-5c`(`b733d4c`) 태그 뒤 `sprint-5c` 를 `--ff-only` 로 main 에 합침. 같은 커밋이라 시험은 다시 돌리지 않음. push 안 함.
+  - **H4 인정.**
+  - **A57(놓친 알림이 많을 때): 묶는 쪽으로 결정. 고치는 것은 6A 창.**
+  - **B17: 6A-1 까지 합친 앱으로 한 번만 잰다.**
+- **2026-12-30 5C 정식 판정 2회차: 통과** (평가 `harness/evaluations/sprint-5C.md`, `1861760`). ITEM-180~184·524 `passes: true`. `run-all.sh` 종료 0(OK 26·FAIL 0·SKIP 41). push·main 합치기 안 함.
+  - **사람 결정**: A57(놓친 알림 60개 중 11개는 안 뜨고 예약에서도 빠짐 — 묶음 알림 여부), H4(에이전트가 다시 띄운 에뮬레이터 상태 인정 여부). **측정**: B17 다시 재야 함(안 잼).
+- **2026-12-30 5C 검수 1회차 실패와 수정 (generator, 재판정 전):**
+  - **판정**: 실패. 필수 수정 2건(이름·주석뿐, 앱 동작 결함은 찾지 못함). ITEM-180·181·182·183·184·524 는 passes true (`harness/evaluations/sprint-5C.md`)
+  - **고친 것**: ① § 없는 시험 이름 11개 (`schedule_reconcile_test.dart` 의 `5C-1 결정` group 에 `§5.10.3 · 00 §8.4`, `reminder_scheduler_test.dart` 의 `E2` 시험에 `§5.10.3`) ② `reminderWebCheckInterval` 주석에 `(새로 정함)`. 값·본문 그대로
+  - **확인**: analyze 0, 두 시험 파일 66개 통과(§ 없는 이름 0), `sprint-2.sh` A13 의 검사 로직 통과. 전체 회귀·`run-all.sh`·빌드는 돌리지 않음(재판정에서). 평가자가 옮긴 옛 검사도 전체를 처음부터 다시 돌린 적 없음
+  - **남은 사람 결정·측정**: A57 (놓친 알림 60개 가운데 49개만 뜨고 11개는 예약도 지워져 사라짐. 묶음 알림 여부), B17 다시 재야 함(재지 않음), H4 인정 여부
 - **2026-12-30 5C 단계 8(웹)·9(전체 점검) (generator, 판정 전. 5C 구현 단계는 끝, 남은 것: 평가자 정식 판정):**
   - **만든 것**: `platform/notifications/web_reminder_notifier.dart`(순수 Dart, 예약 목록·1분 확인·가장 가까운 시각 타이머) + `web/notifications_web.dart`(`dart:js_interop`: `Notification`·`localStorage`·Web Locks, 새 패키지 없음). `ReminderNotifier` 에 `window`(웹 24시간)·`replanTicks`(웹 1분) 추가, `ReminderScheduler` 가 둘을 씀. 알림 선택 창에 「웹은 탭이 열려 있을 때만 알림」(웹만). 정책 `reminderWebCheckInterval` 1분, `reminderWebShownMemory` 30일. 웹 알림은 제목만(「놓친 할일」 본문 없음), 단추 없음. 커밋 `e97f4d5`~`488a2ce`
   - **찾아 고친 것**: 탭 둘이 같은 알림의 `Notification` 을 두 번 만듦(W-D2, 두 번째 실행에서). `localStorage` 가 잠금 안에서도 다른 탭에 늦게 보일 수 있어, 알림마다 잠금을 띄운 탭이 쥔다(`488a2ce`). 태그가 같아 화면에는 하나였을 것

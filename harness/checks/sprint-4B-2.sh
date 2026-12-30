@@ -266,6 +266,10 @@ keep['main runApp 앞 await 수'] = main_base == main_now
 names_base = set(re.findall(r"(?:test|testWidgets|group)\(\s*'([^']+)'", ''.join(show(BASE, f) for f in sh('git', 'ls-tree', '-r', '--name-only', BASE, 'app/test').split() if f.endswith('_test.dart'))))
 names_now = set(re.findall(r"(?:test|testWidgets|group)\(\s*'([^']+)'", ''.join(read(f) for f in sh('git', 'ls-files', 'app/test').split() if f.endswith('_test.dart'))))
 gone = sorted(names_base - names_now)
+# 5C 에서 옮김: 주기 작업 취소가 logOut 에서 세션 끝으로 갔다(계약 5C A54·S14). 아래 두 이름은 더 넓은 시험 둘이 대신한다. 그 둘이 있을 때만 뺀다.
+Q76_OLD = {'00 §8.1 Q76 임시 logOut 은 signOut 다음에 주기 작업 취소를 한 번 부른다', '00 §8.1 Q76 임시 logOut 은 주기 동기화가 없는 플랫폼(웹)에서도 signOut 만 하고 끝난다'}
+Q76_NEW = {'00 §8.1 Q76 임시 · 5C 세션이 지워진 채 signOut 이 던져도 주기 작업은 취소한다', '§1 A36 S14 signOut 이 던졌어도 세션이 지워졌으면 알림과 주기 작업이 남지 않는다'}
+if Q76_NEW <= names_now: gone = [n for n in gone if n not in Q76_OLD]
 open(os.path.join(ART, 'sprint-4B-2-test-names-gone.log'), 'w', encoding='utf-8').write('\n'.join(gone) + '\n')
 called = [n for n in gone if re.search(r'SAVE-A11Y|Q61|Q65|Q69|Q70|Q71|Q73|Q76|B §4\.4 폭', n)]
 if all(keep.values()) and not called:

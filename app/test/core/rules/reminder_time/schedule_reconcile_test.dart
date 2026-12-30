@@ -560,7 +560,7 @@ void main() {
     });
   });
 
-  group('5C-1 결정(2026-12-29): 시간대를 옮겨 이미 지난 벽시계', () {
+  group('§5.10.3 · 00 §8.4 5C-1 결정(2026-12-29): 시간대를 옮겨 이미 지난 벽시계', () {
     setUpAll(initZones);
 
     final floating = [task('t1', floating: true)];

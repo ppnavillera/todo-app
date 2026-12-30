@@ -319,8 +319,8 @@ def rel_ms(s):
     sign = -1 if m.group(1) == '-' else 1
     d = lambda g, u: int(g[:-len(u)]) if g else 0
     return sign * (d(m.group(2), 'd') * 86400000 + d(m.group(3), 'h') * 3600000 + d(m.group(4), 'm') * 60000 + d(m.group(5), 's') * 1000 + d(m.group(6), 'ms'))
-def jobs():
-    """[(번호, earliest 기기 epoch ms 또는 None, 블록)] — 이 패키지의 WorkManager 작업만. 덤프 앞뒤 기기 시각의 가운데를 기준으로 쓴다."""
+def all_jobs():
+    """[(번호, earliest 기기 epoch ms 또는 None, 블록)] — 이 패키지의 WorkManager 작업 전부. 덤프 앞뒤 기기 시각의 가운데를 기준으로 쓴다."""
     rc, o, _ = adb('shell', 'date +%s%3N; dumpsys jobscheduler ' + PKG + '; date +%s%3N', timeout=60)
     lines = o.strip().splitlines()
     t0, t1 = int(lines[0]), int(lines[-1])
@@ -331,9 +331,19 @@ def jobs():
         blk = body[m.start(): starts[i + 1].start() if i + 1 < len(starts) else len(body)]
         e = re.search(r'Run time: earliest=([+-][\dhdms]+|none)', blk)
         earliest = (t0 + t1) // 2 + rel_ms(e.group(1)) if e and e.group(1) != 'none' else None
+        con = re.search(r'Required constraints:(.*)', blk)
         lat = re.search(r'Minimum latency: (\S+)', blk)
-        out_.append((int(m.group(1)), earliest, lat.group(1) if lat else None))
+        out_.append((int(m.group(1)), earliest, lat.group(1) if lat else None, 'CONNECTIVITY' in (con.group(1) if con else '')))
     return out_, t1 - t0
+
+# 5C 검수에서 갱신(2026-12-30): 5C 계약 D-나(사람 허락)로 네트워크 조건 없는 둘째 주기 작업(알림만 맞춤)이 생겨 작업이 2개다.
+# 이 파일의 기준은 모두 당겨오기 작업의 것이므로 **연결 조건(CONNECTIVITY)이 있는 작업**만 고른다. 한계값·표지·「정확히 1개」 단정은 그대로다.
+# 약해지지 않게 전체 개수도 본다: 당겨오기 1개일 때 조건 없는 것도 정확히 1개, 당겨오기 0개면 전체도 0개. 어긋나면 멈춘다(앱 실패).
+def jobs():
+    js, dur = all_jobs()
+    pull = [j[:3] for j in js if j[3]]; other = [j for j in js if not j[3]]
+    if len(other) != len(pull): raise AssertionError(f'작업 구성이 어긋남: 연결 조건 있는 것 {len(pull)}개, 없는 것 {len(other)}개(같은 수여야)')
+    return pull, dur
 
 # ── logcat ───────────────────────────────────────────────────────────────────────────────────────
 def lc_lines():

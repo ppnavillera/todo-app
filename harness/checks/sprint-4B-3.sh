@@ -99,6 +99,9 @@ fonts_same = re.findall(r'^  fonts:.*', pb, re.S | re.M) == re.findall(r'^  font
 # 5A 를 합친 뒤 갱신(CLAUDE.md §8 2026-12-24 허락, flutter_localizations): 작업 트리 = END 의 pubspec 에 아래 두 줄만 더한 것. 나머지는 글자까지 같아야 한다.
 # END 와 똑같거나(그 줄이 없음) 두 번 들어 있거나 다른 줄이 하나라도 다르면 실패다.
 LOC = '  flutter_localizations:\n    sdk: flutter\n'
+# 5C 에서 옮김: 계약 5C 10장이 flutter_local_notifications 를 22.3.3 으로 고정한다(부팅 수신기가 플러그인의 저장 모양에 기댐). 그 한 줄의 ^ 만 다를 수 있다.
+PIN_OLD, PIN_NEW = '  flutter_local_notifications: ^22.3.3\n', '  flutter_local_notifications: 22.3.3\n'
+if pe.count(PIN_OLD) == 1 and pw.count(PIN_NEW) == 1: pw = pw.replace(PIN_NEW, PIN_OLD, 1)
 wt_same = pw.count(LOC) == 1 and LOC not in pe and pw.replace(LOC, '', 1) == pe and 'flutter_localizations' in deps(pw, 'dependencies')
 def lock_direct(text):
     out = set()

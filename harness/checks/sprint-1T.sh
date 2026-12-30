@@ -120,17 +120,21 @@ fi
 # --- A29 (파일): lib/dev 가 그대로 남아 있음 --------------------------------------------------------------
 # 5A·5B 를 합친 뒤 갱신: 허락된 변경은 0c34534(5A 계약 1장 시간대, 결정 ④: 시간대 데이터 준비를 한 곳으로)와 328a96b(보안 S1, 2026-12-26 사람 결정, progress.md)의
 #   두 파일뿐이다. 그 커밋까지의 내용은 그 둘로 고정하고, 그 뒤에 lib/dev 가 한 줄이라도 바뀌면 실패한다.
+# 5C 검수에서 갱신: 5C 계약(「깨지는 것이 예정된 옛 시험」)이 알림 확인 화면(notification_probe.dart)과 probe_home 의 그 칸만 지우게 했고 838cebe 가 그 일을 했다.
+#   그 커밋의 lib/dev 변경이 「그 파일 삭제 + probe_home.dart 에서 줄 7개 삭제·추가 0」 뿐인지 보고, 그 뒤로는 다시 한 줄도 바뀌면 실패한다.
 DEV_OK=328a96b
+DEV_5C=838cebe
+dev_5c="$(git diff --numstat "$DEV_OK" "$DEV_5C" -- app/lib/dev | tr '\t' ' ' | tr '\n' ';')"
 dev_allowed="$(git diff --name-status "$BASE" "$DEV_OK" -- app/lib/dev | tr '\t' ' ' | sort | tr '\n' ';')"
 dev_commits="$(git log --format=%h --abbrev=7 "$BASE..$DEV_OK" -- app/lib/dev | sort | tr '\n' ' ')"
-dev_after="$(git diff --name-only "$DEV_OK" -- app/lib/dev)"; dev_after_rc=$?
+dev_after="$(git diff --name-only "$DEV_5C" -- app/lib/dev)"; dev_after_rc=$?
 dev_changed="$(printf '%s' "$dev_after" | grep -c . || true)"
 dev_files="$(ls "$APP/lib/dev/"*.dart | wc -l | tr -d ' ')"
-if [ "$dev_after_rc" = 0 ] && [ "$dev_changed" = 0 ] && [ "$dev_files" -ge 9 ] && [ "$dev_commits" = "0c34534 328a96b " ] &&
+if [ "$dev_after_rc" = 0 ] && [ "$dev_changed" = 0 ] && [ "$dev_files" = 8 ] && [ "$dev_5c" = "0 216 app/lib/dev/notification_probe.dart;0 7 app/lib/dev/probe_home.dart;" ] && [ "$dev_commits" = "0c34534 328a96b " ] &&
   [ "$dev_allowed" = "M app/lib/dev/notification_probe.dart;M app/lib/dev/supabase_probe_auth.dart;" ]; then
-  pass A29 "lib/dev 파일 ${dev_files}개: ${BASE} 이후 바뀐 것은 허락된 커밋 둘(0c34534·328a96b)의 두 파일뿐이고 ${DEV_OK} 뒤로 작업 트리까지 그대로 (경로 /dev·/reset-password 열림은 위젯 테스트·sprint-0-web.mjs 가 확인)"
+  pass A29 "lib/dev 파일 ${dev_files}개: ${BASE} 이후 바뀐 것은 허락된 커밋 둘(0c34534·328a96b)의 두 파일과 5C 의 알림 확인 화면 삭제(${DEV_5C})뿐이고 그 뒤로 작업 트리까지 그대로 (경로 /dev·/reset-password 열림은 위젯 테스트·sprint-0-web.mjs 가 확인)"
 else
-  fail A29 "lib/dev: ${DEV_OK} 뒤 변경 $dev_changed(rc $dev_after_rc), 그 전 변경 [$dev_allowed] 커밋 [$dev_commits], 파일 $dev_files"
+  fail A29 "lib/dev: ${DEV_5C} 뒤 변경 $dev_changed(rc $dev_after_rc), 5C 변경 [$dev_5c], 그 전 변경 [$dev_allowed] 커밋 [$dev_commits], 파일 $dev_files"
 fi
 
 # --- A31: pubspec 추가 패키지, features 의 플랫폼 분기 없음 --------------------------------------------------
