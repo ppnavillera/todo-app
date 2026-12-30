@@ -533,6 +533,7 @@ Future<bool> openBulkQuickDate(
   final shown = stillShown(ids);
   final bulk = session.engine.beginBulk(shown);
   var failed = ids.length - shown.length;
+  var reminding = false;
   for (final id in shown) {
     final row = seen[id];
     if (row == null) {
@@ -560,10 +561,17 @@ Future<bool> openBulkQuickDate(
       if (saved == ScheduleSaveResult.conflict ||
           saved == ScheduleSaveResult.unavailable) {
         failed++;
+      } else if (saved == ScheduleSaveResult.saved &&
+          draft.date.start != null &&
+          draft.reminders.isNotEmpty) {
+        reminding = true;
       }
     } on Object {
       failed++;
     }
+  }
+  if (reminding) {
+    session.noteReminderSaved(); // 권한 요청·안내는 한 번 (B-flutter §4.1)
   }
   await session.engine.endBulk(bulk, failed: failed);
   return true;
