@@ -158,7 +158,8 @@ try {
   watch(page, 'main');
   const t0 = Date.now();
   await openFlutter(page, DEV_HOME, { limitMs: LOAD_LIMIT });
-  const tiles = ['한글 입력', 'drift 저장', '알림·정확한 알람', '포그라운드 서비스', 'Supabase 로그인·재설정'];
+  // 5C 에서 옮김: 알림 확인용 화면은 계약 5C 에서 지웠다(실제 알림이 대신한다). 나머지 넷은 그대로 있어야 하고, 지운 칸은 없어야 한다.
+  const tiles = ['한글 입력', 'drift 저장', '포그라운드 서비스', 'Supabase 로그인·재설정'];
   const tileRes = await waitFor(async () => {
     const missing = [];
     for (const t of tiles) {
@@ -166,7 +167,9 @@ try {
     }
     return { ok: missing.length === 0, missing };
   });
-  if (tileRes.ok) pass('A14', `첫 화면에 확인 칸 5개(기존 4 + Supabase) 있음 (${Date.now() - t0}ms)`);
+  const gone = await page.getByRole('button', { name: /^알림·정확한 알람/ }).count();
+  if (tileRes.ok && gone !== 0) fail('A14', `5C 에서 지운 알림 확인 칸이 남아 있음 ${gone}`);
+  else if (tileRes.ok) pass('A14', `첫 화면에 확인 칸 4개(기존 3 + Supabase) 있음, 지운 알림 칸 없음 (${Date.now() - t0}ms)`);
   else fail('A14', `첫 화면 칸 없음: ${tileRes.missing.join(', ')} → ${await shot(page, 'a14-home')}`);
 
   // 4A-1 검수에서 갱신: A8 이 예외로 끝나도 A9 (가)(나) 는 따로 판정한다(예외는 A8 FAIL 로 적고 이어 간다).

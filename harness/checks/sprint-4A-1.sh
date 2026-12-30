@@ -227,10 +227,12 @@ if 'Q61·Q73' not in inbox or inbox.count('Q61') < 2: bad59.append('Q61·Q73 주
 if not re.search(r"Semantics\(\s*label:\s*'저장',\s*container:\s*true", inbox): bad59.append("저장 Semantics container: true")
 if 'Q72 임시' not in read('app/lib/app/auth_gate.dart'): bad59.append('auth_gate Q72 임시')
 # 5A·5B 를 합친 뒤 갱신: 허락된 변경은 0c34534(5A 계약 1장 시간대, 결정 ④)·328a96b(보안 S1, 2026-12-26 사람 결정)의 두 파일뿐. 그 뒤로 작업 트리까지 바뀐 것이 없어야 한다.
-DEV_OK = '328a96b'
+# 5C 검수에서 갱신: 5C 계약이 정한 알림 확인 화면 삭제(838cebe: 그 파일 삭제 + probe_home.dart 에서 7줄 삭제)만 더 허락하고, 그 뒤로 바뀐 것이 없어야 한다.
+DEV_OK = '328a96b'; DEV_5C = '838cebe'
+dev_5c = sh('git', 'diff', '--numstat', DEV_OK, DEV_5C, '--', 'app/lib/dev').split()
 dev_st = sorted(sh('git', 'diff', '--name-status', BASE, DEV_OK, '--', 'app/lib/dev').split('\n'))
 dev_ci = sorted(sh('git', 'log', '--format=%h', '--abbrev=7', f'{BASE}..{DEV_OK}', '--', 'app/lib/dev').split())
-if [x for x in dev_st if x] != ['M\tapp/lib/dev/notification_probe.dart', 'M\tapp/lib/dev/supabase_probe_auth.dart'] or dev_ci != ['0c34534', '328a96b'] or sh('git', 'diff', '--name-only', DEV_OK, '--', 'app/lib/dev').strip():
+if [x for x in dev_st if x] != ['M\tapp/lib/dev/notification_probe.dart', 'M\tapp/lib/dev/supabase_probe_auth.dart'] or dev_ci != ['0c34534', '328a96b'] or dev_5c != ['0', '216', 'app/lib/dev/notification_probe.dart', '0', '7', 'app/lib/dev/probe_home.dart'] or sh('git', 'diff', '--name-only', DEV_5C, '--', 'app/lib/dev').strip():
     bad59.append(f'lib/dev 바뀜 {dev_st} {dev_ci}')
 for f in ('app/lib/data/sync/background_pull.dart', 'app/lib/platform/background_sync/android/background_sync_android.dart'):
     if 'Q76' not in read(f): bad59.append(f'{f} Q76')
