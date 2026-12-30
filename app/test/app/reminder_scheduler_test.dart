@@ -226,7 +226,7 @@ void main() {
     expect(bed.alarms, hasLength(1));
   });
 
-  test('E2 읽지 못한 일정의 예약은 지우지 않는다', () async {
+  test('§5.10.3 E2 읽지 못한 일정의 예약은 지우지 않는다', () async {
     await bed.put(reminderRow('t1'));
     bed.scheduler().start();
     await bed.drain();
