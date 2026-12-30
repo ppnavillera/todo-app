@@ -558,6 +558,36 @@ extension SyncEngineReject on SyncEngine {
     return true;
   }
 
+  /// 가려져 알린 항목의 보관 글을 마지막에 친 [title] 로 바꾼다 (트랜잭션 안에서 부른다). 그런 줄이 있고 할 일이 아직
+  /// 체크리스트가 아니면 true. 안내는 다시 하지 않는다.
+  Future<bool> _refreshHiddenText(String itemId, String title) async {
+    final item = await _store.getRow('checklist_items', itemId);
+    if (item == null) {
+      return false;
+    }
+    final task = await _store.getRow('tasks', '${item['task_id']}');
+    if (task == null || task['kind'] == 'checklist') {
+      return false;
+    }
+    for (final entry in await _store.queueEntries()) {
+      final held = entry.payload[_heldKey];
+      if (entry.status == queueHeld &&
+          entry.payload[_hiddenItemKey] == true &&
+          entry.payload['id'] == itemId &&
+          held is Map) {
+        await _store.replaceQueueEntry(
+          entry.seq,
+          payload: {
+            ...entry.payload,
+            _heldKey: {...held, 'title': title},
+          },
+        );
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// 함께 지워지는 체크 항목의 글을 보관한다 (트랜잭션 안에서 부른다).
   Future<void> _holdItemsOf(String taskId) async {
     for (final item in await _liveItems(taskId)) {

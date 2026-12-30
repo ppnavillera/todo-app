@@ -356,5 +356,105 @@ void main() {
       expect(await bed.held('title'), isEmpty);
       await bed.dispose();
     });
+
+    test('거절돼 남은 항목이 남의 전환 뒤 다시 보내져 성공하면 안내·보관 한 번', () async {
+      final bed = await ConflictBed.start();
+      // 가짜 서버는 같은 쓰기의 다시 보내기에 같은 오류를 돌려준다.
+      bed.h.remote.insertRowErrors.add(
+        const RemoteException(status: 400, message: 'LIMIT_EXCEEDED'),
+      );
+      final (_, id) = await bed.h.engine.addChecklistItem('x', '계란');
+      await bed.h.engine.idle();
+      await bed.h.engine.flush(force: true);
+      await bed.h.engine.idle();
+      otherSwitches(bed);
+      await pull(bed);
+      await pull(bed);
+      expect(hiddenNotices(bed), isEmpty);
+      await bed.h.engine.resendKept(['x']);
+      await bed.h.engine.idle();
+      await bed.h.engine.flush(force: true);
+      await bed.h.engine.idle();
+      expect(bed.serverValue('checklist_items', id!, 'title'), '계란');
+      await pumpEventQueue();
+      await pull(bed);
+      await pull(bed);
+      await expectTold(bed, id);
+      await bed.dispose();
+    });
+
+    test('알린 뒤에 고친 항목 글은 안내 없이 보관 글을 갱신한다', () async {
+      final bed = await ConflictBed.start();
+      final id = await addOffline(bed);
+      otherSwitches(bed);
+      await pull(bed);
+      await bed.h.engine.renameChecklistItem(id, '계란 열 개', autosave: true);
+      await bed.h.engine.idle();
+      await back(bed);
+      await pull(bed);
+      expect(hiddenNotices(bed), [id]);
+      expect(await bed.held('title'), ['계란 열 개']);
+      await bed.dispose();
+    });
+
+    test('알린 뒤에 화면이 맡긴 항목 글도 안내 없이 보관 글을 갱신한다', () async {
+      final bed = await ConflictBed.start();
+      final id = await addOffline(bed);
+      otherSwitches(bed);
+      await pull(bed);
+      final before = bed.kinds.length;
+      await bed.h.engine.keepTypedItem('x', '계란 열 개', itemId: id);
+      await pumpEventQueue();
+      expect(bed.kinds.length, before);
+      expect(await bed.held('title'), ['계란 열 개']);
+      await bed.dispose();
+    });
+
+    test('내 체크리스트 전환이 거절되면 더한 항목 글은 보관하고 「다른 기기에서 바뀜」은 없다', () async {
+      final bed = await ConflictBed.start(kind: 'text', content: '우유');
+      bed.h.remote.rpcErrors.add(const RemoteException.network());
+      await bed.h.engine.switchToChecklist('x');
+      await bed.h.engine.idle();
+      final id = await addOffline(bed);
+      bed.h.remote.rpcErrors.add(
+        const RemoteException(status: 400, message: 'LIMIT_EXCEEDED'),
+      );
+      await back(bed);
+      await back(bed);
+      expect(bed.kinds, [SyncNoticeKind.saveFailed]);
+      expect(await bed.held('title'), ['계란']);
+      expect(bed.serverValue('tasks', 'x', 'kind'), 'text');
+      expect(id, isNotEmpty);
+      await bed.dispose();
+    });
+
+    test('내 체크리스트 전환이 version 충돌로 버려져도 「다른 기기에서 바뀜」은 전환의 것 하나다', () async {
+      final bed = await ConflictBed.start(kind: 'text', content: '우유');
+      bed.h.remote.rpcErrors.add(const RemoteException.network());
+      await bed.h.engine.switchToChecklist('x');
+      await bed.h.engine.idle();
+      await addOffline(bed);
+      bed.other('tasks', 'x', {'title': '장 보기'});
+      await back(bed);
+      await back(bed);
+      expect(hiddenNotices(bed), isEmpty);
+      expect(await bed.held('title'), ['계란']);
+      await bed.dispose();
+    });
+
+    test('가려진 항목의 보관 줄이 있어도 할 일 삭제는 그대로 확정된다', () async {
+      final bed = await ConflictBed.start();
+      await addOffline(bed);
+      otherSwitches(bed);
+      await back(bed);
+      await pull(bed);
+      expect(await bed.held('title'), ['계란']);
+      await bed.h.engine.deleteTask('x');
+      await bed.h.engine.idle();
+      await back(bed);
+      expect(bed.serverValue('tasks', 'x', 'deleted_at'), isNotNull);
+      expect(await bed.held('title'), ['계란']);
+      await bed.dispose();
+    });
   });
 }

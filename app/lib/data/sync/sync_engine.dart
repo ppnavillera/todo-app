@@ -1799,6 +1799,7 @@ class SyncEngine {
       try {
         await _send(next, await _deletionsMark());
         await _store.removeQueueEntry(next.seq);
+        await _noteSentItem(next);
         await _settleBulks();
         refreshed = false;
         unawaited(pull()); // 내 쓰기가 성공했다 (00 §8.1 당겨오는 때 「내 쓰기 뒤」)
@@ -3061,6 +3062,9 @@ class SyncEngine {
         if (payload['name'] == _modeSwitchRpcName && targetRow != null) {
           await _compareEditsAfterSwitch(entry, targetRow);
         }
+        if (!reachedGoal) {
+          await _holdUnderFailedSwitch(entry, rows, later);
+        }
         // 행 저장과 항목 지우기가 한 트랜잭션이다: 사이에 당겨오기가 끼면 끝난 삭제를 다시 입힌다.
         await _store.removeQueueEntry(entry.seq);
       },
@@ -3245,6 +3249,7 @@ class SyncEngine {
           }
         }
         await _holdOrRemove(entry, held, code);
+        await _holdUnderFailedSwitch(entry, rows, later);
       },
     );
     if (!stored) {

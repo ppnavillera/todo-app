@@ -255,6 +255,61 @@ extension SyncEngineDetail on SyncEngine {
     _switchedAway.clear();
   }
 
+  /// 체크 항목 넣기가 성공했다. 거절돼 남았던 항목은 그사이 남이 글 모드로 바꿨을 때 [_collectSwitchedAway] 가 지나쳤다:
+  /// 이때 할 일이 체크리스트가 아니면 다음 당겨오기에서 본다 (Q220).
+  Future<void> _noteSentItem(QueueEntry entry) async {
+    if (entry.kind != queueInsertRow ||
+        entry.payload['table'] != 'checklist_items') {
+      return;
+    }
+    final row = entry.payload['row']! as Map;
+    final id = row['id']! as String;
+    _addedItems.add(id);
+    final task = await _store.getRow('tasks', row['task_id']! as String);
+    if (task != null && task['kind'] != 'checklist') {
+      _newItems.add(id);
+    }
+  }
+
+  /// 내 체크리스트 전환([entry])이 거절·충돌로 버려져 글 모드로 돌아간다: 그 뒤에 더해 아직 보내지 않은 항목은 안 보이게
+  /// 된다. 남이 바꾼 것이 아니므로 「다른 기기에서 바뀜」 없이 글만 보관한다(전환의 안내는 따로 난다). 서버 행을 넣는
+  /// 트랜잭션 안에서 부른다.
+  Future<void> _holdUnderFailedSwitch(
+    QueueEntry entry,
+    List<_ServerRow> rows,
+    List<QueueEntry> later,
+  ) async {
+    if (entry.kind != queueRpc ||
+        entry.payload['name'] != 'switch_task_to_checklist') {
+      return;
+    }
+    final taskId = (entry.payload['target'] as Map?)?['id'];
+    final server = rows
+        .where((r) => r.table == 'tasks' && r.id == taskId)
+        .firstOrNull
+        ?.row;
+    if (server == null || server['kind'] == 'checklist') {
+      return; // 남이 체크리스트로 바꿨으면 항목은 보인다.
+    }
+    for (final other in later) {
+      if (other.kind != queueInsertRow ||
+          other.payload['table'] != 'checklist_items' ||
+          (other.payload['row']! as Map)['task_id'] != taskId) {
+        continue;
+      }
+      final added = other.payload['row']! as Map;
+      final id = added['id']! as String;
+      final item = await _store.getRow('checklist_items', id);
+      if (item == null || item['deleted_at'] != null) {
+        continue;
+      }
+      final text = _textOf('checklist_items', id, item);
+      if (text != null) {
+        await _holdText('checklist_items', id, text, hiddenItem: true);
+      }
+    }
+  }
+
   /// 당겨와 처음 본 항목([_newItems])과, 남 때문에 글 모드·노트가 된 할 일([_switchedAway])의 살아 있는 항목 가운데
   /// 이 기기가 더한 것([_addedItems]·보내지 않은 넣기) 중, 화면에 안 보이는 것의 글을 보관하고 알린다 (사람 결정 2026-12-26·12-30, Q220). 모드를 바꾼 기기가 보지 못한 항목이다:
   /// 그 기기가 더했거나 이 기기가 끊긴 채 더했다. 본문에는 붙이지 않고 항목도 지우지 않는다. 글이 본문의 한 줄에 있으면
@@ -454,6 +509,7 @@ extension SyncEngineDetail on SyncEngine {
       await deleteChecklistItem(itemId);
       return;
     }
+    await _store.transaction(() => _refreshHiddenText(itemId, text));
     await updateRow(
       'checklist_items',
       itemId,
@@ -469,8 +525,20 @@ extension SyncEngineDetail on SyncEngine {
     String id,
     Map<String, Object?> text,
   ) async {
-    await _store.transaction(() => _holdText(table, id, text));
-    _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
+    var refreshed = false;
+    await _store.transaction(() async {
+      final title = text['title'];
+      refreshed =
+          table == 'checklist_items' &&
+          title is String &&
+          await _refreshHiddenText(id, title);
+      if (!refreshed) {
+        await _holdText(table, id, text);
+      }
+    });
+    if (!refreshed) {
+      _notice(SyncNoticeKind.changedElsewhere, table: table, rowId: id);
+    }
   }
 
   /// 화면에서 치던 체크 항목 글을 저장할 수 없게 됐다(항목이 지워졌다, 할 일이 글 모드·휴지통·보관·영구 삭제됐다): 보관하고
@@ -488,6 +556,9 @@ extension SyncEngineDetail on SyncEngine {
     final id = itemId ?? _newId();
     var notify = false;
     await _store.transaction(() async {
+      if (await _refreshHiddenText(id, text)) {
+        return; // 이미 알린 가려진 항목이다.
+      }
       final item = await _store.getRow('checklist_items', id);
       if (item != null && sameText(item['title'], text)) {
         return;
