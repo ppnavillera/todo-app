@@ -90,6 +90,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
           center: taps,
           store: _session.store,
           engine: _session.engine,
+          actions: _session.actions,
+          restored: _session.restored,
           scheduler: _session.scheduler,
           userId: _session.userId,
           alive: () => mounted && !_session.ended,

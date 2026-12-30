@@ -17,6 +17,7 @@ import '../data/local/local_store.dart';
 import '../data/sync/session_link.dart';
 import '../data/sync/sync_engine.dart';
 import '../platform/notifications/reminder_notifier.dart';
+import 'task_actions.dart';
 
 /// 기기 전용 값의 열쇠: 처리한 누름의 목록(JSON).
 const String deviceValueHandledTaps = 'handledTaps';
@@ -128,6 +129,8 @@ Future<void> handleReminderTap(
   required ReminderTapCenter center,
   required LocalStore store,
   required SyncEngine engine,
+  required TaskActions actions,
+  required Future<void> restored,
   required Scheduler scheduler,
   required String userId,
   required bool Function() alive,
@@ -140,6 +143,7 @@ Future<void> handleReminderTap(
     if (queued.replayable && (await _handledIn(store)).contains(key)) {
       return;
     }
+    await restored; // 앞 실행이 확정하다 만 삭제가 로컬에 반영된 뒤에 본다
     // 다른 기기에서 지운 것을 알려면 당겨온 뒤에 본다. 끊겨 있으면 곧 끝난다.
     try {
       await boundedWait(
@@ -164,10 +168,14 @@ Future<void> handleReminderTap(
     }
     if (row == null || row['deleted_at'] != null) {
       gone();
+    } else if (await actions.isPendingDeleteNow(payload!.taskId)) {
+      // 지우려는 할 일: 아무것도 하지 않는다. 「완료」 알림은 남긴다(↶ 뒤에 다시 누를 수 있다).
+      center.forget(tap);
+      return;
     } else if (tap.done) {
-      await engine.completeTask(payload!.taskId);
+      await actions.complete(payload.taskId); // ↶ 대상이 되고, 삭제 대기 하위는 닫지 않는다
     } else {
-      openDetail(payload!.taskId);
+      openDetail(payload.taskId);
     }
     await rememberReminderTaps(store, [key]);
     // 「완료」를 누른 알림은 저절로 지워지지 않는다.

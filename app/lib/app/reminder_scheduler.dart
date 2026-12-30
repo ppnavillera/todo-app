@@ -6,6 +6,8 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show Listenable;
+
 import '../core/clock/clock.dart';
 import '../core/clock/scheduler.dart';
 import '../core/rules/policies/policies.dart';
@@ -28,6 +30,8 @@ class ReminderScheduler {
     required this.clock,
     required this.scheduler,
     required this.timeZones,
+    this.hidden,
+    this.hiddenChanges,
   });
 
   final ReminderNotifier notifier;
@@ -36,6 +40,12 @@ class ReminderScheduler {
   final Clock clock;
   final Scheduler scheduler;
   final AppTimeZones timeZones;
+
+  /// 저장소에는 아직 살아 있지만 알림을 걸지 않을 행: 삭제 대기·확정 중인 것과 그 자손 (§5.11.7, 6A D1).
+  final Set<String> Function(List<JsonRow> tasks)? hidden;
+
+  /// [hidden] 이 달라질 수 있을 때 알린다: 저장소가 바뀌지 않아도 다시 맞춘다 (삭제 대기, ↶).
+  final Listenable? hiddenChanges;
 
   /// 앞 묶음이 다른 계정이었다: 처음 맞추기 전에 예약과 떠 있는 알림을 모두 지운다. [start] 전에 정한다.
   bool clearFirst = false;
@@ -57,8 +67,8 @@ class ReminderScheduler {
 
   /// 세션 시작. 할 일 읽기는 여기서 바로 건다(큰 당겨오기의 트랜잭션 뒤에 서지 않게). 계산은 [zoneReady] 뒤에 한다.
   void start({Future<void>? zoneReady}) {
-    if (_started) {
-      return;
+    if (_started || _stopped) {
+      return; // 멈춘 뒤의 시작은 로그아웃 표시를 지우지 않는다
     }
     _started = true;
     _preloaded = store.allRows('tasks')..ignore();
@@ -71,6 +81,7 @@ class ReminderScheduler {
         .watchRows('tasks')
         .listen((_) => _requestSoon(), onError: (Object _) {});
     timeZones.addListener(_requestSoon);
+    hiddenChanges?.addListener(_requestSoon);
     _ticks = notifier.replanTicks.listen((_) => unawaited(request()));
     unawaited(request());
   }
@@ -139,6 +150,7 @@ class ReminderScheduler {
     _later?.cancel();
     _later = null;
     timeZones.removeListener(_requestSoon);
+    hiddenChanges?.removeListener(_requestSoon);
     final rows = _rows;
     final ticks = _ticks;
     _rows = null;
@@ -203,7 +215,11 @@ class ReminderScheduler {
       await notifier.cancelAll(); // 떠 있는 앞 사람의 알림까지 지운다
       pending = const [];
     }
-    final input = reminderSourcesOf(rows);
+    final skipped = hidden?.call(rows) ?? const <String>{};
+    final input = reminderSourcesOf([
+      for (final row in rows)
+        if (!skipped.contains(row['id'])) row,
+    ]);
     final exact = await notifier.canScheduleExact();
     final result = reconcileReminders(
       sources: input.sources,

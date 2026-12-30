@@ -87,6 +87,8 @@ class SyncSession {
           clock: clock,
           scheduler: scheduler,
           timeZones: timeZones,
+          hidden: actions.hiddenAmong,
+          hiddenChanges: actions,
         );
 
   /// 알림을 저장한 뒤의 권한 요청·안내. 알림이 없는 곳에서는 null.
@@ -190,11 +192,7 @@ class SyncSession {
       }
     }();
     trackClosing(_draftsLoaded);
-    final zoneRead = timeZones.refresh(); // 기다리지 않는다: 읽기 전의 「오늘」은 기기 시계의 달력이다
-    // 알림도 당겨오기보다 먼저 할 일을 읽는다.
-    reminders
-      ?..clearFirst = clearReminders
-      ..start(zoneReady: zoneRead);
+    _zoneRead = timeZones.refresh(); // 기다리지 않는다: 읽기 전의 「오늘」은 기기 시계의 달력이다
     trackClosing(_startEngine());
     pro.watch();
     unawaited(backgroundSync?.start());
@@ -202,14 +200,27 @@ class SyncSession {
     unawaited(_restoreTyped());
   }
 
-  /// 앞 실행이 확정하다 만 삭제를 먼저 다시 넣고 동기화를 시작한다 (6A D21). 다시 넣기가 실패해도 시작한다: 기록은 남는다.
+  Future<void>? _zoneRead;
+  final _restored = Completer<void>();
+
+  /// 앞 실행의 삭제를 다시 넣었다. 그 전에는 지워질 할 일이 로컬에서 살아 있어 보인다.
+  Future<void> get restored => _restored.future;
+
+  void _startReminders() => reminders
+    ?..clearFirst = clearReminders
+    ..start(zoneReady: _zoneRead);
+
+  /// 앞 실행이 확정하다 만 삭제를 먼저 다시 넣고 알림 맞추기와 동기화를 시작한다 (6A D21). 다시 넣기가 실패해도 시작한다: 기록은
+  /// 남는다. 알림은 당겨오기보다 먼저 할 일을 읽는다(큰 당겨오기의 트랜잭션 뒤에 서지 않게).
   Future<void> _startEngine() async {
     try {
       await engine.replayDeletes(); // 첫 await 전에 불러야 화면의 당겨오기가 앞서지 않는다
     } on Object {
       // 저장소·기록 오류.
     }
+    _restored.complete();
     if (!_closed) {
+      _startReminders();
       engine.start();
     }
   }
@@ -438,6 +449,7 @@ class SyncSession {
     } while (_closing.isNotEmpty);
     // 끊긴 세션: 저장이 끝난 상태로 한 번 맞춘다. 다음 묶음이 열리기 전에 끝내 앞 계정의 것이 뒤에 걸리지 않게.
     if (_ending) {
+      _startReminders(); // 다시 넣기가 끝나기 전에 끊겼다. 로그아웃으로 멈춘 것은 다시 시작하지 않는다
       await reminders?.finish();
     } else {
       await reminders?.stop();

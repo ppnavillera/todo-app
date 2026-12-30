@@ -130,6 +130,18 @@ class TaskActions extends ChangeNotifier {
     return hidden.isNotEmpty && _under(hidden, id, parentOf);
   }
 
+  /// [isPendingDelete] 를 지금의 저장소 행으로 본다 (화면의 목록을 아직 읽지 않았을 수 있는 곳: 알림).
+  Future<bool> isPendingDeleteNow(String id) async {
+    if (hiddenIds.isEmpty && _preparing.isEmpty) {
+      return false;
+    }
+    final parents = {
+      for (final row in await _store.allRows('tasks'))
+        row['id']! as String: row['parent_id'] as String?,
+    };
+    return isPendingDelete(id, (at) => parents[at]);
+  }
+
   /// 대기에 들기 전인 삭제의 ID → 그 ID 를 준비하는 삭제의 수.
   final _preparing = <String, int>{};
 
@@ -225,14 +237,8 @@ class TaskActions extends ChangeNotifier {
 
   /// 체크 상자·알림의 완료. 닫은 ID 들 (완료하지 않았으면 빈 목록). 지우려는 할 일은 완료하지 않는다.
   Future<List<String>> complete(String id) async {
-    if (hiddenIds.isNotEmpty || _preparing.isNotEmpty) {
-      final parents = {
-        for (final row in await _store.allRows('tasks'))
-          row['id']! as String: row['parent_id'] as String?,
-      };
-      if (isPendingDelete(id, (at) => parents[at])) {
-        return const [];
-      }
+    if (await isPendingDeleteNow(id)) {
+      return const [];
     }
     final closed = await _engine.completeTask(id, skip: keptFromClosing);
     if (closed.isNotEmpty) {
@@ -314,7 +320,9 @@ class TaskActions extends ChangeNotifier {
     }
     // 하위부터: 부모가 먼저 닫으면 고른 하위에 자기 완료가 남지 않는다.
     completing.sort((a, b) => _depth(b, rows).compareTo(_depth(a, rows)));
-    final bulk = _engine.beginBulk([for (final row in targets) row['id']! as String]);
+    final bulk = _engine.beginBulk([
+      for (final row in targets) row['id']! as String,
+    ]);
     final changes = <_Change>[];
     var failed = 0;
     for (final id in completing) {
