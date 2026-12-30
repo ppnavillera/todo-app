@@ -128,7 +128,11 @@ Future<bool> _showImmediate(
   final bundleUp = active?.contains(reminderMissedBundleId) ?? false;
   if (active != null) {
     if (bundleUp) {
-      counted = await _countedInBundle(store);
+      try {
+        counted = await _countedInBundle(store);
+      } on Object {
+        failed = true;
+      }
       // 떠 있는 묶음에 이미 센 것이 목록에 남았다(지우지 못했다): 다시 띄우지 않고 지운다.
       final rest = <ImmediateReminder>[];
       for (final item in show) {
@@ -155,47 +159,26 @@ Future<bool> _showImmediate(
 
   // 묶음을 먼저 띄운다: 따로 띄운 것이 위에 온다.
   if (bundle.isNotEmpty && !halt()) {
+    final List<ImmediateReminder> bundled;
     try {
-      // 본체와 주기 작업이 같은 DB 파일을 쓴다. 쓰기로 시작하는 트랜잭션 안에서 읽기·띄우기·적기·지우기를 해, 둘의 묶기가
-      // 겹치지 않게 한다. 바깥에서 읽은 떠 있는 목록은 낡았을 수 있어 여기서 다시 읽는다.
-      await store.transaction(() async {
-        await store.setDeviceValue(_missedBundleLock, '');
-        final listed = {for (final e in await notifier.pending()) e.id};
-        final items = [
-          for (final item in bundle)
-            if (listed.contains(item.id)) item,
-        ];
-        if (items.isEmpty || halt()) {
-          return;
-        }
-        final up = (await notifier.active())!.contains(reminderMissedBundleId);
-        // n 은 떠 있는 묶음에 센 것과 이번 것의 합집합이다. 지워진 묶음의 기록은 버린다.
-        final keys = {
-          if (up) ...await _countedInBundle(store),
-          for (final item in items) _bundleKey(item),
-        };
-        await notifier.show(
-          id: reminderMissedBundleId,
-          title: reminderMissedMoreText.replaceFirst('{n}', '${keys.length}'),
-          payload: MissedBundlePayload(
-            userId: result.userId,
-            at: result.now!,
-          ).encode(),
-          onlyAlertOnce: true,
-        );
-        // 띄운 뒤에 센 것으로 적고 예약을 지운다.
-        await _countInBundle(store, keys);
-        for (final item in items) {
-          // 여기서 밖으로 던지면 적은 것까지 되돌아간다.
-          try {
-            await notifier.cancel(item.id, tag: _pendingOnlyTag);
-          } on Object {
-            failed = true;
-          }
-        }
-      });
+      bundled = await _showBundle(
+        result,
+        bundle,
+        notifier: notifier,
+        store: store,
+        halt: halt,
+      );
     } on Object {
-      failed = true;
+      // 따로 것도 띄우지 않는다: 자리를 묶음까지 넣어 나눴으므로 다음에 처음부터 다시 나눈다.
+      return true;
+    }
+    // 센 것이 적혔다. 예약은 잠금을 놓은 뒤에 지운다: 여기서 멈추거나 실패해도 다음 맞추기가 다시 띄우지 않고 지운다.
+    for (final item in bundled) {
+      try {
+        await notifier.cancel(item.id, tag: _pendingOnlyTag);
+      } on Object {
+        failed = true;
+      }
     }
   }
   for (final item in show) {
@@ -223,26 +206,66 @@ Future<bool> _showImmediate(
   return failed;
 }
 
+/// 묶음을 띄우고 센 것을 적는다. 적은 뒤에 예약을 지울 것을 돌려준다. 띄우지 못했거나 적지 못했으면 던진다.
+///
+/// 본체와 주기 작업이 같은 DB 파일을 쓴다. 쓰기로 시작하는 트랜잭션 안에서 읽기·띄우기·적기를 해 둘의 묶기가 겹치지 않게
+/// 한다. 바깥에서 읽은 떠 있는 목록은 낡았을 수 있어 여기서 다시 읽는다. 쓰기 잠금을 쥔 채라 알림 쪽 호출은
+/// [reminderBundleCallTimeout] 만 기다리고, 예약 지우기는 여기서 하지 않는다.
+Future<List<ImmediateReminder>> _showBundle(
+  ReminderReconciliation result,
+  List<ImmediateReminder> bundle, {
+  required ReminderNotifier notifier,
+  required LocalStore store,
+  required bool Function() halt,
+}) => store.transaction(() async {
+  await store.setDeviceValue(_missedBundleLock, '');
+  Future<T> bounded<T>(Future<T> call) =>
+      call.timeout(reminderBundleCallTimeout);
+  final listed = {for (final e in await bounded(notifier.pending())) e.id};
+  final items = [
+    for (final item in bundle)
+      if (listed.contains(item.id)) item,
+  ];
+  if (items.isEmpty || halt()) {
+    return const <ImmediateReminder>[];
+  }
+  final up = (await bounded(
+    notifier.active(),
+  ))!.contains(reminderMissedBundleId);
+  // n 은 떠 있는 묶음에 센 것과 이번 것의 합집합이다. 지워진 묶음의 기록은 버린다.
+  final keys = {
+    if (up) ...await _countedInBundle(store),
+    for (final item in items) _bundleKey(item),
+  };
+  await bounded(
+    notifier.show(
+      id: reminderMissedBundleId,
+      title: reminderMissedMoreText.replaceFirst('{n}', '${keys.length}'),
+      payload: MissedBundlePayload(
+        userId: result.userId,
+        at: result.now!,
+      ).encode(),
+      onlyAlertOnce: true,
+    ),
+  );
+  // 띄운 뒤에 센 것으로 적는다.
+  await store.setDeviceValue(deviceValueMissedBundle, jsonEncode([...keys]));
+  return items;
+});
+
 String _bundleKey(ImmediateReminder item) =>
     '${item.payload.userId}|${item.id}|${item.payload.at.millisecondsSinceEpoch}';
 
+/// 읽지 못하면 던진다. 적힌 값이 깨졌으면 빈 것으로 본다.
 Future<Set<String>> _countedInBundle(LocalStore store) async {
-  try {
-    final text = await store.deviceValue(deviceValueMissedBundle);
-    return text == null
-        ? <String>{}
-        : {for (final key in jsonDecode(text) as List) '$key'};
-  } on Object {
+  final text = await store.deviceValue(deviceValueMissedBundle);
+  if (text == null) {
     return <String>{};
   }
-}
-
-/// 적지 못해도 알림은 그대로 간다.
-Future<void> _countInBundle(LocalStore store, Set<String> keys) async {
   try {
-    await store.setDeviceValue(deviceValueMissedBundle, jsonEncode([...keys]));
+    return {for (final key in jsonDecode(text) as List) '$key'};
   } on Object {
-    // 다음 묶음의 n 이 적게 나올 수 있다.
+    return <String>{};
   }
 }
 

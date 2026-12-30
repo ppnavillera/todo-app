@@ -880,6 +880,10 @@ const String reminderMissedMoreText = '놓친 할일 {n}개 더 있음';
 /// 머리도 여기에 든다.
 const int reminderActiveMax = 50;
 
+/// §5.10.3 (새로 정함) 묶기 트랜잭션 안의 알림 플러그인 호출 하나를 기다리는 상한. DB 쓰기 잠금을 쥔 채라, 셋을 합쳐도
+/// [sqliteBusyTimeoutMs] 보다 짧아야 다른 연결의 저장이 실패하지 않는다. 넘으면 예약을 남긴다.
+const Duration reminderBundleCallTimeout = Duration(seconds: 1);
+
 /// §5.11.6 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 알림을 눌렀을 때 처음 당겨오기를 기다리는 상한. 다른 기기에서 지운
 /// 할 일을 지워진 것으로 알려 주려는 기다림이다. 넘으면 로컬 값대로 처리한다.
 const Duration reminderTapPullWait = Duration(seconds: 3);
