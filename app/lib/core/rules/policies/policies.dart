@@ -884,7 +884,7 @@ const bool detailReminderMarkNeedsUpcoming = true;
 /// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 웹이 예약하는 구간: 다음 24시간.
 const Duration reminderWebWindow = Duration(hours: 24);
 
-/// §5.10.3 (B-flutter §4.1 「1분마다」, ITEM-183) 웹이 지난 알림을 확인하는 간격.
+/// §5.10.3 (B-flutter §4.1 「1분마다」, ITEM-183, 새로 정함) 웹이 지난 알림을 확인하는 간격.
 const Duration reminderWebCheckInterval = Duration(minutes: 1);
 
 /// §5.10.3 (새로 정함 〔바뀔 수 있음〕) 웹이 「띄운 기록」을 남겨 두는 기간. 오래 멈췄던 다른 탭이 같은 것을 다시 띄우지 않게 한다.
