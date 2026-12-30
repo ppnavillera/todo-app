@@ -140,22 +140,32 @@ void main() {
     expect(bundle()!.title, '놓친 할일 3개 더 있음');
   });
 
-  test('§5.10.3 묶음을 못 띄우면 묶을 것의 예약을 남기고 다음에 띄운다', () async {
+  test('§5.10.3 묶음을 못 띄우면 따로 것도 띄우지 않고 예약을 모두 남겨 다음에 처음부터 나눈다', () async {
     bed.notifier.failOnShow.add(reminderMissedBundleId);
     final scheduler = await missed(0, 60);
-    expect(bundle(), isNull);
-    // 늦은 40건이 먼저 뜬다. 맞추기가 한 번 더 돌면 남은 20건(40건 이하) 가운데 자리만큼(9) 더 뜬다.
-    expect(separate(), hasLength(49));
-    expect({
-      for (final n in bed.notifier.listed.values) n.title,
-    }, titles(0, 11));
-    expect(bed.notifier.dropped, isEmpty);
+    expect(bed.notifier.shown, isEmpty);
+    expect(bed.notifier.listed, hasLength(60));
 
-    bed.notifier
-      ..failOnShow.clear()
-      ..shown.clear();
+    bed.notifier.failOnShow.clear();
     await scheduler.request();
-    expect(separate().toSet(), titles(0, 11));
+    expect(bundle()!.title, '놓친 할일 20개 더 있음');
+    expect(separate().toSet(), titles(20, 60));
+    expect(bed.notifier.listed, isEmpty);
+  });
+
+  test('§5.10.3 묶음 띄우기가 상한 안에 끝나지 않으면 예약을 남긴다', () async {
+    bed.notifier.hangOnShow.add(reminderMissedBundleId);
+    final scheduler = await missed(0, 60);
+    await Future<void>.delayed(
+      reminderBundleCallTimeout + const Duration(milliseconds: 300),
+    );
+    await bed.drain();
+    expect(bed.notifier.shown, isEmpty);
+    expect(bed.notifier.listed, hasLength(60));
+
+    bed.notifier.hangOnShow.clear();
+    await scheduler.request();
+    expect(bundle()!.title, '놓친 할일 20개 더 있음');
     expect(bed.notifier.listed, isEmpty);
   });
 

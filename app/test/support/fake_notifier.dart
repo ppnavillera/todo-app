@@ -113,6 +113,9 @@ class FakeNotifier implements ReminderNotifier {
   bool failPendingCancel = false;
   bool failActive = false;
 
+  /// 띄우기가 끝나지 않는 ID.
+  final Set<int> hangOnShow = {};
+
   /// 있으면 모든 호출이 이것이 끝날 때까지 선다.
   Completer<void>? gate;
 
@@ -215,6 +218,9 @@ class FakeNotifier implements ReminderNotifier {
     bool onlyAlertOnce = false,
   }) async {
     await _enter('show $id');
+    if (hangOnShow.contains(id)) {
+      await Completer<void>().future;
+    }
     if (failOnShow.contains(id)) {
       throw StateError('show $id');
     }
