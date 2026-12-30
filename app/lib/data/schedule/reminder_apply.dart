@@ -174,6 +174,9 @@ Future<bool> _showImmediate(
     }
     // 센 것이 적혔다. 예약은 잠금을 놓은 뒤에 지운다: 여기서 멈추거나 실패해도 다음 맞추기가 다시 띄우지 않고 지운다.
     for (final item in bundled) {
+      if (halt()) {
+        return failed;
+      }
       try {
         await notifier.cancel(item.id, tag: _pendingOnlyTag);
       } on Object {
