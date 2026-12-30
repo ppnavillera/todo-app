@@ -287,4 +287,88 @@ void main() {
     expect(notifier.shown, isEmpty);
     await closeApp(tester, bed);
   });
+
+  ReminderTap bundleTap({String userId = 'user-a', int hour = 0}) =>
+      ReminderTap(
+        id: reminderMissedBundleId,
+        payload: MissedBundlePayload(
+          userId: userId,
+          at: DateTime.utc(2026, 11, 10, hour),
+        ).encode(),
+      );
+
+  /// 목록 화면의 제목(굵은 큰 글씨). 메뉴의 「오늘」 줄과 가른다.
+  Finder todayTitle() => find.byWidgetPredicate(
+    (w) =>
+        w is Text && w.data == '오늘' && w.style?.fontWeight == FontWeight.w700,
+  );
+
+  testWidgets('§5.11.6 묶음 알림을 누르면 오늘 목록을 연다 (켜져 있을 때, 완료·안내 없음)', (
+    tester,
+  ) async {
+    final notifier = _notifier();
+    final bed = _bed(notifier);
+    await tester.pumpWidget(TodoApp(services: bed.services));
+    await _run(tester, bed);
+    expect(todayTitle(), findsNothing);
+
+    notifier.press(bundleTap());
+    await _run(tester, bed);
+
+    expect(todayTitle(), findsOneWidget);
+    expect(find.text(_gone), findsNothing);
+    expect(_completions(bed), 0);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.11.6 묶음 알림: 앱이 죽은 상태에서 눌러 켜도 오늘 목록, 다음 묶음의 누름도 처리한다', (
+    tester,
+  ) async {
+    final store = MemoryLocalStore();
+    final bed = _bed(_notifier()..launch = bundleTap(), store: store);
+    await tester.pumpWidget(TodoApp(services: bed.services));
+    await _run(tester, bed);
+    expect(todayTitle(), findsOneWidget);
+    await closeApp(tester, bed);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester, rounds: 8);
+
+    final same = _bed(_notifier()..launch = bundleTap(), store: store);
+    await tester.pumpWidget(TodoApp(services: same.services));
+    await _run(tester, same);
+    expect(todayTitle(), findsNothing); // 같은 누름을 또 받음
+    await closeApp(tester, same);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await settle(tester, rounds: 8);
+
+    final next = _bed(_notifier()..launch = bundleTap(hour: 1), store: store);
+    await tester.pumpWidget(TodoApp(services: next.services));
+    await _run(tester, next);
+    expect(todayTitle(), findsOneWidget);
+    await closeApp(tester, next);
+  });
+
+  testWidgets('§5.11.6 묶음 알림: 로그인 전에는 안내만 하고 로그인해도 옮기지 않는다', (tester) async {
+    final bed = _bed(_notifier()..launch = bundleTap(), signedIn: false);
+    await tester.pumpWidget(TodoApp(services: bed.services));
+    await _run(tester, bed);
+    expect(find.text(_signIn), findsOneWidget);
+
+    await bed.auth.signIn(email: 'a@example.com', password: 'x');
+    await _run(tester, bed);
+    expect(todayTitle(), findsNothing);
+    await closeApp(tester, bed);
+  });
+
+  testWidgets('§5.11.6 묶음 알림: 다른 계정의 것은 목록을 옮기지 않는다', (tester) async {
+    final notifier = _notifier();
+    final bed = _bed(notifier);
+    await tester.pumpWidget(TodoApp(services: bed.services));
+    await _run(tester, bed);
+
+    notifier.press(bundleTap(userId: 'user-b'));
+    await _run(tester, bed);
+    expect(todayTitle(), findsNothing);
+    await closeApp(tester, bed);
+  });
 }

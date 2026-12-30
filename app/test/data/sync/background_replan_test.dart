@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/core/clock/clock.dart';
 import 'package:todo_app/core/clock/scheduler.dart';
 import 'package:todo_app/core/clock/time_zone_database.dart';
+import 'package:todo_app/core/rules/reminder_time/schedule_reconcile.dart';
 import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 import 'package:todo_app/data/sync/background_pull.dart';
@@ -190,4 +191,27 @@ void main() {
       expect(notifier.listed.values.single.at, DateTime.utc(2027, 6, 10, 13));
     });
   }
+
+  test('§5.10.3 [추정] 주기 작업도 놓친 것이 많으면 같은 규칙으로 묶고, 다시 돌아도 n 이 그대로다', () async {
+    for (var i = 0; i < 60; i++) {
+      await store.putRow(
+        'tasks',
+        reminderRow('t${'$i'.padLeft(2, '0')}', minute: i),
+      );
+    }
+    await replan(store, 'user-a');
+    notifier.dropAlarms();
+    clock.setTo(seoul(13));
+
+    for (var i = 0; i < 3; i++) {
+      await replan(store, 'user-a');
+    }
+    expect(
+      notifier.shown[(reminderMissedBundleId, null)]!.title,
+      '놓친 할일 20개 더 있음',
+    );
+    expect(notifier.shown, hasLength(41));
+    expect(notifier.dropped, isEmpty);
+    expect(notifier.listed, isEmpty);
+  });
 }
