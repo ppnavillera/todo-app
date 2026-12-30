@@ -9,6 +9,9 @@ class _CancelPlugin implements PeriodicWorkPlugin {
   final List<String> cancelled = [];
   int initializeCalls = 0;
   int registerCalls = 0;
+  String? lastName;
+  bool? lastRequiresNetwork;
+  Duration? lastInitialDelay;
 
   @override
   Future<void> initialize() async => initializeCalls++;
@@ -21,7 +24,12 @@ class _CancelPlugin implements PeriodicWorkPlugin {
     required Duration initialDelay,
     required PeriodicExistingPolicy existing,
     required bool requiresNetwork,
-  }) async => registerCalls++;
+  }) async {
+    registerCalls++;
+    lastName = uniqueName;
+    lastRequiresNetwork = requiresNetwork;
+    lastInitialDelay = initialDelay;
+  }
 
   @override
   Future<void> cancelByUniqueName(String uniqueName) async {
@@ -45,5 +53,25 @@ void main() {
     final plugin = _CancelPlugin(failOnCancel: true);
     await cancelPeriodicPull(plugin);
     expect(plugin.cancelled, [periodicPullUniqueName]);
+  });
+
+  test('00 §8.1 5C D-나 로그아웃은 둘째 주기 작업도 취소하고, 실패해도 예외를 내지 않는다', () async {
+    final plugin = _CancelPlugin(failOnCancel: true);
+    await cancelPeriodicRemind(plugin);
+    expect(plugin.cancelled, [periodicRemindUniqueName]);
+  });
+
+  test('00 §8.1 5C D-나 둘째 주기 작업: 세션이 있을 때만, 네트워크 조건 없이, 첫 실행은 한 주기 뒤', () async {
+    final none = _CancelPlugin();
+    await registerPeriodicRemind(none, hasSession: false);
+    expect(none.registerCalls, 0);
+
+    final plugin = _CancelPlugin();
+    await registerPeriodicRemind(plugin, hasSession: true);
+    expect(plugin.registerCalls, 1);
+    expect(plugin.lastName, periodicRemindUniqueName);
+    expect(periodicRemindUniqueName, isNot(periodicPullUniqueName));
+    expect(plugin.lastRequiresNetwork, isFalse);
+    expect(plugin.lastInitialDelay, const Duration(minutes: 15));
   });
 }

@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/app_services.dart';
+import 'package:todo_app/app/reminder_tap.dart';
 import 'package:todo_app/app/sync_session.dart';
 import 'package:todo_app/data/sync/typed_journal.dart';
 import 'package:todo_app/features/auth/auth_service.dart';
 import 'package:todo_app/platform/background_sync/background_sync_api.dart';
+import 'package:todo_app/platform/notifications/reminder_notifier.dart';
 
 import 'fake_ports.dart';
 import 'sync_harness.dart';
@@ -35,6 +37,9 @@ class FakeAuthService implements AuthService {
   AuthFailure? resetRequestFailure;
   AuthFailure? updatePasswordFailure;
   AuthFailure? signOutFailure;
+
+  /// 있으면 `signOut` 이 세션을 지우고 알린 **뒤에** 이것으로 실패한다 (SDK 는 서버 요청 전에 세션을 지운다).
+  AuthFailure? signOutFailureAfterClear;
 
   /// `emailExists` 가 이 Completer 가 끝날 때까지 기다린다 (호출 중 상태를 보려고).
   Completer<void>? emailExistsGate;
@@ -92,6 +97,9 @@ class FakeAuthService implements AuthService {
     }
     _userId = null;
     _changes.add(null);
+    if (signOutFailureAfterClear case final failure?) {
+      throw failure;
+    }
   }
 
   @override
@@ -127,14 +135,15 @@ class FakeAuthService implements AuthService {
 
 /// 위젯 테스트용 앱 서비스: 가짜 인증 + 메모리 DB·가짜 원격·가짜 시계 엔진.
 class AppTestBed {
-  AppTestBed({String? signedInUserId, SyncHarness? harness, BackgroundSync? backgroundSync})
+  AppTestBed({String? signedInUserId, SyncHarness? harness, BackgroundSync? backgroundSync, ReminderNotifier? reminderNotifier})
     : auth = FakeAuthService(userId: signedInUserId),
       harness = harness ?? SyncHarness.create() {
     services = AppServices(
       auth: auth,
+      reminderTaps: reminderNotifier == null ? null : (ReminderTapCenter(reminderNotifier)..start()),
       openSession: (userId) {
         openSessionCalls++;
-        return SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: openJournal?.call() ?? journalStorage, readTimeZoneName: readTimeZoneName);
+        return session = SyncSession(userId: userId, store: this.harness.store, engine: this.harness.engine, backgroundSync: backgroundSync, reminderNotifier: reminderNotifier, filePicker: filePicker, linkOpener: linkOpener, clock: this.harness.clock, scheduler: this.harness.scheduler, journalStorage: openJournal?.call() ?? journalStorage, readTimeZoneName: readTimeZoneName);
       },
     );
   }
@@ -151,6 +160,9 @@ class AppTestBed {
   /// 첨부 플랫폼 포트의 가짜 (4B-3): 고르기 호출·열린 주소를 시험이 본다.
   final FakeFilePicker filePicker = FakeFilePicker();
   final FakeLinkOpener linkOpener = FakeLinkOpener();
+
+  /// 마지막으로 연 묶음.
+  SyncSession? session;
 
   /// 로컬 DB·동기화 엔진 묶음을 연 횟수 (같은 사용자의 묶음이 둘 쌓이지 않는지 보려고).
   int openSessionCalls = 0;

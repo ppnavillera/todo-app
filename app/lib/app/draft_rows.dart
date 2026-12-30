@@ -5,10 +5,12 @@
 /// 되살린다.
 ///
 /// 줄의 열쇠: `add:<할 일>`(「항목 추가」 칸), `add:<할 일>:send:<항목 ID>`(더하는 중), `quick:<칸>`(빠른 추가 칸),
-/// `quick:<칸>:send:<번호>`(만드는 중). 다음 묶음이 열 때 [load] 가 「만드는 중」과 「칸」을 합쳐 칸 글 하나로 되돌린다.
+/// `quick:<칸>:send:<번호>`(만드는 중). 빠른 추가의 줄은 고른 일정(`schedule`)과, 만드는 중이면 만들 할 일 ID(`task`)도
+/// 갖는다. 다음 묶음이 열 때 [load] 가 「만드는 중」과 「칸」을 합쳐 칸 글 하나로 되돌린다.
 library;
 
 import '../core/rules/quick_add/draft.dart';
+import '../core/rules/schedule/schedule_draft.dart';
 import '../data/local/local_store.dart';
 import '../data/remote/remote.dart' show JsonRow;
 import 'unsaved_texts.dart';
@@ -146,7 +148,7 @@ class DraftRows {
     };
     final held = _held = <String, JsonRow?>{};
     var rows = <String, JsonRow>{};
-    // 「더하는 중」 가운데 이미 항목이 된 것.
+    // 「더하는 중」·「만드는 중」 가운데 이미 항목·할 일이 된 것.
     final added = <String>{};
     try {
       rows = await _store.drafts();
@@ -156,14 +158,17 @@ class DraftRows {
             await _store.getRow('checklist_items', addId) != null) {
           added.add(key);
         }
+        final taskId = value['task'];
+        // 휴지통에 있어도 만든 것이다. 행이 없으면 만들지 못한 것이라 되살린다.
+        if (taskId is String && await _store.getRow('tasks', taskId) != null) {
+          added.add(key);
+        }
       }
     } on Object {
       // 읽지 못한 칸의 줄은 지우지 않는다. 적어 둔 줄은 남아 있다: 다음에 다시 읽는다.
       _held = null;
       _apply(
-        put: {
-          for (final MapEntry(:key, :value) in held.entries) key: ?value,
-        },
+        put: {for (final MapEntry(:key, :value) in held.entries) key: ?value},
       );
       rethrow;
     }
@@ -173,9 +178,7 @@ class DraftRows {
     }
     if (discard) {
       _apply(
-        put: {
-          for (final MapEntry(:key, :value) in held.entries) key: ?value,
-        },
+        put: {for (final MapEntry(:key, :value) in held.entries) key: ?value},
         remove: [
           ...rows.keys,
           for (final MapEntry(:key, :value) in held.entries)
@@ -203,11 +206,14 @@ class DraftRows {
     for (final field in {...fields.keys, ...sends.keys}) {
       final left = fields[field];
       JsonRow? base = left;
+      // 일정은 글과 함께 간다 ([QuickAddDrafts.giveBack] 의 규칙): 칸에 친 글의 것이 먼저, 없으면 먼저 보낸 것의 것.
+      var schedule = left?['schedule'];
       final texts = <String>[];
       for (final send in sends[field] ?? const <String>[]) {
         if (!added.contains(send)) {
           texts.add('${rows[send]!['text']}');
           base ??= rows[send];
+          schedule ??= rows[send]!['schedule'];
         }
       }
       final leftText = '${left?['text'] ?? ''}';
@@ -216,7 +222,9 @@ class DraftRows {
       }
       final text = texts.join(' ');
       if (text.trim().isNotEmpty) {
-        composed[field] = {...?base, 'text': text}..remove('add');
+        composed[field] = {...?base, 'text': text, 'schedule': ?schedule}
+          ..remove('add')
+          ..remove('task');
       }
     }
     // 다음에 또 읽을 때를 위해 칸의 줄 하나로 모은다. 읽는 동안의 쓰기와 함께 한 번에 옮긴다.
@@ -236,7 +244,13 @@ class DraftRows {
         }
       } else if (value != null) {
         // 지난 글을 보지 못한 채 친 것: 지난 글 뒤에 둔다. 지운 것(value == null)은 지난 글에 닿지 않는다.
-        put[key] = {...value, ...old, 'text': '${old['text']} ${value['text']}'};
+        put[key] = {
+          ...value,
+          ...old,
+          'text': '${old['text']} ${value['text']}',
+          // 방금 친 글에 고른 일정이 먼저다.
+          'schedule': ?(value['schedule'] ?? old['schedule']),
+        };
       }
     }
     _apply(put: put, remove: remove);
@@ -263,6 +277,7 @@ class DraftRows {
             origin: parentId == null
                 ? null
                 : (parentId: parentId, title: '${value['title'] ?? ''}'),
+            schedule: ScheduleDraft.tryParse(value['schedule'] as String?),
           );
         }
       }

@@ -27,7 +27,7 @@ void main() {
                   wide: true,
                   store: MemoryLocalStore(),
                   drafts: drafts,
-                  onSubmit: (_, _) => submit(),
+                  onSubmit: (_, _, _) => submit(),
                 ),
               ),
               child: const Text('열기'),

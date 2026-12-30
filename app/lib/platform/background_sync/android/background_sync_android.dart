@@ -9,10 +9,14 @@ import 'package:workmanager/workmanager.dart';
 import '../../../core/clock/clock.dart';
 import '../../../core/clock/scheduler.dart';
 import '../../../data/local/drift_local_store.dart';
+import '../../../data/local/local_store.dart';
 import '../../../data/local/open_database.dart';
 import '../../../data/remote/supabase_remote.dart';
 import '../../../data/sync/background_pull.dart';
+import '../../../data/sync/background_replan.dart';
 import '../../../data/sync/session_link.dart';
+import '../../../features/reminder/reminder_strings.dart' as str;
+import '../../notifications/notifications.dart';
 import '../background_sync_api.dart';
 import '../periodic_registration.dart';
 import 'session_storage_sdk.dart';
@@ -60,6 +64,10 @@ class AndroidBackgroundSync
         const _WorkmanagerPlugin(),
         hasSession: _hasSession,
       );
+      await registerPeriodicRemind(
+        const _WorkmanagerPlugin(),
+        hasSession: _hasSession,
+      );
     } on Object {
       // 등록이 안 돼도 앱은 계속 쓴다. 다음 시작에 다시 시도한다. 새 로그를 남기지 않는다(3C 계약 「공통 약속」: 표지 넷뿐).
     }
@@ -81,8 +89,10 @@ class AndroidBackgroundSync
   }
 
   @override
-  Future<void> cancelPeriodic() =>
-      cancelPeriodicPull(const _WorkmanagerPlugin());
+  Future<void> cancelPeriodic() => Future.wait([
+    cancelPeriodicPull(const _WorkmanagerPlugin()),
+    cancelPeriodicRemind(const _WorkmanagerPlugin()),
+  ]);
 
   void _listen() {
     final responder = MainSessionResponder(
@@ -214,7 +224,11 @@ void backgroundCallbackDispatcher() {
   Workmanager().executeTask((taskName, inputData) async {
     try {
       DartPluginRegistrant.ensureInitialized();
-      await _runPeriodicPull();
+      if (taskName == periodicRemindTaskName) {
+        await _runPeriodicRemind();
+      } else {
+        await _runPeriodicPull();
+      }
     } on Object {
       // 어떤 오류도 밖으로 내지 않는다.
     }
@@ -222,20 +236,50 @@ void backgroundCallbackDispatcher() {
   });
 }
 
+/// 저장소 세션. 읽기만 하면 토큰을 갱신하지 않는다.
+SdkSessionStorage _sessionStorage() => SdkSessionStorage(
+  storage: SharedPreferencesLocalStorage(
+    persistSessionKey: sdkSessionStorageKey(_supabaseUrl),
+  ),
+  newAuth: () =>
+      newRefreshOnlyAuth(supabaseUrl: _supabaseUrl, anonKey: _supabaseAnonKey),
+);
+
+Future<String?> _storedUserId() async =>
+    (await _sessionStorage().read())?.tokens.userId;
+
+Future<LocalStore> _openStore(String userId) async =>
+    DriftLocalStore(openAppDatabase(userId), scheduler: const SystemScheduler());
+
+/// 알림 맞추기 (5C). 알림이 없는 플랫폼이면 아무것도 하지 않는다.
+Future<void> _replan(LocalStore store, String userId) async {
+  final notifier = createReminderNotifier();
+  if (notifier == null) {
+    return;
+  }
+  await replanReminders(
+    store: store,
+    userId: userId,
+    notifier: notifier,
+    clock: const SystemClock(),
+    currentUserId: _storedUserId,
+    missedBody: str.missedReminderBody,
+  );
+}
+
+/// 둘째 주기 작업: 서버를 부르지 않는다.
+Future<void> _runPeriodicRemind() => runPeriodicReplan(
+  readUserId: _storedUserId,
+  openStore: _openStore,
+  replan: _replan,
+);
+
 Future<BackgroundPullResult> _runPeriodicPull() async {
   const clock = SystemClock();
   const scheduler = SystemScheduler();
   final source = BackgroundSessionSource(
     channel: const NameServerSessionChannel(),
-    storage: SdkSessionStorage(
-      storage: SharedPreferencesLocalStorage(
-        persistSessionKey: sdkSessionStorageKey(_supabaseUrl),
-      ),
-      newAuth: () => newRefreshOnlyAuth(
-        supabaseUrl: _supabaseUrl,
-        anonKey: _supabaseAnonKey,
-      ),
-    ),
+    storage: _sessionStorage(),
     expiry: const SessionExpiry(
       clock: clock,
       marginSeconds: sdkSessionExpiryMarginSeconds,
@@ -247,8 +291,8 @@ Future<BackgroundPullResult> _runPeriodicPull() async {
   try {
     return await runPeriodicPull(
       obtainSession: source.obtain,
-      openStore: (userId) async =>
-          DriftLocalStore(openAppDatabase(userId), scheduler: scheduler),
+      openStore: _openStore,
+      replan: _replan,
       createRemote: (tokens) {
         // 이 클라이언트는 로그인 상태를 갖지 않는다: 받은 접근 토큰만 붙여 행을 읽는다. 구독하지 않는다.
         final created = client = SupabaseClient(

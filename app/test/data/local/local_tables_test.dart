@@ -70,7 +70,8 @@ void main() {
       final rows = await db.customSelect("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get();
       final names = {for (final r in rows) r.read<String>('name')};
       expect(names.contains('profiles'), isFalse);
-      expect(names, {...localTables, 'write_queue', 'sync_cursors'});
+      // device_values 는 기기 전용 표다 (B-flutter §9.1, 5C 계약 D-카): 당겨오는 테이블이 아니다.
+      expect(names, {...localTables, 'write_queue', 'sync_cursors', 'device_values'});
       expect(localTables.length, 13);
     });
   });

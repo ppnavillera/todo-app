@@ -256,6 +256,16 @@ class MemoryLocalStore implements LocalStore {
     _cursors[table] = value;
   }
 
+  final Map<String, String> _deviceValues = {};
+
+  @override
+  Future<String?> deviceValue(String key) async => _deviceValues[key];
+
+  @override
+  Future<void> setDeviceValue(String key, String value) async {
+    _deviceValues[key] = value;
+  }
+
   @override
   Future<void> notifyExternalChanges() async {
     externalChangeNotices++;

@@ -5,10 +5,10 @@ import 'package:todo_app/dev/auth_probe.dart';
 import 'package:todo_app/dev/hangul_input_probe.dart';
 
 void main() {
-  testWidgets('B-flutter §6 0단계 첫 화면에 위험 확인 다섯 가지가 있고, 한글 입력 화면을 열 수 있다', (tester) async {
+  testWidgets('B-flutter §6 0단계 첫 화면에 위험 확인 화면들이 있고, 한글 입력 화면을 열 수 있다', (tester) async {
     await tester.pumpWidget(const TodoApp());
 
-    for (final title in ['한글 입력', 'drift 저장', '알림·정확한 알람', '포그라운드 서비스', 'Supabase 로그인·재설정']) {
+    for (final title in ['한글 입력', 'drift 저장', '포그라운드 서비스', 'Supabase 로그인·재설정']) {
       expect(find.text(title), findsOneWidget);
     }
 

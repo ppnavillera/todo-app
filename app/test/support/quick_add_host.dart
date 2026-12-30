@@ -70,7 +70,7 @@ Future<QuickAddHost> openQuickAddHost(
                   store: store,
                   drafts: host.drafts,
                   focusReturner: focusReturner ?? returnFocusToTextField,
-                  onSubmit: (text, _) async {
+                  onSubmit: (text, _, _) async {
                     host.submitted.add(text);
                     return 'id';
                   },

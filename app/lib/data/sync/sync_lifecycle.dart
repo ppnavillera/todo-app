@@ -15,7 +15,10 @@ bool? foregroundForLifecycle(AppLifecycleState state) => switch (state) {
 
 /// 앱 생명주기를 엔진에 전달하는 관찰자.
 class SyncLifecycleObserver with WidgetsBindingObserver {
-  SyncLifecycleObserver(this._engine, {this.onResumed});
+  SyncLifecycleObserver(this._engine, {this.onResumed, this.onForeground});
+
+  /// 앞·뒤가 바뀔 때 (위 규칙으로) 부른다.
+  final void Function(bool foreground)? onForeground;
 
   final SyncEngine _engine;
 
@@ -32,6 +35,7 @@ class SyncLifecycleObserver with WidgetsBindingObserver {
     final foreground = foregroundForLifecycle(state);
     if (foreground != null) {
       _engine.setForeground(foreground);
+      onForeground?.call(foreground);
     }
     if (state == AppLifecycleState.resumed) {
       onResumed?.call();

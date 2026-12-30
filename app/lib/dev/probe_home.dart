@@ -5,7 +5,6 @@ import 'auth_probe.dart';
 import 'drift_storage_probe.dart';
 import 'foreground_service_probe.dart';
 import 'hangul_input_probe.dart';
-import 'notification_probe.dart';
 
 /// 0단계 위험 확인 화면 모음 (B-flutter.md §6 0단계). 확인이 끝나면 `lib/dev/` 째로 지운다.
 class ProbeHomePage extends StatelessWidget {
@@ -31,12 +30,6 @@ class ProbeHomePage extends StatelessWidget {
             subtitle: '새로고침·다시 열기 뒤에도 남는지 (웹 중심, 안드로이드도 됨)',
             icon: Icons.storage,
             page: (_) => const DriftStorageProbePage(),
-          ),
-          _ProbeTile(
-            title: '알림·정확한 알람',
-            subtitle: kIsWeb ? '안드로이드 전용' : '알림 권한, 정확한 알람 권한, 예약 알림',
-            icon: Icons.notifications_active_outlined,
-            page: (_) => const NotificationProbePage(),
           ),
           _ProbeTile(
             title: '포그라운드 서비스',

@@ -254,6 +254,11 @@ abstract interface class LocalStore {
   /// `failed` 항목 중 가장 앞의 서버 오류 코드. 없으면 null (화면의 「동기화 오류」 줄).
   Stream<String?> watchSyncError();
 
+  /// 기기에만 두는 값 ([key] 하나에 값 하나). 서버와 상관없다.
+  Future<String?> deviceValue(String key);
+
+  Future<void> setDeviceValue(String key, String value);
+
   Future<String?> cursor(String table);
 
   /// 모든 테이블의 커서를 **조회 한 번**으로 읽는다 (00 §8.2). 커서가 없는 테이블은 맵에 없다.

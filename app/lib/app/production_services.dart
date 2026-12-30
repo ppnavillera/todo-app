@@ -14,11 +14,13 @@ import '../platform/background_sync/background_sync.dart';
 import '../platform/connectivity/connectivity.dart';
 import '../platform/files/files.dart';
 import '../platform/links/links.dart';
+import '../platform/notifications/notifications.dart';
 import '../platform/run_presence/run_presence.dart';
 import '../platform/send_lock/send_lock.dart';
 import '../platform/time_zone/time_zone.dart';
 import '../platform/typed_journal/typed_journal_storage.dart';
 import 'app_services.dart';
+import 'reminder_tap.dart';
 import 'sync_session.dart';
 
 /// 실제 서비스 연결: `Supabase.initialize` 가 끝난 뒤에 부른다.
@@ -32,8 +34,13 @@ AppServices createProductionServices({
     client,
     redirectTo: resetPasswordRedirectUrl(),
   );
+  // 로그인 전의 누름도 받아야 하므로 묶음 밖에 하나 둔다. 안드로이드도 웹도 아니면 null.
+  final tapNotifier = createReminderNotifier();
   return AppServices(
     auth: auth,
+    reminderTaps: tapNotifier == null
+        ? null
+        : (ReminderTapCenter(tapNotifier)..start()),
     openSession: (userId) {
       // 웹에서 브라우저가 영속 저장을 막으면 메모리 DB 로 내려간다 — 그 사실이 mode 로 들어온다 (ITEM-110).
       final mode = LocalStorageMode();
@@ -76,6 +83,8 @@ AppServices createProductionServices({
         filePicker: createFilePicker(),
         linkOpener: createLinkOpener(),
         readTimeZoneName: readDeviceTimeZoneName,
+        reminderNotifier:
+            createReminderNotifier(), // 안드로이드·웹 알림 (B-flutter §4.1)
         backgroundSync:
             createBackgroundSync(), // 안드로이드: 주기 당겨오기 작업 등록 + 본체 세션 응답 (Q65·Q70), 웹: 아무것도 안 함
       );

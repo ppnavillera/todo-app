@@ -853,6 +853,32 @@ const Duration reminderScheduleWindow = Duration(days: 14);
 /// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 한 번에 예약하는 알림의 최대 수 (기기 예약 상한 대비).
 const int reminderScheduleMaxCount = 400;
 
+/// §5.10.3 (plan-5c 4.1, 새로 정함 〔바뀔 수 있음〕) 시각이 지났는데 대기 목록에 남은 알림을 지우지 않고 기다리는 시간.
+/// 정확한 알람은 절전 중 빈도 제한("such as 15 minutes"), 부정확 알람은 "within one hour" 에 맞췄다. 넘으면 「놓친 할일」.
+const Duration reminderLateExact = Duration(minutes: 15);
+
+/// §5.10.3 (plan-5c 4.1, 새로 정함 〔바뀔 수 있음〕) 위와 같고 부정확 알람일 때.
+const Duration reminderLateInexact = Duration(minutes: 60);
+
+/// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 잇달아 오는 저장·당겨오기를 모아 알림을 한 번만 맞추는 시간.
+const Duration reminderReconcileDelay = Duration(milliseconds: 500);
+
+/// §5.10.3 (00 §8.4, 새로 정함 〔바뀔 수 있음〕) 첫 맞추기 전에 기기 시간대 이름 읽기를 기다리는 상한.
+const Duration reminderZoneWait = Duration(seconds: 2);
+
+/// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 세션이 끝날 때 알림 쪽을 기다리는 상한. 넘으면 로그인 화면으로 넘어간다.
+const Duration reminderCloseWait = Duration(seconds: 5);
+
+/// §5.11.6 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 알림을 눌렀을 때 처음 당겨오기를 기다리는 상한. 다른 기기에서 지운
+/// 할 일을 지워진 것으로 알려 주려는 기다림이다. 넘으면 로컬 값대로 처리한다.
+const Duration reminderTapPullWait = Duration(seconds: 3);
+
+/// §5.11.6 (새로 정함 〔바뀔 수 있음〕) 같은 알림 누름을 다시 처리하지 않으려고 기기에 적어 두는 최대 수.
+const int reminderTapMemory = 50;
+
+/// §5.10.3 [추정] 알림이 화면 위에 뜨는 높은 중요도. 원본 알림의 우선순위 표시에서 짐작했다 (캡처 없음).
+const bool reminderHighImportance = true;
+
 /// §5.10.3 (새로 정함) 줄·상세의 ⏰ 를 정할 때 「앞으로 울릴 알림」을 찾는 구간. 가까운 구간에서 먼저 보고 없을 때만 넓힌다
 /// (반복 계산이 길어지지 않게). 〔바뀔 수 있음〕
 const List<Duration> reminderMarkSearchWindows = [
@@ -866,6 +892,12 @@ const bool detailReminderMarkNeedsUpcoming = true;
 
 /// §5.10.3 (B-flutter §4.1, 새로 정함 〔바뀔 수 있음〕) 웹이 예약하는 구간: 다음 24시간.
 const Duration reminderWebWindow = Duration(hours: 24);
+
+/// §5.10.3 (B-flutter §4.1 「1분마다」, ITEM-183) 웹이 지난 알림을 확인하는 간격.
+const Duration reminderWebCheckInterval = Duration(minutes: 1);
+
+/// §5.10.3 (새로 정함 〔바뀔 수 있음〕) 웹이 「띄운 기록」을 남겨 두는 기간. 오래 멈췄던 다른 탭이 같은 것을 다시 띄우지 않게 한다.
+const Duration reminderWebShownMemory = Duration(days: 30);
 
 /// spec-ext.md §13.4 (D-78) 화면에서 시각이 생길 때 붙는 알림 — [확인: 원본 화면] (날짜 화면의 시간 줄). 다른 길은 [추정].
 /// 시각이 없어져 종일이 되면 [allDayDefaultReminders] 로 바뀐다(직접 고른 것 포함, 결12). 〔바뀔 수 있음: 설정(13.4)〕

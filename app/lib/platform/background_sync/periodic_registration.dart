@@ -12,6 +12,10 @@ const String periodicPullUniqueName = 'sync-periodic-pull';
 /// 작업 이름 (핸들러가 받는 값).
 const String periodicPullTaskName = 'sync-periodic-pull';
 
+/// 둘째 주기 작업(네트워크 조건 없음, 알림만 맞춤 — 5C 계약 D-나)의 고유 이름이자 작업 이름.
+const String periodicRemindUniqueName = 'sync-periodic-remind';
+const String periodicRemindTaskName = 'sync-periodic-remind';
+
 /// 같은 이름의 작업이 이미 있을 때의 정책. 앱을 열 때마다 등록 코드가 다시 불리므로 **유지**한다.
 enum PeriodicExistingPolicy { keep, update }
 
@@ -65,5 +69,33 @@ Future<void> cancelPeriodicPull(PeriodicWorkPlugin plugin) async {
     await plugin.cancelByUniqueName(periodicPullUniqueName);
   } on Object {
     // 취소가 안 돼도 로그아웃은 끝났다. 작업은 세션이 없으면 아무것도 하지 않고 성공으로 끝난다 (Q76).
+  }
+}
+
+/// 둘째 주기 작업을 등록한다. [registerPeriodicPull] 뒤에 부른다(플러그인 초기화는 거기서 한다).
+/// 네트워크 조건이 없어 비행기 모드에서도 돈다. 첫 실행은 첫째와 같이 한 주기 뒤다(3C 의 R0 를 되풀이하지 않게).
+Future<void> registerPeriodicRemind(
+  PeriodicWorkPlugin plugin, {
+  required bool hasSession,
+}) async {
+  if (!hasSession) {
+    return;
+  }
+  await plugin.registerPeriodic(
+    uniqueName: periodicRemindUniqueName,
+    taskName: periodicRemindTaskName,
+    frequency: const Duration(milliseconds: periodicPullIntervalMs),
+    initialDelay: const Duration(milliseconds: periodicPullIntervalMs),
+    existing: PeriodicExistingPolicy.keep,
+    requiresNetwork: false,
+  );
+}
+
+/// 로그아웃: 둘째 작업도 취소한다. 실패해도 예외를 내지 않는다.
+Future<void> cancelPeriodicRemind(PeriodicWorkPlugin plugin) async {
+  try {
+    await plugin.cancelByUniqueName(periodicRemindUniqueName);
+  } on Object {
+    // 작업은 세션이 없으면 아무것도 하지 않는다.
   }
 }

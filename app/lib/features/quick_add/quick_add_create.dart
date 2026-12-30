@@ -35,6 +35,7 @@ QuickAddDate quickAddDate(
 /// - 제목 속 `#이름` 은 **기존 태그와 같을 때만** 떼어 `tags` 로 옮긴다 (`extractHashTags`, A18). 호출 화면의 태그와는 중복 없이 합친다.
 /// - [parentId] 가 있으면 하위 할 일이다 (같은 목록·노트 아님은 호출하는 쪽이 [initial]·종류로 정한다). 서버 T4·T5 가 나중에 거절하면 로컬 행을 되돌린다 (`revertOnReject`).
 /// - [schedule] 은 날짜 시트에서 고른 일정이다. 있으면 [initial] 의 날짜 대신 그것을 넣는다 (빈 일정이면 날짜 없음, A23).
+/// - [taskId] 를 주면 그 ID 로 만든다 (`QuickAddSubmit`).
 /// - [sortOrder] 를 주면 그 값, 아니면 [atTop] 이 목록 맨 위 (Q83 4).
 ///
 /// 연달아 부르면 부른 순서로 만든다: 앞의 것이 일정의 시간대를 기다리는 사이 뒤의 것이 앞지르지 않는다. 인자는 부른 순간의 값이다.
@@ -46,6 +47,7 @@ Future<String?> createFromQuickAdd(
   double? sortOrder,
   bool atTop = true,
   ScheduleDraft? schedule,
+  String? taskId,
 }) {
   final before = _last[session] ?? Future<void>.value();
   final result = before.then(
@@ -57,6 +59,7 @@ Future<String?> createFromQuickAdd(
       sortOrder: sortOrder,
       atTop: atTop,
       schedule: schedule,
+      taskId: taskId,
     ),
   );
   _last[session] = result.then<void>((_) {}, onError: (Object _) {});
@@ -75,6 +78,7 @@ Future<String?> _create(
   required double? sortOrder,
   required bool atTop,
   required ScheduleDraft? schedule,
+  required String? taskId,
 }) async {
   if (quickInputBlockBlankTitle && text.trim().isEmpty) {
     return null;
@@ -96,6 +100,7 @@ Future<String?> _create(
         );
   final created = await session.engine.createTask(
     parsed.title,
+    id: taskId,
     listId: initial.listId,
     atTop: sortOrder == null && atTop,
     sortOrder: sortOrder,

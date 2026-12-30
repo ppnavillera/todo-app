@@ -489,6 +489,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     String text,
     LocalList? inbox,
     ScheduleDraft? schedule,
+    String? taskId,
   ) async {
     if (inbox == null) {
       return null; // 받은편지함이 아직 로컬에 없으면 입력한 글을 지우지 않고 기다린다
@@ -504,6 +505,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
         text,
         initial: _initialFor(inbox),
         schedule: schedule,
+        taskId: taskId,
       );
       if (id != null && mounted) {
         _actionFailed.value = false;
@@ -533,7 +535,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
         store: session.store,
         drafts: session.quickAddDrafts,
         date: date,
-        onSubmit: (text, schedule) => _add(text, inbox, schedule),
+        onSubmit: (text, schedule, taskId) =>
+            _add(text, inbox, schedule, taskId),
       ),
     );
   }

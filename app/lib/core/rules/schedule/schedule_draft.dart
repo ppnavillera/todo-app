@@ -1,6 +1,8 @@
 /// 날짜 화면에서 고르는 중인 일정(시작·마감·반복) — spec.md §5.6·§5.9.4. 저장하지 않고 값만 바꾼다.
 library;
 
+import 'dart:convert';
+
 import '../../clock/time_zones.dart';
 import '../policies/policies.dart';
 import '../quick_date/quick_date.dart';
@@ -41,6 +43,48 @@ class ScheduleDraft {
     this._savedStart,
     this.reminders,
   );
+
+  /// 앱이 꺼져도 남길 저장 전 일정을 글자로 (§5.7, D-차). [tryParse] 가 되읽는다.
+  String encode() => jsonEncode({
+    'start': ?_wall(date.start),
+    'due': ?_wall(date.due),
+    'allDay': date.isAllDay,
+    'rule': ?rule,
+    'basis': ?basis,
+    'reminders': reminders,
+  });
+
+  static String? _wall(DateTime? wall) =>
+      wall == null ? null : formatWall(wall);
+
+  /// [encode] 의 반대. 없거나 읽을 수 없으면 null.
+  static ScheduleDraft? tryParse(String? text) {
+    if (text == null) {
+      return null;
+    }
+    try {
+      final map = jsonDecode(text) as Map<String, Object?>;
+      DateTime? wall(String key) {
+        final value = map[key] as String?;
+        return value == null ? null : parseWall(value);
+      }
+
+      return ScheduleDraft(
+        date: DateSpec(
+          start: wall('start'),
+          due: wall('due'),
+          isAllDay: map['allDay']! as bool,
+        ),
+        rule: map['rule'] as String?,
+        basis: map['basis'] as String?,
+        reminders: List.unmodifiable(
+          (map['reminders']! as List).cast<String>(),
+        ),
+      );
+    } on Object {
+      return null; // 글은 되살리고 일정만 버린다
+    }
+  }
 
   final DateSpec date;
   final String? rule;

@@ -52,7 +52,8 @@
         </activity>
         <!-- flutter_local_notifications: 예약 알림 표시, 재부팅·업데이트 뒤 다시 예약 -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
-        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+        <!-- 플러그인의 부팅 수신기를 상속한 우리 것: 다시 걸기 전에 지난 항목을 「놓친 할일」로 바꾼다 (ReminderBootReceiver.kt) -->
+        <receiver android:exported="false" android:name=".ReminderBootReceiver">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>

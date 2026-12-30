@@ -26,7 +26,7 @@ void main() {
                 draftKey: QuickAddDraftKey.subtask,
                 resultMode: true,
                 notice: notice,
-                onSubmit: (_, _) async => null,
+                onSubmit: (_, _, _) async => null,
               ),
               child: const Text('열기'),
             ),
