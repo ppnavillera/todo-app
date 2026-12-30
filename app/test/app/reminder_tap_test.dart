@@ -17,7 +17,6 @@ import '../support/memory_local_store.dart';
 import '../support/rows.dart';
 import '../support/sync_harness.dart';
 
-const String _doneNotice = '작업이 완료되었습니다.';
 const String _signIn = '로그인한 뒤 다시 시도해 주세요.';
 const String _gone = '지워진 할 일입니다.';
 
@@ -100,12 +99,12 @@ void main() {
     notifier.shown[(7, null)] = const FakeNotification(id: 7, title: 't');
     final bed = _bed(notifier);
     await tester.pumpWidget(TodoApp(services: bed.services));
-    await _run(tester, bed);
+    await settle(tester, rounds: 12);
 
     expect(await tester.runAsync(() => _status(bed, 't1')), 'completed');
     expect(_completions(bed), 1);
     expect(notifier.shown, isEmpty);
-    expect(find.text(_doneNotice), findsOneWidget);
+    expect(semantics('되돌리기'), findsOneWidget);
     await closeApp(tester, bed);
   });
 
@@ -135,8 +134,8 @@ void main() {
     final store = MemoryLocalStore();
     final bed = _bed(notifier, store: store);
     await tester.pumpWidget(TodoApp(services: bed.services));
-    await _run(tester, bed);
-    await tester.tap(find.text('되돌리기'));
+    await settle(tester, rounds: 12);
+    await tester.tap(semantics('되돌리기'));
     await _run(tester, bed);
     expect(await tester.runAsync(() => _status(bed, 't1')), 'open');
 
@@ -159,8 +158,8 @@ void main() {
     final store = MemoryLocalStore();
     final bed = _bed(first, store: store);
     await tester.pumpWidget(TodoApp(services: bed.services));
-    await _run(tester, bed);
-    await tester.tap(find.text('되돌리기'));
+    await settle(tester, rounds: 12);
+    await tester.tap(semantics('되돌리기'));
     await _run(tester, bed);
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester, rounds: 8);

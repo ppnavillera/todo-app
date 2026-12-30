@@ -44,6 +44,8 @@ void main() {
     await bed.put(reminderRow('t1'));
     final name = Completer<String?>();
     final opened = session(readName: () => name.future)..start();
+    // 앞 실행의 삭제를 다시 넣은 뒤(맞추기가 할 일 읽기를 건 직후)부터 당겨오기가 시작될 수 있다.
+    await opened.restored;
     final started = Completer<void>();
     final release = Completer<void>();
     final pull = bed.harness.store.transaction(() async {

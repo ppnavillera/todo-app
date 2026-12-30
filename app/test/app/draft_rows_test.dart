@@ -281,6 +281,19 @@ void main() {
       });
     }
 
+    test(
+      '§5.7 §5.11.7 S24 지워져 행이 없는 ID 는 되살린 글에 남지 않는다 (다시 보내면 새 ID)',
+      () async {
+        saving(rows()).detached(key, '우유', schedule: timed, taskId: 'gone-1');
+        final texts = await loaded();
+        expect(texts.quickAdd.restore(key), '우유');
+        expect(
+          (await store.drafts())['quick:general'],
+          isNot(contains('task')),
+        );
+      },
+    );
+
     test('§5.7 S24 만든 것만 빼고 칸의 글은 남는다', () async {
       await store.putRow(
         'tasks',
