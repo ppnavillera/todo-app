@@ -10,6 +10,9 @@
 | `a56c18b` | 알림 맞추기·알림 「완료」를 삭제 대기와 잇기 |
 | `9b14a91` | 일괄 「날짜」 뒤 알림 권한 안내 |
 | `bd9d90b` | 시험 |
+| `0d1c4df` | 이 기록 |
+| `d9b49c4` | 병합 검토 지적 고치기 |
+| `6c3d1be` | 그 시험 |
 
 ## 충돌 풀이
 
@@ -42,6 +45,18 @@ drift 스키마: 6A 는 바꾸지 않았고 5C 만 2 → 3 이다(`device_values
 | f) 알림 누름으로 삭제 대기 상세 열기 | `_openDetail` 이 이미 막는다. 누름 처리도 저장소 행으로 한 번 더 본다 | 막는 시험 |
 | 일괄 「날짜」로 저장하면 알림 권한을 묻지 않음 | `openBulkQuickDate` 가 `noteReminderSaved` | 전에 실패 |
 
+### 검토에서 더 막은 것
+
+| 길 | 고친 것 | 시험 |
+|---|---|---|
+| 같은 실행에서 A 로그아웃 → B 로그인 → B 의 알림이 뜸 → 세션 만료: 닫으면서 다시 부른 시작이 지우기 표시를 켜 `cancelAll` (`a56c18b` 가 만든 회귀, 5C A55) | `ReminderScheduler.start` 가 실제로 시작할 때만 `clearFirst` 를 받음 | 전에 실패 |
+| 맞추기가 행을 읽고 `pending()` 을 기다리는 사이 삭제 확정이 끝나 지운 알람이 다시 걸림 | 행을 읽은 때의 숨김과 지금의 숨김을 합쳐 뺌 | 전에 실패 |
+| 삭제 대기에 걸린 「완료」가 다시 들어와 ↶ 뒤에 저절로 완료 | 처리한 누름으로 적음 (아래 「새로 정한 것」) | 전에 실패 |
+| 다시 넣기 전의 로그아웃이 로그아웃 표시를 지움 | 코드 변화 없음 (`start` 의 `_stopped`) | 보호를 지우면 실패 |
+| 다시 넣기 전의 끊김에 알림을 맞추지 않음 | 코드 변화 없음 (`dispose` 의 맞추기) | 보호를 지우면 실패 |
+| 당겨오기가 알림의 할 일 읽기보다 먼저 시작 (5C A56) | 코드 변화 없음 (시작 순서) | 두 줄을 바꾸면 실패 |
+| 알림 「완료」가 다시 넣기를 기다리지 않음 | 코드 변화 없음 (`await restored`) | 보호를 지우면 실패 |
+
 앱이 꺼진 상태에서 뒤에서 완료하는 길은 없다. 「완료」 단추는 앱을 열고(`showsUserInterface`) 위의 길을 지난다. 주기 작업은 당겨오기와 맞추기만 한다.
 
 바꾼 기존 시험
@@ -51,12 +66,18 @@ drift 스키마: 6A 는 바꾸지 않았고 5C 만 2 → 3 이다(`device_values
 ## 검사
 
 - `flutter analyze` 0.
-- `flutter test -j 2 test/app test/features/{settings,task_list,quick_add,quick_date,reminder,task_detail} test/data test/core/rules/{reminder_time,policies,quick_add,undo} test/platform test/architecture`: 3523 통과 (서울).
+- `flutter test -j 2 test/app test/features/{settings,task_list,quick_add,quick_date,reminder,task_detail} test/data test/core/rules/{reminder_time,policies,quick_add,undo} test/platform test/architecture`: 3523 통과 (서울, 병합 때).
+- 검토 지적을 고친 뒤: `flutter analyze` 0, `flutter test -j 2 test/app test/features/reminder test/core/rules/reminder_time test/platform test/architecture` 538 통과 (서울).
 - 돌리지 않음: 전체 시험, `America/New_York`, Chrome `test/core`, 빌드, 기기·웹, 실제 서버.
+
+## 새로 정한 것
+
+- **삭제 대기 중인 할 일의 알림 「완료」는 아무것도 하지 않는다.** 안내 없이 두고 알림을 남긴다. ↶ 뒤에 다시 누르면 완료한다. 5C 계약 문서는 고치지 않았다.
+- 그 누름은 앱을 켠 것이든 새로 누른 것이든 처리한 누름으로 적는다. 안드로이드 플러그인(`flutter_local_notifications` 22.3.3)의 `onNewIntent` 가 새 누름의 intent 를 `setIntent` 해서, 화면이 다시 만들어지면 `launchTap()` 이 그것을 앱을 켠 누름으로 준다. 새로 누른 것은 처리 목록을 보지 않으므로 ↶ 뒤에 다시 눌러 완료할 수 있다.
 
 ## 가정
 
-- 삭제 대기 중인 할 일의 알림 「완료」는 말없이 둔다(6A 의 밀기와 같음). 알림을 남겨 ↶ 뒤에 다시 누를 수 있게 했다. 삭제가 확정된 뒤에 누르면 「지워진 할 일입니다.」.
+- 위 「완료」를 말없이 두는 것은 6A 의 밀기와 같게 했다. 삭제가 확정된 뒤에 누르면 「지워진 할 일입니다.」.
 - 5C 계약 A46 의 「완료 되돌리기 안내」는 6A 의 ↶ 로 읽었다.
 - 일괄 「날짜」의 권한 안내 조건은 한 건 저장과 같다(날짜가 있고 알림이 있음). 최근 알림 목록은 일괄에서 고치지 않는다.
 
@@ -80,7 +101,7 @@ drift 스키마: 6A 는 바꾸지 않았고 5C 만 2 → 3 이다(`device_values
 6. (웹) 지우고 ↶, 지운 뒤 탭 닫고 다시 열기: 지운 할 일의 알림이 뜨지 않음. 탭 두 개에서 한쪽에서 지운 직후.
 7. (안드로이드·웹) 일괄 「날짜」로 알림 있는 할 일을 옮길 때 권한 안내.
 
-평가자 검사 스크립트: 5C 의 `sprint-3C-android.sh`(작업 2개)·`sprint-1T.sh` A29, 6A 의 `{제목} 삭제`·안내 줄 글자를 찾는 것은 각 기록대로 옮겨야 한다.
+평가자 검사 스크립트 (고치지 않았다): 5C 평가 스크립트의 「작업이 완료되었습니다.」·`완료 안내` 검사는 ↶(접근성 이름 「되돌리기」)로 옮겨야 한다. 이 트리에서 그 글자를 찾는 것은 `sprint-4A-2.sh`·`sprint-4A-2.mjs`·`sprint-4A-2-android.sh`·`sprint-4A-2-q100.mjs` 다. 그 밖에 5C 의 `sprint-3C-android.sh`(작업 2개)·`sprint-1T.sh` A29, 6A 의 `{제목} 삭제`·안내 줄 글자를 찾는 것은 각 기록대로 옮겨야 한다.
 
 ## 다시 합칠 때
 
