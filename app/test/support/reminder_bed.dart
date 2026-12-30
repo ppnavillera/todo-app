@@ -7,6 +7,7 @@ import 'package:todo_app/app/reminder_scheduler.dart';
 import 'package:todo_app/core/clock/clock.dart';
 import 'package:todo_app/core/clock/time_zone_database.dart';
 import 'package:todo_app/core/rules/time/wall_clock.dart';
+import 'package:todo_app/data/local/local_store.dart';
 import 'package:todo_app/data/remote/remote.dart';
 
 import 'fake_notifier.dart';
@@ -47,20 +48,15 @@ DateTime seoul(int hour, [int minute = 0]) =>
 class ReminderBed {
   ReminderBed._(this.clock, this.harness, this.notifier, this.zones);
 
-  factory ReminderBed() {
+  factory ReminderBed({LocalStore? store}) {
     ensureTimeZoneDatabase();
     final clock = FakeClock(seoul(9));
-    final harness = SyncHarness.create(clock: clock);
+    final harness = SyncHarness.create(clock: clock, store: store);
     final zones = AppTimeZones(
       clock: clock,
       readName: () async => reminderZone,
     );
-    return ReminderBed._(
-      clock,
-      harness,
-      FakeNotifier(now: clock.now),
-      zones,
-    );
+    return ReminderBed._(clock, harness, FakeNotifier(now: clock.now), zones);
   }
 
   final FakeClock clock;

@@ -1,14 +1,16 @@
 /// 놓친 알림 묶기 (2026-12-30 사람 결정, 5C 기기 기록 A57). 가짜 알림은 안드로이드처럼 상한을 넘는 것을 말없이 버린다.
 library;
 
-import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:todo_app/app/reminder_scheduler.dart';
 import 'package:todo_app/core/rules/policies/policies.dart';
 import 'package:todo_app/core/rules/reminder_time/schedule_reconcile.dart';
+import 'package:todo_app/data/sync/background_replan.dart';
 
 import '../support/fake_notifier.dart';
+import '../support/memory_local_store.dart';
 import '../support/reminder_bed.dart';
 
 void main() {
@@ -117,16 +119,6 @@ void main() {
     expect(bed.notifier.listed, hasLength(60));
   });
 
-  test('§5.10.3 켠 직후 40건이 이미 떠 있으면(부팅 수신기) 남은 놓친 것은 묶는다', () async {
-    for (var i = 0; i < 40; i++) {
-      await bed.notifier.show(id: 9000 + i, title: '떠 있음 $i');
-    }
-    await missed(0, 20);
-    expect(separate(), isEmpty);
-    expect(bundle()!.title, '놓친 할일 20개 더 있음');
-    expect(bed.notifier.listed, isEmpty);
-  });
-
   test('§5.10.3 묶음이 떠 있는 동안 또 40건을 넘게 놓치면 같은 묶음의 n 이 더해진다', () async {
     final scheduler = await missed(0, 45);
     expect(bundle()!.title, '놓친 할일 5개 더 있음');
@@ -152,17 +144,19 @@ void main() {
     bed.notifier.failOnShow.add(reminderMissedBundleId);
     final scheduler = await missed(0, 60);
     expect(bundle(), isNull);
-    expect(separate(), hasLength(40));
-    expect(
-      {for (final n in bed.notifier.listed.values) n.title},
-      titles(0, 20),
-    );
-
-    bed.notifier.failOnShow.clear();
-    await scheduler.request();
-    expect(bundle()!.title, '놓친 할일 20개 더 있음');
-    expect(bed.notifier.listed, isEmpty);
+    // 늦은 40건이 먼저 뜬다. 맞추기가 한 번 더 돌면 남은 20건(40건 이하) 가운데 자리만큼(9) 더 뜬다.
+    expect(separate(), hasLength(49));
+    expect({
+      for (final n in bed.notifier.listed.values) n.title,
+    }, titles(0, 11));
     expect(bed.notifier.dropped, isEmpty);
+
+    bed.notifier
+      ..failOnShow.clear()
+      ..shown.clear();
+    await scheduler.request();
+    expect(separate().toSet(), titles(0, 11));
+    expect(bed.notifier.listed, isEmpty);
   });
 
   test('§5.10.3 예약 지우기가 실패해 남은, 묶음에 센 것은 따로 띄우지 않는다', () async {
@@ -213,22 +207,118 @@ void main() {
     expect(separate(), hasLength(60));
   });
 
-  test('§5.10.3 떠 있는 것을 읽지 못해도 40건과 묶음으로 띄운다', () async {
+  test('§5.10.3 떠 있는 것을 읽지 못하면 그번에는 놓친 것을 띄우지 않고 예약에 남긴다', () async {
     bed.notifier.failActive = true;
-    await missed(0, 60);
-    expect(separate(), hasLength(40));
+    final scheduler = await missed(0, 60);
+    expect(bed.notifier.shown, isEmpty);
+    expect(bed.notifier.listed, hasLength(60));
+
+    bed.notifier.failActive = false;
+    await scheduler.request();
     expect(bundle()!.title, '놓친 할일 20개 더 있음');
+    expect(separate(), hasLength(40));
+    expect(bed.notifier.listed, isEmpty);
   });
 
-  test('§5.10.3 policies 의 [추정] 값과 부팅 수신기의 값이 같다', () {
-    final kotlin = File(
-      'android/app/src/main/kotlin/io/github/ppnavillera/halilapp/'
-      'ReminderBootReceiver.kt',
-    ).readAsStringSync();
-    expect(
-      kotlin,
-      contains('const val MISSED_SEPARATE_MAX = $reminderMissedSeparateMax\n'),
+  test('§5.10.3 따로 띄우기가 실패한 것은 예약에 남아 다음에 뜬다', () async {
+    await bed.put(reminderRow('t000', minute: 0));
+    await bed.put(reminderRow('t001', minute: 1));
+    final first = bed.scheduler()..start();
+    await bed.drain();
+    await first.stop();
+    bed.notifier.dropAlarms();
+    bed.notifier.failOnShow.add(
+      bed.notifier.listed.values.firstWhere((n) => n.title == '할 일 t000').id,
     );
+    bed.clock.setTo(seoul(13));
+    final again = bed.scheduler()..start();
+    await bed.drain();
+    expect(separate(), ['할 일 t001']);
+    expect([for (final n in bed.notifier.listed.values) n.title], ['할 일 t000']);
+
+    bed.notifier.failOnShow.clear();
+    await again.request();
+    expect(separate().toSet(), titles(0, 2));
+    expect(bed.notifier.listed, isEmpty);
+  });
+
+  test('§5.10.3 따로 띄운 뒤 예약을 못 지우면 다음에 다시 띄운다 (떠 있으면 소리 없이 바뀜)', () async {
+    bed.notifier.failPendingCancel = true;
+    final scheduler = await missed(0, 1);
+    expect(separate(), ['할 일 t000']);
+    expect(bed.notifier.listed, hasLength(1));
+    final alerts = bed.notifier.alerts.length;
+
+    bed.notifier.failPendingCancel = false;
+    await scheduler.request();
+    expect(bed.notifier.shown, hasLength(1));
+    expect(bed.notifier.alerts, hasLength(alerts));
+    expect(bed.notifier.listed, isEmpty);
+  });
+
+  // 잠금이 있으면(실제 DB) 주기 작업의 묶기가 앱 것 뒤에 서고, 없어도 그 안에서 다시 읽어 합치므로 n 이 같다.
+  for (final locked in [true, false]) {
+    test(
+      '§5.10.3 주기 작업이 떠 있는 것을 읽은 뒤 앱이 묶고 예약을 지우는 중에 이어가도 n 이 줄지 않는다 (트랜잭션 잠금 $locked)',
+      () async {
+        if (!locked) {
+          await bed.dispose();
+          bed = ReminderBed(store: MemoryLocalStore());
+        }
+        for (var i = 0; i < 60; i++) {
+          await bed.put(reminderRow('t${two(i)}', minute: i));
+        }
+        Future<void> replan() => replanReminders(
+          store: bed.harness.store,
+          userId: 'user-a',
+          notifier: bed.notifier,
+          clock: bed.clock,
+          currentUserId: () async => 'user-a',
+          offsetNow: const Duration(hours: 9),
+          missedBody: '놓친 할일',
+        );
+        await replan();
+        bed.notifier.dropAlarms();
+        bed.clock.setTo(seoul(13));
+
+        final periodicRead = Completer<void>();
+        final periodicGo = Completer<void>();
+        final appHalfway = Completer<void>();
+        final appGo = Completer<void>();
+        var actives = 0;
+        var cancels = 0;
+        bed.notifier.after = (call) async {
+          if (call == 'active' && ++actives == 1) {
+            periodicRead.complete();
+            await periodicGo.future;
+          } else if (call == 'cancel' && ++cancels == 10) {
+            appHalfway.complete();
+            await appGo.future;
+          }
+        };
+        final periodic = replan();
+        await periodicRead.future;
+        bed.scheduler().start();
+        await appHalfway.future;
+        // 앱은 예약 10건을 지운 채 서 있다.
+        periodicGo.complete();
+        await pumpEventQueue(times: 200);
+        appGo.complete();
+        await periodic;
+        await bed.drain();
+
+        expect(bundle()!.title, '놓친 할일 20개 더 있음');
+        expect(bed.notifier.listed, isEmpty);
+        expect(bed.notifier.dropped, isEmpty);
+        // 메모리 저장소의 닫기는 끝나지 않는다: tearDown 이 닫을 것을 새것으로 바꾼다.
+        if (!locked) {
+          bed = ReminderBed();
+        }
+      },
+    );
+  }
+
+  test('§5.10.3 policies 의 [추정] 값', () {
     expect(reminderMissedSeparateMax, 40);
     expect(reminderActiveMax, 50);
   });

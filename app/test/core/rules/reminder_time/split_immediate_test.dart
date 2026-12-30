@@ -57,29 +57,6 @@ void main() {
     expect(_ids(split.show), [40, 41]);
   });
 
-  test('§5.10.3 이미 40건이 떠 있고 묶음이 없으면 놓친 것을 모두 묶는다 (39건이면 따로)', () {
-    final items = [for (var i = 0; i < 5; i++) _item(i)];
-    final full = splitImmediate(
-      items,
-      active: [for (var i = 0; i < 40; i++) 100 + i],
-    );
-    expect(full.show, isEmpty);
-    expect(_ids(full.bundle), [0, 1, 2, 3, 4]);
-    final below = splitImmediate(
-      items,
-      active: [for (var i = 0; i < 39; i++) 100 + i],
-    );
-    expect(below.bundle, isEmpty);
-    expect(_ids(below.show), [0, 1, 2, 3, 4]);
-    // 묶음이 떠 있으면 자리만큼 따로 띄운다.
-    final up = splitImmediate(
-      items,
-      active: [reminderMissedBundleId, for (var i = 0; i < 40; i++) 100 + i],
-    );
-    expect(up.bundle, isEmpty);
-    expect(_ids(up.show), [0, 1, 2, 3, 4]);
-  });
-
   test('§5.10.3 묶음 자리가 없으면 묶지 않는다', () {
     final split = splitImmediate(
       [for (var i = 0; i < 42; i++) _item(i)],

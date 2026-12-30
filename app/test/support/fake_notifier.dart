@@ -87,12 +87,18 @@ class FakeNotifier implements ReminderNotifier {
 
   @override
   Future<List<int>?> active() async {
+    // 부른 때의 목록을 뜬 뒤에 [after] 에 선다(읽은 뒤 다른 쪽이 띄우는 틈을 만들 수 있게).
+    final snapshot = [for (final key in shown.keys) key.$1];
     await _enter('active');
     if (failActive) {
       throw StateError('active');
     }
-    return limited ? [for (final key in shown.keys) key.$1] : null;
+    await after?.call('active');
+    return limited ? snapshot : null;
   }
+
+  /// 있으면 `active` 가 목록을 뜬 뒤, 태그를 준 취소(예약 지우기)를 한 뒤에 부른다.
+  Future<void> Function(String call)? after;
 
   /// 부른 순서.
   final List<String> calls = [];
@@ -235,6 +241,9 @@ class FakeNotifier implements ReminderNotifier {
     listed.remove(id);
     alarms.remove(id);
     shown.remove((id, tag));
+    if (tag != null) {
+      await after?.call('cancel');
+    }
   }
 
   @override
