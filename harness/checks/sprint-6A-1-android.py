@@ -231,7 +231,30 @@ def c_m30x():
     while now_ms() < a2 + 16 * 60000: time.sleep(20)
     n0 = len(notifs()); exact(True); start(); time.sleep(25); tot = len(notifs()); lim = adb('logcat', '-d').count('already posted or enqueued'); m1, bt, left = len(mine('my')), btext(), sum('-my-' in x['title'] for x in pending()); num = sum(int(re.search(r'(\d+)개', f'{a} {b}').group(1)) for a, b in bt)
     check(keep >= 30 and tot <= 50 and lim == 0 and m1 + num + left == p, '2-12', f'떠 있던 {keep} + 놓친 {p}(열기 전 {n0}): 모두 {tot}, 새로 따로 {m1}, 묶음 {bt}, 예약에 남은 것 {left}, 제한 로그 {lim}, 셈 {m1 + num + left}')
-    shade(); shot('m30x'); clear_shade(); kill_bg(); start(); time.sleep(20); m2, b2, l2 = len(mine('my')), btext(), sum('-my-' in x['title'] for x in pending()); check(m2 + l2 == left or m2 == left, '2-12', f'모두 지우고 다시 열기: 따로 {m2}, 묶음 {b2}, 예약에 남은 것 {l2} (전에 남은 {left})')
+    shade(); shot('m30x'); clear_shade(); kill_bg(); start(); time.sleep(20); m2, b2, l2 = len(mine('my')), btext(), sum('-my-' in x['title'] for x in pending()); nb = sum(int(re.search(r'(\d+)개', f'{a} {b}').group(1)) for a, b in b2); check(m2 + nb + l2 == left, '2-12', f'모두 지우고 다시 열기: 따로 {m2}, 묶음 {b2}, 예약에 남은 것 {l2} (전에 남은 {left})')
+
+def c_boot():
+    """2-11 놓친 60개를 두고 재부팅(기록). 50건을 넘어 버려지는 것은 알려진 한계. 앞으로의 예약은 모두 남아야 한다."""
+    ready(); clean(); time.sleep(3); fars = [at_min(7200 + 600 * k) for k in range(3)]
+    for k, f in enumerate(fars): mk(S(f'bfar{k}'), f)
+    at = at_min(150); p = seed60(60, 'mb', at); booked = until(lambda: all(al_has(f) for f in fars), 30); home()
+    while now_ms() < at - 6000: time.sleep(.3)
+    a, z = reboot()
+    if not a < at < z: raise Env(f'알림 시각 {ts(at)} 이 재부팅 {ts(a)}~{ts(z)} 사이가 아님')
+    until(lambda: mine('mb'), 120, 2); time.sleep(25); m, bt, tot = mine('mb'), btext(), len(notifs()); lim = adb('logcat', '-d').count('already posted or enqueued'); left = sum('-mb-' in x['title'] for x in pending()); keep = [al_has(f) for f in fars]
+    INFO('2-11', f'예약 {p} → 재부팅, 앱을 열기 전: 따로 {len(m)}, 묶음 {bt}, 모두 {tot}, 제한 로그 {lim}, 예약에 남은 것 {left}')
+    check(booked and all(keep), '2-11', f'앞으로의 예약 셋이 재부팅 뒤 시스템 알람에 남음 {keep}'); shade(); shot('boot60'); shade(False)
+    start(); time.sleep(25); m2, b2, l2 = mine('mb'), btext(), sum('-mb-' in x['title'] for x in pending()); k2 = [al_has(f) for f in fars]
+    INFO('2-11', f'앱을 연 뒤: 따로 {len(m2)}, 묶음 {b2}, 예약에 남은 것 {l2}'); check(all(k2) and wait('할 일 목록', 30), '2-11', f'앱을 연 뒤에도 앞으로의 예약 {k2}, 목록이 열림')
+
+def c_tidy():
+    """검사가 만든 데이터만 지우고 남은 것의 이름을 적는다. 권한은 처음 상태(거부·꺼짐)로."""
+    clean(); g = lambda q: http('GET', '/rest/v1/' + q, None, tok())[1] or []
+    purge([r['id'] for r in g('tasks?select=id&title=like.e6w-*&limit=2000')])
+    for t in g('tags?select=name&limit=1000'):
+        if re.fullmatch(r'g[abc]\d{3,5}|e6[a-z][0-9a-z]{4}', t['name']): http('POST', '/rest/v1/rpc/delete_tag', {'p_name': t['name']}, tok())
+    INFO('정리', f"남은 할 일 {sorted((r['title'] or '')[:24] for r in g('tasks?select=title&deleted_at=is.null&limit=300'))}, 태그 {[t['name'] for t in g('tags?select=name&limit=1000')]}, 목록 {[l['name'] for l in g('lists?select=name&limit=200')]}")
+    clear_shade(); notify(False); exact(False); home()
 
 ALL = {k[2:]: v for k, v in list(globals().items()) if k.startswith('c_')}
 if __name__ == '__main__':
