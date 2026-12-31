@@ -490,13 +490,15 @@ try {
     const look = async (pg) => ({
       toLogin: await btn(pg, '로그인으로').count(), toList: await btn(pg, '목록으로').count(),
       newPw: await pg.getByRole('group', { name: '새 비밀번호', exact: true }).count(), err: await lineText(pg, '로그인 오류'),
+      // 6A-1 검수에서 갱신(보안 검토 L8, 사람 지시): 링크·서버의 오류 글 대신 고정 안내 한 줄만 나온다.
+      guide: await pg.getByText('재설정 링크가 없거나 올바르지 않습니다.', { exact: false }).count() + await pg.getByText('링크가 만료되었거나 이미 사용되었습니다.', { exact: false }).count(),
     });
     await openFlutter(p, APP_URL + '/reset-password', { limitMs: LOAD_LIMIT });
     const ga = (await until(async () => { const l = await look(p); return l.toLogin === 1 ? l : null; })).value ?? await look(p);
     if (ga.toLogin !== 1 || ga.toList || ga.newPw) throw new Error(`(가) 세션 없음: ${JSON.stringify(ga)}`);
     await openFlutter(p, APP_URL + '/reset-password?code=invalid-code-for-test', { limitMs: LOAD_LIMIT });
-    const na = (await until(async () => { const l = await look(p); return l.toLogin === 1 && l.err ? l : null; })).value ?? await look(p);
-    if (na.toLogin !== 1 || na.toList || na.newPw || !na.err) throw new Error(`(나) 틀린 code: ${JSON.stringify(na)}`);
+    const na = (await until(async () => { const l = await look(p); return l.toLogin === 1 && l.guide === 1 ? l : null; })).value ?? await look(p);
+    if (na.toLogin !== 1 || na.toList || na.newPw || na.err || na.guide !== 1) throw new Error(`(나) 틀린 code: ${JSON.stringify(na)}`);
     if ((await p.evaluate(() => document.body.innerText)).includes('invalid-code-for-test')) throw new Error('(나) code 값이 화면에 그려짐');
     await btn(p, '로그인으로').click();
     if (!(await until(async () => (await SEL.emailStart(p).count()) === 1, 8000)).ok) throw new Error('(나) 「로그인으로」 뒤 첫 화면이 안 나옴');
@@ -510,7 +512,7 @@ try {
     await btn(p2, '목록으로').click();
     await SEL.listLoaded(p2).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
     await c2.close();
-    return `(가) 세션 없음 → 「로그인으로」만(새 비밀번호 칸·「목록으로」 없음) / (나) 틀린 code → 오류 줄 「${na.err.slice(0, 50)}」+「로그인으로」, 누르면 첫 화면, code 안 그려짐 / ` +
+    return `(가) 세션 없음 → 「로그인으로」만(새 비밀번호 칸·「목록으로」 없음) / (나) 틀린 code → 고정 안내 한 줄(오류 글 없음)+「로그인으로」, 누르면 첫 화면, code 안 그려짐 / ` +
       `(다) 일반 세션 → 「목록으로」만(새 비밀번호 칸·「로그인으로」 없음), 누르면 목록. (라)는 위젯 테스트(sprint-4A-1.sh A14)`;
   });
 
