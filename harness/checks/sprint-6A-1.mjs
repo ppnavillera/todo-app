@@ -69,6 +69,7 @@ async function check(id, page, fn) {
     const p = page?.(); await p?.screenshot({ path: `${DIR}/web-${id}-fail.png` }).catch(() => {});
     say(false, id, `${L.first(e)} (부하 ${loadavg()[0].toFixed(1)}) → artifacts/6A1-eval/web-${id}-fail.png`);
     for (let k = 0; p && k < 5; k++) { const names = (await L.nodes(p).catch(() => [])).map(S.label); const x = ['선택 끝내기', '취소', '이동 닫기', '닫기', '상세 닫기'].find((n) => names.includes(n)); if (!x && !names.some((n) => /^(Dismiss|Scrim)/.test(n))) break; if (x) await pressLabel(p, x).catch(() => {}); else await p.keyboard.press('Escape'); await sleep(500); }
+    if (p) await L.openMenuRow(p, '기본함').catch(() => {});
   } finally { await sleep(300); await K.clean().catch(() => {}); }
 }
 
@@ -298,7 +299,10 @@ const second = { p: null, ctx: null };
 async function dev2() { if (!second.p) { second.ctx = await context(); second.p = await open(second.ctx, 'dev2'); } return second.p; }
 const itemsOf = async (id) => (await R.rest(T, `checklist_items?select=id,title,is_checked&task_id=eq.${id}&order=sort_order`)).json;
 async function mkCheck(n, names) { const t = await mk(n, { kind: 'checklist' }); await R.ins(T, 'checklist_items', names.map((title, i) => ({ task_id: t.id, title, sort_order: i + 1, is_checked: false }))); return t; }
-async function noticeCount(p, ms, was = false) { let on = was, n = 0; const t0 = Date.now(); while (Date.now() - t0 < ms) { const x = await changedNotice(p); if (x && !on) n++; on = x; await sleep(100); } return n; }
+async function noticeCount(p, ms, was = false) { // 안내가 새로 뜬 횟수. 언제 뜨고 꺼졌는지와 그 글을 로그에 남긴다.
+  let on = was, n = 0; const t0 = Date.now(), tl = []; while (Date.now() - t0 < ms) { const m = (await L.nodes(p)).map((x) => (x.label || x.all).replace(/\s+/g, ' ')).filter((x) => /다른 기기에서/.test(x)).sort((a, b) => a.length - b.length)[0]; const x = !!m; if (x && !on) n++; if (x !== on) tl.push(`${Date.now() - t0}ms ${x ? `뜸 「${m.slice(0, 80)}」` : '꺼짐'}`); on = x; await sleep(100); }
+  p.__notice = tl; return n;
+}
 const addItem = async (p, s) => { await typeInto(p, '항목 추가', s); await p.keyboard.press('Enter'); await sleep(500); };
 await check('DEV1', () => main.p, async () => {
   const p = await desk(), q = await dev2(); const t = await mkCheck('D1', ['하나', '둘']); await waitRow(p, t); await waitRow(q, t); await sleep(2500);
@@ -310,7 +314,7 @@ await check('DEV1B', () => main.p, async () => {
   const p = await desk(), q = await dev2(); const t = await mkCheck('D2', ['같은항목']); await waitRow(p, t); await waitRow(q, t); await sleep(2500); await D.openDetailByRow(q, t.title); await sleep(600);
   await second.ctx.setOffline(true); await sleep(300); const f = q.getByRole('textbox', { name: /같은항목|항목 제목|항목 글/ }).first(); const names = (await L.nodes(q)).map(S.label).filter((x) => /항목/.test(x)); if (!(await f.count())) { await second.ctx.setOffline(false); throw new Error(`항목 칸을 못 찾음: ${names.join(' / ')}`); }
   await f.click(); await sleep(400); await q.keyboard.press('End'); await q.keyboard.type(' 내글', { delay: 25 }); await sleep(300); await D.closeDetail(q); await sleep(500); const it0 = await itemsOf(t.id); await R.patch(T, 'checklist_items', `id=eq.${it0[0].id}`, { title: '남이고침' }); await sleep(500);
-  await second.ctx.setOffline(false); const c = await noticeCount(q, 12000); const it = await itemsOf(t.id); need({ [`내가 친 글이 이김 (${it[0].title})`]: it[0].title === '같은항목 내글', [`안내 한 번(${c})`]: c === 1 }); return `끊긴 채 같은 항목을 고침, 그 사이 남이 고침 → 「${it[0].title}」, 안내 ${c}번 (Q215)`;
+  await second.ctx.setOffline(false); const c = await noticeCount(q, 12000); const it = await itemsOf(t.id); need({ [`내가 친 글이 이김 (${it[0].title})`]: it[0].title === '같은항목 내글', [`안내 한 번(${c}: ${q.__notice.join(' → ')})`]: c === 1 }); return `끊긴 채 같은 항목을 고침, 그 사이 남이 고침 → 「${it[0].title}」, 안내 ${c}번 (Q215)`;
 });
 for (const [id, reopen] of [['DEV2', false], ['DEV2R', true]]) await check(id, () => main.p, async () => {
   const p = await desk(); let q = await dev2(); const t = await mkCheck('D3', ['있던것']); await waitRow(p, t); await waitRow(q, t); await sleep(2500); await D.openDetailByRow(q, t.title); await sleep(600); await second.ctx.setOffline(true); await sleep(300); await addItem(q, '끊긴채더함'); await sleep(600); await D.closeDetail(q); if (reopen) await q.close();
@@ -341,7 +345,7 @@ await check('DUR', () => main.p, async () => {
 });
 await check('SELENT', () => main.p, async () => {
   const p = await desk(); const b = await mk('SEb'), a = await mk('SEa'); await waitRow(p, a); await waitRow(p, b); await rightClick(p, a.title); await waitLabel(p, '1 선택됨'); await p.mouse.move(5, 895); let two = false, n = 0;
-  for (; n < 14 && !two; n++) { await p.keyboard.press('Tab'); await sleep(120); const f = (await p.screenshot({ clip: await (async () => { const x = await selCircle(p, b.title).boundingBox(); return { x: x.x - 14, y: x.y + 6, width: 160, height: Math.min(34, x.height - 8) }; })() })).toString('base64'); if (n === 0) var f0 = f; else if (f !== f0) { await shot(p, 'SELENT'); await p.keyboard.press('Enter'); two = (await waitLabel(p, '2 선택됨', 2000)).ok; break; } }
+  for (; n < 14 && !two; n++) { await p.keyboard.press('Tab'); await sleep(120); const f = (await p.screenshot({ clip: await (async () => { const x = await selCircle(p, b.title).boundingBox(); return { x: x.x - 30, y: x.y + 6, width: 160, height: Math.min(34, x.height - 8) }; })() })).toString('base64'); if (n === 0) var f0 = f; else if (f !== f0) { await shot(p, 'SELENT'); await p.keyboard.press('Enter'); two = (await waitLabel(p, '2 선택됨', 2000)).ok; break; } }
   await pressLabel(p, '선택 끝내기'); need({ [`Tab ${n + 1}번 뒤 Enter → 2 선택됨`]: two }); return `선택 화면에서 Tab 으로 줄에 가서 Enter → 「2 선택됨」 (Tab ${n + 1}번)`;
 });
 const spy = ([perm]) => { const Real = window.Notification; window.__log = []; window.__asked = 0; window.Notification = class extends Real { constructor(t, o) { super(t, o); window.__log.push({ t, at: Date.now() }); } static get permission() { return perm ?? Real.permission; } static requestPermission() { window.__asked++; return Promise.resolve(perm ?? Real.permission); } }; };
@@ -359,6 +363,13 @@ await check('BULKPERM', () => null, async () => {
     const f = { start_local: L.localTs(L.dayOf(2, 9, 0)), is_all_day: false, is_floating: true, reminders: ['TRIGGER:PT0S'] }; const a = await mk('BPa', f), b = await mk('BPb', f); await waitRow(p, a); await waitRow(p, b); const before = await p.evaluate(() => window.__asked); await rightClick(p, a.title); await waitLabel(p, '1 선택됨'); await selCircle(p, b.title).click(); await pressLabel(p, '선택 날짜'); await sleep(700); await btn(p, '내일').click(); const s = await waitSrv(b.id, (r) => r.version > b.version); const asked = await until(async () => (await p.evaluate(() => window.__asked)) > before, 6000, 100); await p.screenshot({ path: `${DIR}/web-BULKPERM.png` });
     need({ '저장': s.ok, [`저장 뒤 권한을 물음(앞 ${before})`]: asked.ok && before === 0 }); return `일괄 「날짜」 뒤 브라우저 권한을 한 번 물음 ${await p.evaluate(() => window.__asked)}`;
   } finally { await ctx.close(); }
+});
+
+await check('MOVEADD', () => main.p, async () => {
+  const p = await desk(); const t = await mk('MA'), k = await mk('MAk', { parent_id: t.id }); await waitRow(p, t); await sleep(1000); const nm = `e6w-새목록${Date.now().toString(36).slice(-4)}`;
+  await L.hoverRow(p, t.title); await btn(p, `${t.title} 이동`).first().click(); await sleep(900); await pressLabel(p, '+ 목록 추가').catch(() => pressLabel(p, '목록 추가')); await sleep(1200); await shot(p, 'MOVEADD'); await L.typeIntoAny(p, L.SEL.nameInput(p), nm); await btn(p, '목록 저장').first().click();
+  const l = (await until(async () => (await R.rest(T, `lists?select=id,name&name=eq.${encodeURIComponent(nm)}`)).json?.[0], SYNC_WAIT, 200)).value; if (l) lists.push(l.id); const s = await Promise.all([t, k].map((x) => waitSrv(x.id, (r) => r.list_id === l?.id))); await sleep(700); await shot(p, 'MOVEADD-after');
+  need({ '새 목록이 서버에': !!l, '하위까지 옮겨짐': s.every((x) => x.ok) }); return '이동 창 「+ 목록 추가」 → 만든 목록으로 하위까지 옮겨짐';
 });
 
 await K.clean().catch(() => {});
