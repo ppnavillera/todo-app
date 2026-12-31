@@ -241,6 +241,89 @@ await check('A20', () => null, async () => {
   need({ '로그인 화면': how.ok, '앞 묶음 휴지통': ra.ok, '최근 묶음 휴지통': rb.ok }); return `두 묶음 지우고 로그아웃(${out}ms) → 둘 다 서버 휴지통`;
 });
 
+// ---- 목록 3장 나머지 (탭 둘, 상세를 연 채 하위 지우기, 키보드, 태그 칸, 재설정 링크, 알림 한도) ----
+const typeInto = async (p, name, text, o = {}) => { const f = p.getByRole('textbox', { name, exact: true }).first(); await f.click(); await until(async () => ['INPUT', 'TEXTAREA'].includes(await p.evaluate(() => document.activeElement?.tagName)), 4000, 60); await sleep(250); await p.keyboard.type(text, { delay: 25, ...o }); };
+await check('TABS', () => main.p, async () => {
+  const p = await desk(); const a = await mk('TBa', { content: '글' }), b = await mk('TBb'); const q = await open(main.ctx, 'tab2', { first: false }); for (const x of [a, b]) { await waitRow(p, x); await waitRow(q, x); }
+  await L.deleteRow(p, a.title); const u = await undoShown(p); const other = await inList(q, a.title); const sa = await waitSrv(a.id, (r) => r.deleted_at != null); const gone = await until(async () => !(await inList(q, a.title)), SYNC_WAIT);
+  await L.deleteRow(p, b.title); await sleep(400); await L.deleteRow(q, b.title); const sb = await waitSrv(b.id, (r) => r.deleted_at != null); await sleep(4000); const rb = await row(b.id); const back = (await inList(p, b.title)) || (await inList(q, b.title)); const n = (await changedNotice(p)) || (await changedNotice(q)); await q.close();
+  need({ '↶': u.ok, '휴지통': sa.ok, '다른 탭에서도 빠짐': gone.ok, '둘이 지워도 휴지통': sb.ok, [`한 번만(version ${b.version}→${rb.version})`]: rb.version === b.version + 1, '다시 안 나타남': !back });
+  return `한 탭에서 지움 → 대기 중 다른 탭에는 보임 ${other}, 확정 뒤 빠짐. 두 탭이 같은 것을 지움 → version 한 번만 오름, 다시 안 나타남 (안내 ${n})`;
+});
+await check('SUBDEL', () => main.p, async () => {
+  const p = await desk(); const par = await mk('SDp', { content: '부모 글' }), k = await mk('SDk', { parent_id: par.id, content: '하위 글' }), g = await mk('SDg', { parent_id: k.id }); await waitRow(p, par); await waitRow(p, k); await waitRow(p, g);
+  await D.openDetailByRow(p, par.title); await L.deleteRow(p, k.title); const u = await undoShown(p); await sleep(400); await shot(p, 'SUBDEL-wide'); const still = await D.detailOpenCount(p); await btn(p, '되돌리기').click(); const back = await until(async () => (await inList(p, k.title)) && (await inList(p, g.title)), 2500, 40); await sleep(UNDO_MS + 1200); const r1 = await row(k.id);
+  await L.deleteRow(p, k.title); const s = await Promise.all([k, g].map((x) => waitSrv(x.id, (r) => r.deleted_at != null))); const rp = await row(par.id); const open2 = await D.detailOpenCount(p);
+  await D.closeDetail(p); const c = await mk('SDc', { content: '연 채' }); await waitRow(p, c); await D.openDetailByRow(p, c.title); await L.deleteRow(p, c.title); const uc = await undoShown(p); await sleep(700); const shut = await D.detailOpenCount(p); await shot(p, 'SUBDEL-self'); if (await undoCount(p)) await btn(p, '되돌리기').click(); await sleep(UNDO_MS + 1200); const rc = await row(c.id); if (await D.detailOpenCount(p)) await D.closeDetail(p);
+  need({ '↶': u.ok, '부모 상세 그대로': still === 1 && open2 === 1, '↶ → 하위·손자 돌아옴': back.ok, '↶ → 서버 불변': r1.version === k.version, '두고 → 하위·손자 휴지통': s.every((x) => x.ok), '부모 그대로': rp.version === par.version && rp.content === '부모 글', '연 것 지우기 ↶': uc.ok && rc.deleted_at === null && rc.content === '연 채' });
+  return `부모 상세를 연 채 하위 지우기: 상세 그대로, ↶ → 하위·손자 돌아오고 서버 불변, 두면 둘 다 휴지통·부모 불변. 연 것을 목록에서 지우면 상세 ${shut ? '열린 채' : '닫힘'}, ↶ → 글 그대로`;
+});
+await check('KEY', () => main.p, async () => {
+  const p = await desk(); const b = await mk('KYb'), a = await mk('KYa'), k = await mk('KYk', { parent_id: a.id }); for (const x of [a, k, b]) await waitRow(p, x); await sleep(1200);
+  const foc = () => p.evaluate(() => { let e = document.activeElement; const own = e?.getAttribute?.('aria-label') || (e?.innerText || '').trim(); return `${e?.tagName}|${e?.getAttribute?.('role') ?? ''}|${own.replace(/\s+/g, ' ').slice(0, 60)}`; });
+  const seq = []; let at = null; for (let i = 0; i < 70; i++) { await p.keyboard.press('Tab'); await sleep(70); const f = await foc(); seq.push(f); if (f.includes(`${a.title} 열기`)) { at = i; await shot(p, 'KEY-focus'); } if (f.includes(`${b.title} 열기`)) break; }
+  const mine = seq.slice(at ?? 0).map((x) => x.split('|')[2]); if (at === null) throw new Error(`Tab 70번에 줄에 닿지 않음: ${seq.slice(0, 40).map((x) => x.split('|')[2]).join(' > ')}`);
+  for (let i = 0; i < 12 && !(await foc()).includes(`${a.title} 열기`); i++) { await p.keyboard.press('Shift+Tab'); await sleep(90); } await p.keyboard.press('Enter'); const op = await until(async () => (await D.detailOpenCount(p)) > 0, 5000); const ttl = await p.getByRole('textbox', { name: '상세 제목', exact: true }).first().inputValue().catch(() => null); await sleep(500); await D.closeDetail(p); const after = await foc();
+  need({ 'Enter → 그 줄의 상세': op.ok && ttl === a.title }); return `Tab 순서 ${mine.join(' > ')}; Enter → 상세 「${ttl === a.title ? '그 줄' : ttl}」; 닫은 뒤 포커스 「${after}」`;
+});
+await check('TAGIN', () => main.p, async () => {
+  const p = await desk(); const t = await mk('TG'); await waitRow(p, t); await D.openDetailByRow(p, t.title); const x = Date.now().toString(36).slice(-4); const tags = async () => [...(await row(t.id)).tags].sort();
+  await btn(p, '태그 입력').click(); await sleep(700); await typeInto(p, '태그', `e6a${x}`); await p.keyboard.press('Enter'); await p.keyboard.type(`e6b${x}`, { delay: 25 }); await sleep(500); const left = await p.getByRole('textbox', { name: '태그', exact: true }).first().inputValue().catch(() => null); await p.keyboard.press('Enter');
+  const s1 = await until(async () => (await tags()).join() === `e6a${x},e6b${x}`, SYNC_WAIT, 300); const got1 = await tags();
+  await sleep(400); await p.getByRole('textbox', { name: '태그', exact: true }).first().click(); await sleep(300); await p.evaluate((s) => { const e = document.activeElement; const d = new DataTransfer(); d.setData('text/plain', s); if (e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, s); }, `e6c\r\n${x}`); await sleep(500); const pasted = await p.getByRole('textbox', { name: '태그', exact: true }).first().inputValue().catch(() => null); await shot(p, 'TAGIN'); await p.keyboard.press('Enter'); await sleep(2500); const got2 = await tags();
+  await D.closeDetail(p).catch(async () => { await p.keyboard.press('Escape'); await sleep(400); await D.closeDetail(p); });
+  await D.openDetailByRow(p, t.title); await (await moreMenu(p, '태그')).click(); await sleep(900); await typeInto(p, '새 태그 이름', `e6d${x}`); await p.keyboard.press('Enter'); await sleep(500); await shot(p, 'TAGIN-dialog'); if (await btn(p, '확인').count()) await btn(p, '확인').click(); const s3 = await until(async () => (await tags()).includes(`e6d${x}`), SYNC_WAIT, 300); await D.closeDetail(p).catch(() => {});
+  for (const n of [...new Set([...got2, `e6d${x}`])]) await R.rpc(T, 'delete_tag', { p_name: n }).catch(() => {});
+  need({ [`Enter 두 번 → ${got1}`]: s1.ok, [`이어 친 글 남음(${left})`]: left === `e6b${x}`, [`붙여 넣은 줄바꿈이 태그에 없음(${JSON.stringify(got2)})`]: got2.length === 3 && got2.every((n) => !/[\r\n]/.test(n)), '「태그 추가」 창 Enter': s3.ok });
+  return `Enter → 태그, 이어 친 글 남음, 붙여 넣은 \\r\\n → 칸 ${JSON.stringify(pasted)}·태그 ${JSON.stringify(got2.find((n) => n.startsWith('e6c')))}, 창의 Enter 도 붙음`;
+});
+await check('RESET', () => main.p, async () => {
+  const ctx = await context(); const p = await open(ctx, 'reset'); await openFlutter(p, `${L.APP_URL}/reset-password?error=access_denied&error_code=otp_expired&error_description=LEAKTEXT`, { limitMs: L.LOAD_LIMIT }); const two = ['링크가 만료되었거나 이미 사용되었습니다. 비밀번호 찾기를 다시 해 주세요.', '로그아웃한 뒤 비밀번호 찾기를 다시 해 주세요.'];
+  const ok = await until(async () => { const all = (await L.nodes(p)).map((n) => `${n.label}\n${n.all}`).join('\n'); return two.every((x) => all.includes(x)); }, 15000); await shot(p, 'RESET'); const all = (await L.nodes(p)).map((n) => `${n.label}\n${n.all}`).join('\n'); const boxes = await p.getByRole('textbox').count(); const url = p.url(); await p.goBack().catch(() => {}); await ctx.close();
+  need({ '두 줄': ok.ok, '링크의 글은 안 보임': !all.includes('LEAKTEXT'), '비밀번호 칸 없음': boxes === 0 }); return `로그인한 채 만료 링크 → 두 줄, 링크의 글·비밀번호 칸 없음 (주소에 남음 ${url.includes('LEAKTEXT')})`;
+});
+await check('REMLIM', () => main.p, async () => {
+  const p = await desk(); const plan0 = (await R.rest(T, 'entitlements?select=plan')).json?.[0]?.plan ?? 'free'; if (plan0 !== 'pro') await R.rpc(T, 'set_plan', { p_new_plan: 'pro' });
+  try {
+    const d = L.localTs(L.dayOf(3, 9, 0)); const t = await mk('RL', { start_local: d, is_all_day: false, is_floating: false, time_zone: 'Asia/Seoul', reminders: ['TRIGGER:-PT5M', 'TRIGGER:-PT30M'] }); await waitRow(p, t); await sleep(4000); await D.openDetailByRow(p, t.title); await S.openSheetFromDetail(p);
+    const rowName = (await S.buttonNames(p, /^알림/))[0]; await btn(p, rowName).click(); await sleep(700); const before = (await S.buttonNames(p, /일찍|시간에|정각/)); await main.ctx.setOffline(true); await pressLabel(p, '1시간 일찍'); await sleep(300); await shot(p, 'REMLIM-pick'); await pressLabel(p, '확인').catch(() => {}); await sleep(500); await S.saveSheet(p); await D.closeDetail(p); await sleep(700);
+    await R.rpc(T, 'set_plan', { p_new_plan: 'free' }); await main.ctx.setOffline(false); let txt = null; const sawIt = await until(async () => { txt = (await L.nodes(p)).map((n) => n.label || n.all).find((x) => /알림/.test(x) && /개/.test(x) && x.length < 200) ?? null; return !!txt; }, 45000, 150); await shot(p, 'REMLIM'); const r = await row(t.id);
+    need({ [`알림 한도 글 (${txt}; 줄 ${before})`]: sawIt.ok, '서버는 2개': r.reminders.length === 2 }); return `오프라인에서 셋째 알림 저장 → 무료로 바꾸고 온라인 → 「${txt}」, 서버 2개 그대로`;
+  } finally { await main.ctx.setOffline(false); await R.rpc(T, 'set_plan', { p_new_plan: plan0 }); }
+});
+// ---- 목록 4장: 저장소가 다른 두 기기 ----
+const second = { p: null, ctx: null };
+async function dev2() { if (!second.p) { second.ctx = await context(); second.p = await open(second.ctx, 'dev2'); } return second.p; }
+const itemsOf = async (id) => (await R.rest(T, `checklist_items?select=id,title,is_checked&task_id=eq.${id}&order=sort_order`)).json;
+async function mkCheck(n, names) { const t = await mk(n, { kind: 'checklist' }); await R.ins(T, 'checklist_items', names.map((title, i) => ({ task_id: t.id, title, sort_order: i + 1, is_checked: false }))); return t; }
+async function noticeCount(p, ms) { let on = false, n = 0; const t0 = Date.now(); while (Date.now() - t0 < ms) { const x = await changedNotice(p); if (x && !on) n++; on = x; await sleep(100); } return n; }
+const addItem = async (p, s) => { await typeInto(p, '항목 추가', s); await p.keyboard.press('Enter'); await sleep(500); };
+await check('DEV1', () => main.p, async () => {
+  const p = await desk(), q = await dev2(); const t = await mkCheck('D1', ['하나', '둘']); await waitRow(p, t); await waitRow(q, t); await sleep(2500);
+  await D.openDetailByRow(q, t.title); await D.openDetailByRow(p, t.title); await sleep(800); await addItem(q, '남이더함'); await sleep(50); const nn = noticeCount(q, 9000), np = noticeCount(p, 9000); await btn(p, '텍스트로 변환').click(); const [cq, cp] = await Promise.all([nn, np]); const r = await row(t.id), it = await itemsOf(t.id); await shot(p, 'DEV1-a'); await shot(q, 'DEV1-b');
+  await D.closeDetail(p); await D.closeDetail(q); const text = `${r.content}|${it.map((x) => x.title)}`; need({ [`더한 글이 본문이나 항목에 남음 (${text})`]: text.includes('남이더함'), [`본문에 없으면 안내(${cp}/${cq})`]: r.content.includes('남이더함') || cp + cq > 0, [`안내 한 번씩(${cp}/${cq})`]: cp <= 1 && cq <= 1 });
+  return `한쪽이 글 모드로 바꾸는 사이 다른 쪽이 항목 더함: 서버 본문 ${JSON.stringify(r.content)}·항목 ${it.map((x) => x.title).join('·')}, 안내 바꾼 쪽 ${cp}·더한 쪽 ${cq}`;
+});
+await check('DEV1B', () => main.p, async () => {
+  const p = await desk(), q = await dev2(); const t = await mkCheck('D2', ['같은항목']); await waitRow(p, t); await waitRow(q, t); await sleep(2500); await D.openDetailByRow(q, t.title); await sleep(600);
+  await second.ctx.setOffline(true); await sleep(300); const f = q.getByRole('textbox', { name: /같은항목|항목 제목|항목 글/ }).first(); const names = (await L.nodes(q)).map(S.label).filter((x) => /항목/.test(x)); if (!(await f.count())) { await second.ctx.setOffline(false); throw new Error(`항목 칸을 못 찾음: ${names.join(' / ')}`); }
+  await f.click(); await sleep(400); await q.keyboard.press('End'); await q.keyboard.type(' 내글', { delay: 25 }); await sleep(300); await D.closeDetail(q); await sleep(500); const it0 = await itemsOf(t.id); await R.patch(T, 'checklist_items', `id=eq.${it0[0].id}`, { title: '남이고침' }); await sleep(500);
+  await second.ctx.setOffline(false); const c = await noticeCount(q, 12000); const it = await itemsOf(t.id); need({ [`내가 친 글이 이김 (${it[0].title})`]: it[0].title === '같은항목 내글', [`안내 한 번(${c})`]: c === 1 }); return `끊긴 채 같은 항목을 고침, 그 사이 남이 고침 → 「${it[0].title}」, 안내 ${c}번 (Q215)`;
+});
+for (const [id, reopen] of [['DEV2', false], ['DEV2R', true]]) await check(id, () => main.p, async () => {
+  const p = await desk(); let q = await dev2(); const t = await mkCheck('D3', ['있던것']); await waitRow(p, t); await waitRow(q, t); await sleep(2500); await D.openDetailByRow(q, t.title); await sleep(600); await second.ctx.setOffline(true); await sleep(300); await addItem(q, '끊긴채더함'); await sleep(600); await D.closeDetail(q); if (reopen) await q.close();
+  await D.openDetailByRow(p, t.title); await sleep(500); await btn(p, '텍스트로 변환').click(); await waitSrv(t.id, (r) => r.content?.includes('있던것')); await D.closeDetail(p); await second.ctx.setOffline(false); let c; if (reopen) { q = watch(await second.ctx.newPage(), 'dev2'); second.p = q; const cnt = (async () => { await L.openLoggedIn(q, openFlutter); return noticeCount(q, 15000); })(); c = await cnt; await L.openMenuRow(q, '기본함'); } else c = await noticeCount(q, 15000);
+  const r = await row(t.id), it = await itemsOf(t.id); await shot(q, id); let c2 = 0; if (!reopen) { await R.patch(T, 'tasks', `id=eq.${t.id}`, { priority: 5 }); c2 = await noticeCount(q, 6000); }
+  need({ [`글이 서버에 있음(${r.content}|${it.map((x) => x.title)})`]: `${r.content}|${it.map((x) => x.title)}`.includes('끊긴채더함'), [`안내 한 번(${c})`]: c === 1, '다시 안 뜸': c2 === 0 }); return `끊고 항목 더함${reopen ? '·탭을 닫고 다시 엶' : ''}, 다른 쪽이 글 모드로 바꿈, 다시 이음 → 안내 ${c}번, 항목은 서버에 남음(${it.map((x) => x.title).join('·')})`;
+});
+await check('DEV3', () => main.p, async () => {
+  const p = await desk(), q = await dev2(); const out = [];
+  { const t = await mk('D4', { content: '글' }); await waitRow(p, t); await waitRow(q, t); await second.ctx.setOffline(true); await sleep(300); await D.editTitleViaDetail(q, t.title, `${t.title}내고침`); await L.deleteRow(p, t.title); await waitSrv(t.id, (r) => r.deleted_at != null); await second.ctx.setOffline(false); const c = await noticeCount(q, 12000); const r = await row(t.id), vis = await inList(q, `${t.title}내고침`); await shot(q, 'DEV3-a'); out.push(`남이 휴지통에 넣은 것을 끊긴 채 고침 → 서버 제목 고침 ${r.title.endsWith('내고침')}·휴지통 ${r.deleted_at !== null}, 목록에 ${vis}, 안내 ${c}`); if (!r.title.endsWith('내고침') && c === 0) throw new Error(out.join(' / ')); if (r.deleted_at !== null && c === 0 && !vis) out.push('안내 없이 목록에서 빠짐(지운 것은 남의 휴지통에 있음)'); }
+  { const t = await mk('D5'); await waitRow(p, t); await waitRow(q, t); await L.deleteRow(p, t.title); await waitSrv(t.id, (r) => r.deleted_at != null); await until(async () => !(await inList(q, t.title)), SYNC_WAIT); await R.rpc(T, 'restore_tasks', { p_task_ids: [t.id] }); const s = await waitSrv(t.id, (r) => r.deleted_at === null); const b1 = await until(() => inList(q, t.title), SYNC_WAIT), b2 = await until(() => inList(p, t.title), SYNC_WAIT); out.push(`다른 기기가 복원 → 서버 ${s.ok}, 두 화면에 다시 ${b1.ok}·${b2.ok}`); if (!s.ok || !b1.ok || !b2.ok) throw new Error(out.join(' / ')); }
+  { const t = await mk('D6', { content: '원래' }); await waitRow(p, t); await waitRow(q, t); await second.ctx.setOffline(true); await sleep(300); await L.deleteRow(q, t.title); await sleep(UNDO_MS + 700); await R.patch(T, 'tasks', `id=eq.${t.id}`, { content: '남이 고침' }); await second.ctx.setOffline(false); const c = await noticeCount(q, 12000); const r = await row(t.id); out.push(`끊긴 채 지운 것을 남이 고침 → 휴지통 ${r.deleted_at !== null}·본문 「${r.content}」·안내 ${c}·목록에 ${await inList(q, t.title)}`); if (r.deleted_at !== null || c !== 1 || !(await inList(q, t.title))) throw new Error(out.join(' / ')); }
+  return out.join(' / ');
+});
+
 await K.clean().catch(() => {});
 for (const id of lists) await R.rpc(T, 'delete_list', { p_list_id: id }).catch(() => {});
 say(errors.length === 0, 'JS', errors.length ? `화면 오류 ${errors.length}: ${errors[0].split('\n')[0].slice(0, 160)}` : '검사 내내 page error 0');

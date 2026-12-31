@@ -44,21 +44,25 @@ def c_delundo():
     check(ok and gone and s['status'] == 'open' and s['content'] == '본문', 'A10', f'그냥 두면 부모·하위 휴지통 {ok}, 목록에 없음 {gone}, status {s["status"]} (깜빡임은 rec-del.png)')
 def c_bg():
     """1-6: 지우고 홈 / 최근 앱에서 밀어 끄기 / 강제 종료 (A13·A15)"""
-    for how in ('home', 'recent', 'force'):
+    for how in os.environ.get('BG', 'home,recentwait,recent,force').split(','):
         ready(); a, b = S('bgA' + how), S('bgB' + how); ra, rb = mk(a, content='앞'), mk(b, content='뒤'); wait(f'{b} 열기', 25)
         nb = btn_of(b, '바로 삭제'); sh('input tap 540 1500'); time.sleep(.5); na = btn_of(a, '바로 삭제'); l = quiet()
         # a 를 지운 뒤 b 의 줄 위치는 화면에서 다시 읽지 않는다: 하나만 지운다
         cmd = f"input tap {na['x']} {na['y']}; sleep 0.6; "
         if how == 'home': sh(cmd + 'input keyevent 3')
         if how == 'recent': sh(cmd + 'input keyevent 187; sleep 1; input swipe 540 1200 540 100 200')
+        if how == 'recentwait': sh(cmd + 'input keyevent 187; sleep 3.2; input swipe 540 1200 540 100 200')
         if how == 'force': sh(cmd + f'am force-stop {PKG}')
         if how == 'force':
             time.sleep(5); s0 = srv(ra['id']); start(); w = wait(f'{a} 열기', 25); time.sleep(5); s1 = srv(ra['id'])
             check(w and s0['deleted_at'] is None and s1['deleted_at'] is None and same(ra, s1), 'A15', f'대기 중 강제 종료 → 다시 열면 목록에 있음 {bool(w)}, 서버 불변 {same(ra, s1)}, 부하 {l}'); continue
         t0 = time.time(); g = trashed(ra['id'], 12); took = time.time() - t0; pid = pidof(); start(); time.sleep(4); g2 = trashed(ra['id'], 15); inlist = bool(find(dump(), f'{a} 열기')); s = srv(ra['id']); o = srv(rb['id'])
+        if how == 'recent' and not g2:
+            # 최근 앱 화면에서는 OS 가 앱을 멈춤으로 알리지 않는다(wm_on_paused·stop 이 작업 제거와 같은 순간, am_kill 75ms 전). 유지 시간 안에 밀어 끄면 00 §8.5 「강제 종료」 줄: 할 일은 남는다.
+            check(inlist and same(ra, s), 'A15', f'[recent] 지우고 1.8초 만에 최근 앱에서 밀어 끔 → 확정 전에 프로세스가 끝남: 할 일이 목록에 다시 있음 {inlist}, 서버 불변 {same(ra, s)}'); continue
         check(g2 and not inlist and s['version'] == ra['version'] + 1 and s['content'] == '앞' and o['deleted_at'] is None, 'A13', f'[{how}] 지우고 0.6초 뒤 나감 → 서버 휴지통 {g}({took:.1f}초, 앱 다시 열기 전), 다시 연 뒤 {g2}, 목록에 없음 {not inlist}, 한 번만 {s["version"]}, 다른 것 그대로, 부하 {l}')
 def typed_in_detail(t, extra):
-    tap_on(f'{t} 열기'); time.sleep(1.5); n = wait(lambda n: n['cls'] == 'EditText' and (n['d'].startswith('상세 본문') or n['hint'].startswith('상세 본문')), 10); tap(n); time.sleep(1); sh('input keyevent 123'); sh(f'input text {extra}'); time.sleep(.4)
+    tap_on(f'{t} 열기'); time.sleep(1.5); n = wait(lambda n: n['cls'] == 'EditText' and (n['t'] == 'first' or '상세 본문' in n['d'] + n['hint']), 10); tap(n); time.sleep(1); sh('input keyevent 123'); sh(f'input text {extra}'); time.sleep(.4)
 def c_detail():
     """A9·A103: 상세에서 치던 글이 있는 채 ⋮ 「삭제」. ↶ 하면 글이 남고, 두면 휴지통의 행에 있다."""
     ready(); undo_pos()
@@ -68,18 +72,32 @@ def c_detail():
         if not keep: shot('detail-undo')
         time.sleep(6); s = srv(r['id']); title = detail_title(); check(s['content'] == 'firstTYPED' and bool(s['deleted_at']) != keep and not title, 'A103', f'[{"↶" if keep else "그냥 둠"}] 본문 「{s["content"]}」, 휴지통 {bool(s["deleted_at"])}, 상세 닫힘 {not title}')
         back_home_list()
+def c_edge():
+    """1-1 A4·D15: 단추 3개 내비게이션이면 가장자리 끌기로 메뉴, 제스처 내비게이션이면 시스템 뒤로가기(앱을 나감). 둘 다 줄은 밀리지 않는다."""
+    ready(); t = S('edge'); r = mk(t); wait(f'{t} 열기', 25); nb = 'com.android.internal.systemui.navbar.'
+    try:
+        sh(f'cmd overlay enable-exclusive --category {nb}threebutton'); time.sleep(4); y = rowy(t); sh(f'input swipe 12 {y} 700 {y} 400'); time.sleep(1.5); ns = dump(); d = bool(find(ns, lambda n: label(n).startswith('메뉴 기본함'))); b = bool(find(ns, f'{t} 바로 완료')); shot('edge-3btn'); v = srv(r['id'])['version']; check(d and not b and v == 1, 'A4', f'[단추 3개] 왼쪽 가장자리 끌기 → 메뉴 {d}, 행 단추 {b}, 버전 {v}')
+        sh('input keyevent 4'); time.sleep(1); ns = dump(); INFO('A4', f'[단추 3개] 뒤로가기로 메뉴만 닫힘 {bool(find(ns, f"{t} 열기"))}')
+    finally: sh(f'cmd overlay enable-exclusive --category {nb}gestural'); time.sleep(4)
+    ready(); y = rowy(t); sh(f'input swipe 12 {y} 700 {y} 400'); time.sleep(1.5); ns = dump(); out = not find(ns, '받은편지함 화면'); shot('edge-gest'); v = srv(r['id'])['version']; check(out and v == 1, 'D15', f'[제스처] 가장자리 끌기는 시스템 뒤로가기(앱을 나감 {out}), 할 일 불변 버전 {v}')
+    ready(); y = rowy(t); sh(f'input swipe 90 {y} 420 {y} 400'); time.sleep(1.2); ns = dump(); INFO('D15', f'[제스처] 90px 에서 시작한 끌기 → 행 단추 {bool(find(ns, f"{t} 바로 완료"))}, 메뉴 {bool(find(ns, lambda n: label(n).startswith("메뉴 기본함")))}'); sh('input tap 540 1700')
+def c_upos():
+    """1-5 ↶ 위치: 서랍·자판·상세 시트와 겹침 (그림으로 본다)"""
+    ready(); undo_pos(); o = S('uo'); mk(o); wait(f'{o} 열기', 25); ns = dump(); m, plus, oy = find(ns, '메뉴 열기'), find(ns, '빠른 추가 열기'), rowy(o)
+    for k in ('drawer', 'kbd', 'sheet'):
+        t = S(f'u{k}'); r = mk(t); wait(f'{t} 열기', 25); time.sleep(1); b = btn_of(t, '바로 삭제'); oy = rowy(o); below = oy - 116 if oy > rowy(t) else oy
+        act = {'drawer': f"input tap {m['x']} {m['y']}", 'kbd': f"input tap {plus['x']} {plus['y']}", 'sheet': f'input tap 420 {below}'}[k]
+        sh(f"input tap {b['x']} {b['y']}; sleep 0.7; {act}; sleep 1.1; screencap -p /data/local/tmp/u.png"); adb('pull', '/data/local/tmp/u.png', os.path.join(ART, f'dev-upos-{k}.png')); check(trashed(r['id']), 'A7', f'[{k}] 그림 dev-upos-{k}.png, 지운 것은 서버 휴지통'); back_home_list()
 def c_gest():
     """1-1·1-2·1-3 A4·A28·A29·A89·A91"""
     ready(); ts_ = [S(f'g{k}') for k in range(3)]; rs = [mk(t) for t in ts_]; wait(f'{ts_[2]} 열기', 25); time.sleep(1); t = ts_[1]; y = rowy(t)
-    sh(f'input swipe 12 {y} 700 {y} 400'); time.sleep(1.2); ns = dump(); d = bool(find(ns, lambda n: label(n).startswith('메뉴 기본함'))); b = bool(find(ns, f'{t} 바로 완료')); shot('edge'); check(d and not b, 'A4', f'왼쪽 가장자리 끌기 → 메뉴 {d}, 행 단추 {b}'); 
-    if d: sh('input keyevent 4') if not find(ns, '메뉴 닫기') else tap(find(ns, '메뉴 닫기')); time.sleep(1); back_home_list()
     y = rowy(t); sh(f'input swipe 500 {y} 560 {y + 500} 300'); time.sleep(.6); ns = dump(); check(not find(ns, f'{t} 바로 완료') and not find(ns, f'{t} 바로 삭제'), '1-1', '세로로 끌면 줄이 밀리지 않음')
     reveal(t, 'right'); ns = dump(); r1 = [label(n)[len(t) + 1:] for n in ns if label(n).startswith(t + ' ') and not label(n).endswith(('열기', '완료'))]; two = bool(find(ns, f'{t} 바로 완료')) and bool(find(ns, f'{t} 상단 고정')); shot('right-open')
     y = rowy(t); sh(f'input swipe 500 {y} 640 {y} 500'); time.sleep(1.5); s = srv(rs[1]['id']); ns = dump(); check(two and s['status'] == 'open', '1-2', f'오른쪽 단추 {two}, 연 줄을 같은 방향으로 조금 다시 끌어도 완료 아님 {s["status"]}, 줄 {bool(find(ns, f"{t} 열기"))}'); shot('right-again')
     sh('input tap 540 1700'); time.sleep(.8)
     reveal(t, 'left'); three = [bool(find(dump(), f'{t} {k}')) for k in ('이동', '바로 삭제', '날짜')]; shot('left-open'); y = rowy(t); sh(f'input swipe 700 {y} 560 {y} 500'); time.sleep(1.2); pop = bool(find(dump(), '고급 모드로 전환하기')); check(all(three) and not pop, '1-2', f'왼쪽 단추 {three}, 연 줄을 조금 다시 끌어도 날짜 창 아님 {not pop}'); shot('left-again')
     if pop: sh('input keyevent 4')
-    sh('input tap 540 1700'); time.sleep(.8); y = rowy(t); sh(f'input swipe 1030 {y} 60 {y} 500'); time.sleep(1.5); pop = bool(find(dump(), '고급 모드로 전환하기')); shot('full-left'); sh('input keyevent 4'); time.sleep(1.5); s = srv(rs[1]['id']); check(pop and s['version'] == 1 and find(dump(), f'{t} 열기'), 'A89', f'왼쪽 끝까지 → 날짜 창 {pop}, 닫으면 행 있음·서버 버전 {s["version"]}')
+    sh('input tap 540 1700'); time.sleep(.8); y = rowy(t); sh(f'input swipe 980 {y} 20 {y} 500'); time.sleep(1.5); pop = bool(find(dump(), '고급 모드로 전환하기')); shot('full-left'); sh('input keyevent 4'); time.sleep(1.5); s = srv(rs[1]['id']); check(pop and s['version'] == 1 and find(dump(), f'{t} 열기'), 'A89', f'왼쪽 끝까지 → 날짜 창 {pop}, 닫으면 행 있음·서버 버전 {s["version"]}')
     x0, y0 = undo_pos(); y = rowy(t); quiet(); sh(f'input swipe 120 {y} 1040 {y} 500; sleep 1.2; input tap {x0} {y0}'); time.sleep(3); s = srv(rs[1]['id']); check(s['status'] == 'open' and s['version'] >= 3, 'A91', f'오른쪽 끝까지 → 완료, ↶ → {s["status"]} 버전 {s["version"]}')
     y = rowy(t); sh(f'input swipe 500 {y} 500 {y} 900'); time.sleep(1); ns = dump(); one = bool(find(ns, '1 선택됨')); shot('select-1'); sh('input keyevent 4'); time.sleep(1); ns = dump(); check(one and not find(ns, '1 선택됨') and find(ns, '메뉴 열기'), 'A28', f'길게 눌렀다 떼면 「1 선택됨」 {one}, 뒤로가기로 끝나고 목록에 남음')
     o0 = [srv(r['id'])['sort_order'] for r in rs]; ys = {q: rowy(q) for q in ts_}; top = min(ys, key=ys.get); bot = max(ys, key=ys.get)
@@ -98,17 +116,17 @@ def c_look():
     par = mk(S('par')); mk(S('kid'), parent_id=par['id']); d = mk(S('done'), at, ()); from datetime import datetime, timezone
     p2 = mk(S('chk2'), at, (), kind='checklist', progress=33)
     patch(d['id'], {'status': 'completed', 'completed_at': datetime.now(timezone.utc).isoformat()}); time.sleep(8); shot('look'); INFO('A93', '화면 dev-look.png'); n = btn_of(par['title'], '이동'); tap(n); time.sleep(2); shot('move'); sh('input keyevent 4'); time.sleep(1)
-def tags_of(i): return [r['tags']['name'] for r in http('GET', f'/rest/v1/task_tags?select=tags(name)&task_id=eq.{i}', None, tok())[1]]
+def tags_of(i): return srv(i)['tags']
 
 def c_tag():
     """1-8 태그 입력 막대: Enter(66)·이어 친 글. 글이 사라지지 않는가."""
     ready(); t = S('tag'); r = mk(t); wait(f'{t} 열기', 25); k = str(int(time.time()) % 10000); tap_on(f'{t} 열기'); time.sleep(1.5); tap_on('태그 입력'); time.sleep(1.2)
-    fld = lambda: find(dump(), lambda n: n['cls'] == 'EditText' and (n['d'].startswith('태그') or n['hint'].startswith('태그')))
+    fld = lambda: find(dump(), lambda n: label(n) == '태그' or (n['cls'] == 'EditText' and re.match(r'g[abc]\d', n['t'] or '')))
     sh(f'input text ga{k}'); time.sleep(.6); shot('tag-typed'); sh('input keyevent 66'); time.sleep(1.5); f1 = fld(); g1 = until(lambda: f'ga{k}' in tags_of(r['id']), 15)
     sh(f'input text gb{k}'); time.sleep(.5); f2 = fld(); sh('input keyevent 66'); g2 = until(lambda: f'gb{k}' in tags_of(r['id']), 15); shot('tag-two'); INFO('1-8', f'막대 노드 {[label(n)[:20] for n in dump() if n["y"] > 1000 and label(n)][:14]}')
     sh(f'input text gc{k}'); time.sleep(.4); f3 = fld(); sh('input keyevent 66'); time.sleep(3); tg = tags_of(r['id'])
     check(g1 and g2 and f1 and f'gc{k}' in tg, '1-8', f'Enter 로 태그 {tg}, 칸 유지 {bool(f1)}, 이어 친 칸 「{f2 and f2["t"]}」·「{f3 and f3["t"]}」')
-    back_home_list(); [http('POST', '/rest/v1/rpc/delete_tag', {'p_tag_id': x['id']}, tok()) for x in http('GET', f'/rest/v1/tags?select=id&name=like.g*{k}', None, tok())[1]]
+    back_home_list(); [http('POST', '/rest/v1/rpc/delete_tag', {'p_name': x}, tok()) for x in tg]
 
 # ── 2장 알림 × 삭제 ──
 def al_has(at): return at in [a[0] for a in alarms()]
