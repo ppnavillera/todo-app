@@ -302,8 +302,11 @@ try {
   const a9b = await waitFor(async () => {
     const toLogin = await button(p2, '로그인으로').count();
     const newPw = await p2.getByLabel('새 비밀번호', { exact: true }).count();
+    // 6A-1 검수에서 갱신(보안 검토 L8, 사람 지시): 링크·서버의 오류 글은 화면에 나오지 않고 고정 안내 한 줄만 나온다.
     const err = await status(p2, '로그인 오류');
-    return { ok: toLogin === 1 && newPw === 0 && !!err, toLogin, newPw, err };
+    const guide = await p2.getByText('재설정 링크가 없거나 올바르지 않습니다.', { exact: false }).count();
+    const expired = await p2.getByText('링크가 만료되었거나 이미 사용되었습니다.', { exact: false }).count();
+    return { ok: toLogin === 1 && newPw === 0 && err === null && guide + expired === 1, toLogin, newPw, err, guide, expired };
   });
   // 죽지 않았는지: 화면이 계속 입력에 반응한다 (「로그인으로」 → 첫 화면의 「이메일로 로그인」)
   await p2.waitForTimeout(1500);
@@ -324,7 +327,7 @@ try {
   if (!httpOk) a9Problems.push(`HTTP ${r0?.status()}`);
   if (!a9a.ok) a9Problems.push(`코드 없음: 로그인으로 ${a9a.toLogin}, 목록으로 ${a9a.toList}, 새 비밀번호 칸 ${a9a.newPw}, 안내 ${a9a.guide}, 오류="${a9a.err}"`);
   if (a9aPath !== '/reset-password') a9Problems.push(`주소가 ${a9aPath}`);
-  if (!a9b.ok) a9Problems.push(`틀린 code: 로그인으로 ${a9b.toLogin}, 새 비밀번호 칸 ${a9b.newPw}, 오류="${a9bErr}"`);
+  if (!a9b.ok) a9Problems.push(`틀린 code: 로그인으로 ${a9b.toLogin}, 새 비밀번호 칸 ${a9b.newPw}, 고정 안내 ${a9b.guide}+${a9b.expired}, 오류="${a9bErr}"`);
   if (!alive) a9Problems.push('틀린 code 뒤 화면이 입력에 반응하지 않음');
   if (newPageErrors.length) a9Problems.push(`페이지 예외 ${newPageErrors.length}건 (${newPageErrors[0].slice(0, 120)}; 스택 artifacts/sprint-0-web-pageerrors.log)`);
   if (codeShown) a9Problems.push('화면에 code 값이 그려짐');
@@ -333,7 +336,7 @@ try {
   if (a9Problems.length === 0) {
     pass(
       'A9',
-      `/reset-password(정식 화면): 세션 없음 → 안내·「로그인으로」, 새 비밀번호 칸 없음, 오류 없음 / ?code=틀림: 「로그인으로」+오류 "${a9bErr}", 「로그인으로」→첫 화면(앱 계속 반응) / 일반 세션 남은 상태: 안내·「목록으로」, 새 비밀번호 칸·「로그인으로」 없음`,
+      `/reset-password(정식 화면): 세션 없음 → 안내·「로그인으로」, 새 비밀번호 칸 없음, 오류 없음 / ?code=틀림: 「로그인으로」+고정 안내 한 줄(오류 글 없음), 「로그인으로」→첫 화면(앱 계속 반응) / 일반 세션 남은 상태: 안내·「목록으로」, 새 비밀번호 칸·「로그인으로」 없음`,
     );
   } else {
     fail('A9', `${a9Problems.join('; ')} → ${await shot(p2, 'a9')}`);

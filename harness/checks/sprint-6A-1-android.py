@@ -224,6 +224,14 @@ def c_m30():
     start(); time.sleep(25); tot = len(notifs()); lim = adb('logcat', '-d').count('already posted or enqueued'); left = sum('-m61-' in x['title'] for x in pending()); m1 = len(mine('m61')); bt = btext(); check(tot <= 50 and lim == 0, '2-12', f'떠 있던 {n30}(강제 종료 뒤 {after}) + 놓친 {p}: 모두 {tot}, 새로 따로 {m1}, 묶음 {bt}, 예약에 남은 것 {left}, 제한 로그 {lim}')
     shade(); shot('m30'); clear_shade(); kill_bg(); start(); time.sleep(20); m2 = len(mine('m61')); b2 = btext(); l2 = sum('-m61-' in x['title'] for x in pending())
     num = lambda bs: sum(int(g.group(1)) for a, b in bs for g in [re.search(r'(\d+)개', f'{a} {b}')] if g); got = m1 + m2 + num(bt) + num(b2) + l2; check(got == p, '2-12', f'모두 지우고 다시 열기: 따로 {m2}, 묶음 {b2}, 예약에 남은 것 {l2} → 놓친 {p}개가 모두 셈에 있음 {got}')
+def c_m30x():
+    """2-12 다시: 강제 종료는 떠 있는 알림도 지워 「30개를 둔 채」를 만들지 못한다. 정확한 알람 허용을 끄면 알람만 지워지고 떠 있는 알림은 남는다."""
+    ready(); clean(); time.sleep(3); a1 = at_min(120); seed60(30, 'mx', a1); home(); until(lambda: len(mine('mx')) >= 30, max(1, (a1 - now_ms()) / 1000 + 90), 5); start(); back_home_list(); a2 = at_min(120); p = seed60(60, 'my', a2)
+    exact(False); time.sleep(3); keep, al, pid = len(mine('mx')), len(alarms()), pidof(); adb('logcat', '-c'); step(f'허용 끔: 떠 있는 것 {keep}, 알람 {al}, pid {pid}')
+    while now_ms() < a2 + 16 * 60000: time.sleep(20)
+    n0 = len(notifs()); exact(True); start(); time.sleep(25); tot = len(notifs()); lim = adb('logcat', '-d').count('already posted or enqueued'); m1, bt, left = len(mine('my')), btext(), sum('-my-' in x['title'] for x in pending()); num = sum(int(re.search(r'(\d+)개', f'{a} {b}').group(1)) for a, b in bt)
+    check(keep >= 30 and tot <= 50 and lim == 0 and m1 + num + left == p, '2-12', f'떠 있던 {keep} + 놓친 {p}(열기 전 {n0}): 모두 {tot}, 새로 따로 {m1}, 묶음 {bt}, 예약에 남은 것 {left}, 제한 로그 {lim}, 셈 {m1 + num + left}')
+    shade(); shot('m30x'); clear_shade(); kill_bg(); start(); time.sleep(20); m2, b2, l2 = len(mine('my')), btext(), sum('-my-' in x['title'] for x in pending()); check(m2 + l2 == left or m2 == left, '2-12', f'모두 지우고 다시 열기: 따로 {m2}, 묶음 {b2}, 예약에 남은 것 {l2} (전에 남은 {left})')
 
 ALL = {k[2:]: v for k, v in list(globals().items()) if k.startswith('c_')}
 if __name__ == '__main__':
