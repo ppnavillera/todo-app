@@ -19,6 +19,9 @@ import '../reminder_notifier.dart';
 const String _icon = 'ic_stat_reminder';
 const String _channelId = 'task_reminder';
 
+/// 「놓친 할일 n개 더 있음」의 묶음 키. 낱개와 같은 안드로이드 자동 묶음에 들면 펼쳐도 8개까지만 보여 가려진다.
+const String _missedBundleGroup = 'task_reminder_missed';
+
 /// 「완료」 단추의 식별자.
 const String _doneAction = 'done';
 
@@ -110,6 +113,7 @@ class AndroidReminderNotifier implements ReminderNotifier {
   NotificationDetails _details({
     bool onlyAlertOnce = false,
     bool actions = false,
+    String? groupKey,
   }) => NotificationDetails(
     android: AndroidNotificationDetails(
       _channelId,
@@ -122,6 +126,7 @@ class AndroidReminderNotifier implements ReminderNotifier {
           : Priority.defaultPriority,
       category: AndroidNotificationCategory.reminder,
       onlyAlertOnce: onlyAlertOnce,
+      groupKey: groupKey,
       actions: actions
           ? const [
               AndroidNotificationAction(
@@ -196,6 +201,7 @@ class AndroidReminderNotifier implements ReminderNotifier {
       notificationDetails: _details(
         onlyAlertOnce: onlyAlertOnce,
         actions: actions,
+        groupKey: id == reminderMissedBundleId ? _missedBundleGroup : null,
       ),
       payload: payload,
     );
