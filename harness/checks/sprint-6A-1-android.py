@@ -253,8 +253,41 @@ def c_tidy():
     purge([r['id'] for r in g('tasks?select=id&title=like.e6w-*&limit=2000')])
     for t in g('tags?select=name&limit=1000'):
         if re.fullmatch(r'g[abc]\d{3,5}|e6[a-z][0-9a-z]{4}', t['name']): http('POST', '/rest/v1/rpc/delete_tag', {'p_name': t['name']}, tok())
+    http('DELETE', '/rest/v1/lists?name=like.e6w-*&is_inbox=eq.false', None, tok())
     INFO('정리', f"남은 할 일 {sorted((r['title'] or '')[:24] for r in g('tasks?select=title&deleted_at=is.null&limit=300'))}, 태그 {[t['name'] for t in g('tags?select=name&limit=1000')]}, 목록 {[l['name'] for l in g('lists?select=name&limit=200')]}")
     clear_shade(); notify(False); exact(False); home()
+
+def c_bun():
+    """2회차: 묶음이 자동 묶음 밖에 따로 보이는가. 45개(뒤)·60개(죽음): 접은 모양 → 펼친 모양 → 누르기 → 지우기."""
+    seen = lambda: find(dump(), lambda n: '더 있음' in (n['t'] or ''))
+    for n, state in ((45, 'back'), (60, 'dead')):
+        ready(); clean(); time.sleep(3); at = at_min(150); p0 = seed60(n, f'bn{n}', at); sh('am force-stop ' + PKG); adb('logcat', '-c')
+        while now_ms() < at + 16 * 60000: time.sleep(10)
+        start(); time.sleep(25); tag = f'bn{n}'; m, bt, tot = mine(tag), btext(), len(notifs()); raw = sh('dumpsys notification --noredact').count('NotificationRecord(') ; lim = adb('logcat', '-d').count('already posted or enqueued'); left = sum(f'-{tag}-' in x['title'] for x in pending())
+        check(p0 == n and len(m) == 40 and bt and MORE.format(n - 40) in f'{bt[0][0]} {bt[0][1]}' and len(bt) == 1 and tot <= 50 and lim == 0 and left == 0, '2-9', f'놓친 {n}: 따로 {len(m)}, 묶음 {bt}, 모두 {tot}(기록 {raw}), 제한 로그 {lim}, 예약에 남은 것 {left}')
+        {'back': home, 'dead': kill_bg}[state](); shade(); time.sleep(1); ns = dump(); b = find(ns, lambda x: '더 있음' in (x['t'] or '')); shot(f'bun{n}-접음')
+        check(b, '묶음', f'[{n}] 접은 알림 창에서 아무것도 치우지 않고 묶음이 보임 {bool(b)} y={b and b["y"]}, 보이는 낱개 {sum((x["t"] or "").startswith("E5C-") for x in ns)}')
+        ex = [x for x in ns if re.search('펼치|확장|[Ee]xpand', x['d'])]; step(f'펼치기 {[(x["d"], x["y"]) for x in ex]}')
+        if ex: tap(max(ex, key=lambda x: 0 if b and abs(x['y'] - b['y']) < 90 else 1)); time.sleep(1.5)
+        ns = dump(); shot(f'bun{n}-펼침'); b2 = find(ns, lambda x: '더 있음' in (x['t'] or '')); k = 0
+        while not b2 and k < 4: sh('input swipe 540 1700 540 900 400'); time.sleep(1); k += 1; b2 = seen()
+        shot(f'bun{n}-펼침-끝'); check(b2, '묶음', f'[{n}] 낱개 묶음을 펼친 뒤에도 낱개를 치우지 않고 묶음이 보임 {bool(b2)}(내려 본 횟수 {k}), 떠 있는 낱개 {len(mine(tag))}')
+        if b2: tap(b2)
+        time.sleep(9 if state == 'dead' else 4); ns = dump(); today = bool(find(ns, lambda x: x['y'] < 400 and label(x).split('\n')[0] == '오늘')); shot(f'bun{n}-누름'); check(b2 and today and len(mine(tag)) == 40 and not bundle(), '2-10', f'[{state}] 묶음 누름 → 오늘 목록 {today}, 낱개 {len(mine(tag))} 남음, 묶음 {len(bundle())}')
+        clear_shade(); time.sleep(1); c = len(notifs()); kill_bg(); start(); time.sleep(20); check(c == 0 and not notifs(), '2-9', f'[{n}] 모두 지움 {c} → 다시 열어도 다시 뜨지 않음 {len(notifs())}')
+    ready(); f = S('bnfar'); far = at_min(7200); mk(f, far); at = at_min(60); t = S('bnone'); mk(t, at); wait_booked(t, [at]); x, lag, early = fired(t, at); check(x and not early and x['actions'] == ['완료'] and al_has(far), 'A32', f'보통 알림 회귀: 뜬 {lag}ms, 단추 {x and x["actions"]}, 앞으로의 예약 {al_has(far)}')
+    clear_shade()
+
+def c_off():
+    """sync-contract 에뮬레이터 A1~A3: 비행기 모드에서 완료·삭제 → 화면에 바로, 서버 불변 → 껐다 켬 → 복구하면 둘 다 올라가고 남의 변경도 내려온다."""
+    ready(); a, b, c = S('offA'), S('offB'), S('offC'); ra, rb = mk(a), mk(b); wait(f'{b} 열기', 25); time.sleep(2)
+    try:
+        airplane(True); time.sleep(4); tap_on(f'{a} 완료'); time.sleep(1); n = btn_of(b, '바로 삭제'); quiet(); sh(f"input tap {n['x']} {n['y']}"); time.sleep(6); gone = not find(dump(), f'{b} 열기'); s = (srv(ra['id'])['status'], srv(rb['id'])['deleted_at'])
+        check(gone and s == ('open', None), 'S-A1', f'비행기 모드: 화면에서 바로 빠짐 {gone}, 서버 {s}')
+        kill_bg(); mk(c); start(); time.sleep(8); still = not find(dump(), f'{b} 열기'); s2 = (srv(ra['id'])['status'], srv(rb['id'])['deleted_at'])
+    finally: airplane(False)
+    g = until(lambda: srv(ra['id'])['status'] == 'completed' and srv(rb['id'])['deleted_at'], 90, 1); w = wait(f'{c} 열기', 40)
+    check(still and s2 == ('open', None) and g, 'S-A3', f'끊긴 채 껐다 켬: 지운 것 안 보임 {still} → 복구 뒤 완료·휴지통이 서버에 {bool(g)}'); check(g and w, 'S-A2', f'복구 뒤 끊긴 동안의 남의 새 할 일이 내려옴 {bool(w)}')
 
 ALL = {k[2:]: v for k, v in list(globals().items()) if k.startswith('c_')}
 if __name__ == '__main__':
