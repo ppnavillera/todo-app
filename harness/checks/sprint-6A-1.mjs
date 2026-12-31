@@ -2,7 +2,7 @@
 // 기대값은 계약·spec §5.11.6·§5.11.7·§5.4 에서 가져왔다. 서버 확인은 anon 키 + 사용자 토큰만 쓴다.
 // ./init.sh --test 로 띄운 웹을 연다. SPRINT6A1_CHECKS=A2,A16 처럼 고를 수 있다.
 // 못 보는 것: 실제 OS 알림 창, 실제 브라우저 창 닫기(탭 닫기는 Page.close 로 beforeunload·pagehide 까지), 화면 읽기 프로그램.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import { chromium } from 'playwright';
 import * as S from './sprint-5A-lib.mjs';
@@ -15,6 +15,7 @@ const R = L.makeRest(E);
 const u = await R.userToken(E.email, E.password);
 const K = await S.makeKit(E, { pre: 'e6w-', account: { email: E.email, password: E.password, ...u } });
 const { T, mk, row, st, say, inbox } = K;
+st.sort = -20000000; // 기기 검사가 같은 계정에 많이 넣어도 이 검사의 줄이 맨 위에 온다
 const ONLY = process.env.SPRINT6A1_CHECKS?.split(',');
 const DIR = `${L.ART}/6A1-eval`; mkdirSync(DIR, { recursive: true });
 const br = await chromium.launch({ channel: 'chromium' });
@@ -30,7 +31,7 @@ const kept = (a, b) => a.version === b.version && a.updated_at === b.updated_at 
 const shot = (p, n) => p.screenshot({ path: `${DIR}/web-${n}.png` });
 const changedNotice = async (p) => (await L.nodes(p)).some((n) => /다른 기기에서 바뀜|다른 기기에서/.test(n.label + n.all));
 async function mkList(name, f = {}) { const l = await R.ins(T, 'lists', { name, sort_order: 900 + lists.length, ...f }); lists.push(l.id); return l; }
-async function context({ w = 1280, h = 900, touch = false } = {}) { return br.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 }); }
+async function context({ w = 1280, h = 900, touch = false } = {}) { return br.newContext({ viewport: { width: w, height: h }, hasTouch: touch, /* isMobile 은 켜지 않는다: 로그인 칸의 자판이 닫힐 때 Flutter 엔진의 디버그 단언(window.dart:350)이 난다. 스택에 앱 코드가 없다 */ deviceScaleFactor: touch ? 2 : 1 }); }
 function watch(p, tag) {
   p.setDefaultTimeout(L.STEP_LIMIT);
   p.on('pageerror', (e) => errors.push(`[${tag}] ${e.stack ?? e.message}`));
@@ -260,11 +261,12 @@ await check('SUBDEL', () => main.p, async () => {
 });
 await check('KEY', () => main.p, async () => {
   const p = await desk(); const b = await mk('KYb'), a = await mk('KYa'), k = await mk('KYk', { parent_id: a.id }); for (const x of [a, k, b]) await waitRow(p, x); await sleep(1200);
-  const foc = () => p.evaluate(() => { let e = document.activeElement; const own = e?.getAttribute?.('aria-label') || (e?.innerText || '').trim(); return `${e?.tagName}|${e?.getAttribute?.('role') ?? ''}|${own.replace(/\s+/g, ' ').slice(0, 60)}`; });
-  const seq = []; let at = null; for (let i = 0; i < 70; i++) { await p.keyboard.press('Tab'); await sleep(70); const f = await foc(); seq.push(f); if (f.includes(`${a.title} 열기`)) { at = i; await shot(p, 'KEY-focus'); } if (f.includes(`${b.title} 열기`)) break; }
-  const mine = seq.slice(at ?? 0).map((x) => x.split('|')[2]); if (at === null) throw new Error(`Tab 70번에 줄에 닿지 않음: ${seq.slice(0, 40).map((x) => x.split('|')[2]).join(' > ')}`);
-  for (let i = 0; i < 12 && !(await foc()).includes(`${a.title} 열기`); i++) { await p.keyboard.press('Shift+Tab'); await sleep(90); } await p.keyboard.press('Enter'); const op = await until(async () => (await D.detailOpenCount(p)) > 0, 5000); const ttl = await p.getByRole('textbox', { name: '상세 제목', exact: true }).first().inputValue().catch(() => null); await sleep(500); await D.closeDetail(p); const after = await foc();
-  need({ 'Enter → 그 줄의 상세': op.ok && ttl === a.title }); return `Tab 순서 ${mine.join(' > ')}; Enter → 상세 「${ttl === a.title ? '그 줄' : ttl}」; 닫은 뒤 포커스 「${after}」`;
+  // Flutter 의 포커스는 activeElement 에 안 나온다. 마우스를 치우고 Tab 마다 줄·접기 단추 자리의 그림이 처음과 달라졌는지로 순서를 잰다.
+  await L.openMenuRow(p, '기본함'); await p.mouse.move(5, 895); await sleep(600);
+  const bx = async (l) => { const b = await l.first().boundingBox(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; }; const rb = async (t) => bx(D.rowLocator(p, t.title)); const fold = (await L.nodes(p)).find((n) => n.role === 'button' && /접기|펼치기|펴기/.test(n.label || n.all) && /KYa|하위/.test(n.label || n.all)); const R0 = { 부모줄: await rb(a), 하위줄: await rb(k), 다음줄: await rb(b) }; for (const r of Object.values(R0)) { r.x -= 6; r.width = 200; r.height -= 2; } if (fold) R0.접기 = { x: fold.x, y: fold.y, width: fold.w, height: fold.h };
+  const snap = async () => Object.fromEntries(await Promise.all(Object.entries(R0).map(async ([n, clip]) => [n, (await p.screenshot({ clip })).toString('base64')]))); const base = await snap(); const order = []; let steps = 0, opened = null;
+  for (let i = 0; i < 40 && order.length < 6; i++) { await p.keyboard.press('Tab'); await sleep(180); steps++; const now = await snap(); const hit = Object.keys(R0).filter((n) => now[n] !== base[n]).join('+'); if (hit) order.push(`${steps}:${hit}`); if (hit.startsWith('부모줄') && !opened) { await shot(p, 'KEY-focus'); await p.keyboard.press('Enter'); const op = await until(async () => (await D.detailOpenCount(p)) > 0, 5000); await sleep(600); await shot(p, 'KEY-open'); const sub = (await L.nodes(p)).some((n) => n.x > 830 && `${n.label}${n.all}`.includes(k.title)); const ttl = sub ? a.title : null; /* 오른쪽 상세에 그 줄의 하위가 보이면 그 줄의 상세다(제목 칸의 값은 누르기 전에는 비어 있다) */ await sleep(500); await D.closeDetail(p); await p.mouse.move(5, 895); await sleep(500); await shot(p, 'KEY-after'); const bk = await snap(); opened = { ok: op.ok && ttl === a.title, ttl, 열림: op.ok, back: bk['부모줄'] === now['부모줄'] }; } if (/다음줄/.test(hit)) break; }
+  if (!opened?.ok) throw new Error(`순서 ${order.join(' > ')} 열림 ${JSON.stringify(opened)}`); need({ [`Tab 이 줄에 닿음(${order.join(' > ')})`]: order.length > 0, 'Enter → 그 줄의 상세': opened?.ok }); return `Tab 순서 ${order.join(' > ')} (접기 단추 노드 ${fold ? (fold.label || fold.all) : '없음'}), Enter → 그 줄의 상세, 닫은 뒤 포커스 테두리 돌아옴 ${opened.back}`;
 });
 await check('TAGIN', () => main.p, async () => {
   const p = await desk(); const t = await mk('TG'); await waitRow(p, t); await D.openDetailByRow(p, t.title); const x = Date.now().toString(36).slice(-4); const tags = async () => [...(await row(t.id)).tags].sort();
@@ -296,7 +298,7 @@ const second = { p: null, ctx: null };
 async function dev2() { if (!second.p) { second.ctx = await context(); second.p = await open(second.ctx, 'dev2'); } return second.p; }
 const itemsOf = async (id) => (await R.rest(T, `checklist_items?select=id,title,is_checked&task_id=eq.${id}&order=sort_order`)).json;
 async function mkCheck(n, names) { const t = await mk(n, { kind: 'checklist' }); await R.ins(T, 'checklist_items', names.map((title, i) => ({ task_id: t.id, title, sort_order: i + 1, is_checked: false }))); return t; }
-async function noticeCount(p, ms) { let on = false, n = 0; const t0 = Date.now(); while (Date.now() - t0 < ms) { const x = await changedNotice(p); if (x && !on) n++; on = x; await sleep(100); } return n; }
+async function noticeCount(p, ms, was = false) { let on = was, n = 0; const t0 = Date.now(); while (Date.now() - t0 < ms) { const x = await changedNotice(p); if (x && !on) n++; on = x; await sleep(100); } return n; }
 const addItem = async (p, s) => { await typeInto(p, '항목 추가', s); await p.keyboard.press('Enter'); await sleep(500); };
 await check('DEV1', () => main.p, async () => {
   const p = await desk(), q = await dev2(); const t = await mkCheck('D1', ['하나', '둘']); await waitRow(p, t); await waitRow(q, t); await sleep(2500);
@@ -313,7 +315,7 @@ await check('DEV1B', () => main.p, async () => {
 for (const [id, reopen] of [['DEV2', false], ['DEV2R', true]]) await check(id, () => main.p, async () => {
   const p = await desk(); let q = await dev2(); const t = await mkCheck('D3', ['있던것']); await waitRow(p, t); await waitRow(q, t); await sleep(2500); await D.openDetailByRow(q, t.title); await sleep(600); await second.ctx.setOffline(true); await sleep(300); await addItem(q, '끊긴채더함'); await sleep(600); await D.closeDetail(q); if (reopen) await q.close();
   await D.openDetailByRow(p, t.title); await sleep(500); await btn(p, '텍스트로 변환').click(); await waitSrv(t.id, (r) => r.content?.includes('있던것')); await D.closeDetail(p); await second.ctx.setOffline(false); let c; if (reopen) { q = watch(await second.ctx.newPage(), 'dev2'); second.p = q; const cnt = (async () => { await L.openLoggedIn(q, openFlutter); return noticeCount(q, 15000); })(); c = await cnt; await L.openMenuRow(q, '기본함'); } else c = await noticeCount(q, 15000);
-  const r = await row(t.id), it = await itemsOf(t.id); await shot(q, id); let c2 = 0; if (!reopen) { await R.patch(T, 'tasks', `id=eq.${t.id}`, { priority: 5 }); c2 = await noticeCount(q, 6000); }
+  const r = await row(t.id), it = await itemsOf(t.id); await shot(q, id); let c2 = 0; if (!reopen) { const was = await changedNotice(q); await R.patch(T, 'tasks', `id=eq.${t.id}`, { priority: 5 }); c2 = await noticeCount(q, 6000, was); }
   need({ [`글이 서버에 있음(${r.content}|${it.map((x) => x.title)})`]: `${r.content}|${it.map((x) => x.title)}`.includes('끊긴채더함'), [`안내 한 번(${c})`]: c === 1, '다시 안 뜸': c2 === 0 }); return `끊고 항목 더함${reopen ? '·탭을 닫고 다시 엶' : ''}, 다른 쪽이 글 모드로 바꿈, 다시 이음 → 안내 ${c}번, 항목은 서버에 남음(${it.map((x) => x.title).join('·')})`;
 });
 await check('DEV3', () => main.p, async () => {
@@ -324,8 +326,44 @@ await check('DEV3', () => main.p, async () => {
   return out.join(' / ');
 });
 
+// 1-9 (Pro) 「지속 시간」에서 알림만, 3-4 선택 화면의 Enter, 3-1 지운 것의 알림, 3-10 일괄 「날짜」의 권한 안내
+await check('DUR', () => main.p, async () => {
+  const p = await desk(); const plan0 = (await R.rest(T, 'entitlements?select=plan')).json?.[0]?.plan ?? 'free'; const at9 = L.localTs(L.dayOf(5, 9, 0)); const out = [];
+  try {
+    if (plan0 !== 'pro') { await R.rpc(T, 'set_plan', { p_new_plan: 'pro' }); await sleep(4000); }
+    for (const [pickName, wantEnd] of [['5분 일찍', null], ['끝날 때', L.localTs(L.dayOf(5, 10, 0))]]) {
+      const t = await mk('DU', { start_local: at9, is_all_day: false, is_floating: true }); await waitRow(p, t); await D.openDetailByRow(p, t.title); await S.openSheetFromDetail(p); await btn(p, '지속 시간').click(); await sleep(700); await btn(p, await S.sheetRow(p, '알림')).click(); await sleep(800);
+      const it = p.getByRole('checkbox', { name: pickName, exact: true }).or(btn(p, pickName)).first(); if (!(await it.count())) throw new Error(`「${pickName}」 없음: ${(await S.buttonNames(p, /./)).join('·')}`); await it.click(); await sleep(300); await btn(p, '확인').click(); await sleep(600); await btn(p, '날짜').last().click(); await sleep(500); await S.saveSheet(p); const r = (await waitSrv(t.id, (x) => x.reminders?.length > 0)).value; await D.closeDetail(p);
+      out.push(`${pickName} → 마감 ${S.wall(r?.due_local)}, 알림 ${r?.reminders}`); if ((S.wall(r?.due_local) ?? null) !== wantEnd) throw new Error(out.join(' / '));
+    }
+  } finally { if (plan0 !== 'pro') await R.rpc(T, 'set_plan', { p_new_plan: plan0 }); }
+  return out.join(' / ');
+});
+await check('SELENT', () => main.p, async () => {
+  const p = await desk(); const b = await mk('SEb'), a = await mk('SEa'); await waitRow(p, a); await waitRow(p, b); await rightClick(p, a.title); await waitLabel(p, '1 선택됨'); await p.mouse.move(5, 895); let two = false, n = 0;
+  for (; n < 14 && !two; n++) { await p.keyboard.press('Tab'); await sleep(120); const f = (await p.screenshot({ clip: await (async () => { const x = await selCircle(p, b.title).boundingBox(); return { x: x.x - 14, y: x.y + 6, width: 160, height: Math.min(34, x.height - 8) }; })() })).toString('base64'); if (n === 0) var f0 = f; else if (f !== f0) { await shot(p, 'SELENT'); await p.keyboard.press('Enter'); two = (await waitLabel(p, '2 선택됨', 2000)).ok; break; } }
+  await pressLabel(p, '선택 끝내기'); need({ [`Tab ${n + 1}번 뒤 Enter → 2 선택됨`]: two }); return `선택 화면에서 Tab 으로 줄에 가서 Enter → 「2 선택됨」 (Tab ${n + 1}번)`;
+});
+const spy = ([perm]) => { const Real = window.Notification; window.__log = []; window.__asked = 0; window.Notification = class extends Real { constructor(t, o) { super(t, o); window.__log.push({ t, at: Date.now() }); } static get permission() { return perm ?? Real.permission; } static requestPermission() { window.__asked++; return Promise.resolve(perm ?? Real.permission); } }; };
+await check('DELREM', () => null, async () => {
+  const ctx = await context(); await ctx.grantPermissions(['notifications'], { origin: new URL(L.APP_URL).origin }); await ctx.addInitScript(spy, [null]); const p = await open(ctx, 'delrem');
+  try {
+    const due = new Date(Math.ceil((Date.now() + 60000) / 60000) * 60000); const f = { start_local: L.localTs(due), is_all_day: false, is_floating: true, reminders: ['TRIGGER:PT0S'] }; const a = await mk('DRdel', f), b = await mk('DRkeep', f), c = await mk('DRundo', f); for (const x of [a, b, c]) await waitRow(p, x);
+    await L.deleteRow(p, c.title); await undoShown(p); await btn(p, '되돌리기').click(); await sleep(600); await L.deleteRow(p, a.title); await waitSrv(a.id, (r) => r.deleted_at != null); await p.reload(); await L.openLoggedIn(p, openFlutter); await until(async () => (await p.evaluate(() => window.__log.length)) >= 2, due - Date.now() + 80000, 500); await sleep(5000); const log = await p.evaluate(() => window.__log.map((x) => x.t));
+    need({ [`남긴 것·↶ 한 것만 (${log})`]: log.includes(b.title) && log.includes(c.title) && !log.includes(a.title) && log.length === 2 }); return '같은 시각 셋: 지우고 새로고침한 것은 알림 없음, ↶ 한 것과 둔 것은 한 번씩';
+  } finally { await ctx.close(); }
+});
+await check('BULKPERM', () => null, async () => {
+  const ctx = await context(); await ctx.addInitScript(spy, ['default']); const p = await open(ctx, 'bulkperm');
+  try {
+    const f = { start_local: L.localTs(L.dayOf(2, 9, 0)), is_all_day: false, is_floating: true, reminders: ['TRIGGER:PT0S'] }; const a = await mk('BPa', f), b = await mk('BPb', f); await waitRow(p, a); await waitRow(p, b); const before = await p.evaluate(() => window.__asked); await rightClick(p, a.title); await waitLabel(p, '1 선택됨'); await selCircle(p, b.title).click(); await pressLabel(p, '선택 날짜'); await sleep(700); await btn(p, '내일').click(); const s = await waitSrv(b.id, (r) => r.version > b.version); const asked = await until(async () => (await p.evaluate(() => window.__asked)) > before, 6000, 100); await p.screenshot({ path: `${DIR}/web-BULKPERM.png` });
+    need({ '저장': s.ok, [`저장 뒤 권한을 물음(앞 ${before})`]: asked.ok && before === 0 }); return `일괄 「날짜」 뒤 브라우저 권한을 한 번 물음 ${await p.evaluate(() => window.__asked)}`;
+  } finally { await ctx.close(); }
+});
+
 await K.clean().catch(() => {});
 for (const id of lists) await R.rpc(T, 'delete_list', { p_list_id: id }).catch(() => {});
+if (errors.length) writeFileSync(`${DIR}/web-pageerror-stack.log`, errors.join('\n----\n'));
 say(errors.length === 0, 'JS', errors.length ? `화면 오류 ${errors.length}: ${errors[0].split('\n')[0].slice(0, 160)}` : '검사 내내 page error 0');
 await br.close();
 process.exit(st.failed ? 1 : 0);

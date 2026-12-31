@@ -164,7 +164,7 @@ def logout_now():
 def c_out():
     """2-4 지운 직후 로그아웃(온라인·비행기 모드). 설정을 열면 최근 묶음이 확정된다(결A15)."""
     for air in (False, True):
-        ready(); at = at_min(45); far = at_min(7200); t, u = S('ot'), S('ou'); mk(t, at, content='글'); ru = mk(u, far); wait_booked(u, [far]); fired(t, at); on = len(shown(t)); d = btn_of(u, '바로 삭제')
+        ready(); at = at_min(45); far = at_min(7200); t, u = S('ot'), S('ou'); mk(t, at, content='글'); ru = mk(u, far); wait_booked(u, [far]); fired(t, at); on = len(shown(t)); time.sleep(8); d = btn_of(u, '바로 삭제')
         if air: airplane(True); time.sleep(3)
         tap(d); time.sleep(.3); logout_now(); lo = wait('이메일로 로그인', 30); z = until(lambda: not pending() and not alarms() and not notifs(), 10)
         if air:
@@ -176,7 +176,7 @@ def c_kill():
     ready(); far = at_min(7200); t = S('kl'); mk(t, far); wait_booked(t, [far]); n0 = len(alarms()); sh('am force-stop ' + PKG); time.sleep(2); a0 = len(alarms()); start(); b = until(lambda: al_has(far), 20); check(b, '2-7', f'강제 종료: 알람 {n0} → {a0}, 열면 다시 있음 {bool(b)}')
 def c_bulkdate():
     """2-8 권한 없는 상태에서 일괄 「날짜」"""
-    ready(); a, b = S('bd0'), S('bd1'); far = at_min(86400); ra, rb = mk(a, far), mk(b, far); wait_booked(a, [far]); notify(False); time.sleep(1); start(); back_home_list(); y = rowy(a); sh(f'input swipe 500 {y} 500 {y} 900'); time.sleep(1); tap_on(f'{b} 선택'); tap_on('선택 날짜'); time.sleep(1); tap_on('내일'); time.sleep(2.5); shot('bulk-date'); ns = dump(); ask = [label(n)[:60] for n in ns if '알림' in label(n) or '허용' in n['t']]
+    ready(); a, b = S('bd0'), S('bd1'); far = at_min(2 * 86400); ra, rb = mk(a, far), mk(b, far); wait_booked(a, [far]); notify(False); time.sleep(1); start(); back_home_list(); y = rowy(a); sh(f'input swipe 500 {y} 500 {y} 900'); time.sleep(1); tap_on(f'{b} 선택'); tap_on('선택 날짜'); time.sleep(1); tap_on('내일'); time.sleep(2.5); shot('bulk-date'); ns = dump(); ask = [label(n)[:60] for n in ns if '알림' in label(n) or '허용' in n['t']]
     st = until(lambda: srv(ra['id'])['version'] > 1 and srv(rb['id'])['version'] > 1, 15); INFO('2-8', f'권한 없이 일괄 날짜 → 서버 반영 {bool(st)}, 화면의 안내 {ask}'); sh('input keyevent 4'); notify(True)
 def seed60(n, tag, at):
     k = int(time.time()) % 100000; rows = [row_of(f'E5C-{tag}-{k}-{i:02d}', at) for i in range(n)]; st, j = http('POST', '/rest/v1/tasks', rows, tok(), 'return=representation')
@@ -187,13 +187,18 @@ def bundle(): return [n for n in notifs() if n['id'] == '-1']
 MORE = '놓친 할일 {}개 더 있음'
 def btext(): return [(n['title'], n['text']) for n in bundle()]
 def find_scroll():
-    """알림 창을 내려가며 묶음을 찾아 누른다."""
-    shade()
-    for _ in range(14):
-        n = find(dump(), lambda n: '더 있음' in (n['t'] or ''))
-        if n: tap(n); return True
-        sh('input swipe 540 1800 540 700 250'); time.sleep(.7)
-    return False
+    """알림 창에서 할일앱 묶음을 펼친 뒤 내려가며 「… 더 있음」을 찾아 누른다."""
+    shade(); ns = dump(); e = find(ns, lambda n: re.search('펼치|확장|[Ee]xpand', n['d']) and n['y'] < 1100)
+    step(f"펼치기 {e and (e['d'], e['x'], e['y'])}")
+    if e: tap(e); time.sleep(1.2)
+    rows = lambda ns: sorted([n for n in ns if (n['t'] or '').startswith('E5C-')], key=lambda n: n['y'])
+    for k in range(60):
+        ns = dump(); n = find(ns, lambda n: '더 있음' in (n['t'] or '')); r = rows(ns)
+        if k == 0: shot('bundle-open'); step(f'펼친 뒤 보이는 줄 {len(r)}개: {[x["t"] for x in r]}, 묶음 보임 {bool(n)}')
+        if n: shot('bundle-found'); step(f'낱개 {k}개를 치운 뒤 묶음이 보임 y={n["y"]}'); tap(n); return k + 1
+        if not r: return 0
+        sh(f"input swipe 300 {r[0]['y']} 1060 {r[0]['y']} 120"); time.sleep(.8)
+    return 0
 def c_m60():
     """2-9·2-10·2-13 놓친 60개"""
     ready(); undo_pos(); clean(); time.sleep(3); at = at_min(170); p0 = seed60(60, 'm60', at); sh('am force-stop ' + PKG); adb('logcat', '-c')
@@ -210,8 +215,8 @@ def c_btap():
     """2-10 묶음을 상태마다 새로 만들어 누른다. 놓친 것 45개(따로 40 + 5)."""
     for state in os.environ.get('BTAP', 'back,dead').split(','):
         ready(); clean(); time.sleep(3); at = at_min(140); seed60(45, 'bt', at); sh('am force-stop ' + PKG)
-        while now_ms() < at + 60000: time.sleep(5)
-        start(); time.sleep(20); bt = btext(); {'front': lambda: None, 'back': home, 'dead': kill_bg}[state](); hit = find_scroll(); time.sleep(9 if state == 'dead' else 3); ns = dump(); today = bool(find(ns, lambda n: n['y'] < 400 and label(n).split('\n')[0] == '오늘')); shot('bundle-' + state); check(hit and today and any(MORE.format(5) in f'{a} {b}' for a, b in bt), '2-10', f'[{state}] 놓친 45개 → 묶음 {bt}, 누름 {hit} → 오늘 목록 {today}, 묶음 남음 {len(bundle())}')
+        while now_ms() < at + 16 * 60000: time.sleep(10)
+        start(); time.sleep(20); bt = btext(); {'front': lambda: None, 'back': home, 'dead': kill_bg}[state](); hit = find_scroll(); time.sleep(9 if state == 'dead' else 3); ns = dump(); today = bool(find(ns, lambda n: n['y'] < 400 and label(n).split('\n')[0] == '오늘')); shot('bundle-' + state); check(hit and today and any(MORE.format(5) in f'{a} {b}' for a, b in bt), '2-10', f'[{state}] 놓친 45개 → 묶음 {bt}, 누름 {bool(hit)}(먼저 치운 낱개 {hit - 1}) → 오늘 목록 {today}, 묶음 남음 {len(bundle())}')
 def c_m30():
     """2-12 30개쯤 떠 있는 채 놓친 60개"""
     ready(); clean(); time.sleep(3); a1 = at_min(120); seed60(30, 'm30', a1); swipe_away(); until(lambda: len(mine('m30')) >= 30, max(1, (a1 - now_ms()) / 1000 + 90), 5); n30 = len(mine('m30')); start(); back_home_list(); a2 = at_min(120); p = seed60(60, 'm61', a2); sh('am force-stop ' + PKG); after = len(mine('m30')); adb('logcat', '-c')
