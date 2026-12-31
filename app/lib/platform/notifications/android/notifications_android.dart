@@ -110,32 +110,31 @@ class AndroidReminderNotifier implements ReminderNotifier {
   NotificationDetails _details({
     bool onlyAlertOnce = false,
     bool actions = false,
-  }) =>
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          _channelId,
-          str.reminderChannelName,
-          importance: reminderHighImportance
-              ? Importance.high
-              : Importance.defaultImportance,
-          priority: reminderHighImportance
-              ? Priority.high
-              : Priority.defaultPriority,
-          category: AndroidNotificationCategory.reminder,
-          onlyAlertOnce: onlyAlertOnce,
-          actions: actions
-              ? const [
-                  AndroidNotificationAction(
-                    _doneAction,
-                    str.done,
-                    showsUserInterface: true,
-                    // 완료가 저장된 뒤에 앱이 지운다: 저장 전에 앱이 닫혀도 알림이 남게.
-                    cancelNotification: false,
-                  ),
-                ]
-              : null,
-        ),
-      );
+  }) => NotificationDetails(
+    android: AndroidNotificationDetails(
+      _channelId,
+      str.reminderChannelName,
+      importance: reminderHighImportance
+          ? Importance.high
+          : Importance.defaultImportance,
+      priority: reminderHighImportance
+          ? Priority.high
+          : Priority.defaultPriority,
+      category: AndroidNotificationCategory.reminder,
+      onlyAlertOnce: onlyAlertOnce,
+      actions: actions
+          ? const [
+              AndroidNotificationAction(
+                _doneAction,
+                str.done,
+                showsUserInterface: true,
+                // 완료가 저장된 뒤에 앱이 지운다: 저장 전에 앱이 닫혀도 알림이 남게.
+                cancelNotification: false,
+              ),
+            ]
+          : null,
+    ),
+  );
 
   @override
   Future<List<PendingReminder>> pending() async {
