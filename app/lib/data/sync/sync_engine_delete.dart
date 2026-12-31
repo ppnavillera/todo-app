@@ -132,7 +132,7 @@ extension SyncEngineDelete on SyncEngine {
 
   /// 저장소의 줄 열쇠: `delete-plan:<페이지>|<임의>`. 페이지는 시작할 때 주인 없는 줄을 가리는 데 쓴다.
   String _newPlanKey() =>
-      '$_planPrefix${_deleteJournal?.pageId ?? ''}|${Random().nextInt(1 << 32)}';
+      '$_planPrefix${_deleteJournal?.pageId ?? ''}|${Random().nextInt(0x100000000)}';
 
   /// [stored] 가 거짓이면 저장소의 줄을 두지 않는다: 바로 확정하는 삭제는 다른 엔진이 끼어들 대기가 없다.
   Future<DeletePlan?> _planDelete(
