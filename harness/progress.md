@@ -1024,3 +1024,10 @@
 - 5A 필수 1(ITEM-167): `core/rules/quick_date/quick_date_reopen.dart` 와 `§5.6` 시험. 화면에는 잇지 않았다(계약 2장: 자료형과 단위 시험만).
 - 확인: analyze 0, VM 4627 통과·건너뜀 1, Chrome `test/core` 1663, `TZ=America/New_York` `test/core`·`test/data`·`test/architecture` 3081 통과. 웹 `4B-1` 전체 모드 PASS 23·FAIL 1(A22 「C18 s20 서버 20 false」, Q257 의 검사 경합과 같은 문구).
 - 남은 것: 기기에서 태그 입력 칸(화면 자판 이어 치기·후보 누름·빈 ✓)·G1·G3·「항목 추가」·`4B-2` 안드로이드. Q260·Q257 은 그대로.
+
+## 2026-12-31 6A-1 검수 1회차 고침 (generator, 검수 판정 아님)
+
+- 필수 1(웹 삭제): `sync_engine_delete.dart` `_newPlanKey()` 의 `1 << 32` 를 `0x100000000` 으로. 시험 `test/data/sync/delete_plan_web_test.dart`(고치기 전 Chrome 에서 `RangeError`, VM 통과). **이 시험은 `test/core` 밖이라 `flutter test --platform chrome test/data/sync/delete_plan_web_test.dart` 로 따로 돌린다.**
+- 기준 밖 1(놓친 알림 묶음 가림): `notifications_android.dart` `show()` 가 `reminderMissedBundleId` 에만 `groupKey` `task_reminder_missed` 를 준다(요약 알림 아님). 낱개·예약은 그대로. 시험 `test/platform/notifications/android_notifications_test.dart`. 누름은 ID·payload(`reminder_tap.dart`), 지우기는 ID·tag·`cancelAll` 이라 묶음 키를 보지 않는다(코드로 확인).
+- 확인: analyze 0, VM 서울·뉴욕 각 5370 통과·건너뜀 1, Chrome `test/core` 1833, 새 Chrome 시험 2, `run-all.sh` OK 27·SKIP 43·FAIL 0. 산출물 `harness/checks/artifacts/6A1-fix/`.
+- 남은 것: 기기에서 묶음의 접은·펼친 모양과 누르기·지우기(최신 안드로이드가 요약 없는 묶음을 다시 묶는지는 확인하지 않았다). 권장 1~3(안내 두 번, 목록 줄 날짜 여백, 넓은 화면 이동 창 위치)은 고치지 않았다. `sprint-6a2-wire` 에도 `1 << 32` 줄이 있다.
