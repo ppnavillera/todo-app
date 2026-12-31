@@ -347,11 +347,12 @@ async function account1() {
     await p.getByRole('checkbox', { name: 'CheckBoxT 완료', exact: true }).click(); await sleep(1200);
     const cb = await detailCount(p);
     const done = await waitSrv(async () => (await taskById(t, cbT.id, 'status'))?.status === 'completed');
-    // 2회차(단계 8 뒤): 행의 `{제목} 수정` 단추가 없다(C8 (7), A37). 🗑 `{제목} 삭제` 는 남는다.
+    // 2회차(단계 8 뒤): 행의 `{제목} 수정` 단추가 없다(C8 (7), A37). 6A-1 부터 🗑 `{제목} 삭제` 도 없고(결 Q101·A9) 마우스를 올리면 `{제목} 바로 삭제` 가 나온다.
     const editLabels = await p.evaluate(() => [...document.querySelectorAll('flt-semantics')].map((n) => n.getAttribute('aria-label') || '').filter((l) => / 수정$/.test(l)));
-    const delBtn = await btn(p, 'Workout 삭제').count();
-    if (fold || cb || editLabels.length || !delBtn || !done.ok) throw new Error(`접기 뒤 상세 ${fold}, 체크 뒤 상세 ${cb}(서버 완료 ${done.ok}), 「… 수정」 이름 ${editLabels.length}개 ${editLabels.slice(0, 3)}, Workout 삭제 ${delBtn}`);
-    out.push('접기·체크 상자(서버 completed)는 상세를 열지 않음, 「… 수정」 이름 0개·Workout 삭제 있음');
+    const oldDel = await btn(p, 'Workout 삭제').count(); await L.hoverRow(p, 'Workout'); await sleep(400);
+    const delBtn = (await btn(p, 'Workout 바로 삭제').count()) === 1 && oldDel === 0; await p.mouse.move(5, 5);
+    if (fold || cb || editLabels.length || !delBtn || !done.ok) throw new Error(`접기 뒤 상세 ${fold}, 체크 뒤 상세 ${cb}(서버 완료 ${done.ok}), 「… 수정」 이름 ${editLabels.length}개 ${editLabels.slice(0, 3)}, 옛 Workout 삭제 ${oldDel}개·올리면 바로 삭제 ${delBtn}`);
+    out.push('접기·체크 상자(서버 completed)는 상세를 열지 않음, 「… 수정」 이름 0개, 옛 삭제 단추 0·올리면 「바로 삭제」');
     // 닫기 길: 1280(패널)은 ←·Escape. 500(시트) 가림막·Escape, 900(팝업) ←·가림막·Escape
     let escFail = null;
     await D.openDetailByRow(p, 'Groceries'); await p.keyboard.press('Escape');

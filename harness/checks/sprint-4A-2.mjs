@@ -694,6 +694,7 @@ async function account3() {
   }, p);
 
   // A43·A45 완료·안내·되돌리기, 두 번째 브라우저
+  // 6A-1 검수에서 옮김(계약 sprint-6A.md 결A1, 12장): 안내 줄 대신 왼쪽 아래 글 없는 ↶ 단추(접근성 이름 「되돌리기」). 옛 안내 글이 없는 것도 본다.
   const doneList = await ins(t, 'lists', { name: 'S4A2 완료', sort_order: 25 });
   for (const [ti, so2] of [['c1', 1], ['c2', 2], ['c3', 3]]) await ins(t, 'tasks', { title: ti, list_id: doneList.id, sort_order: so2 });
   await check('A43', async () => {
@@ -705,16 +706,17 @@ async function account3() {
     await waitRows(q, (r) => r.some((x) => x.title === 'c1'));
     const t0 = Date.now();
     await p.getByRole('checkbox', { name: 'c1 완료' }).click();
-    const notice = await until(async () => (await p.getByText('작업이 완료되었습니다.', { exact: true }).count()) > 0 && (await btn(p, '되돌리기').count()) > 0, 3000, 50);
+    const notice = await until(async () => (await btn(p, '되돌리기').count()) === 1, 3000, 50);
+    const oldText = (await nodes(p)).filter((n) => /작업이 완료되었습니다/.test(n.label + n.all)).length;
     await shot(p, 'a43-notice');
     const gone = await until(async () => !(await screenRows(p)).some((x) => x.title === 'c1' && x.cb?.label === 'c1 완료'), 3000, 50);
     const srv = await until(async () => (await taskRow(t, 'c1')).status === 'completed', SYNC_WAIT);
     const sec = await until(async () => !(await screenRows(q)).some((x) => x.title === 'c1' && x.cb?.label === 'c1 완료'), SYNC_WAIT);
-    const closed = await until(async () => (await p.getByText('작업이 완료되었습니다.', { exact: true }).count()) === 0, 6000, 100);
+    const closed = await until(async () => (await btn(p, '되돌리기').count()) === 0, 6000, 100);
     const closeMs = Date.now() - t0;
     await cx.close();
-    if (!notice.ok || !gone.ok || !srv.ok || !sec.ok || !closed.ok) throw new Error(`안내 ${notice.ok}, 목록에서 빠짐 ${gone.ok}, 서버 completed ${srv.ok}, 두 번째 브라우저 ${sec.ok}, 안내 닫힘 ${closed.ok}`);
-    return `체크 → 안내 「작업이 완료되었습니다.」+「되돌리기」(${notice.ms}ms), 목록에서 빠짐, 서버 completed, 두 번째 브라우저에서 빠짐, 안내는 체크 뒤 약 ${closeMs}ms 에 닫힘`;
+    if (!notice.ok || oldText || !gone.ok || !srv.ok || !sec.ok || !closed.ok) throw new Error(`↶ ${notice.ok}, 옛 안내 글 ${oldText}, 목록에서 빠짐 ${gone.ok}, 서버 completed ${srv.ok}, 두 번째 브라우저 ${sec.ok}, 안내 닫힘 ${closed.ok}`);
+    return `체크 → ↶ 「되돌리기」(${notice.ms}ms, 옛 안내 글 없음), 목록에서 빠짐, 서버 completed, 두 번째 브라우저에서 빠짐, 안내는 체크 뒤 약 ${closeMs}ms 에 닫힘`;
   }, p);
   await check('A45', async () => {
     await p.getByRole('checkbox', { name: 'c2 완료' }).click();

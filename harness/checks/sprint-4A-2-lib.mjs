@@ -162,6 +162,24 @@ export async function openLoggedIn(page, openFlutter, path = '') {
   await openFlutter(page, APP_URL + path, { limitMs: LOAD_LIMIT });
   await SEL.listLoaded(page).waitFor({ state: 'attached', timeout: LOAD_LIMIT });
 }
+// 6A-1 검수에서 더함(계약 sprint-6A.md 12장): 1T 의 `{제목} 삭제` 단추가 없어졌다. 행에 마우스를 올리면 나오는 `{제목} 바로 삭제` 를 누른다.
+// 확정(R4)은 유지 시간(UNDO_MS)이 지난 뒤다: 서버를 보는 쪽은 그만큼 뒤부터 잰다.
+export const UNDO_MS = 3000;
+export async function hoverRow(page, title) {
+  const row = btn(page, `${title} 열기`).first();
+  await row.waitFor({ timeout: STEP_LIMIT });
+  await row.scrollIntoViewIfNeeded().catch(() => {});
+  const b = await row.boundingBox();
+  if (!b) throw new Error(`행 「${title}」 의 자리를 못 잡음`);
+  await page.mouse.move(5, 5);
+  await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 3 });
+}
+export async function deleteRow(page, title) {
+  await hoverRow(page, title);
+  const d = btn(page, `${title} 바로 삭제`).first();
+  await d.waitFor({ timeout: 5000 });
+  await d.click({ timeout: 5000 });
+}
 // 보이는 flt-semantics 노드의 (역할, 이름/글자, 상자). 위에서 아래 순.
 export async function nodes(page) {
   return page.evaluate(() => {

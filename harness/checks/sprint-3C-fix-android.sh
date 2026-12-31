@@ -63,6 +63,9 @@ def close_all():
         n = dump()
         if n is None or not detail_open(n): return
         back(); time.sleep(0.9)
+# 6A-1 검수에서 옮김(계약 sprint-6A.md 12장): 행의 삭제 단추가 없어져 왼쪽으로 짧게 밀어 「바로 삭제」를 누른다. 확정은 3초 뒤.
+def swipe_delete(n, title):
+    r = find_name(n, f'{title} 열기'); adb('shell', f'input swipe 900 {r[4]} 430 {r[4]} 700'); time.sleep(1); tap(find_name(dump(), f'{title} 바로 삭제'))
 def check(cid, fn):
     if ONLY and cid not in ONLY: return
     adb('logcat', '-c')
@@ -178,12 +181,12 @@ try:
     def n15():
         a = mk(f'fly{S}'); goto_list(f'FX{S}'); wait_screen(lambda n: has_name(n, f'{a["title"]} 열기'), 20); time.sleep(3); airplane(True)
         try:
-            open_detail_by_row(a['title']); time.sleep(.8); focus('상세 제목'); typ('ED'); close_all(); n = wait_screen(lambda n: has_name(n, f'{a["title"]}ED 삭제'), 10); tap(find_name(n, f'{a["title"]}ED 삭제')); time.sleep(1.5)
+            open_detail_by_row(a['title']); time.sleep(.8); focus('상세 제목'); typ('ED'); close_all(); n = wait_screen(lambda n: has_name(n, f'{a["title"]}ED 열기'), 10); swipe_delete(n, f'{a["title"]}ED'); time.sleep(1.5)
             still = task(tok, a['id'], 'version,deleted_at'); gone = not has_name(dump(), f'{a["title"]}ED 열기')
             # 새로 만들기 → 고치기 → 지우기
             tap(find_name(dump(), '빠른 추가 열기')); time.sleep(1.5); typ(f'nw{S}'); tap(find_name(dump(), '할 일 추가')); time.sleep(1); back(); time.sleep(.6); n = dump()
             if has_name(n, '새 할 일 제목') or has_name(n, '빠른 추가'): back(); time.sleep(.8)
-            open_detail_by_row(f'nw{S}'); time.sleep(.8); focus('상세 제목'); typ('ED'); close_all(); n = wait_screen(lambda n: has_name(n, f'nw{S}ED 삭제'), 10); tap(find_name(n, f'nw{S}ED 삭제')); time.sleep(1.2); ask = any('영구 삭제' in (x[1] or '') + (x[2] or '') for x in dump())
+            open_detail_by_row(f'nw{S}'); time.sleep(.8); focus('상세 제목'); typ('ED'); close_all(); n = wait_screen(lambda n: has_name(n, f'nw{S}ED 열기'), 10); swipe_delete(n, f'nw{S}ED'); time.sleep(1.2); ask = any('영구 삭제' in (x[1] or '') + (x[2] or '') for x in dump())
         finally: airplane(False)
         r = until(lambda: (task(tok, a['id'], 'deleted_at') or {}).get('deleted_at'), 60, 1); q = lambda: http('GET', f'/rest/v1/tasks?select=id,deleted_at,title&title=eq.nw{S}ED', None, tok)[1]
         r2 = until(lambda: q() and q()[0]['deleted_at'], 30, 1); time.sleep(4); n = dump(); note_ = [x[1] for x in n if '동기화' in (x[1] or '')]
@@ -202,7 +205,9 @@ try:
         n = wait_screen(lambda n: any('동기화 오류' in (x[1] or '') for x in n), 60); line = [x[1] for x in n if '동기화' in (x[1] or '')]; time.sleep(4)
         q = local("SELECT status, op, payload FROM write_queue" if 'op' in [c[1] for c in local('PRAGMA table_info(write_queue)')] else "SELECT status, '', payload FROM write_queue"); kept = [r for r in q if r[0] == 'kept']; held = [r for r in q if r[0] == 'held']
         adb('shell', 'am', 'force-stop', PKG); front(); wait_screen(lambda n: has_name(n, '메뉴 열기'), 60); time.sleep(6); goto_list(f'FL{S}'); n = wait_screen(lambda n: has_name(n, f'kp{S} 열기'), 20); after = has_name(n, f'kp{S} 열기'); line2 = any('동기화 오류' in (x[1] or '') for x in n); back_ = (task(tok, p['id'], 'id') is None)
-        tap(find_name(n, f'kp{S} 삭제')); time.sleep(1.5); n = dump(); f = screencap('confirm'); dl = ' '.join((x[1] or '') + (x[2] or '') for x in n); tap(find_name(n, '확인')); time.sleep(2.5); n = dump(); g = not has_name(n, f'kp{S} 열기'); l3 = any('동기화 오류' in (x[1] or '') for x in n); kept2 = [r for r in local('SELECT status FROM write_queue') if r[0] == 'kept']
+        swipe_delete(n, f'kp{S}'); time.sleep(1.5);  # 6A-1 검수에서 옮김: 밀어서 「바로 삭제」
+         n = dump(); f = screencap('confirm'); dl = ' '.join((x[1] or '') + (x[2] or '') for x in n); tap(find_name(n, '확인')); time.sleep(6);  # 확정 3초
+         n = dump(); g = not has_name(n, f'kp{S} 열기'); l3 = any('동기화 오류' in (x[1] or '') for x in n); kept2 = [r for r in local('SELECT status FROM write_queue') if r[0] == 'kept']
         http('POST', '/rest/v1/rpc/delete_list', {'p_list_id': FL, 'p_expected_version': 1}, tok)
         need({f'오류 줄({line})': line, f'kept 1({len(kept)})': len(kept) == 1, f'held 에 글({len(held)})': any('HELD' in str(r[2]) for r in held), '영구 삭제된 것 안 되살아남': back_, '강제 종료 뒤 행': after, '강제 종료 뒤 줄': line2, '확인 창 문구': '이러한 내용을 영구적으로 삭제하시겠습니까?' in dl, '지우면 행·줄 없음': g and not l3, f'kept 0({len(kept2)})': not kept2}); return f'한도 거절 → {line}, kept 1; 강제 종료 뒤에도 행·줄; 확인 창({f}) → 삭제하면 행·줄 없음. 영구 삭제된 할 일의 오프라인 수정은 되살리지 않고 글은 held 에 보관'
     check('N16', n16)

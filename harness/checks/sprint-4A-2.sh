@@ -139,7 +139,7 @@ def doc_of(name, text=pol):
     return m.group(1) if m else ''
 in_policies = ['rowDateUsesDueElseStart', 'sortDateFollowsRowDate', 'groupCustomBehavesAsNone', 'specialViewDefaults',
                'weekOverdueGroupedTogether', 'weekSpanningGroupDay', 'sortGroupStoredValues', 'closeAllDescendants',
-               'defaultShowCompleted', 'priorityColors', 'listColorChoices', 'taskCompletedNoticeText', 'groupHeaderOverdueText',
+               'defaultShowCompleted', 'priorityColors', 'listColorChoices', 'groupHeaderOverdueText',
                'groupHeaderNoDateText', 'groupHeaderNoTagText', 'groupHeaderDatePattern', 'groupHeaderCreatedPattern',
                'showChecklistItemsInSmartLists']
 bad3, notes3 = [], []
@@ -179,8 +179,9 @@ for txt in ['작업이 완료되었습니다.', '기한 초과', '날짜 없음'
     hits = [f for f in lib_files if f"'{txt}'" in read(f)]
     if hits:
         bad3.append(f'[추정] 문구 「{txt}」 를 policies.dart 밖에 다시 적음: {hits}')
-if 'policies.taskCompletedNoticeText' not in ss:
-    bad3.append('screen_strings.dart 가 taskCompletedNoticeText 를 가져다 쓰지 않음')
+# 6A-1 검수에서 옮김: 결A1(글 없는 ↶)로 이 안내 문구가 없어졌다. 상수도 문구도 남지 않아야 한다(죽은 글 0).
+if 'taskCompletedNoticeText' in ss or 'taskCompletedNoticeText' in pol:
+    bad3.append('없앤 완료 안내 문구(taskCompletedNoticeText)가 남아 있음')
 # 150ms 는 완료 갱신 모듈의 이름 있는 상수
 if not re.search(r'Duration\(milliseconds:\s*150\)', read('app/lib/core/rules/list_rules/complete_refresh.dart')):
     bad3.append('complete_refresh.dart 에 150ms 상수 없음')

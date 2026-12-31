@@ -151,9 +151,10 @@ def notice_probe(tag):
         x1, y1, x2, y2 = map(int, b.groups())
         ns.append((g('class').split('.')[-1], g('content-desc'), g('text'), (x1 + x2) // 2, (y1 + y2) // 2, (x1, y1, x2, y2)))
     va, vb = notice_px(pa), notice_px(pb)
-    hit = {k: any(k in x[1] or k in x[2] for x in ns) for k in ('작업이 완료되었습니다.', '되돌리기', '완료 안내')}
+    hit = {k: any(k in x[1] or k in x[2] for x in ns) for k in ('되돌리기',)}
+    hit['옛 안내 글 없음'] = not any('작업이 완료되었습니다' in x[1] + x[2] or '완료 안내' in x[1] for x in ns)   # 6A-1 검수에서 옮김(결A1): 안내 줄 → 글 없는 ↶
     info = {'화면A(+%.1fs) 안내 픽셀' % ta: va, '덤프 끝 +%.1fs' % td: len(ns), '화면B(+%.1fs) 안내 픽셀' % tb: vb, '노드': hit}
-    return ns, (va > 3000 and vb > 3000), hit, info
+    return ns, False, hit, info
 def hide_ime():
     rc, ime, _ = adb('shell', 'dumpsys', 'input_method', timeout=30)
     if 'mInputShown=true' in ime: adb('shell', 'input', 'keyevent', '111')  # ESC (BACK 은 앱을 닫을 수 있다)
@@ -418,7 +419,7 @@ try:
         s4 = s4 and top
         # 행 content-desc: 제목 노드가 따로(제목 글자 그대로) 있고 체크 상자·열기(4B-1, 수정 단추 대신)·삭제가 따로
         rowinfo = {'제목 노드': any(x[1] == t_add or x[2] == t_add for x in nodes or []),
-                   '체크 상자': has(nodes, f'{t_add} 완료'), '열기': has(nodes, f'{t_add} 열기'), '삭제': has(nodes, f'{t_add} 삭제'),
+                   '체크 상자': has(nodes, f'{t_add} 완료'), '열기': has(nodes, f'{t_add} 열기'), '옛 삭제 단추 없음': not has(nodes, f'{t_add} 삭제'),
                    '합친 노드': [x[1][:60] for x in nodes or [] if t_add in x[1] and x[1] not in (t_add, f'{t_add} 완료', f'{t_add} 수정', f'{t_add} 열기', f'{t_add} 삭제')]}
         shot('added')
     step(f'행 노드 {rowinfo}')
@@ -439,9 +440,9 @@ try:
             step(f'5(가) {attempt}번째: {ninfo}')
             # 노드가 덤프에 있으면 그 덤프는 안내가 트리에 있는 동안 찍힌 것이다(닫히면 노드도 없어진다) → 「있음」은 그대로 판정.
             # 노드가 없을 때만 덤프 앞뒤 화면 A·B 로 안내가 떠 있었는지 확인해 「없음」을 판정한다(1번째 실행은 이 구분이 거꾸로라 3번 모두 버렸다).
-            if all(hit.values()) or vis:
+            if all(hit.values()):
                 decisive = hit; u = find(ns, '되돌리기') or next((x for x in ns if x[2] == '되돌리기' or x[1].startswith('되돌리기')), None)
-                notice = hit['작업이 완료되었습니다.'] or hit['완료 안내']
+                notice = hit['되돌리기'] and hit['옛 안내 글 없음']
                 break
             step(f'5(가) {attempt}번째: 덤프 앞뒤 화면에 안내가 다 떠 있지 않음 → 타이밍(판정 아님), 완료 해제 뒤 다시')
             time.sleep(3.5)

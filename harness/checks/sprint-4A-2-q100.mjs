@@ -1,3 +1,4 @@
+// 6A-1 검수에서 옮김(계약 sprint-6A.md 결A1·A7): 안내 줄 대신 글 없는 ↶ 단추. 자리·겹침·누름의 기대는 그대로이고 보는 대상만 ↶ 단추다.
 // 스프린트 4A-2 Q100 확인 (평가자 작성): 완료 안내 줄이 메뉴 서랍에 가려지지 않고, 서랍을 연 채 「되돌리기」를 누를 수 있는가.
 // 계약 sprint-4A-2.md 2장 단계 4 「안내 줄은 메뉴 서랍과 겹치지 않고(서랍은 목록 화면 안내를 가리지 않는다)」, 1회차 필수 수정 2.
 // 검수 2회차: 정보 출력에서 PASS/FAIL 판정으로 바꿨다.
@@ -57,7 +58,7 @@ async function run(width, height, label) {
   await L.login(p, E.email, E.password, openFlutter);
   await L.until(async () => (await p.getByRole('checkbox', { name: `${title} 완료` }).count()) > 0, L.SYNC_WAIT);
   await p.getByRole('checkbox', { name: `${title} 완료` }).click();
-  await L.until(async () => (await p.getByText('작업이 완료되었습니다.', { exact: true }).count()) > 0, 3000, 50);
+  await L.until(async () => (await p.getByRole('button', { name: '되돌리기', exact: true }).count()) > 0, 3000, 50);
   await p.screenshot({ path: join(L.ART, `sprint-4A-2-r2-q100-${label}-notice.png`) });
   return { p, ctx, title };
 }
@@ -69,7 +70,7 @@ try {
     await L.SEL.menuOpen(p).click();
     await L.sleep(500);
     await p.screenshot({ path: join(L.ART, 'sprint-4A-2-r2-q100-411-drawer.png') });
-    const nb = await box(p, (n) => (n.innerText || '').includes('작업이 완료되었습니다.') && (n.innerText || '').length < 80);
+    const nb = await box(p, (n) => n.getAttribute('role') === 'button' && ((n.getAttribute('aria-label') || n.innerText || '').trim() === '되돌리기'));
     const ub = await box(p, (n) => n.getAttribute('role') === 'button' && ((n.getAttribute('aria-label') || n.innerText || '').trim() === '되돌리기'));
     const ab = await box(p, (n) => n.getAttribute('role') === 'button' && ((n.getAttribute('aria-label') || n.innerText || '').trim() === '추가'));
     const drawerOpen = (await L.SEL.menuOpen(p).count()) === 0 || (await p.getByRole('button', { name: '추가', exact: true }).count()) > 0;
@@ -79,7 +80,7 @@ try {
     try { await p.getByRole('button', { name: '되돌리기', exact: true }).click({ timeout: 2000 }); clicked = true; } catch { /* 가려짐·없음 */ }
     const open = clicked && (await L.until(async () => (await status(title)) === 'open', L.SYNC_WAIT)).ok;
     await L.sleep(300);
-    const gone = (await p.getByText('작업이 완료되었습니다.', { exact: true }).count()) === 0;
+    const gone = (await p.getByRole('button', { name: '되돌리기', exact: true }).count()) === 0;
     await p.screenshot({ path: join(L.ART, 'sprint-4A-2-r2-q100-411-after.png') });
     const ok = drawerOpen && nb && ub && ub.topIsSelfOrInside && !overlap(nb, ab) && clicked && open && gone;
     out(ok, 'Q100(411)', `서랍 열림 ${drawerOpen}, 안내 상자 ${JSON.stringify(nb)}, 「되돌리기」 상자 ${JSON.stringify(ub)}, 서랍 「추가」 상자 ${JSON.stringify(ab)} 겹침 ${!!overlap(nb, ab)}, force 없이 클릭 ${clicked}(${Date.now() - t0}ms) → 서버 open ${open}, 안내 닫힘 ${gone} (화면 artifacts/sprint-4A-2-r2-q100-411-{notice,drawer,after}.png)`);
@@ -88,7 +89,7 @@ try {
   // (나) 1280
   {
     const { p, ctx, title } = await run(1280, 900, '1280');
-    const nb = await box(p, (n) => (n.innerText || '').includes('작업이 완료되었습니다.') && (n.innerText || '').length < 80);
+    const nb = await box(p, (n) => n.getAttribute('role') === 'button' && ((n.getAttribute('aria-label') || n.innerText || '').trim() === '되돌리기'));
     const mb = await box(p, (n) => (n.getAttribute('aria-label') || n.innerText || '').trim().startsWith('메뉴 기본함'));
     let clicked = false;
     try { await p.getByRole('button', { name: '되돌리기', exact: true }).click({ timeout: 2000 }); clicked = true; } catch { /* */ }

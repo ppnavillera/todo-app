@@ -620,9 +620,13 @@ try:
         if wait_unreachable() is None: raise AssertionError('비행기 모드인데 기기 안에서 서버에 닿음(무효 검사)')
         X3, X4 = f'{X0}-v3', f'{X0}-v4'
         edit(cur, X3); time.sleep(1.0); edit(X3, X4)
-        nodes = wait_screen(lambda n: has(n, f'{Y0} 삭제'), 30)
-        if not has(nodes, f'{Y0} 삭제'): raise AssertionError('「{Y} 삭제」 버튼이 uiautomator 에 없음')
-        tap(find(nodes, f'{Y0} 삭제'))
+        # 6A-1 검수에서 옮김(계약 sprint-6A.md 12장): 행을 왼쪽으로 짧게 밀어 「바로 삭제」. 확정(3초)된 뒤 이어 간다.
+        nodes = wait_screen(lambda n: has(n, f'{Y0} 열기'), 30); yr = find(nodes, f'{Y0} 열기')
+        if not yr: raise AssertionError('「{Y} 열기」 행이 uiautomator 에 없음')
+        adb('shell', f'input swipe 900 {yr[4]} 430 {yr[4]} 700'); time.sleep(.6)
+        nodes = wait_screen(lambda n: has(n, f'{Y0} 바로 삭제'), 15)
+        if not has(nodes, f'{Y0} 바로 삭제'): raise AssertionError('왼쪽으로 밀어도 「{Y} 바로 삭제」 가 없음')
+        tap(find(nodes, f'{Y0} 바로 삭제')); time.sleep(4)
         nodes = wait_screen(lambda n: not has(n, Y0) and has(n, X4), 20)
         if has(nodes, Y0) or not has(nodes, X4): raise AssertionError('끊긴 채 고친 X·지운 Y 가 화면에 반영되지 않음(껐다 켜기 전)')
         # 토큰 유효 확인: 세션 exp 가 기기 시각보다 미래인지 비교만 한다(값 출력 없음)

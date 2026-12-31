@@ -112,8 +112,9 @@ async function quickAdd(p, text) {
   if (await SEL.quickAdd(p).count()) throw new Error('빠른 추가가 안 닫힘');
   if (!(await waitRow(p, text, true, 6000))) throw new Error(`빠른 추가한 「${text}」 행이 안 보임`);
 }
-const delBtn = (p, title) => btn(p, `${title} 삭제`).first();
-async function del(p, title) { await delBtn(p, title).click(); await sleep(500); }
+// 6A-1 검수에서 옮김(계약 sprint-6A.md 12장): 행에 마우스를 올려 「바로 삭제」. del 은 확정(3초)까지 기다린다. 확인 창이 뜨면 기다리지 않는다.
+const pressDel = L.deleteRow;
+async function del(p, title) { await pressDel(p, title); await sleep(500); if (!(await dialog(p))) await sleep(L.UNDO_MS + 500); }
 const dialog = async (p) => (await p.getByText('영구 삭제', { exact: true }).count()) > 0 || (await L.nodes(p)).some((n) => /영구 삭제/.test(n.label));
 async function typeIn(p, loc, text, { clear = false } = {}) {
   // 화면 밖의 칸을 바로 누르면 스크롤이 자리 잡기 전에 눌러 가운데의 다른 칸에 들어간다(5B 합치기 3단계, step3-addprobe.log).
@@ -336,19 +337,19 @@ await group('D2', async () => {
     return `한도 거절 → 행 남음, 「${line}」, 뒤의 할 일 ${flow}ms 에 도착, 새로 고침 뒤에도 그대로`;
   }, [B]);
   await check('D2-2', async () => {
-    await goList(B, l.name); await delBtn(B, `d2k${st}`).click(); const d = await until(() => dialog(B), 4000, 80); await sleep(400);
+    await goList(B, l.name); await pressDel(B, `d2k${st}`); const d = await until(() => dialog(B), 4000, 80); await sleep(400);
     const tx = (await L.nodes(B)).map((n) => n.label + '|' + n.all); const f = await shot(B, 'd2-confirm');
     const body = tx.some((x) => x.includes('이러한 내용을 영구적으로 삭제하시겠습니까?'));
     await btn(B, '취소').click(); await sleep(900); const kept = (await has(B, `d2k${st}`)) && (await lineNow(B, '동기화 오류'));
-    await delBtn(B, `d2k${st}`).click(); await sleep(700); const n0 = net.length; await btn(B, '확인').click(); await sleep(2500);
+    await pressDel(B, `d2k${st}`); await sleep(700); const n0 = net.length; await btn(B, '확인').click(); await sleep(L.UNDO_MS + 2500);
     const gone = !(await has(B, `d2k${st}`)); const line = await lineNow(B, '동기화 오류');
     need({ '확인 창': d.ok, '본문 글자 그대로': body, '취소면 그대로': kept, '확인이면 행 없음': gone, '줄 없음': !line });
     return `확인 창 「영구 삭제 / 이러한 내용을…」(${f}), 취소면 그대로, 확인이면 행·줄 없음, 그때 서버 쓰기 ${net.slice(n0).filter((x) => x.tag === 'B').length}번`;
   }, [B]);
   await check('D2-3', async () => {
     const name = `d2p${st}`; for (let i = 0; i < 3; i++) await freeOne(l); await sleep(7000); await rejected(l, name, { before: async () => { await D.openDetailByRow(B, name); await moreMenu(B, '하위 할일 추가'); await L.typeIntoAny(B, SEL.newItemInput(B), `sub${st}`); await SEL.addButton(B).click(); await sentThenEsc(B); } });
-    await delBtn(B, name).click(); await sleep(900); const f = await shot(B, 'd2-confirm-many'); const tx = (await L.nodes(B)).map((n) => n.label + '|' + n.all).join('\n');
-    await btn(B, '확인').click(); await sleep(2000);
+    await pressDel(B, name); await sleep(900); const f = await shot(B, 'd2-confirm-many'); const tx = (await L.nodes(B)).map((n) => n.label + '|' + n.all).join('\n');
+    await btn(B, '확인').click(); await sleep(L.UNDO_MS + 2000);
     need({ '본문 「2개의 작업을 삭제하시겠습니까?」': tx.includes('2개의 작업을 삭제하시겠습니까?'), '행 없음': !(await has(B, name)) && !(await has(B, `sub${st}`)), '줄 없음': !(await lineNow(B, '동기화 오류')) });
     return `하위 딸린 남은 할 일 → 「2개의 작업을 삭제하시겠습니까?」(${f}) → 둘 다 없어짐`;
   }, [B]);

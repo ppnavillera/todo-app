@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { openFlutter } from './flutter-page.mjs';
+import { hoverRow, UNDO_MS } from './sprint-4A-2-lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -68,7 +69,8 @@ const SEL = {
   newItemInput: (p) => p.getByRole('textbox', { name: '새 할 일 제목', exact: true }),
   addButton: (p) => p.getByRole('button', { name: '할 일 추가', exact: true }),
   item: (p, text) => p.getByText(text, { exact: true }),
-  deleteButtonFor: (p, text) => p.getByRole('button', { name: `${text} 삭제`, exact: true }),
+  // 6A-1 검수에서 옮김(계약 sprint-6A.md 12장): 임시 삭제 단추가 없어져, 행에 마우스를 올려 나오는 「바로 삭제」를 누른다.
+  deleteButtonFor: (p, text) => p.getByRole('button', { name: `${text} 바로 삭제`, exact: true }),
   syncError: (p) => p.locator('flt-semantics', { hasText: /^동기화 오류/ }),
   storageError: (p) => p.locator('flt-semantics', { hasText: /^저장 오류/ }),
   notice: (p) => p.locator('flt-semantics', { hasText: /^동기화 안내/ }),
@@ -290,12 +292,13 @@ try {
           const id = (await byTitle(tok, title))[0].id;
           wP.length = 0; wQ.length = 0;
           const bP = SEL.deleteButtonFor(P, title), bQ = SEL.deleteButtonFor(Q, title);
+          await hoverRow(P, title); await hoverRow(Q, title);
           await bP.waitFor(); await bQ.waitFor();
           const res = await Promise.allSettled([bP.click({ timeout: 1500 }), bQ.click({ timeout: 1500 })]);
           const both = res.every((r) => r.status === 'fulfilled');
           tries.push(both ? '두 누름' : '한 누름');
           if (!both) continue;
-          const s = await waitUntil(async () => (await byTitle(tok, title))[0]?.deleted_at != null, SIGNAL_LIMIT, 150);
+          const s = await waitUntil(async () => (await byTitle(tok, title))[0]?.deleted_at != null, UNDO_MS + SIGNAL_LIMIT, 150);   // 확정(3초) 뒤에 나간다
           await sleep(SIGNAL_LIMIT); // 두 번째 요청이 늦게 나가는지까지 본다
           const trash = [...wP, ...wQ].filter((w) => w.u.includes('/rpc/trash_tasks') && w.body.includes(id)).length;
           const errs = (await SEL.syncError(P).count()) + (await SEL.syncError(Q).count());
@@ -400,8 +403,9 @@ try {
       const changed = `${title}-changed`;
       const p = await rest(tok, `tasks?id=eq.${row.id}&version=eq.${row.version}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ title: changed }) });
       if (p.json?.length !== 1) throw new Error(`REST 로 제목 고치기 실패 ${p.status}`);
-      await SEL.deleteButtonFor(R, title).click();
+      await hoverRow(R, title); await SEL.deleteButtonFor(R, title).click();
       const gone = (await waitUntil(async () => !(await visible(R, title)), 3000)).ok;
+      await sleep(UNDO_MS + 1500);   // 확정된 뒤(막힌 채 대기열에)
       await R.unroute('**/rest/v1/**');
       const t0 = Date.now();
       const r = await waitUntil(async () => {

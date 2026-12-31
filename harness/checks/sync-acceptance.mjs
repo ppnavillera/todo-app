@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { openFlutter } from './flutter-page.mjs';
+import { hoverRow, UNDO_MS } from './sprint-4A-2-lib.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -72,7 +73,7 @@ const SEL = {
   newItemInput: (p) => p.getByRole('textbox', { name: '새 할 일 제목', exact: true }),
   addButton: (p) => p.getByRole('button', { name: '할 일 추가', exact: true }),
   item: (p, text) => p.getByText(text, { exact: true }),
-  deleteButtonFor: (p, text) => p.getByRole('button', { name: `${text} 삭제`, exact: true }),
+  deleteButtonFor: (p, text) => p.getByRole('button', { name: `${text} 바로 삭제`, exact: true }),
 };
 
 // 입력 칸을 클릭하고 포커스가 옮겨진 것을 확인한 뒤 잠시 기다렸다가 키보드로 친다 (빨리 치면 앞 글자가 사라진다).
@@ -120,10 +121,15 @@ async function addItem(page, text) {
   return savedAt;
 }
 
-// 1T: 삭제 버튼이 바로 R4 를 보낸다 (임시). 6단계부터는 되돌리기 안내가 사라질 때까지 기다리는 줄을 더하고
-//     S2 의 시간은 그 뒤부터 잰다 (sync-contract.md §2).
+// 6A-1 부터: 행에 마우스를 올려 「바로 삭제」를 누르고, ↶ 단추가 사라질 때(확정)까지 기다린다.
+//     S2 의 시간은 그 뒤부터 잰다 (sync-contract.md §2). ↶ 가 떠 있는 동안 서버가 그대로인 것도 본다.
 async function deleteAndConfirm(page, text) {
+  await hoverRow(page, text);
   await SEL.deleteButtonFor(page, text).click();
+  const undo = page.getByRole('button', { name: '되돌리기', exact: true });
+  await undo.waitFor({ timeout: 2000 });
+  if ((await tasksByTitle(tokenA, text)).json?.[0]?.deleted_at) throw new Error('↶ 가 떠 있는 동안 서버 행이 이미 휴지통');
+  await undo.waitFor({ state: 'detached', timeout: UNDO_MS + 3000 });
 }
 
 // --- 사용자 토큰 REST (service role 키 없음) ---------------------------------------
