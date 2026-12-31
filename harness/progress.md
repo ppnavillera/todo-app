@@ -3,6 +3,10 @@
 새 세션은 이 파일부터 읽습니다. 최신 항목이 위에 옵니다.
 
 ## 현재 상태
+- **2026-12-31 6A-1 통과, B17 준비됨 (`sprint-6a-merge`, main 에 합치지 않음):** 2회차 통과(판정 커밋 `66e7724`, `harness/evaluations/sprint-6A-1.md`). 1회차 실패는 웹 삭제(`sync_engine_delete.dart` `_newPlanKey` 의 `1 << 32`). 묶음 알림은 자동 묶음 밖 `groupKey` 로 고침(`notifications_android.dart`).
+  - B17: apk·SHA·커밋을 `b17-keep` 에 맞추고 `check main` 통과. 본 실행은 사람. 주기 작업 2개는 `sprint-3C-android.sh` 의 `jobs()`(당겨오기만 고름)로 처리.
+  - `sprint-6a2-wire` 에도 `1 << 32` 줄이 있었다(1회차 시점). 그 창에서 고친다.
+  - 사람 대기: A17 예외(부모 완료 대기 중 하위 삭제 + 연결 끊김 → 안내와 함께 삭제 취소, 추천: 그대로 두고 6A-2 에서), 서버1·2 SQL, 확인 목록 5장. 남은 것: 「다른 기기에서 바뀜」 안내가 가끔 두 번.
 - **2026-12-30 5C 통과 확인과 main 합치기 (사람 결정):** `before-merge-5c`(`b733d4c`) 태그 뒤 `sprint-5c` 를 `--ff-only` 로 main 에 합침. 같은 커밋이라 시험은 다시 돌리지 않음. push 안 함.
   - **H4 인정.**
   - **A57(놓친 알림이 많을 때): 묶는 쪽으로 결정. 고치는 것은 6A 창.**
