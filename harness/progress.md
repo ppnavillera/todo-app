@@ -3,6 +3,11 @@
 새 세션은 이 파일부터 읽습니다. 최신 항목이 위에 옵니다.
 
 ## 현재 상태
+- **2027-01-01 6A-1 main 에 합침, B17 통과:**
+  - 6A-1 통과(판정 커밋 `66e7724`)를 `sprint-6a-merge` 째 `--ff-only` 로 main 에 합침(`018d3ab`, 태그 `before-merge-6a1`=`373a56f`). 시험은 다시 돌리지 않음.
+  - B17: 3900·3881·3935·3903·3883ms, 모두 관문 4,500ms 이하(`b17-keep/runs/0101-023535-new-only`). 지난번보다 약 0.2초 늘었다.
+  - 부모 완료가 대기 중일 때 하위 삭제가 안내와 함께 취소되는 것은 6A-2 에서 다시 본다.
+  - **다음: 다른 창이 `sprint-6a2-wire` 에서 6A-2 를 이어 한다.**
 - **2026-12-31 6A-1 통과, B17 준비됨 (`sprint-6a-merge`, main 에 합치지 않음):** 2회차 통과(판정 커밋 `66e7724`, `harness/evaluations/sprint-6A-1.md`). 1회차 실패는 웹 삭제(`sync_engine_delete.dart` `_newPlanKey` 의 `1 << 32`). 묶음 알림은 자동 묶음 밖 `groupKey` 로 고침(`notifications_android.dart`).
   - B17: apk·SHA·커밋을 `b17-keep` 에 맞추고 `check main` 통과. 본 실행은 사람. 주기 작업 2개는 `sprint-3C-android.sh` 의 `jobs()`(당겨오기만 고름)로 처리.
   - `sprint-6a2-wire` 에도 `1 << 32` 줄이 있었다(1회차 시점). 그 창에서 고친다.
